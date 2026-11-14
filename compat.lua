@@ -1069,6 +1069,58 @@ else
 	end
 end
 
+-- RAW aura row (2026-11-14, operator): the SAME read as api.UnitAura, but a restricted
+-- row is PASSED THROUGH in the documented ten-value shape with an eleventh `restricted`
+-- flag instead of being reported absent. Identity-only consumers (the hunter's aspect
+-- icon) can therefore match a row the client will not let them MEASURE, while every
+-- arithmetic consumer keeps using api.UnitAura, which still degrades a restricted row to
+-- nil. This is the operator's contract: hand the data over in its exact return shape and
+-- let the consumer decide what it may safely do with it - never transform first.
+-- The eleventh value is ADDITIVE: every existing ten-value unpack is unchanged.
+do
+	local raw_classic = UnitAura
+	local raw_modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex or nil
+	if raw_classic then
+		api.UnitAuraRaw = function(unit, index, filter)
+			if aura_index_is_secret(unit, index, filter) then
+				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
+			end
+			local ok, name, icon, count, dispel_name, duration, expiration, source,
+			is_stealable, nameplate_show_personal, spell_id =
+				pcall(raw_classic, unit, index, filter)
+			if not ok then
+				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+			end
+			local restricted = aura_entry_is_secret(name, icon, count, dispel_name, duration,
+				expiration, source, is_stealable, nameplate_show_personal, spell_id)
+			return name, icon, count, dispel_name, duration, expiration, source,
+				is_stealable, nameplate_show_personal, spell_id, restricted
+		end
+	elseif raw_modern then
+		api.UnitAuraRaw = function(unit, index, filter)
+			if aura_index_is_secret(unit, index, filter) then
+				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
+			end
+			local ok, aura = pcall(raw_modern, unit, index, filter)
+			if not ok or not aura then
+				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+			end
+			local name, icon, count, dispel_name, duration, expiration, source,
+			is_stealable, nameplate_show_personal, spell_id = aura.name, aura.icon,
+				aura.applications, aura.dispelName, aura.duration, aura.expirationTime,
+				aura.sourceUnit, aura.isStealable, aura.nameplateShowPersonal, aura.spellId
+			local restricted = aura_entry_is_secret(name, icon, count, dispel_name, duration,
+				expiration, source, is_stealable, nameplate_show_personal, spell_id)
+			return name, icon, count, dispel_name, duration, expiration, source,
+				is_stealable, nameplate_show_personal, spell_id, restricted
+		end
+	else
+		api.UnitAuraRaw = function()
+			return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+		end
+	end
+end
+
 -- Player aura scan: one predicate over the player's own buffs, normalised into
 --   duration_remaining_seconds, stacks = api.scan_player_aura(predicate)
 -- CONTRACT FROZEN (hunter H2 / paladin P3 code against this exact shape):

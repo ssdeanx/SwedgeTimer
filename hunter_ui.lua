@@ -1848,13 +1848,21 @@ function ui.update_aspect_icon(self, db, now)
     ui.aspect_scan_at = now + ASPECT_SCAN_INTERVAL
     local aspect_id
     -- SEC-7/H5: walk past nil/restricted rows to the cap (see the Rapid Fire scan above).
+    -- SEC-15 (2026-11-14, operator report: "aspects are not showing"): the aspect is an
+    -- IDENTITY, and matching an identity does not need the row's measurements.
+    -- api.UnitAura reports a restricted row as ABSENT, so the icon vanished whenever the
+    -- client hid aura timing; api.UnitAuraRaw passes the same row through in the
+    -- documented ten-value shape plus a `restricted` flag. Every field used here is
+    -- access-checked first: a secret name/spell id is "cannot identify", never a throw.
+    local reader = (type(api.UnitAuraRaw) == "function") and api.UnitAuraRaw or api.UnitAura
     for index = 1, AURA_SCAN_LIMIT do
         local name, _, _, _, _, _, _, _, _, aura_spell_id =
-            api.UnitAura("player", index, "HELPFUL")
+            reader("player", index, "HELPFUL")
         if name ~= nil then
-            if type(aura_spell_id) == "number" and ASPECT_SPELL_IDS[aura_spell_id] then
+            if type(aura_spell_id) == "number" and canaccessvalue(aura_spell_id)
+                and ASPECT_SPELL_IDS[aura_spell_id] then
                 aspect_id = aura_spell_id
-            else
+            elseif canaccessvalue(name) then
                 aspect_id = ui.aspect_names[name]
             end
             if aspect_id then

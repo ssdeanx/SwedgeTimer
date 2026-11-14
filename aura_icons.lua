@@ -1239,6 +1239,33 @@ function A.topmost_visible_bar(ST)
 	return best, best_top
 end
 
+-- The stable fallback geometry: the hand's ANCHOR frame. The activity gate hides the
+-- BAR frame (main.lua ST:hide_bar hides bar_frame and the hiding anchor), never the
+-- anchor frame, so its top is always readable and always the row the bar occupies. A row
+-- pinned above it therefore stays put - and stays VISIBLE - while the swing bar is hidden
+-- (idle, out of combat, the hunter cast bar down, or the ranged bar switched off), which
+-- is the operator's 2026-11-14 report: the aura rows vanished whenever no bar was shown.
+-- Hand preference: the hunter stack hangs under its ranged bar, every other class anchors
+-- above its mainhand.
+function A.static_anchor(ST)
+	if type(ST) ~= "table" or type(ST.get_anchor_frame) ~= "function" then
+		return nil, nil
+	end
+	local is_hunter = type(ST.player_class) == "string" and ST.player_class == "HUNTER"
+	local order = is_hunter and { "ranged", "mainhand", "offhand" }
+		or { "mainhand", "offhand", "ranged" }
+	for index = 1, #order do
+		local ok, frame = pcall(ST.get_anchor_frame, ST, order[index])
+		if ok and frame ~= nil then
+			local top = frame_top(frame)
+			if top ~= nil then
+				return frame, top
+			end
+		end
+	end
+	return nil, nil
+end
+
 function A.anchor(ST, force)
 	if A.state.ready ~= true then
 		return false
@@ -1255,6 +1282,12 @@ function A.anchor(ST, force)
 		bar, bar_top = hunter_anchor, hunter_top
 	end
 	local is_hunter = type(ST.player_class) == "string" and ST.player_class == "HUNTER"
+	-- Nothing visible (idle / out of combat / every bar switched off): keep the rows up on
+	-- the always-shown anchor frame instead of hiding them. This is geometry, not a
+	-- visibility claim - the anchor frame is never hidden by the activity gate.
+	if bar == nil then
+		bar, bar_top = A.static_anchor(ST)
+	end
 	local base_gap
 	if hunter_anchored then
 		-- Visible Auto Shot cast bar / Rapid Fire / target warning: sit above it.

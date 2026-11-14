@@ -236,6 +236,15 @@ local function new_frame(kind, name, parent, template)
     return frame
 end
 
+-- The always-shown per-hand anchor frame (main.lua ST:get_anchor_frame). The activity
+-- gate hides the BAR frame, never this one, so it is the stable fallback geometry.
+local function add_anchor(harness, hand, top)
+    local frame = { hand = hand, top = top }
+    function frame:GetTop() return self.top end
+    harness.anchors[hand] = frame
+    return frame
+end
+
 local function add_bar(harness, hand, top, visible)
     local bar = { hand = hand, top = top, visible = visible ~= false }
     function bar:IsShown()
@@ -258,7 +267,7 @@ end
 local function new_harness(opts)
     opts = opts or {}
     local h = {
-        created = {}, events = {}, prints = {}, bars = {},
+        created = {}, events = {}, prints = {}, bars = {}, anchors = {},
         clock = 100,
         combat = false,
         fail_container_create = false,
@@ -359,6 +368,7 @@ local function new_harness(opts)
         end
     end
     function h.ST:get_bar_frame(hand) return h.bars[hand] end
+    function h.ST:get_anchor_frame(hand) return h.anchors[hand] end
     function h.ST:get_class_hands() return self.hands end
     function h.ST:get_class_table() return self.db.profile[self.player_class] end
     function h.ST:get_profile_table() return self.db.profile end
@@ -370,6 +380,11 @@ local function new_harness(opts)
         add_bar(h, "mainhand", 400, true)
         add_bar(h, "offhand", 380, true)
         add_bar(h, "ranged", 500, true)
+        -- The anchor frames carry the bar rows' tops: they are what the rows fall back to
+        -- when every bar is hidden.
+        add_anchor(h, "mainhand", 400)
+        add_anchor(h, "offhand", 380)
+        add_anchor(h, "ranged", 500)
     end
 
     local chunk = assert(loadfile(ROOT .. "aura_icons.lua"))
@@ -1061,10 +1076,18 @@ do
     h.bars.offhand.visible = false
     clear_calls(h)
     pass(h)
-    eq(buffs_row.shown, false, "anchor: with every bar hidden the buff row hides")
-    eq(debuffs_row.shown, false, "anchor: with every bar hidden the debuff row hides")
-    eq(buffs_row.calls.SetPoint, nil, "anchor: hiding never issues a SetPoint (buff)")
-    eq(debuffs_row.calls.SetPoint, nil, "anchor: hiding never issues a SetPoint (debuff)")
+    -- 2026-11-14 operator report: the aura rows vanished whenever no bar was shown.
+    -- The rows now fall back to the hand's ALWAYS-SHOWN anchor frame (main.lua hide_bar
+    -- never hides it), so they stay up and stay put through idle / out of combat.
+    eq(buffs_row.shown, true, "anchor: with every bar hidden the buff row STAYS up")
+    eq(debuffs_row.shown, true, "anchor: with every bar hidden the debuff row STAYS up")
+    eq(point_of(debuffs_row).relative, h.anchors.ranged,
+        "anchor: the hunter falls back to the always-shown ranged anchor frame")
+    eq(point_of(debuffs_row).y, 29, "anchor: the fallback keeps the hunter ranged gap")
+    eq(point_of(buffs_row).relative, h.anchors.ranged,
+        "anchor: the buff row rides the same anchor frame")
+    eq(buffs_row.calls.SetPoint, 1, "anchor: the fallback re-anchors once (buff)")
+    eq(debuffs_row.calls.SetPoint, 1, "anchor: the fallback re-anchors once (debuff)")
 
     -- A bar appearing again re-anchors and re-shows.
     h.bars.offhand.visible = true
@@ -1082,6 +1105,34 @@ do
     eq(ok, true, "anchor: a nil bar frame for an unbuilt hand is skipped without throwing")
     eq(point_of(buffs_row).relative, h.bars.ranged, "anchor: the remaining bars still resolve the top")
     eq(h.container_geometry_reads, 0, "anchor: still no container measurement")
+end
+
+-- Non-hunter placement (2026-11-14 operator: "make sure they work above mh bar for other
+-- classes"). With every bar hidden the rows stay up on the MAINHAND anchor frame at the
+-- standard gap; a visible bar still wins, so the topmost-visible contract is unchanged.
+do
+    local h = boot({ class = "WARRIOR" })
+    local buffs, debuffs = rows(h)
+    h.bars.mainhand.visible = false
+    h.bars.offhand.visible = false
+    h.bars.ranged.visible = false
+    clear_calls(h)
+    pass(h)
+    eq(buffs.shown, true, "non-hunter: rows stay up with every bar hidden")
+    eq(point_of(debuffs).relative, h.anchors.mainhand,
+        "non-hunter: the fallback is the mainhand anchor frame")
+    eq(point_of(debuffs).y, h.A.BAR_GAP,
+        "non-hunter: the debuff row keeps the standard swing-bar gap")
+    local height = h.A.option_height(h.class_db)
+    eq(point_of(buffs).y, h.A.BAR_GAP + height + h.A.TEXT_CLEARANCE,
+        "non-hunter: the buff row still reserves the debuff band")
+    -- A visible bar still wins over the fallback.
+    h.bars.mainhand.visible = true
+    clear_calls(h)
+    pass(h)
+    eq(point_of(debuffs).relative, h.bars.mainhand,
+        "non-hunter: a visible bar wins over the static anchor")
+    eq(point_of(debuffs).y, h.A.BAR_GAP, "non-hunter: the visible-bar gap is the standard one")
 end
 
 -- The pure selector: geometry only, deterministic tie-break, secret-safe.
@@ -1129,7 +1180,10 @@ do
     h.bars.offhand.visible = false
     clear_calls(h)
     pass(h)
-    eq(buffs_here.shown, false, "secret-only stack: rows hide when no plain top exists")
+    eq(buffs_here.shown, true,
+        "secret-only stack: the rows stay up on the plain anchor frame")
+    eq(point_of(buffs_here).relative, h.anchors.mainhand,
+        "secret-only stack: the non-hunter falls back to the mainhand anchor frame")
     eq(h.container_geometry_reads, 0, "secret-only stack: the containers are never measured")
 end
 

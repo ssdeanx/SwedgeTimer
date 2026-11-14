@@ -442,7 +442,23 @@ do
     sb.aura_table = aura_data({ duration = SECRET_DURATION })
     name = api.UnitAura("player", 1, "HELPFUL")
     eq(name, nil, "secret aura field: the whole entry reads absent")
+
+    -- SEC-15 (2026-11-14 operator: "make sure u pass it, with correct return shape"):
+    -- The RAW reader passes the SAME row through in the documented ten-value shape plus an
+    -- eleventh `restricted` flag, so an identity-only consumer (the hunter aspect icon)
+    -- can still match it. api.UnitAura above keeps degrading the row to nil for every
+    -- arithmetic consumer - the two contracts are deliberately different.
+    local raw_name, _, _, _, _, _, _, _, _, raw_spell, raw_restricted =
+        api.UnitAuraRaw("player", 1, "HELPFUL")
+    eq(raw_name, "Bloodlust", "raw aura: the restricted row is passed through")
+    eq(raw_spell, 2825, "raw aura: the documented ten-value shape is preserved")
+    eq(raw_restricted, true, "raw aura: the restricted row is flagged")
     sb.aura_table = aura_data()
+    local plain_name, _, _, _, _, _, _, _, _, plain_spell, plain_restricted =
+        api.UnitAuraRaw("player", 1, "HELPFUL")
+    eq(plain_name, "Bloodlust", "raw aura: a readable row is passed through")
+    eq(plain_spell, 2825, "raw aura: a readable row keeps its spell id")
+    eq(plain_restricted, false, "raw aura: a readable row is not flagged restricted")
 
     -- A client without C_Secrets keeps reading (the precheck is optional).
     local no_secrets = build({ with_c_secrets = false })

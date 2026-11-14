@@ -2627,6 +2627,38 @@ do
     tick(b, "ranged")
     eq(ui.aspect_icon.shown, false, "hunter aspect: hidden without the aura")
 
+    -- SEC-15 (2026-11-14 operator: "aspects are not showing"): the aspect is an IDENTITY,
+    -- so a RESTRICTED aura row must still light the icon. api.UnitAura reports such a row
+    -- as ABSENT (safe for every arithmetic consumer); api.UnitAuraRaw passes it through in
+    -- the documented ten-value shape plus a `restricted` flag. Pin the consumer against a
+    -- restricted row directly: the row's timing is opaque, the id is plain.
+    local real_raw = b.st.api.UnitAuraRaw
+    b.st.api.UnitAuraRaw = function(unit, index, filter)
+        if unit == "player" and index == 1 then
+            return "Aspect of the Hawk", nil, nil, nil, nil, nil, nil, nil, nil,
+                13165, true
+        end
+        return real_raw(unit, index, filter)
+    end
+    sb.clock = 43.0
+    tick(b, "ranged")
+    eq(ui.aspect_icon.shown, true,
+        "SEC-15 aspect: a restricted aura row still identifies the aspect")
+    eq(ui.aspect_icon.tex.texture, "icon_hawk",
+        "SEC-15 aspect: the texture comes from the plain spell id")
+    b.st.api.UnitAuraRaw = real_raw
+
+    -- The raw reader's documented shape on a plain row: ten values plus restricted=false.
+    set_player_auras(b, {
+        { name = "Aspect of the Hawk", spell_id = 13165 },
+    })
+    local raw_name, _, _, _, _, _, _, _, _, raw_id, raw_restricted =
+        real_raw("player", 1, "HELPFUL")
+    eq(raw_name, "Aspect of the Hawk", "SEC-15: the raw reader passes the row through")
+    eq(raw_id, 13165, "SEC-15: the raw reader keeps the documented ten-value shape")
+    eq(raw_restricted, false, "SEC-15: a readable row is not flagged restricted")
+    set_player_auras(b, {})
+
     -- A disabled ranged hand silences the whole set, cast included.
     db.enabled = false
     sb.cast = { name = "Steady Shot", spell_id = 56641, start_ms = sb.clock * 1000, end_ms = (sb.clock + 1.5) * 1000 }
