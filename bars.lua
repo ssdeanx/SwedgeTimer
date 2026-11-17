@@ -145,6 +145,28 @@ function ST:init_visuals_template(hand)
     visuals_frame.gcd_bar = visuals_frame:CreateTexture(nil, "ARTWORK")
     visuals_frame.gcd_bar:Hide()
 
+    -- v2.2.2 (operator 2026-11-16, option b): on the RANGED swing bar only, a real Cooldown
+    -- frame is the sanctioned sink for WoW Forever's opaque GCD duration object. While the
+    -- client hides numeric cooldown timing in a restricted state, main.lua's LGC object
+    -- channel carries gcd_object; that handle goes straight into the native sink and no
+    -- number is ever read from it. The frame is inert on every classic-line client (no
+    -- object ever arrives there) and the numeric gcd_bar below stays the legacy path.
+    if hand == "ranged" then
+        local gcd_cd = CreateFrame("Cooldown", nil, visuals_frame, "CooldownFrameTemplate")
+        if type(gcd_cd.SetAllPoints) == "function" then
+            gcd_cd:SetAllPoints(visuals_frame)
+        end
+        if gcd_cd.SetHideCountdownNumbers then
+            gcd_cd:SetHideCountdownNumbers(true)
+        end
+        -- External countdown addons (OmniCC/ElvUI/Tukui) must not draw over the native swipe.
+        gcd_cd.noCooldownCount = true
+        gcd_cd.noOCC = true
+        gcd_cd.hideText = true
+        visuals_frame.gcd_cooldown = gcd_cd
+        gcd_cd:Hide()
+    end
+
     -- Create the deadzone bar
     visuals_frame.deadzone = visuals_frame:CreateTexture(nil, "ARTWORK")
 
@@ -1335,8 +1357,34 @@ function ST:onupdate_common(hand, elapsed)
     end
 
     -- Update the GCD underlay if necessary.
-    if db.show_gcd_underlay and self.gcd and self.gcd.expires then
-        self:set_gcd_width(hand, timer_width, progress)
+    -- Legacy numeric path (every classic-line client, and Forever out of restriction) stays
+    -- exactly as before. v2.2.2 adds the Forever restricted path: when no numeric expiry
+    -- exists the opaque gcd_object drives the native Cooldown sink instead. The two are
+    -- mutually exclusive in practice (LGC's object channel and numeric channel never carry
+    -- a GCD at the same time), but each retires the other's surface explicitly so a stale
+    -- swipe can never outlive the state that painted it.
+    if db.show_gcd_underlay and self.gcd then
+        if type(self.gcd.expires) == "number" then
+            self:set_gcd_width(hand, timer_width, progress)
+            if frame.gcd_cooldown and frame.gcd_cooldown_obj ~= nil then
+                frame.gcd_cooldown:Hide()
+                frame.gcd_cooldown_obj = nil
+            end
+        elseif st.family == "FOREVER" and self.gcd.gcd_object ~= nil then
+            local obj = self.gcd.gcd_object
+            if frame.gcd_cooldown and frame.gcd_cooldown_obj ~= obj then
+                if self:set_gcd_object_underlay(hand, obj) then
+                    frame.gcd_cooldown_obj = obj
+                    frame.gcd_cooldown:Show()
+                end
+            end
+        elseif frame.gcd_cooldown and frame.gcd_cooldown_obj ~= nil then
+            frame.gcd_cooldown:Hide()
+            frame.gcd_cooldown_obj = nil
+        end
+    elseif frame.gcd_cooldown and frame.gcd_cooldown_obj ~= nil then
+        frame.gcd_cooldown:Hide()
+        frame.gcd_cooldown_obj = nil
     end
 
     -- If any gcd marker is anchored to the swing, handle
@@ -1574,6 +1622,40 @@ end
 -- Funcs to alter widgets outside of configuration changes.
 -- These all operate on a given hand.
 --=========================================================================================
+-- v2.2.2 (option b): drive the ranged bar's GCD underlay from the opaque duration object
+-- when the numeric expires gate cannot (Forever restricted). The object is a plain,
+-- non-secret handle (LibGlobalCooldown only stores it after HasSecretValues()==false), but
+-- it is still probed defensively and NEVER read for a number. The native sink is protected
+-- (IsProtectedFunction, SecretArguments AllowedWhenUntainted on origin/forever
+-- FrameAPICooldownDocumentation.lua:308) - pcall contains a Lua error, but it is NOT proof
+-- the client permitted the call in combat; the /st diag + in-client probe (U1) closes that.
+-- Returns true only when the sink accepted the handle (so the frame may be shown).
+function ST:set_gcd_object_underlay(hand, object)
+    if object == nil then
+        return false
+    end
+    if not self:bar_is_built(hand) then
+        return false
+    end
+    local frame = self:get_visuals_frame(hand)
+    local cd = frame and frame.gcd_cooldown
+    if not cd or type(cd.SetCooldownFromDurationObject) ~= "function" then
+        return false
+    end
+    -- Defensive secrecy probe via compat (the sole cross-client layer); a refused/non-bool
+    -- answer is treated as "cannot use", never as a green light.
+    if st.api and type(st.api.is_secret) == "function" then
+        local ok_probe, secret = pcall(st.api.is_secret, object)
+        if not ok_probe or secret == true then
+            return false
+        end
+    end
+    -- clearIfZero=true: a ready/expired object clears the swipe instead of leaving a stale
+    -- one painted. The handle is passed through untouched; no getter/read is called on it.
+    local ok = pcall(cd.SetCooldownFromDurationObject, cd, object, true)
+    return ok == true
+end
+
 function ST:set_gcd_width(hand, timer_width, progress)
     if not self:bar_is_built(hand) then
         return

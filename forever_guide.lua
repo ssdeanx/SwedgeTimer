@@ -10,9 +10,28 @@ st.addon_name = st.addon_name or addon_name
 st.forever_guide = st.forever_guide or {}
 local FG = st.forever_guide
 
+-- restricted_seen: this tick read at least one cooldown the client reported as restricted
+-- (secret timing, no readable fallback). Declared at file scope so BOTH live_cooldown (the
+-- HUD/guide-frame reader) and the is_ready helper below can flag it. FG.evaluate clears it
+-- before the decision model runs and ORs it into out.inputs_unknown afterwards, so a
+-- restricted read never turns into a "ready" claim (M6: unknown suppresses the advice).
+local restricted_seen = false
+
 -- Helper: check if a cooldown is ready (<= 0 or nil)
+-- Secret-shape contract (v2.2.2 / T1 D3): a secret keeps type() == "number" but EVERY
+-- comparison on it raises on a restricted Forever client, so the numeric branch must probe
+-- with canaccessvalue before cd <= 0. An unreadable cd is UNKNOWN, never "ready": it sets
+-- restricted_seen and answers false, and the caller's inputs_unknown bit suppresses the
+-- tick. compat's GetSpellCooldown fifth return is the restricted flag (FOREVER only); the
+-- name-first fallback captures it (6 pcall results: ok + 5 cooldown returns) instead of
+-- silently answering "ready". Classic-line callers pass plain numbers/nil and keep the
+-- exact historical answer (canaccessvalue is a no-op there; the fifth return is nil).
 local function is_ready(cd, spell_name)
     if type(cd) == "number" then
+        if not (canaccessvalue and canaccessvalue(cd)) then
+            restricted_seen = true
+            return false
+        end
         return cd <= 0
     end
     if spell_name then
@@ -20,7 +39,11 @@ local function is_ready(cd, spell_name)
         if api and api.GetSpellCooldown then
             local sp_def = FG.SPELLS_BY_NAME and FG.SPELLS_BY_NAME[spell_name]
             local query = (sp_def and sp_def.id) or spell_name
-            local ok, start, duration = pcall(api.GetSpellCooldown, query)
+            local ok, start, duration, _, _, restricted = pcall(api.GetSpellCooldown, query)
+            if restricted == true then
+                restricted_seen = true
+                return false
+            end
             if canaccessallvalues(duration, start) then
                 local dur_n = tonumber(duration)
                 local start_n = tonumber(start)
@@ -28,6 +51,10 @@ local function is_ready(cd, spell_name)
                     local now = api.get_time and api.get_time() or 0
                     return (start_n + dur_n - now) <= 0
                 end
+            else
+                -- An unreadable timing pair is unknown, not ready.
+                restricted_seen = true
+                return false
             end
             return true
         end
@@ -1470,12 +1497,8 @@ local CD_SPELL_BY_FIELD = {
 
 -- Seconds left on a spell's own cooldown (0 = ready). The GCD echo (<= 1.51 s) is
 -- never a cooldown. nil when the client cannot answer, which the rules read as ready.
---
--- restricted_seen: this tick read at least one cooldown the client reported as
--- restricted (secret timing, no readable fallback). FG.evaluate clears it before the
--- decision model runs and ORs it into out.inputs_unknown afterwards, so a restricted
--- read never turns into a "ready" claim (M6: unknown suppresses the advice).
-local restricted_seen = false
+-- restricted_seen (file scope, top of module) is set here on a restricted read and cleared
+-- by FG.evaluate before each tick, so a secret cooldown never becomes a "ready" claim.
 local function live_cooldown(spell_name)
     local api = st and st.api
     if not (api and api.GetSpellCooldown) then

@@ -3732,9 +3732,11 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         self.target_min_range, self.target_max_range)
     -- Belt and braces (H2/H4/M2): any restricted read this tick makes the advice
     -- unknown instead of silently degrading (the display suppresses on the bit).
-    if guide_reads_unknown == true then
-        inputs.inputs_unknown = true
-    end
+    -- v2.2.2 (T9): written UNCONDITIONALLY like every other frozen input. nextaction_ui
+    -- reuses its inputs table across ticks (373/907) and forever_guide republishes
+    -- raw_inputs.inputs_unknown for all six classes (1717), so a set-only write would
+    -- latch one restricted read into a permanent suppression. Known ticks write false.
+    inputs.inputs_unknown = (guide_reads_unknown == true)
     return inputs
 end
 

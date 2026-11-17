@@ -247,18 +247,19 @@ local function usable_hand_frame(ST, hand)
     return frame
 end
 
--- The hand's bar frame when the hand is enabled AND on screen; nil otherwise.
-local function visible_hand_frame(ST, hand)
-    local frame = usable_hand_frame(ST, hand)
-    if not frame_visible(frame) then
-        return nil
-    end
-    return frame
-end
-
 local function choose_anchor(ST)
-    local mainhand_visible = visible_hand_frame(ST, "mainhand")
-    local offhand_visible = visible_hand_frame(ST, "offhand")
+    -- Resolve each hand's enabled row ONCE per poll. The old shape called
+    -- usable_hand_frame (and so ST:bar_is_enabled) twice per hand - once through the
+    -- now-inlined visible_hand_frame helper, once for the row choice. The two results
+    -- are the same within one tick, so cache them; this halves the bar_is_enabled /
+    -- get_hand_table reads on the power bar's driver cadence without changing any
+    -- decision below.
+    local mainhand_row = usable_hand_frame(ST, "mainhand")
+    local offhand_row = usable_hand_frame(ST, "offhand")
+    local mainhand_visible = mainhand_row ~= nil and frame_visible(mainhand_row)
+        and mainhand_row or nil
+    local offhand_visible = offhand_row ~= nil and frame_visible(offhand_row)
+        and offhand_row or nil
     -- The bar hangs off the melee group: with no melee bar on screen it has nothing to
     -- belong to and hides (the same rule as before).
     if mainhand_visible == nil and offhand_visible == nil then
@@ -269,8 +270,6 @@ local function choose_anchor(ST)
     -- where power bar should be"). The offhand row owns it when the class uses an
     -- offhand (whether or not that hand is on screen at this instant), else the
     -- mainhand row.
-    local mainhand_row = usable_hand_frame(ST, "mainhand")
-    local offhand_row = usable_hand_frame(ST, "offhand")
     local choice = pb.anchor_choice(mainhand_row ~= nil, offhand_row ~= nil)
     if choice == "offhand" then
         return offhand_row, "offhand"

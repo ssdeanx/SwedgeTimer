@@ -4265,6 +4265,42 @@ do
 end
 
 --=========================================================================================
+-- 20b) T34: the reused inputs table is rewritten on EVERY gather tick
+--=========================================================================================
+-- nextaction_ui reuses one inputs table across ticks (nextaction_ui.lua:907) and
+-- forever_guide.lua republishes the bit for every class, so a set-only write would
+-- latch a single restricted read into a permanent "unknown" and suppress the guide
+-- for the rest of the session. Drive two ticks (restricted, then clean) through the
+-- SAME table, then a clean tick with an unusable swing to pin the second source.
+do
+    local reused = {}
+    local sec = build({ project = 18, interface = 16001, restricted = true })
+    local R, RP = sec.ST, sec.ST.PALADIN
+    RP.post_init(R)
+    sec.set_target_exists(true)
+    sec.known_spells[35395] = true
+    RP.gather_guide_inputs(R, reused)
+    eq(reused.inputs_unknown, true,
+        "T34-P1: a restricted tick marks the reused table unknown")
+
+    local clean = build({ project = 18, interface = 16001 })
+    local C, CP = clean.ST, clean.ST.PALADIN
+    CP.post_init(C)
+    clean.set_target_exists(true)
+    clean.known_spells[35395] = true
+    CP.gather_guide_inputs(C, reused)
+    eq(reused.inputs_unknown, false,
+        "T34-P2: the next clean tick clears the stale unknown (no permanent latch)")
+
+    -- The single unconditional write must still carry the swing-clock verdict;
+    -- writing only the restricted flag here would hide advice on a dead bar.
+    C.mainhand.speed = 0
+    CP.gather_guide_inputs(C, reused)
+    eq(reused.inputs_unknown, true,
+        "T34-P3: an unusable swing still marks the tick unknown on a clean read")
+end
+
+--=========================================================================================
 -- 21) Compat-surface pins for the two additive helpers (2026-11-06 secret-guide lane)
 --=========================================================================================
 -- (a) api.GetInventoryItemCooldown's additive fourth `restricted` return: a restricted

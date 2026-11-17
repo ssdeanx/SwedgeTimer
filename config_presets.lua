@@ -605,6 +605,12 @@ ST.HUNTER.defaults = {
     -- off. A nil read still means ON for hunters: the options getter
     -- (option_tables.lua) and ST.weave_range_default_enabled below both fall back to
     -- this default instead of treating nil as off.
+    -- v2.2.2 (operator 2026-11-16): the standalone bottom bar is RETIRED for hunters —
+    -- they use the left-side range helper exclusively. The default value and the
+    -- ST.weave_range_default_enabled helper below are KEPT (the nil-safe getter contract
+    -- and the appearance/options source pins depend on them), but main.lua's init gate no
+    -- longer creates a hunter frame and the saved key is migrated OFF once. Net effect: a
+    -- hunter never sees the bottom bar regardless of this legacy default.
     weave_range_enabled = true,
 
     -- Next Action Guide (the shared nextaction_ui frame driven by ST.HUNTER.guide in

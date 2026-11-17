@@ -511,6 +511,14 @@ function ST:generate_top_level_options_table()
         set = function(_, value)
             ST:get_class_table().weave_range_enabled = value
         end,
+        -- v2.2.2 (operator 2026-11-16): the standalone bottom range bar is retired for
+        -- hunters — the left-side range helper is their only range aid. Hide the toggle
+        -- for them (the saved key is migrated OFF once in main.lua). Other classes keep
+        -- the opt-in toggle. The widget itself is still built so the settings contract
+        -- and the appearance suite's source/getter pins stay intact.
+        hidden = function()
+            return ST.player_class == "HUNTER"
+        end,
         disabled = function()
             return not ST:get_class_table().class_enabled
         end,

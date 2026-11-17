@@ -1400,6 +1400,44 @@ do
         "F1: after the uninstall the empty ring reports that nothing is watched")
 end
 
+--=========================================================================================
+-- 15. SECRET-SAFE RENDERERS (v2.2.2, Forever/Camelot 16001)
+--=========================================================================================
+-- A secret keeps type "number"/"string"/"boolean" but tostring/string.format/branching on
+-- it RAISE on the client (origin/forever predicates are SecretArguments AllowedWhenUntainted;
+-- the value itself is opaque). compat's api.is_secret is the never-throwing probe, so diag
+-- routes every scalar renderer through it and shows "?" instead of throwing out of its
+-- line. The control run without a working probe keeps the historical render: classic-line
+-- clients (where issecretvalue is absent) are byte-identical.
+do
+    local SECRET_FAMILY = "SECRET_FAMILY_VALUE"
+    local SECRET_NUMBER = 424242.25
+    local SECRET_BOOL = {}
+    local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
+    st.api = {
+        is_secret = function(v)
+            return v == SECRET_FAMILY or v == SECRET_NUMBER or v == SECRET_BOOL
+        end,
+        get_time = function() return 101.3 end,
+    }
+    st.family = SECRET_FAMILY
+    local self = hand_self("HUNTER", { "mainhand" })
+    self.stl_ready = SECRET_BOOL
+    local mh = bar_state_fixture()
+    mh.start = SECRET_NUMBER
+    self.mainhand = mh
+    check(run_report(st, self, true), "secret renderers: verbose report does not throw")
+    contains(captured[1], "family=?", "secret show(): a secret family renders ? not its value")
+    contains(captured[2], "stl_ready=?", "secret flag(): a secret readiness flag renders ?")
+    contains(captured[6], "start=?", "secret number_text(): a secret bar start renders ?")
+    -- A hostile probe must not make diag throw either; it degrades to "not secret" and the
+    -- historical value renders (exactly the classic-line behaviour).
+    st.api.is_secret = function() error("hostile secret probe") end
+    check(run_report(st, self, true), "secret renderers: a throwing probe still does not throw")
+    contains(captured[1], "family=SECRET_FAMILY_VALUE",
+        "a hostile probe degrades to not-secret, keeping the historical render")
+end
+
 if failures == 0 then
     print("PASS  diag_state.lua (" .. tostring(checks) .. " checks)")
 else

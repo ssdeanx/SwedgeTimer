@@ -906,7 +906,8 @@ do
     -- The provider reuses one table; an unknown key leaves every contract field cleared.
     local state = ST2.ROGUE.hud_state
     local fields = { "remaining", "duration", "start", "reverse", "text_remaining",
-        "desaturate", "usable", "in_range", "glow", "count", "texture", "hidden" }
+        "desaturate", "usable", "in_range", "glow", "count", "texture", "hidden",
+        "cooldown_object", "on_gcd" }
     local same_table = true
     for i = 1, #ST2.ROGUE.HUD_SLOTS do
         local s = ST2.ROGUE.get_hud_state(ST2, ST2.ROGUE.HUD_SLOTS[i], sb.clock)
@@ -4323,6 +4324,59 @@ do
     check(pg.inputs_unknown ~= true,
         "control: an unrestricted gather keeps inputs_unknown clear")
     eq(pg.energy_now, 60, "control: a readable energy pool passes through")
+end
+
+--=========================================================================================
+-- v2.2.2 (D1 shared consumer): Forever GCD object borrow on ready HUD slots
+--
+-- On Forever restricted states LibGlobalCooldown takes the opaque duration-object
+-- channel and never sets a numeric gcd.expires. The rogue HUD provider must hand that
+-- plain handle to the SHARED sanctioned sink (HUD.paint's cooldown_object/on_gcd path,
+-- hud.lua:1596-1607) instead of deriving a number from it; classic numeric behavior
+-- stays byte-stable.
+--=========================================================================================
+do
+    local function kick_slot(S)
+        for i = 1, #S.ROGUE.HUD_SLOTS do
+            if S.ROGUE.HUD_SLOTS[i].key == "kick" then return S.ROGUE.HUD_SLOTS[i] end
+        end
+    end
+    local opaque = { HasSecretValues = function() return true end }
+
+    local sb = build({ project = 18, interface = 16001 })
+    local S = sb.ST
+    S.ROGUE.post_init(S)
+    local kick = kick_slot(S)
+    check(kick ~= nil, "T36: the Kick slot is a ready GCD-borrow slot")
+
+    -- Out-of-restriction numeric GCD (and every classic client) stays byte-stable.
+    S.gcd = { expires = 12.5, duration = 1.5 }
+    local s = S.ROGUE.get_hud_state(S, kick, 12.0)
+    eq(s.remaining, 0.5, "T36: a numeric gcd.expires still drives the GCD swipe")
+    eq(s.cooldown_object, nil, "T36: the numeric path supplies no opaque object")
+    eq(s.on_gcd, nil, "T36: the numeric path supplies no on_gcd bit")
+
+    -- Restricted Forever: no numeric expiry, only the plain handle + NeverSecret bool.
+    S.gcd = { gcd_object = opaque, gcd_on_gcd = true }
+    s = S.ROGUE.get_hud_state(S, kick, 12.0)
+    eq(s.cooldown_object, opaque,
+        "T36: the opaque GCD handle reaches the shared HUD sink fields")
+    eq(s.on_gcd, true, "T36: the plain NeverSecret on_gcd bit rides along")
+    eq(s.remaining, 0, "T36: no numeric swipe is fabricated from the object")
+
+    -- The reused state table must not leak the handle into a later numeric tick.
+    S.gcd = { expires = 12.5, duration = 1.5 }
+    s = S.ROGUE.get_hud_state(S, kick, 12.0)
+    eq(s.cooldown_object, nil, "T36: a later numeric tick clears the stale object")
+    eq(s.on_gcd, nil, "T36: a later numeric tick clears the stale on_gcd bit")
+
+    -- A classic-line client never enters the object path even if the field is present.
+    local C = build({ project = 5 }).ST
+    C.ROGUE.post_init(C)
+    C.gcd = { gcd_object = opaque, gcd_on_gcd = true }
+    local cs = C.ROGUE.get_hud_state(C, kick_slot(C), 12.0)
+    eq(cs.cooldown_object, nil, "T36: a non-Forever client never enters the object path")
+    eq(cs.on_gcd, nil, "T36: a non-Forever client never publishes on_gcd")
 end
 
 print(string.format("%d checks, %d failures", checks, failures))

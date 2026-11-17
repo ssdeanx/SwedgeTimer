@@ -2771,6 +2771,53 @@ do
         "B-7: a throwing weave diag never takes the runtime line down")
 end
 
+-- v2.2.2 (operator 2026-11-16): the hunter bottom distance bar is retired at the wiring
+-- layer — no frame is created for a hunter, the saved key is migrated OFF exactly once,
+-- and the runtime diag carries an explicit retirement receipt. Other classes keep the bar.
+do
+    -- (a) A hunter: init_weave_range never creates the bar frame (left helper only).
+    local h = boot({ class = "HUNTER" })
+    local HT = h.ST
+    h.st.weave_range = {
+        init = function()
+            h.st.weave_range.frame = {}
+            return true
+        end,
+    }
+    eq(HT:init_weave_range(), false,
+        "v2.2.2: a hunter's init_weave_range is a no-op (bottom bar retired)")
+    eq(h.st.weave_range.frame, nil,
+        "v2.2.2: no hunter weave frame is ever created")
+
+    -- (b) Migration: a saved ON key is forced OFF once, and the flag makes it idempotent.
+    h.sb.profile.weave_hunter_retired_v222 = nil
+    h.sb.class_db.weave_range_enabled = true
+    eq(HT:migrate_weave_range_hunter(), true, "v2.2.2: the hunter migration runs once")
+    eq(h.sb.class_db.weave_range_enabled, false, "v2.2.2: the saved hunter key is forced OFF")
+    eq(h.sb.profile.weave_hunter_retired_v222, true, "v2.2.2: the migration flag is set")
+    h.sb.class_db.weave_range_enabled = true
+    eq(HT:migrate_weave_range_hunter(), false, "v2.2.2: the migration is a one-shot (idempotent)")
+    eq(h.sb.class_db.weave_range_enabled, true,
+        "v2.2.2: after migration a hand-set key is left alone")
+
+    -- (c) Non-hunters are untouched by the gate or the migration.
+    local p = boot() -- PALADIN
+    p.st.weave_range = {
+        init = function() p.st.weave_range.frame = {}; return true end,
+    }
+    eq(p.ST:init_weave_range(), true, "v2.2.2: a non-hunter still creates the bar frame")
+    local flag_before = p.sb.profile.weave_hunter_retired_v222
+    eq(p.ST:migrate_weave_range_hunter(), false, "v2.2.2: the migration is a no-op for non-hunters")
+    eq(p.sb.profile.weave_hunter_retired_v222, flag_before,
+        "v2.2.2: a non-hunter profile gets no migration flag")
+
+    -- (d) The runtime diag names the retirement for a hunter.
+    HT:print_runtime_diag()
+    local hunter_notices = h.sb.notices
+    contains(hunter_notices[#hunter_notices] or "",
+        "weave_hunter=retired", "v2.2.2: the hunter diag names the bar retirement")
+end
+
 if failures == 0 then
     print("PASS  main_init_state.lua (" .. tostring(checks) .. " checks)")
 else

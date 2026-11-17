@@ -976,6 +976,68 @@ do
 end
 
 --=========================================================================================
+-- 7b) Cleave queue probe: a throwing IsCurrentSpell must degrade, not abort the hook
+--=========================================================================================
+do
+    -- Reliability/secret-safety pin (v2.2.2 warrior pass): api.IsCurrentSpell is the
+    -- C_Spell predicate on Mainline-code clients (Forever included) and can throw on a
+    -- restricted/name token. The Heroic Strike arm is pcall-guarded; the Cleave arm must
+    -- be too, or a throw escapes this callback and leaves both queue flags stale.
+    local sb = build({ known = { [25231] = true } })
+    local ST = sb.ST
+    ST.interfaces_are_initialised = true
+    -- Only the Cleave arm runs: Heroic Strike colour disabled, Cleave colour enabled.
+    sb.class_db.enable_hs_color = false
+    sb.class_db.enable_cleave_color = true
+    -- Make the predicate throw for every Cleave-rank query (the restricted-token case).
+    sb.st.api.IsCurrentSpell = function()
+        error("restricted token", 0)
+    end
+    local ok, err = pcall(ST.WARRIOR.on_current_spell_cast_changed, ST, false)
+    check(ok, "a throwing Cleave queue probe does not escape the hook (" .. tostring(err) .. ")")
+    eq(ST.cleave_queued, false, "a throwing Cleave probe leaves cleave_queued cleared")
+end
+
+--=========================================================================================
+-- 7c) TBC gather: each core-known probe is asked once per tick, not twice
+--=========================================================================================
+do
+    -- Performance/reliability pin (v2.2.2 warrior pass): Bloodthirst/Whirlwind known
+    -- flags are gathered once per tick. A previously duplicated assignment asked the
+    -- client's known-state probe twice per rank per frame. Force the unresolved rank
+    -- path (spell data throws) so the *_known fallback probe actually runs, and count
+    -- the Bloodthirst-id questions.
+    local sb = build({ project = 5, known = {} })
+    sb.spell_info_throws = true -- force the unresolved-rank path (the fallback probe runs)
+    local ST = sb.ST
+    local real_known_state = sb.st.api.is_spell_known_state
+    local bt_probes = 0
+    sb.st.api.is_spell_known_state = function(query, fallback)
+        if query == 23881 or fallback == 23881 then
+            bt_probes = bt_probes + 1
+        end
+        return real_known_state(query, fallback)
+    end
+    ST.WARRIOR.gather_guide_inputs(ST, {})
+    eq(bt_probes, 1, "the TBC gather asks the Bloodthirst known probe once per tick")
+end
+
+--=========================================================================================
+-- 7d) Forever gather: a throwing spell-data read degrades, never aborts the tick
+--=========================================================================================
+do
+    -- Reliability/secret-safety pin (v2.2.2 warrior pass): the Victory Rush spell-data
+    -- reads are raw client passthroughs. On a cold/restricted Forever spell book a throw
+    -- must degrade to "unknown" (nil), not escape and abort the whole guide gather.
+    local sb = build({ project = 18, known = {} })
+    sb.spell_info_throws = true
+    local ST = sb.ST
+    local ok, err = pcall(ST.WARRIOR.gather_guide_inputs, ST, {})
+    check(ok, "throwing Forever spell data does not abort the guide gather (" .. tostring(err) .. ")")
+    eq(ok and err.victory_rush or nil, nil, "a throwing Victory Rush probe reads unknown")
+end
+
+--=========================================================================================
 -- 8) Blood Surge glow: transitions only, never a repeated start
 --=========================================================================================
 do
@@ -6419,6 +6481,45 @@ do
     eq(ag.rend_remaining, nil, "aura-only H4: a hidden Rend row reads nil, not absent")
     eq(ag.inputs_unknown, true,
         "aura-only H4: the hidden Rend row is the warrior tick's unknown source")
+end
+
+--=========================================================================================
+-- t35 (v2.2.2): inputs_unknown is written on EVERY tick, never latched on the reused table
+--=========================================================================================
+-- nextaction_ui passes its own reused table through gather (nextaction_ui.lua:906-909) and
+-- forever_guide.lua:1740 republishes the bit, so a set-only tail would suppress the Forever
+-- warrior guide for the rest of the session after a single restricted read. Red-first pin:
+-- against the shipped set-only tail the second assertion fails with a named message.
+do
+    local shared = {}
+    -- Restricted tick (same fixture shape as the SEC block above).
+    local sec = build({ project = 11, restricted = true })
+    local S = sec.ST
+    sec.known[12294] = true -- Mortal Strike known: the arms branch freezes in
+    sec.known[772] = true   -- Rend known: its target-debuff read runs
+    S.WARRIOR.post_init(S)
+    local prev_secrets = rawget(_G, "C_Secrets")
+    _G.C_Secrets = {
+        ShouldCooldownsBeSecret = function() return true end,
+        ShouldAurasBeSecret = function() return true end,
+        ShouldSpellAuraBeSecret = function() return true end,
+        ShouldUnitPowerBeSecret = function() return true end,
+        ShouldUnitHealthMaxBeSecret = function() return true end,
+    }
+    S.WARRIOR.gather_guide_inputs(S, shared)
+    _G.C_Secrets = prev_secrets
+    eq(shared.inputs_unknown, true, "reuse pin: the restricted tick marks the table unknown")
+
+    -- Clean tick into the SAME reused table.
+    local plain = build({ project = 11 })
+    local PS = plain.ST
+    plain.known[12294] = true
+    plain.known[772] = true
+    plain.power = 40
+    PS.WARRIOR.post_init(PS)
+    PS.WARRIOR.gather_guide_inputs(PS, shared)
+    check(shared.inputs_unknown ~= true,
+        "reuse pin: a clean tick clears the restricted bit on the reused table")
 end
 
 if failures == 0 then

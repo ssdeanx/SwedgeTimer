@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.2.2]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **59 steps / 0 failed** (incl. `toc_check`); `luacheck .` **5 warnings / 0 errors in 105 files**; `wowlua_ls check .` **0 errors**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients is UNCONFIRMED** until the operator runs the validation matrix in `bench/inclient_validation_matrix_v222_2026-11-16.md`. No in-client pass is recorded for 2.2.2.
+
+### Changed
+
+- **Version 2.2.2:** `SwedgeTimer.toc` and `main.lua` report version `2.2.2` (the single TOC and its frozen Interface line — `11509, 20506, 38002, 40402, 50500, 120100, 120105, 16001` — are unchanged).
+- **Client scope correction (Forever = Camelot):** the primary target is WoW Forever = **Camelot, Interface 16001, `WOW_PROJECT_CAMELOT = 18`, Mainline-code but not retail**. Forever is never gated on `st.is_mainline` (which is also true for retail); the swing/guide paths gate on `st.family == "FOREVER"`, a capability probe, or swing activity. Era, TBC Anniversary 20506 and Wrath/Titanforge 38002 must keep working; Cata/MoP/superseded/retail swing-timer concerns are deprioritised. The full rationale is in `bench/scope_lock_v222_2026-11-16.md`.
+- **Hunter bottom distance bar removed (`main.lua`, `option_tables.lua`, `config_presets.lua`):** the standalone horizontal ranged-distance bar (`weave_range.lua`) is no longer created for hunters — the left-side range helper (`hunter_ui.lua`) is their single range aid. A wiring-layer gate makes `ST:init_weave_range` a no-op for `HUNTER` (including the world-entry retry); a one-time `rawget`/`rawset` migration forces a saved hunter key OFF, and the "Ranged distance bar" option is hidden for hunters. Non-hunters keep the opt-in bar unchanged. The runtime diag names the retirement with a `weave_hunter=retired(left-helper-only,v2.2.2)` receipt.
+
+### Performance
+
+- **HUD/layout micro-optimisations (t21):** `hud.lua` passes its already-read tick clock into `HUD.spell_known_allows` (one fewer `get_time` call per icon per 20 Hz tick); `power_bar.lua` resolves each hand's enabled row once instead of twice per poll; `aura_icons.lua` hoists per-poll anchor-order table literals to module constants; `rotationtext.lua` uses the pcall-guarded font chain. No throttle or secret-gate behaviour changed.
+- **Safe input-query caching (`classes/rogue.lua`):** unresolved APL aura-name probes are negative-cached with the existing bounded 5 s retry, removing per-frame `GetSpellInfo` calls while retaining cold-spellbook recovery.
+
+### Fixed
+
+- **Hunter ranged-bar GCD underlay restored on Forever (`bars.lua`, `main.lua`; t22):** the "range bar used to show a GCD" report was the **ranged swing bar's** GCD underlay, not the distance bar. On Forever restricted states the numeric `self.gcd.expires` gate never fires (LibGlobalCooldown takes its opaque duration-object channel), so the underlay never painted. The ranged bar now carries a real Cooldown frame; `ST:set_gcd_object_underlay` hands `gcd_object` straight to the sanctioned `CooldownFrame:SetCooldownFromDurationObject(obj, true)` sink — **no number is ever derived from the opaque object** — with a compat `is_secret` probe and object latching. The legacy numeric path is unchanged for classic-line clients and Forever out of restriction. The rogue HUD consumer (t36) uses the same plain-handle provider shape as the Forever guide.
+- **Druid (`classes/druid.lua`):** guide gather publishes `inputs_unknown` on every tick (a stale unknown bit no longer suppresses the guide); evaluate/input threading reconciled.
+- **Paladin (`classes/paladin.lua`):** restored the unreachable Holy Shock FCFS slot-5 eligibility and display arm; routed the CLEU player-identity check through `api.UnitGUID` for secret-safe identity; consolidated the guide gather to one unconditional unknown write.
+- **Rogue (`classes/rogue.lua`):** `get_time_to_die` now clears the TTD velocity whenever the health baseline is unreadable/dead (no stale EMA-driven verdict); APL aura-name misses are negative-cached; the Forever HUD GCD borrow supplies the plain object handle with no object-to-number derivation and clears both fields on reused tables.
+- **Shaman (`classes/shaman.lua`):** the weave-aura scan's early-exit set now includes Clearcasting (a trailing proc is no longer skipped); the gather publishes `inputs_unknown` every tick. Both fixes carry load-bearing pins in the owning suite.
+- **Warrior (`classes/warrior.lua`):** pcall-guarded the name-path `GetSpellInfo` and Forever Victory Rush reads and the Cleave `IsCurrentSpell` predicate (a cold/restricted throw no longer aborts the guide tick); the gather now clears the stale unknown bit on reused profile tables.
+- **Hunter (`classes/hunter.lua`):** guide gather publishes `inputs_unknown` on every tick; no object-to-number derivation was introduced.
+
+### Hardening
+
+- **Forever runtime diagnostics (`diag.lua`):** the scalar renderers (`show`/`flag`/`number_text`/`progress_text`/`yes_no`) now degrade a secret to `?` through compat's `is_secret` probe before `tostring`/`string.format`/comparison, so a restricted read can never throw out of a `/st diag` line.
+- **Forever guide cooldown contract (`forever_guide.lua`):** `is_ready` probes `canaccessvalue` before comparing a numeric cooldown, captures the fifth `restricted` return of `GetSpellCooldown` in its fallback, and flags the tick unknown — a secret timing read can never become "ready".
+- **Aura/aspect rows when bars are hidden (HEAD `f9543b7`):** a stable anchor frame keeps buff/debuff rows and the hunter aspect icon shown when every swing/cast/range bar is hidden; a raw aura-row reader passes restricted rows through by identity for aspect matching.
+- **Swing engine & clock:** the Forever `PLAYER_SWING` engine (`swing_source.lua`) degrades restricted/malformed speed reads without inventing cycles; all timestamps use `st.api.get_time()` (no raw `GetTimePreciseSec` outside `compat.lua`). The protected cooldown sink is called under pcall but remains **UNCONFIRMED** in-client (pcall is not taint proof).
+- **Open items (see the matrix):** U1 (duration-object sink permitted in restricted Forever combat), U2 (native swing-range band answers for an enemy in/out of instance), and a non-blocking P2 follow-up to pcall-harden `compat.api.GetSpellInfo` against a cold/restricted-book throw (enumerated in `bench/inclient_validation_matrix_v222_2026-11-16.md`).
+
 ## [2.2.1]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **59 steps / 0 failed**; `luacheck .` **5 warnings / 0 errors in 105 files**. In-client behaviour on WoW Forever and Classic clients is **UNCONFIRMED**; no in-client pass is recorded for 2.2.1.

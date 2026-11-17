@@ -34,6 +34,29 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
+## 🚀 What's New in v2.2.2
+
+> [!IMPORTANT]
+> **<span style="color:#FFD700">Hunter Range UI Simplified & Forever GCD Restored!</span>** SwedgeTimer v2.2.2 removes the standalone bottom ranged-distance bar for hunters (the left-side range helper is now the single range aid), restores the hunter ranged swing bar's GCD display on WoW Forever through the client's sanctioned duration-object sink, and ships focused correctness, secret-safety and performance fixes across all six classes. In-client validation is **pending** — the offline gate is green, but no in-client pass is recorded yet.
+
+### 🎯 Hunter Range UI & Forever GCD (v2.2.2)
+
+- 🏹 **One range aid for hunters:** the standalone horizontal distance bar is retired for hunters; the left-side 4-state range helper is the single range indicator. A one-time settings migration turns the old saved toggle off, and the option is hidden for hunters. Other classes keep their opt-in distance bar.
+- ⏱️ **Forever GCD back on the ranged bar:** on WoW Forever restricted states the old numeric GCD timing is hidden, so the ranged swing bar's GCD underlay stopped showing. It now paints from the client's opaque GCD duration object through Blizzard's native cooldown sink — no timing number is read from the object — while classic clients and unrestricted Forever keep the original numeric underlay.
+
+### 🛡️ Class & Runtime Correctness (v2.2.2)
+
+- **Forever = Camelot:** the primary target is WoW Forever (Camelot, Interface 16001), a Mainline-code client that is **not** retail; it is no longer gated like retail. Era, TBC Anniversary and Wrath/Titanforge remain fully supported.
+- **All six classes:** cleared stale "unknown" guide bits on reused tables for druid, hunter, shaman and warrior (so one restricted read could not permanently suppress advice), restored an unreachable paladin Holy Shock rotation slot, hardened throw-prone spell/cooldown probes in the warrior and rogue guides, and corrected shaman Free Nova Clearcasting detection.
+- **Secret-safe diagnostics:** `/st diag` now degrades secret readings to `?` instead of throwing, and the Forever guide's cooldown helper can never treat a restricted read as "ready".
+
+### ⚡ Performance (v2.2.2)
+
+- Fewer per-frame clock and frame-state reads in the HUD and power bar, cached aura-anchor tables, guarded font setup, and bounded caching of unresolved spell-name queries. No throttle or visibility behaviour changed.
+
+> [!NOTE]
+> **In-client validation pending:** all v2.2.2 in-client behaviour on Forever/Camelot and the classic clients is **UNCONFIRMED** until the operator runs the matrix in `bench/inclient_validation_matrix_v222_2026-11-16.md`. Offline verification: `bash tests/run.sh` **59 steps / 0 failed**.
+
 ## 🚀 What's New in v2.2.1
 
 > [!IMPORTANT]

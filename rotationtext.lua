@@ -259,12 +259,36 @@ end
 --=========================================================================================
 local function apply_font(self, fs)
     local db = self:get_class_table()
-    local path = LSM:Fetch("font", db.rotation_label_font)
     local outline = OUTLINE_MAP[db.rotation_label_outline] or "OUTLINE"
     local size = db.rotation_label_size or 16
-    local ok = path and fs:SetFont(path, size, outline)
-    if ok == false or not fs:GetFont() then
-        fs:SetFont(STANDARD_TEXT_FONT, size, outline)
+    -- No-throw font chain, mirroring hud.lua's proven helper: apply_settings is reached
+    -- from the throttled driver tick (pending_apply / layout_changed), so an LSM miss,
+    -- a missing global or a client that refuses a font must degrade to the next fallback
+    -- instead of throwing out of the label's OnUpdate and stalling it.
+    local fallback = rawget(_G, "STANDARD_TEXT_FONT") or "Fonts\\FRIZQT__.TTF"
+    local path
+    if type(LSM) == "table" and type(LSM.Fetch) == "function" then
+        local ok_fetch, fetched = pcall(LSM.Fetch, LSM, "font", db.rotation_label_font)
+        if ok_fetch then
+            path = fetched
+        end
+    end
+    local ok
+    if path then
+        local ok_set, res = pcall(fs.SetFont, fs, path, size, outline)
+        if ok_set then
+            ok = res
+        end
+    end
+    local has_font = false
+    if type(fs.GetFont) == "function" then
+        local ok_get, got = pcall(fs.GetFont, fs)
+        if ok_get then
+            has_font = got ~= nil
+        end
+    end
+    if ok == false or not has_font then
+        pcall(fs.SetFont, fs, fallback, size, outline)
     end
     local color = db.rotation_label_color
     if type(color) ~= "table" then

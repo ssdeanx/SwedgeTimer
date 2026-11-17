@@ -7257,6 +7257,76 @@ do
         "aura-only H4: the hidden aura row is the unknown source")
 end
 
+--=========================================================================================
+-- T9 / v2.2.2: per-tick inputs_unknown + the GCD-underlay handoff boundary
+--=========================================================================================
+-- (a) nextaction_ui passes ONE reused ui.inputs table to every gather (373/907). A
+-- restricted read must flag that tick unknown, and a later readable tick must CLEAR it,
+-- or the whole guide stays suppressed for the session after a single secret read.
+do
+    local restricted = true
+    local sb
+    sb = build({
+        project = 18,
+        interface = 16001,
+        GetSpellInfo = function(id)
+            return "Spell " .. tostring(id), nil, "icon", 0, 0, 0, id
+        end,
+        known_spells = { [14287] = true, [2643] = true, [14266] = true },
+        GetSpellCooldown = function()
+            if restricted then
+                local marker = sb.secret_marker
+                return marker, marker, marker, marker
+            end
+            return 0, 0, 0
+        end,
+        unit_exists = function(unit) return unit == "target" end,
+    })
+    sb.target_auras = {}
+    local S = sb.ST
+    S.HUNTER.post_init(S)
+
+    local reused = {}
+    restricted = true
+    S.HUNTER.gather_guide_inputs(S, reused)
+    eq(reused.inputs_unknown, true,
+        "T9: a restricted cooldown tick marks the reused gather table unknown")
+
+    restricted = false
+    S.HUNTER.gather_guide_inputs(S, reused)
+    eq(reused.inputs_unknown, false,
+        "T9: a later readable tick clears inputs_unknown on the SAME reused table")
+end
+
+-- (b) GCD-underlay handoff contract (operator ruling 2026-11-16, option b). The hunter
+-- HUD provider derives the GCD swipe ONLY from the plain numeric self.gcd.expires (the
+-- out-of-restriction face). On Forever restricted states the numeric writer is absent
+-- and only the opaque gcd_object handle carries timing; hunter.lua must NOT derive a
+-- number from that object (no numeric read of a LuaDurationObject). The sanctioned
+-- duration-object consumer for the ranged swing-bar underlay is owned by t22; this pin
+-- proves the hunter-local boundary holds so that consumer is the only new path.
+do
+    local S = build({ GetSpellCooldown = function() return 0, 0, 0 end }).ST
+    local by_key = {}
+    for i = 1, #S.HUNTER.HUD_SLOTS do
+        by_key[S.HUNTER.HUD_SLOTS[i].key] = S.HUNTER.HUD_SLOTS[i]
+    end
+    local slot = by_key.steady -- borrows the GCD swipe (not in HUD_SKIP_GCD)
+
+    S.gcd = { expires = 12.5, duration = 1.5 }
+    local s = S.HUNTER.get_hud_state(S, slot, 12.0)
+    near(s.remaining, 0.5, "T9: a numeric gcd.expires drives the HUD GCD swipe")
+    near(s.duration, 1.5, "T9: the GCD length is the swipe duration")
+
+    local opaque = { HasSecretValues = function() return true end }
+    S.gcd = { gcd_object = opaque, gcd_on_gcd = true }
+    s = S.HUNTER.get_hud_state(S, slot, 12.0)
+    eq(s.remaining, nil,
+        "T9: an opaque gcd_object never becomes a numeric GCD swipe inside hunter.lua")
+    eq(s.duration, nil,
+        "T9: no duration is fabricated from the opaque handle (t22 owns the sink)")
+end
+
 if failures == 0 then
     print("PASS  hunter_state.lua (" .. tostring(checks) .. " checks)")
 else

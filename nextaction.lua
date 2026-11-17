@@ -1204,6 +1204,14 @@ local function fcfs_eligible(mode, key, inputs)
         end
         if mode == "sod_shock" then
             return inputs.holy_power_stacks == 3
+        elseif mode == "prot_forever" then
+            -- Forever Protection (FCFS_ORDER_PROT_FOREVER) weaves Holy Shock
+            -- when it is known and its cooldown is readable above (nil/999
+            -- withholds, so this never prompts a spell the client cannot read).
+            -- bc227b9 dropped this branch while leaving "hs" in the order,
+            -- which made the slot unreachable; restore it. A readable HS
+            -- cooldown is itself the provider's known-proof, so no second flag.
+            return true
         end
         return false
     elseif key == "am" then
@@ -1469,6 +1477,13 @@ function st.nextaction.evaluate_fcfs(inputs, out)
             end
             filler_kind = "how"
         elseif winner == "hs" then
+            if mode == "prot_forever" then
+                -- Restore the prot display arm dropped by bc227b9: Holy Shock
+                -- is an action on the Forever Protection order, not just a
+                -- filler slot. Keep the legacy filler channel for every other
+                -- mode (sod_shock) unchanged.
+                action = "holy_shock"
+            end
             filler_kind = "holy_shock"
         elseif winner == "am" then
             filler_kind = "aura_mastery"

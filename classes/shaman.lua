@@ -856,8 +856,13 @@ local function scan_weave_auras()
 				and ((spell_id and WEAVE_CLEARCASTING_IDS[spell_id]) or name == WEAVE_CLEARCASTING_NAME) then
 				clearcasting = true
 			end
+			-- Clearcasting (the Forever free-Nova feed) is a lookup too: include it
+			-- in the early-exit set, or a proc listed AFTER every other matched aura
+			-- is never scanned and the Nova cue is silently lost. When a flag is
+			-- genuinely absent the walk still reaches the 40-row cap (R2), so this
+			-- only shortens fully-satisfied scans, never changes a degraded read.
 			if mw_found and bloodlust and berserking and windfury and sr_found
-				and rockbiter and flurry_count and shield_type then
+				and rockbiter and flurry_count and shield_type and clearcasting then
 				break
 			end
 		end
@@ -3802,8 +3807,16 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 	inputs.flameshock_refresh = db.guide_flameshock_refresh or 0
 	-- Belt and braces (H1/H2/H4): any restricted read this tick makes the advice
 	-- unknown instead of silently degrading (the display suppresses on the bit).
+	-- Write the bit on EVERY tick, not just on a restricted one: nextaction_ui passes
+	-- its own reused table through gather (nextaction_ui.lua:906-909), so a stale
+	-- `true` would otherwise survive into later clean ticks and suppress the shaman
+	-- Forever guide for the rest of the session. Clearing to nil on an unrestricted
+	-- tick is the same shape every other frozen input uses (nil = not unknown) and
+	-- is what forever_guide.lua:1717 reads when it re-publishes out.inputs_unknown.
 	if ST.SHAMAN.guide_reads_unknown == true then
 		inputs.inputs_unknown = true
+	else
+		inputs.inputs_unknown = nil
 	end
 	return inputs
 end

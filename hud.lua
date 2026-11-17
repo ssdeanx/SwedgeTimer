@@ -1070,13 +1070,20 @@ function HUD.invalidate_known_cache()
     end
 end
 
-function HUD.spell_known_allows(slot)
+-- `now` is the tick's already-read api.get_time() value. update_display reads the clock
+-- once per tick and passes it down so each spell icon does not re-read it (up to ~20 extra
+-- clock reads per tick); the optional argument keeps direct callers (tests/other modules)
+-- byte-compatible. A caller-supplied secret time still fails closed through plain_time
+-- and the final probe below.
+function HUD.spell_known_allows(slot, now)
     if slot == nil or slot.inv_slot ~= nil then
         return true
     end
     local probe = api.is_secret
     local has_probe = type(probe) == "function"
-    local now = api.get_time and api.get_time() or nil
+    if now == nil and api.get_time then
+        now = api.get_time()
+    end
     local plain_time = type(now) == "number" and not (has_probe and probe(now))
     local entry = known_cache[slot]
     if entry ~= nil then
@@ -1988,7 +1995,7 @@ function HUD.update_display(self)
             -- secret regime).
             s = scrub_secret_state(s)
             if s and not s.hidden and not preview
-                and not HUD.spell_known_allows(icon.slot) then
+                and not HUD.spell_known_allows(icon.slot, now) then
                 -- The leveling gate: a spell the player has not learned draws
                 -- nothing (fail-visible: only a confirmed unknown hides, so a
                 -- client that cannot answer keeps the icon). The hide rides the

@@ -540,7 +540,10 @@
 --
 -- Output: the frozen display fields are overwritten on every call:
 --   action, hold, hold_text, filler_slot = nil, judge_slot = nil, rotation_key = nil,
---   waiting_judgement = false.
+--   waiting_judgement = false, inputs_unknown = the caller's inputs_unknown bit.
+-- inputs_unknown is threaded into out on BOTH paths (RETAIL inertness included): the
+-- shared guide frame reuses its out table, so a one-shot exception flag (or a stale
+-- gather "unknown") must be cleared by the next honest tick, never latched.
 --=========================================================================================
 local _, st = ...
 
@@ -1110,6 +1113,7 @@ function st.druid_guide.evaluate(inputs, out)
         out.judge_slot = nil
         out.rotation_key = nil
         out.waiting_judgement = false
+        out.inputs_unknown = inputs.inputs_unknown == true
         return out
     end
 
@@ -1588,5 +1592,9 @@ function st.druid_guide.evaluate(inputs, out)
     out.judge_slot = nil
     out.rotation_key = nil
     out.waiting_judgement = false
+    -- Thread the provider's unknown bit into the reused out table (the frozen M6
+    -- contract every other engine honours): an honest tick clears a prior exception
+    -- flag, and a restricted gather suppresses advice on the classic path too.
+    out.inputs_unknown = inputs.inputs_unknown == true
     return out
 end

@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.2.1"
+local version = "2.2.2"
 -- local version = "2.0"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
@@ -1062,12 +1062,44 @@ function ST:check_weapons()
 	self.has_oh = self.offhand.has_weapon == true
 end
 
+-- v2.2.2 (operator 2026-11-16): the standalone bottom ranged-distance bar is RETIRED for
+-- hunters — they use the left-side range helper (hunter_ui.lua) exclusively. This is a
+-- wiring-layer gate: weave_range.lua itself stays intact (other classes may still opt in,
+-- and the module's offline suites exercise it directly), but no frame or driver is ever
+-- created for a hunter, so the bar cannot appear in the shipped addon. The one-time saved
+-- key migration below keeps the profile/options honest; the option is hidden for hunters.
+local WEAVE_HUNTER_RETIRED_FLAG = "weave_hunter_retired_v222"
+
+-- One-time migration: force a saved hunter weave_range_enabled key OFF once so the stored profile
+-- agrees with the init gate and the hidden option. rawget/rawset avoid AceDB's '**' trap (a
+-- plain read of a missing flag materialises a junk row — see get_class_table above). A
+-- no-op for non-hunters and for an already-migrated profile.
+function ST:migrate_weave_range_hunter()
+	if self.player_class ~= "HUNTER" then
+		return false
+	end
+	local profile = self.db and self.db.profile
+	if type(profile) ~= "table" or rawget(profile, WEAVE_HUNTER_RETIRED_FLAG) == true then
+		return false
+	end
+	local hunter_db = rawget(profile, "HUNTER")
+	if type(hunter_db) == "table" and hunter_db.weave_range_enabled ~= false then
+		hunter_db.weave_range_enabled = false
+	end
+	rawset(profile, WEAVE_HUNTER_RETIRED_FLAG, true)
+	return true
+end
+
 -- B-1 (2026-11-06): the ranged distance bar's init used to be an unguarded call in
 -- post_init's tail. One throw before it (or a throwing init) left the driver frame
 -- uncreated for the session with no receipt. This seam isolates the call, says so once,
 -- and is safe to call twice: weave.init is idempotent (it returns early when the frame
 -- or the inert flag exists).
 function ST:init_weave_range()
+	-- v2.2.2: hunters never create the bottom distance bar (left helper is the only aid).
+	if self.player_class == "HUNTER" then
+		return false
+	end
 	local weave = st.weave_range
 	if type(weave) ~= "table" or type(weave.init) ~= "function" then
 		return false
@@ -1143,10 +1175,13 @@ function ST:post_init()
 			end, self)
 	end
 
+	-- v2.2.2: retire the hunter bottom distance bar's saved key before the wiring gate so
+	-- the profile/options agree with the fact that no hunter frame is created below.
+	self:migrate_weave_range_hunter()
 	-- Melee-weave proximity bar (weave_range.lua): creates its hidden frame and driver
-	-- here. The enable rule lives in weave_range.lua: the hunter default is ON
-	-- (ST.weave_range_default_enabled), the other classes default off, and an explicit
-	-- per-class toggle always wins. The driver gates and drives itself through
+	-- here for non-hunters only (v2.2.2: hunters use the left-side range helper instead).
+	-- The enable rule lives in weave_range.lua: the shared default is opt-in/off, an
+	-- explicit per-class toggle always wins. The driver gates and drives itself through
 	-- init()/poll(); an absent module (harness sandboxes) stays a no-op here.
 	-- B-1: guarded seam + one world-entry retry (see init_weave_range).
 	self:init_weave_range()
@@ -1500,6 +1535,12 @@ function ST:GCD_OVER()
 			local visuals_frame = self:get_visuals_frame(hand)
 			if visuals_frame ~= nil and visuals_frame.gcd_bar ~= nil then
 				visuals_frame.gcd_bar:Hide()
+			end
+			-- v2.2.2: retire any Forever object-driven GCD swipe on the same hand. The
+			-- per-tick gate also clears gcd_cooldown_obj; this makes the hide immediate.
+			if visuals_frame ~= nil and visuals_frame.gcd_cooldown ~= nil then
+				visuals_frame.gcd_cooldown:Hide()
+				visuals_frame.gcd_cooldown_obj = nil
 			end
 		end
 	end
@@ -1871,7 +1912,8 @@ function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 	self:check_weapons()
 	-- B-1 (2026-11-06): the ranged distance bar is initialised from post_init, whose
 	-- tail used to run unguarded. If that attempt failed (or the module was absent at
-	-- that moment), retry exactly once here; weave.init is idempotent.
+	-- that moment), retry exactly once here; weave.init is idempotent. v2.2.2: the call
+	-- self-gates for hunters (left helper only), so this retry is a no-op for them.
 	if not self.weave_range_world_retry_used then
 		self.weave_range_world_retry_used = true
 		self:init_weave_range()
@@ -3493,6 +3535,12 @@ function ST:print_runtime_diag()
 		if ok_weave and type(weave_text) == "string" and weave_text ~= "" then
 			parts[#parts + 1] = weave_text
 		end
+	end
+	-- v2.2.2: hunters have no bottom bar frame at all; the module's token above still
+	-- describes its pure default, so add an explicit retirement receipt so the report
+	-- cannot read as "the bar is live". The left-side helper is the only hunter range aid.
+	if self.player_class == "HUNTER" then
+		parts[#parts + 1] = "weave_hunter=retired(left-helper-only,v2.2.2)"
 	end
 	self:Print("diag runtime " .. table.concat(parts, " "))
 	if st.swing_source and st.swing_source.available

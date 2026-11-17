@@ -197,11 +197,18 @@ st.class_loaders["WARRIOR"] = function()
         if cached ~= nil then
             return cached
         end
-        local name = api.GetSpellInfo(spell_id)
-        if type(name) == "string" then
+        -- Reliability/secret-safety: api.GetSpellInfo is a raw client passthrough
+        -- (the classic deprecation shim / C_Spell.GetSpellInfo) and can throw on a
+        -- cold or restricted spell book (the operator's Kill Shot shim throw is the
+        -- precedent). An uncaught throw here escapes is_spell_known_query and aborts
+        -- the whole guide gather. pcall it: no answer degrades to the id query, so a
+        -- cold/restricted name just delays name resolution, never breaks the tick.
+        local ok, name = pcall(api.GetSpellInfo, spell_id)
+        if ok and type(name) == "string" then
             tbc_spell_names[spell_id] = name
+            return name
         end
-        return name
+        return nil
     end
 
     local function spell_query(spell_id)
@@ -1401,7 +1408,17 @@ st.class_loaders["WARRIOR"] = function()
         for spell_id in pairs(cleave_ids) do
             -- Name-vs-id rule: the query is the localized name on TBC.
             local query = spell_query(spell_id)
-            local result = query ~= nil and api.IsCurrentSpell(query) ---@diagnostic disable-line: redundant-parameter
+            -- Reliability/secret-safety: api.IsCurrentSpell is C_Spell.IsCurrentSpell
+            -- on Mainline-code clients (Forever included), a predicate that can throw
+            -- on a restricted/name token. The HS arm above already pcall-guards its
+            -- probe; an unguarded throw here would abort this callback (leaving the
+            -- queue flags stale) and break the queue tint. Guard identically: a
+            -- throwing probe degrades to "not queued", never a propagated error.
+            local result = false
+            if query ~= nil then
+                local ok, r = pcall(api.IsCurrentSpell, query)
+                result = ok and r == true
+            end
             if result then
                 -- print('matched cleave id: '..tostring(spell_id))
                 self.cleave_queued = true
@@ -3658,8 +3675,9 @@ st.class_loaders["WARRIOR"] = function()
     -- reports whichever cooldown ends later, so a reading of 1.51 s or less is a GCD echo
     -- and never one of these abilities' own cooldowns. Returns remaining seconds (>= 0) and
     -- the client-reported duration, or (0, nil) when there is no real cooldown to show.
-    -- If the ability is confirmed unlearned via api.is_spell_known_state, returns (nil, nil)
-    -- so leveling characters do not receive prompts for unlearned abilities.
+    -- A restricted (secret) read returns (nil, nil) and flags the tick unknown (never
+    -- 0 = "ready"). Whether an ability is learned is decided separately by the gather's
+    -- *_known flags (api.is_spell_known_state); this reader only reports timing.
     local function get_guide_cooldown(spell)
         if not spell then
             return 0, nil
@@ -4183,8 +4201,6 @@ st.class_loaders["WARRIOR"] = function()
             inputs.ww_remaining, inputs.ww_duration = get_guide_cooldown(ww_current_id)
             inputs.bt_known = type(bt_current_id) == "number" or (bt_current_id == nil and is_spell_known_query(23881))
             inputs.ww_known = type(ww_current_id) == "number" or (ww_current_id == nil and is_spell_known_query(1680))
-            inputs.bt_known = type(bt_current_id) == "number" or (bt_current_id == nil and is_spell_known_query(23881))
-            inputs.ww_known = type(ww_current_id) == "number" or (ww_current_id == nil and is_spell_known_query(1680))
             -- TBC fury rage management: Heroic Strike dumps only with rage to spare
             -- (40+: tbc-new fury APL gates HS 29707 on currentRage >= 40 outside
             -- Execute; DW arms gates 29707 on 40, 2H arms on 80 - the fury set
@@ -4309,12 +4325,17 @@ st.class_loaders["WARRIOR"] = function()
         -- frozen input.
         inputs.victory_rush = nil
         if is_forever_guide then
+            -- Reliability/secret-safety: both spell-data reads go through the raw
+            -- client passthrough and can throw on a cold/restricted spell book (the
+            -- same class of throw resolve_spell_name guards). An uncaught throw here
+            -- aborts the whole guide gather, so degrade to "unknown" (nil) instead.
+            local ok_name, vr_name = pcall(api.GetSpellInfo, WARRIOR_VICTORY_RUSH_NAME)
             local vr_known = is_spell_known_query(WARRIOR_VICTORY_RUSH_SPELL_ID)
-                or type(api.GetSpellInfo(WARRIOR_VICTORY_RUSH_NAME)) == "string"
+                or (ok_name and type(vr_name) == "string")
             if vr_known then
-                local vr_name = api.GetSpellInfo(WARRIOR_VICTORY_RUSH_SPELL_ID)
-                    or WARRIOR_VICTORY_RUSH_NAME
-                local ok, usable = pcall(api.IsSpellUsable, vr_name)
+                local ok_id, vr_id_name = pcall(api.GetSpellInfo, WARRIOR_VICTORY_RUSH_SPELL_ID)
+                local usable_name = (ok_id and vr_id_name) or WARRIOR_VICTORY_RUSH_NAME
+                local ok, usable = pcall(api.IsSpellUsable, usable_name)
                 if ok and usable == true then
                     inputs.victory_rush = true
                 end
@@ -4642,8 +4663,16 @@ st.class_loaders["WARRIOR"] = function()
         end
         -- Belt and braces (H1/H2/H4/M2): any restricted read this tick makes the advice
         -- unknown instead of silently degrading (the display suppresses on the bit).
+        -- Write the bit on EVERY tick, not just on a restricted one: nextaction_ui passes
+        -- its own reused table through gather (nextaction_ui.lua:906-909), so a stale
+        -- `true` would otherwise survive into later clean ticks and suppress the
+        -- Forever warrior guide for the rest of the session. Clearing to nil on an
+        -- unrestricted tick is the same shape every other frozen input uses
+        -- (nil = not unknown), and forever_guide.lua:1740 republishes it to the display.
         if guide_reads_unknown == true then
             inputs.inputs_unknown = true
+        else
+            inputs.inputs_unknown = nil
         end
         return inputs
     end

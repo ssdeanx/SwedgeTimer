@@ -188,8 +188,36 @@ local function read(root, key)
     return nil
 end
 
+-- Secret-aware rendering (WoW Forever / Camelot 16001). A secret value keeps its
+-- underlying type - type(secretNumber) is still "number" - but tostring/string.format/
+-- comparisons on it RAISE on the real client. These renderers are handed live readings
+-- (bar geometry, power values, positions, readiness flags); a secret must degrade to "?"
+-- instead of throwing out of its line. compat's api.is_secret wraps issecretvalue and is
+-- a plain-boolean, never-throwing probe on every family (false where the global is absent,
+-- i.e. all classic-line clients), so this is an exact no-op outside the secret regime.
+-- The whole probe is pcall-wrapped: a hostile/broken probe still cannot make diag throw.
+local function is_secret_value(value)
+    if value == nil then
+        return false
+    end
+    local api = read(st, "api")
+    if type(api) ~= "table" then
+        return false
+    end
+    local probe = read(api, "is_secret")
+    if type(probe) ~= "function" then
+        return false
+    end
+    local ok, answer = pcall(probe, value)
+    return ok and answer == true
+end
+
 -- Scalar rendering: strings/numbers/booleans print, anything else is "unknown".
+-- A secret is unreadable: render "?" before tostring can raise on it.
 local function show(value)
+    if is_secret_value(value) then
+        return "?"
+    end
     local kind = type(value)
     if kind == "string" or kind == "number" or kind == "boolean" then
         return tostring(value)
@@ -198,7 +226,11 @@ local function show(value)
 end
 
 -- Readiness flags: true/false where set, "?" where the field does not exist yet.
+-- A secret boolean cannot be branched on (AllowedWhenUntainted): render "?" instead.
 local function flag(value)
+    if is_secret_value(value) then
+        return "?"
+    end
     if value == nil then
         return "?"
     end
@@ -539,8 +571,9 @@ function swing_wire_text(self) -- assigned to the forward declaration above
 end
 
 -- Seconds / pixel widths / alpha: two decimals, or "?" (unknown is never rendered as 0).
+-- A secret still reports type "number" and string.format would raise on it: degrade first.
 local function number_text(value)
-    if type(value) ~= "number" then
+    if is_secret_value(value) or type(value) ~= "number" then
         return "?"
     end
     return string.format("%.2f", value)
@@ -548,14 +581,17 @@ end
 
 -- Bar progress fraction: three decimals so a near-stalled tick is visible.
 local function progress_text(value)
-    if type(value) ~= "number" then
+    if is_secret_value(value) or type(value) ~= "number" then
         return "?"
     end
     return string.format("%.3f", value)
 end
 
--- State flag: only real booleans answer yes/no; unset is "?".
+-- State flag: only real booleans answer yes/no; unset and secrets are "?".
 local function yes_no(value)
+    if is_secret_value(value) then
+        return "?"
+    end
     if value == true then
         return "yes"
     end

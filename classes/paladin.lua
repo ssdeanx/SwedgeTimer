@@ -992,8 +992,12 @@ function ST.PALADIN.on_combat_log_unfiltered(self, _, timestamp, event, hide_cas
     if st.practice_ui and st.practice_ui.is_active() then
         return
     end
-    -- Only our own actions matter for twisting.
-    if source_guid ~= UnitGUID("player") then
+    -- Only our own actions matter for twisting. Go through compat: a secret (or
+    -- absent) player identity degrades to nil, and nil ~= source_guid is exactly
+    -- the correct "not ours" outcome. This keeps the classic CLEU twist chain on
+    -- the single cross-client layer without changing any live behaviour (the
+    -- handler is not registered on Mainline-code clients).
+    if source_guid ~= api.UnitGUID("player") then
         return
     end
 
@@ -3439,7 +3443,9 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- guide renders as "…". The swing record is the guide's clock: without a live
     -- one (dead engine, cleared cycle, full bar) every landmark below is fiction.
     -- G and seal cannot be unknown here (see the field-presence note above).
-    inputs.inputs_unknown = not (d and type(d.speed) == "number" and d.speed > 0
+    -- The verdict is published by the gather's single unconditional tail write,
+    -- together with this tick's restricted-read flag (see the tail below).
+    local swing_unknown = not (d and type(d.speed) == "number" and d.speed > 0
         and d.ends_at and d.start and not d.is_full)
     inputs.gcd_remaining = (gcd and gcd.expires and math.max(0, gcd.expires - now)) or 0
     inputs.twist_window = self.PALADIN.get_twist_window_time_before_swing(self)
@@ -3901,9 +3907,12 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- Belt and braces (H2/H4/M2): if any restricted read happened this tick, the whole
     -- advice is unknown - the belt catches a field this gather wrote as a class
     -- sentinel (999/"never") where the helper could not nil it.
-    if self.guide_reads_unknown == true then
-        inputs.inputs_unknown = true
-    end
+    -- Written UNCONDITIONALLY on every tick, like every other frozen input: the
+    -- guide frame reuses its inputs table, so a set-only write would latch one
+    -- restricted moment into a permanent "unknown" and suppress the Forever guide
+    -- for the rest of the session. The swing clock's verdict (carried from above)
+    -- and this tick's restricted-read flag are the only two sources.
+    inputs.inputs_unknown = swing_unknown or self.guide_reads_unknown == true
     return inputs
 end
 

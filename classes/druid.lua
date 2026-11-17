@@ -3065,9 +3065,13 @@ function ST.DRUID.gather_guide_inputs(self, out)
     end
     -- Belt and braces (H1/H2/H4/M2): any restricted read this tick makes the advice
     -- unknown instead of silently degrading (the display suppresses on the bit).
-    if guide_reads_unknown == true then
-        inputs.inputs_unknown = true
-    end
+    -- Written UNCONDITIONALLY (like every other frozen input): the guide frame
+    -- reuses its inputs table across ticks, so a "set-only" write would latch a
+    -- single restricted read into a permanent "unknown" for the rest of the session
+    -- (a Forever druid would be suppressed for good after one restricted moment).
+    -- The known tick clears it to false; the engine reads `== true`, so false and
+    -- nil are both "known", but an honest false keeps the reused table exact.
+    inputs.inputs_unknown = (guide_reads_unknown == true)
     return inputs
 end
 

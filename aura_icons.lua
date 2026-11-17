@@ -1194,15 +1194,20 @@ end
 -- HUNTER_RANGED_GAP (29 px) above the ranged bar. Reading GetTop/IsShown is plain frame
 -- geometry (not aura-container geometry), so it is secret-safe and does not depend on a
 -- hard-coded cast-bar height.
+-- Hot-path tables are module constants, not per-poll allocations: A.anchor() runs on
+-- every 0.15 s maintenance pass, and these key/order lists were rebuilt each pass
+-- (string literals + a table header). They are read-only; never mutate them.
+local HUNTER_WIDGET_KEYS = { "cast_frame", "rapid_fire_bar", "target_warning" }
+local HUNTER_ANCHOR_ORDER = { "ranged", "mainhand", "offhand" }
+local STANDARD_ANCHOR_ORDER = { "mainhand", "offhand", "ranged" }
 local function topmost_hunter_widget(ST)
 	local ui = (type(ST) == "table" and ST.hunter_ui) or st.hunter_ui
 	if type(ui) ~= "table" then
 		return nil, nil
 	end
 	local best, best_top
-	local keys = { "cast_frame", "rapid_fire_bar", "target_warning" }
-	for index = 1, #keys do
-		local frame = ui[keys[index]]
+	for index = 1, #HUNTER_WIDGET_KEYS do
+		local frame = ui[HUNTER_WIDGET_KEYS[index]]
 		if frame ~= nil and frame_is_shown(frame) then
 			local top = frame_top(frame)
 			if top ~= nil and (best_top == nil or top > best_top) then
@@ -1252,8 +1257,7 @@ function A.static_anchor(ST)
 		return nil, nil
 	end
 	local is_hunter = type(ST.player_class) == "string" and ST.player_class == "HUNTER"
-	local order = is_hunter and { "ranged", "mainhand", "offhand" }
-		or { "mainhand", "offhand", "ranged" }
+	local order = is_hunter and HUNTER_ANCHOR_ORDER or STANDARD_ANCHOR_ORDER
 	for index = 1, #order do
 		local ok, frame = pcall(ST.get_anchor_frame, ST, order[index])
 		if ok and frame ~= nil then

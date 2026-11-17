@@ -3885,6 +3885,61 @@ do
         "aura-only H4: the hidden Flame Shock row is the shaman tick's unknown source")
 end
 
+--=========================================================================================
+-- 41) v2.2.2 pins (t30/R30-1): the two shaman fixes must be LOAD-BEARING here
+--=========================================================================================
+-- nextaction_ui.lua:906-909 passes its OWN reused inputs table through gather, and
+-- forever_guide.lua:1717 re-publishes raw_inputs.inputs_unknown into out.inputs_unknown.
+-- A set-only unknown bit therefore latches "unknown" forever after ONE restricted read
+-- and permanently suppresses the shaman Forever guide. This pin reuses ONE table across
+-- a restricted tick and a clean tick; deleting the else-branch in gather_guide_inputs
+-- (classes/shaman.lua) must fail the second assertion by name.
+do
+    local storm_key = 17364
+    cooldowns[storm_key] = { start = "SECRET", duration = "SECRET" }
+    local prev_secrets = rawget(_G, "C_Secrets")
+    _G.C_Secrets = { ShouldCooldownsBeSecret = function() return true end }
+    local reused = {}
+    ST.SHAMAN.gather_guide_inputs(ST, reused)
+    _G.C_Secrets = prev_secrets
+    cooldowns[storm_key] = nil
+
+    eq(reused.inputs_unknown, true,
+        "PIN1: a restricted tick sets inputs_unknown on the reused table")
+    ST.SHAMAN.gather_guide_inputs(ST, reused)
+    eq(reused.inputs_unknown, nil,
+        "PIN1: the next unrestricted tick clears inputs_unknown on the SAME table")
+end
+
+-- scan_weave_auras may break early once its lookups resolve. Clearcasting is the
+-- Forever free-Nova feed and is looked up LAST here: every other early-exit flag is
+-- already satisfied when its row arrives. Omitting `and clearcasting` from the exit set
+-- silently drops the proc AND skips the row, so this pin asserts the observable weave
+-- scan state, that the walk reaches the last row, and the gather's published feed.
+do
+    aura_list = {
+        { name = "Maelstrom Weapon", count = 3, spell_id = 408505 },
+        { name = "Bloodlust", spell_id = 2825 },
+        { name = "Berserking" },
+        { name = "Windfury Weapon" },
+        { name = "Shamanistic Rage" },
+        { name = "Rockbiter Weapon" },
+        { name = "Flurry", count = 2, spell_id = 16280 },
+        { name = "Lightning Shield", count = 2 },
+        { name = "Clearcasting", spell_id = 16246 },  -- LAST: all other flags already matched
+    }
+    aura_calls = 0
+    ST.SHAMAN.on_aura_change(ST)
+    local walked = aura_calls
+    eq(ST.weave_clearcasting, true,
+        "PIN2: the weave scan state sees Clearcasting at the last matched row")
+    check(walked >= 9,
+        "PIN2: the aura walk reaches the last Clearcasting row")
+    eq(ST.SHAMAN.gather_guide_inputs(ST, {}).clearcasting_active, true,
+        "PIN2: the gather publishes the scanned Clearcasting feed")
+    aura_list = {}
+end
+
 if failures == 0 then
     print("PASS  shaman_state.lua (" .. tostring(checks) .. " checks)")
 else

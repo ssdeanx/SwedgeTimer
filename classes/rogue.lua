@@ -447,14 +447,35 @@ local function utility_aura_present(unit, filter, spell_id)
 	end
 	local name = utility_aura_names[spell_id]
 	if name == nil then
-		local resolved = api.GetSpellInfo(spell_id)
-		if type(resolved) == "string" then
-			name = resolved
-			utility_aura_names[spell_id] = name
+		-- PERF (v2.2.2): a client that never answers this aura id (several of the
+		-- APL-cited ids are aura ids, not spellbook spells) must not be re-probed on
+		-- EVERY guide tick. Cache the miss on the module table with the same
+		-- bounded retry resolve_named_spell uses, so a genuinely cold spell book
+		-- still recovers on a later pass. `false` reads as "no name leg" (the type
+		-- check in the predicate below); the id leg and the unknown-hides shape
+		-- are unchanged.
+		local now = api.get_time()
+		local retry_at = ST.ROGUE.utility_aura_retry_at
+		local failed_at = retry_at and retry_at[spell_id]
+		if type(failed_at) == "number" and type(now) == "number" and now < failed_at then
+			name = false
+		else
+			local resolved = api.GetSpellInfo(spell_id)
+			if type(resolved) == "string" then
+				name = resolved
+				utility_aura_names[spell_id] = name
+			else
+				if type(retry_at) ~= "table" then
+					retry_at = {}
+					ST.ROGUE.utility_aura_retry_at = retry_at
+				end
+				retry_at[spell_id] = (type(now) == "number" and now or 0) + ROGUE_SPELL_RETRY
+				name = false
+			end
 		end
 	end
 	local remaining = api.scan_unit_aura(unit, function(id, aura_name)
-		return id == spell_id or (name ~= nil and aura_name == name)
+		return id == spell_id or (type(name) == "string" and aura_name == name)
 	end, filter)
 	if remaining == nil then
 		return false
@@ -819,10 +840,15 @@ function ST.ROGUE.get_time_to_die(self, now)
 	local hp = api.UnitHealth("target")
 	if type(hp) ~= "number" or hp <= 0 then
 		-- Unreadable (a secret value degrades to nil in compat) or dead: no estimate,
-		-- and the baseline drops so a revived/repulled target cannot diff against
-		-- pre-death health.
+		-- and the WHOLE baseline drops so a revived/repulled target cannot diff against
+		-- pre-death health. The velocity is part of that baseline: the short-interval
+		-- branch below rides the stored EMA before a fresh HP sample exists, so keeping
+		-- a pre-gap velocity would publish a stale TTD (and a stale Rupture/Eviscerate
+		-- verdict) for up to TTD_SAMPLE_SECONDS after health becomes readable again -
+		-- exactly the secret-regime transition the M7 provenance rule forbids.
 		self.rogue_ttd_hp = nil
 		self.rogue_ttd_at = nil
+		self.rogue_ttd_velocity = nil
 		return nil
 	end
 	local at = self.rogue_ttd_at
@@ -1394,10 +1420,14 @@ ST.ROGUE.hud_state = {}
 
 local function hud_clear_state(s)
 	-- Every contract field is cleared on every call: nil means "not reported", and a
-	-- reused table must never leak the previous slot's/tick's value.
+	-- reused table must never leak the previous slot's/tick's value. cooldown_object /
+	-- on_gcd are the additive Forever object-channel fields HUD.paint already consumes
+	-- (hud.lua:1596-1607, the pattern forever_guide.lua:645-646 uses); they must be
+	-- cleared with the rest or a stale opaque handle could outlive its GCD.
 	s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
 	s.text_remaining, s.desaturate, s.usable, s.in_range = nil, nil, nil, nil
 	s.glow, s.count, s.texture, s.hidden = nil, nil, nil, nil
+	s.cooldown_object, s.on_gcd = nil, nil
 end
 
 -- Aura-backed slot (player buff or target debuff): an active aura wins; a genuinely
@@ -1474,6 +1504,22 @@ local function hud_borrow_gcd(s, self, key, now)
 	if g > 0 then
 		s.remaining, s.duration = g, gd
 		s.text_remaining = g
+	elseif st.family == "FOREVER" then
+		-- v2.2.2 (D1 shared consumer): on Forever restricted states LibGlobalCooldown
+		-- takes the opaque LuaDurationObject channel and never sets a numeric
+		-- gcd.expires. Do NOT derive a number from the handle: hand the plain handle
+		-- to the SHARED sanctioned sink instead (HUD.paint's object path at
+		-- hud.lua:1596-1607 feeds it straight into SetCooldownFromDurationObject).
+		-- This is byte-identical to the provider shape forever_guide.lua:645-646
+		-- already uses, and the numeric branch above stays byte-stable on every
+		-- classic client and on Forever out of restriction (an object is only
+		-- offered when no numeric expiry exists).
+		local gcd = self.gcd
+		if type(gcd) == "table" and type(gcd.expires) ~= "number"
+			and gcd.gcd_object ~= nil then
+			s.cooldown_object = gcd.gcd_object
+			s.on_gcd = gcd.gcd_on_gcd == true and true or nil
+		end
 	end
 	return s
 end

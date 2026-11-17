@@ -309,6 +309,14 @@ local function make_frame(sb, frame_type, name, parent, template)
     function f:SetCooldown(start, duration) f.cooldown = { start, duration } end
     function f:SetReverse(reverse) f.reverse = reverse end
     function f:SetHideCountdownNumbers(hidden) f.hide_countdown = hidden end
+    -- v2.2.2: the sanctioned duration-object sink (forever GCD underlay). Records each
+    -- call so the object→swipe path can be pinned; a throwing sink models a refused
+    -- protected call. Default is a no-op recorder; tests override per-frame as needed.
+    function f:SetCooldownFromDurationObject(object, clear_if_zero)
+        f.cd_object_calls = (f.cd_object_calls or 0) + 1
+        f.cd_object = object
+        f.cd_clear_if_zero = clear_if_zero
+    end
     function f:SetBlendMode(mode) f.blend_mode = mode end
     return f
 end
@@ -1025,7 +1033,9 @@ local CLASSES = {
       -- + rapid fire (1 texture, 1 fontstring) + aspect icon (2 texture) + 4 frames
       -- + movement-safe cast zone (2 texture) + Bestial Wrath / Frenzy badges
       -- (2 frames, 4 texture, 2 fontstring) + H1 target warning (1 fontstring)
-      textures = 14, fontstrings = 5, lines = 0, extra_frames = 6 },
+      -- v2.2.2: +1 frame on the ranged bar — the Cooldown frame that is the sanctioned
+      -- Forever GCD-object sink (bars.lua init_visuals_template, hand == "ranged").
+      textures = 14, fontstrings = 5, lines = 0, extra_frames = 7 },
     { key = "DRUID", hands = { "mainhand" },
       -- energy column (2 texture) + GCD tick marker (1 texture) + Omen glow
       -- (1 texture) + form label (1 fontstring) + D5 shred countdown
@@ -4368,6 +4378,69 @@ do
         check(body:find('"offhand"', 1, true) ~= nil and body:find('"ranged"', 1, true) ~= nil,
             "parity: the gate covers offhand and ranged by hand name")
     end
+end
+
+--=========================================================================================
+-- v2.2.2 (option b): the ranged swing-bar GCD underlay is driven by Forever's opaque
+-- duration object when the numeric expiry is absent. The handle goes straight into the
+-- sanctioned protected sink; no number is read from it. The legacy numeric path is kept.
+--=========================================================================================
+do
+    local b = boot({ class = "HUNTER", project = 18, interface = 16001, engine = "source" })
+    local ST = b.ST
+    eq(b.st.family, "FOREVER", "gcd-object: the boot is the Forever/Camelot family")
+    local vf = visuals(b, "ranged")
+    check(vf.gcd_cooldown ~= nil,
+        "gcd-object: the ranged bar carries the Cooldown sink frame")
+    check(vf.gcd_cooldown.shown == false,
+        "gcd-object: the sink frame starts hidden (no object yet)")
+
+    -- A restricted Forever GCD: no numeric expiry, but an opaque object handle.
+    local object = { handle = true }
+    ST.gcd.expires = nil
+    ST.gcd.gcd_object = object
+    tick(b, "ranged")
+    eq(vf.gcd_cooldown.cd_object_calls, 1,
+        "gcd-object: the sink was called exactly once for the new handle")
+    eq(vf.gcd_cooldown.cd_object, object,
+        "gcd-object: the opaque handle is passed through untouched")
+    eq(vf.gcd_cooldown.cd_clear_if_zero, true,
+        "gcd-object: clearIfZero=true so a ready object clears the swipe")
+    eq(vf.gcd_cooldown.shown, true, "gcd-object: the sink frame is shown on success")
+    eq(vf.gcd_cooldown_obj, object, "gcd-object: the handled object is latched")
+
+    -- Same object next tick: the sink is NOT re-called (it arms its own native animation).
+    tick(b, "ranged")
+    eq(vf.gcd_cooldown.cd_object_calls, 1,
+        "gcd-object: a latched object does not re-call the protected sink")
+
+    -- Object cleared (GCD_OBJECT_OVER): the stale swipe is retired on the next tick.
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+    eq(vf.gcd_cooldown.shown, false, "gcd-object: clearing the object hides the stale swipe")
+    eq(vf.gcd_cooldown_obj, nil, "gcd-object: the latch is cleared with the object")
+
+    -- A throwing sink (models a refused protected call) must not show the frame or throw.
+    vf.gcd_cooldown.SetCooldownFromDurationObject = function() error("refused by client") end
+    local object2 = { handle = 2 }
+    ST.gcd.gcd_object = object2
+    local ok_throw = pcall(tick, b, "ranged")
+    check(ok_throw, "gcd-object: a throwing sink does not escape the tick")
+    eq(vf.gcd_cooldown.shown, false, "gcd-object: a refused sink never shows the frame")
+    eq(vf.gcd_cooldown_obj, nil, "gcd-object: a refused sink is not latched")
+
+    -- Legacy numeric path still wins when expires is present (non-Forever / out of restriction).
+    vf.gcd_cooldown.SetCooldownFromDurationObject = function(_, o, c)
+        vf.cd_object_calls = (vf.cd_object_calls or 0) + 1
+    end
+    start_swing(b, "ranged", 2.6, 2.6)
+    ST.gcd.expires = b.sb.clock + 1.0
+    ST.gcd.gcd_object = object
+    local calls_before = vf.cd_object_calls or 0
+    tick(b, "ranged")
+    eq(vf.cd_object_calls or 0, calls_before,
+        "gcd-object: a numeric expiry keeps the legacy path and does not call the object sink")
+    check(vf.gcd_bar.shown, true, "gcd-object: the numeric gcd_bar underlay still paints")
 end
 
 if failures == 0 then

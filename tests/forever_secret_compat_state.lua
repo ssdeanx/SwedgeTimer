@@ -1147,6 +1147,58 @@ do
     eq(classic.binding_calls, 0, "ftext TBC: the binding factory is never called")
 end
 
+--=========================================================================================
+-- v2.2.2 / T1 D3: forever_guide.is_ready must not answer "ready" from a secret cooldown.
+--=========================================================================================
+-- A secret keeps type()=="number" but EVERY comparison on it raises on a restricted Forever
+-- client. The guard probes canaccessvalue before cd <= 0 and, on an unreadable cd, sets
+-- restricted_seen so FG.evaluate flags the tick inputs_unknown (M6: suppress the advice).
+-- This loads the REAL forever_guide.lua in a small sandbox whose canaccessvalue denies one
+-- sentinel number, which makes the guard observable offline. The classic-style always-true
+-- probe is the control: a readable cd keeps the historical cue. (is_ready's name-first
+-- fallback also captures compat's 5th restricted return, but no shipped rule passes the
+-- second argument today, so that half is defensive and is NOT claimed as proven here.)
+do
+    local function load_guide(denied)
+        local genv = setmetatable({}, {
+            __index = function(_, key)
+                error("forever_guide.lua touched unexpected global '" .. tostring(key) .. "'", 2)
+            end,
+        })
+        genv.math = math
+        genv.type = type
+        genv.tostring = tostring
+        genv.pairs = pairs
+        genv.pcall = pcall
+        genv.string = string
+        genv.select = select
+        genv.setmetatable = setmetatable
+        genv.tonumber = tonumber
+        genv.canaccessvalue = function(value) return value ~= denied end
+        genv.canaccessallvalues = function() return true end
+        local gst = {}
+        local chunk = assert(loadfile(ROOT .. "forever_guide.lua"))
+        setfenv(chunk, genv)
+        chunk("SwedgeTimer", gst)
+        return gst.forever_guide, gst
+    end
+    local DENIED = 987654.25
+    local FG = load_guide(DENIED)
+    local out = FG.evaluate("PALADIN", "ret",
+        { ["Judgement"] = true, judge_remaining = DENIED })
+    check(out.inputs_unknown == true,
+        "guide D3: an unreadable cooldown flags the tick unknown via restricted_seen")
+    check(out.action ~= "judge",
+        "guide D3: an unreadable cooldown never cues a confident Judgement")
+
+    local FG2 = load_guide(nil) -- classic-shaped probe: every value readable
+    local control = FG2.evaluate("PALADIN", "ret",
+        { ["Judgement"] = true, judge_remaining = 0 })
+    check(control.inputs_unknown ~= true,
+        "guide D3 control: a readable cooldown keeps the tick known")
+    eq(control.action, "judge", "guide D3 control: a readable ready cooldown still cues")
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then
     os.exit(1)
