@@ -2754,7 +2754,7 @@ local function get_guide_cooldown(spell)
         guide_reads_unknown = true
         return nil, nil
     end
-    if type(remaining) ~= "number" or type(duration) ~= "number" or duration <= 1.51 then
+    if type(remaining) ~= "number" or type(duration) ~= "number" or (duration or 0) <= 1.51 then
         return 0, nil
     end
     if remaining <= 0 then
