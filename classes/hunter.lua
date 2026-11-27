@@ -1402,6 +1402,97 @@ function ST.HUNTER.maintain_queue_tint(self)
     self:set_bar_color("mainhand")
 end
 
+-- 2026-11-18 (operator report: the melee bar "pops in at the old location, then jumps"
+-- on combat start): main.lua's ST:show_bar calls this BEFORE it shows ANY hand, so the
+-- thin melee stack is already pinned under the ranged bar at the moment the frame becomes
+-- visible. The per-frame tick cannot cover the Show() itself; this seam is the one point
+-- the class gets before it. Nil-safe: a flavor without hunter_ui is a no-op.
+function ST.HUNTER.prepare_bar_show(self, _hand)
+    local UI = st.hunter_ui
+    if type(UI) ~= "table" or type(UI.apply_melee_stack) ~= "function" then
+        return
+    end
+    st.guard.run(self, "class:HUNTER:prepare_bar_show", UI.apply_melee_stack, self)
+end
+
+-- 2026-11-18 operator rule: the hunter's melee hands hide at ranged and the ranged hand
+-- hides in melee (the dead zone), symmetric with each other. main.lua calls this after
+-- the shared show/activity gates pass; only an explicit false hides, true continues and
+-- nil is no opinion. It never force-shows: an arming Auto Shot cannot keep the ranged
+-- bar up in melee, and the melee cycle stays visible in melee where it belongs.
+--
+-- SOURCE (operator 2026-11-18: "on forever it should be using blizzard api"): on WoW
+-- Forever the decision comes from the client's own auto-attack range query,
+-- C_SwingTimer.IsTargetWithinSwingRange (compat's api.is_target_in_swing_range - the
+-- same wrapper main.lua's range state uses). The UnitDistance/UnitPosition state is only
+-- a fallback for the clients where that query answers nil (every classic-line client and
+-- any restricted/absent read), so Forever never guesses a range from player coordinates
+-- when Blizzard can answer directly.
+--
+-- nil-safety: an unknown target distance means "no opinion" (never a guess), practice
+-- owns the mainhand bar while a session runs (its simulated swings must stay visible),
+-- and the rule applies only to an attackable target.
+function ST.HUNTER.bar_visibility_override(self, hand)
+    -- Twist Practice forces the mainhand visible; leave the whole hand set to the shared
+    -- gates while a session runs.
+    if st.practice_ui and type(st.practice_ui.is_active) == "function"
+        and st.practice_ui.is_active() then
+        return nil
+    end
+    if self.has_attackable_target ~= true then
+        return nil
+    end
+    -- Primary source: Blizzard's per-swing-type auto-attack range query. nil = this
+    -- client cannot answer (classic line) or the read is restricted, never "out of range".
+    local native
+    local api = st.api
+    if type(api) == "table" and type(api.is_target_in_swing_range) == "function" then
+        native = api.is_target_in_swing_range(hand)
+    end
+    if hand == "mainhand" or hand == "offhand" then
+        -- At range the melee hands are out of play (operator: "MH bar must disappear at
+        -- ranged, symmetric with ranged disappearing in melee"). Blizzard's answer wins;
+        -- the distance state only fills in when the client could not answer.
+        if native == false then
+            return false
+        end
+        if native == true then
+            return nil
+        end
+        if type(self.target_distance) ~= "number" then
+            return nil
+        end
+        if self.in_melee_range ~= true then
+            return false
+        end
+        return nil
+    end
+    if hand == "ranged" then
+        -- Dead zone / melee: the ranged bar must not survive on the Auto Shot armed
+        -- reading alone. A native false means outside the ranged auto-attack window
+        -- (inside the dead zone or beyond max range).
+        if native == false then
+            return false
+        end
+        if native == true then
+            -- Some builds answer the ranged query inside the melee band; the melee
+            -- distance state is a hide-only backstop there, never a show.
+            if self.in_melee_range == true then
+                return false
+            end
+            return nil
+        end
+        if type(self.target_distance) ~= "number" then
+            return nil
+        end
+        if self.in_melee_range == true then
+            return false
+        end
+        return nil
+    end
+    return nil
+end
+
 function ST.HUNTER.on_bar_update(self, hand)
     -- Per-frame hunter visual driver, called from ST:onupdate_common via the generic
     -- class hook for every visible bar. The ranged tick drives the full visual set; the

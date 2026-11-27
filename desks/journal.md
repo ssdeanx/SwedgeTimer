@@ -2317,3 +2317,48 @@ Lead final gate on the post-merge tree: `bash tests/run.sh` **59 steps / 0 faile
 Operator action: run P4/P5 (plus P2/P3) in one restricted Forever moment — the only
 remaining closers. No code change. No git/version/docs edits; operator owns release.
 All team tasks complete; team archived with artifacts retained.
+
+## 2026-11-18 — wave: operator asks (bar stability, left aspect/stance icon, power bar always, hunter MH-at-range) + audit
+
+Operator request (same version 2.2.2; CHANGELOG/README append only, no version bump):
+1. Full audit of the current addon.
+2. Stabilise the swing bars after the user moves them — they appear at the old
+   location on combat start, then jump to the saved location.
+3. Aspect/stance display on the LEFT side, visible in AND out of combat,
+   secret-safe with an explicit nil|false|string return shape.
+4. Power bar visible in AND out of combat.
+5. Hunter: MH bar must disappear at ranged, symmetric with ranged disappearing in
+   melee.
+
+Lead trace (baseline dd29b7a, gate 59/0, luacheck 5/0, wowlua_ls 0 errors):
+- Hunter melee stack (`hunter_ui.apply_melee_stack`) only runs from the ranged and
+  mainhand `on_bar_update`, i.e. only while a visible bar ticks. `ui.build` /
+  `ui.init` never apply it and the always-running anchor tick (`ui.poll`) does not
+  run it either. The MH anchor therefore sits at its stale LibWindow row until the
+  first visible tick after `show_bar()` — the operator's pop-then-jump.
+- The power bar anchors to a *visible* melee `bar_frame` (`choose_anchor` -> nil
+  when both hidden) and copies absolute rect changes; it is hidden out of combat
+  and re-points on the 0.25 s driver. Anchoring to the never-hidden anchor frame
+  with a relative SetPoint removes both the hide and the jump.
+- `hand_visibility_needs_activity` special-cases the mainhand as always-on; there
+  is no hunter distance rule. `self.in_melee_range` / `target_distance` exist and
+  are nil-safe (`update_range_state`).
+- Hunter aspect icon exists (left of the range helper) but `ui.update` runs the
+  `ranged_ui_allowed` show-rule gate first and `hide_all` hides the icon out of
+  combat. Its aura read already uses `api.UnitAuraRaw` (10 values + restricted
+  flag); the nil/secret ordering needs tightening.
+- Reference stance tier exists and is documented with per-class id lists
+  (`bench/aura_row_reference_2026-11-08.md` §4.8: HUNTER 19 / WARRIOR 3 /
+  PALADIN 36 / SHAMAN 8 / DRUID 6 / ROGUE 4), single left-side slot, never ported.
+
+Lane table (write scopes disjoint; one writer per file):
+| lane | desk | write scope |
+|---|---|---|
+| L | desks/layout-2026-11-18 | main.lua, bars.lua, power_bar.lua, hunter_ui.lua, classes/hunter.lua, tests/{bars_state,power_bar_state,hunter_state,main_init_state}.lua |
+| S | desks/stance-2026-11-18 | stance_icon.lua (new), tests/stance_icon_state.lua (new), config_presets.lua, option_tables.lua, SwedgeTimer.toc, tests/{toc_check,run.sh} |
+| A | desks/audit-2026-11-18 | read-only; bench/audit_2026-11-18.md + own desk trail |
+
+Wiring split: L owns main.lua and adds S's `ST:init_stance_icon()` seam (S files
+the exact snippet). Version stays 2.2.2. No Libs, no docs/swedge edits. Briefs:
+bench/briefs/brief_layout_2026-11-18.md, brief_stance_2026-11-18.md,
+brief_audit_2026-11-18.md.

@@ -2818,6 +2818,233 @@ do
         "weave_hunter=retired", "v2.2.2: the hunter diag names the bar retirement")
 end
 
+--=========================================================================================
+-- 22) 2026-11-18 layout wave: the pre-Show prepare hook, the class visibility override,
+-- and the stance-icon init seam (Lead integration note)
+--=========================================================================================
+do
+    -- L1: ST:show_bar asks the playing class to prepare the hand BEFORE Show(), so the
+    -- hunter's melee stack is already settled when the frame becomes visible (the
+    -- operator's pop-then-jump). The fixture class hook performs the class's own frame
+    -- touch (SetPoint) so the ordering is provable from the frame-call trace.
+    local b = boot({ class = "HUNTER" })
+    local T, F = b.ST, b.sb
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    T.in_combat = true
+    T.has_attackable_target = true
+    local prepared = {}
+    T.HUNTER.prepare_bar_show = function(self, hand)
+        prepared[#prepared + 1] = hand
+        self:get_anchor_frame(hand):SetPoint("TOPLEFT", self:get_bar_frame("ranged"),
+            "BOTTOMLEFT", 0, -2)
+    end
+    local mh_anchor = T:get_anchor_frame("mainhand")
+    local mh_bar = T:get_bar_frame("mainhand")
+    mh_anchor:ClearAllPoints()
+    mh_anchor:SetPoint("CENTER", nil, nil, 0, -142)
+    mh_bar:Hide()
+    local mark = #F.touches
+    T:show_bar("mainhand")
+    eq(prepared[1], "mainhand", "L1: show_bar asks the class to prepare the hand first")
+    local setpoint_at, show_at
+    for i = mark + 1, #F.touches do
+        local entry = F.touches[i]
+        if entry == "mainhand.anchor:SetPoint" and setpoint_at == nil then
+            setpoint_at = i
+        end
+        if entry == "mainhand.bar:Show" and show_at == nil then
+            show_at = i
+        end
+    end
+    check(setpoint_at ~= nil and show_at ~= nil and setpoint_at < show_at,
+        "L1: the hand geometry is repaired BEFORE the bar frame's Show()")
+    eq(mh_bar.shown, true, "L1: the hand ends up shown")
+
+    -- A throwing hook is isolated by the house guard: the show still happens.
+    T.HUNTER.prepare_bar_show = function() error("prepare exploded") end
+    mh_bar:Hide()
+    local ok_throw, err_throw = pcall(T.show_bar, T, "mainhand")
+    check(ok_throw, "L1: a throwing prepare hook never aborts show_bar ("
+        .. tostring(err_throw) .. ")")
+    eq(mh_bar.shown, true,
+        "L1: the bar still shows after an isolated prepare failure")
+    local site = T.bar_hook_errors and T.bar_hook_errors.by_site
+        and T.bar_hook_errors.by_site["class:HUNTER:prepare_bar_show"]
+    eq(site, 1, "L1: the prepare failure is counted under the class site")
+
+    -- No class hook at all is a harmless no-op (the class may not ship one).
+    T.HUNTER.prepare_bar_show = nil
+    local ok_none = pcall(T.show_bar, T, "mainhand")
+    check(ok_none, "L1: a class without prepare_bar_show is a no-op")
+end
+
+do
+    -- L3: after the shared gates pass, a class may veto ONE hand (only an explicit
+    -- false hides, true continues, nil is no opinion) - and true can never force-show
+    -- past a failing show rule.
+    local b = boot({ class = "HUNTER" })
+    local T = b.ST
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    T.in_combat = true
+    T.has_attackable_target = true
+
+    check(type(T.class_bar_visibility_override) == "function",
+        "L3 dispatch: main.lua exposes class_bar_visibility_override")
+    if type(T.class_bar_visibility_override) == "function" then
+        T.HUNTER.bar_visibility_override = function(self, hand) return false end
+        eq(T:class_bar_visibility_override("mainhand"), false,
+            "L3 dispatch: an explicit false is passed through")
+        T.HUNTER.bar_visibility_override = function(self, hand) return true end
+        eq(T:class_bar_visibility_override("mainhand"), true,
+            "L3 dispatch: true continues to the normal show path")
+        T.HUNTER.bar_visibility_override = function(self, hand) return "opinion" end
+        eq(T:class_bar_visibility_override("mainhand"), nil,
+            "L3 dispatch: a non-boolean answer is no opinion")
+        T.HUNTER.bar_visibility_override = function() error("override exploded") end
+        local ok_throw = pcall(T.class_bar_visibility_override, T, "mainhand")
+        check(ok_throw, "L3 dispatch: a throwing class override is isolated")
+        T.HUNTER.bar_visibility_override = nil
+        eq(T:class_bar_visibility_override("mainhand"), nil,
+            "L3 dispatch: no class hook is a harmless nil")
+    end
+
+    -- An explicit false hides the hand with the new "range" token.
+    local mh_bar = T:get_bar_frame("mainhand")
+    T.HUNTER.bar_visibility_override = function(self, hand) return false end
+    T:handle_bar_visibility("mainhand")
+    eq(T.mainhand.hide_reason, "range", "L3: the vetoed hand records the range hide token")
+    eq(mh_bar.shown, false, "L3: the vetoed hand is hidden")
+
+    -- nil leaves the normal path alone.
+    T.HUNTER.bar_visibility_override = function(self, hand) return nil end
+    T:handle_bar_visibility("mainhand")
+    eq(mh_bar.shown, true, "L3: nil lets the normal show path run")
+    eq(T.mainhand.hide_reason, nil, "L3: a shown hand clears its hide reason")
+
+    -- true never force-shows: a failing show rule still wins.
+    T.HUNTER.bar_visibility_override = function(self, hand) return true end
+    T.in_combat = false
+    T.has_attackable_target = false
+    T:handle_bar_visibility("mainhand")
+    eq(mh_bar.shown, false, "L3: true cannot resurrect a show-rule-hidden hand")
+    eq(T.mainhand.hide_reason, "show-rule", "L3: the show rule still records its own reason")
+    T.HUNTER.bar_visibility_override = nil
+end
+
+do
+    -- Audit LOW L3 (2026-11-18): post_init routes every hand through the SAME visibility
+    -- decision the 0.05 s poll uses instead of an unconditional show_bar(). A hunter
+    -- logging in at 30 yd must not re-show the melee hands for one poll tick: the class
+    -- hand veto (and the show rule / activity gate) apply at login too.
+    local b = boot({ class = "HUNTER" })
+    local T = b.ST
+    local class_token = "HUNTER"
+    local real_loader = b.st.class_loaders[class_token]
+    assert(type(real_loader) == "function", "fixture: the HUNTER class loader exists")
+    b.st.class_loaders[class_token] = function()
+        real_loader()
+        -- The state the first range poll records: an attackable target at 30 yd.
+        T.has_attackable_target = true
+        T.in_combat = true
+        T.target_distance = 30
+        T.in_melee_range = false
+        T.HUNTER.bar_visibility_override = function(self, hand)
+            if hand == "mainhand" or hand == "offhand" then
+                return false
+            end
+            return nil
+        end
+    end
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    local mh = T:get_bar_frame("mainhand")
+    check(mh ~= nil, "post_init: the hunter mainhand frame exists")
+    if mh ~= nil then
+        eq(mh.shown, false, "post_init: the hunter mainhand is not re-shown at ranged")
+        eq(T.mainhand.hide_reason, "range",
+            "post_init: the ranged veto records its hide token through the shared pass")
+    end
+end
+
+do
+    -- Lead integration: the stance-icon seam is guarded exactly like init_aura_icons and
+    -- is a harmless no-op until the stance lane lands its module in the TOC.
+    local b = boot()
+    local T, F = b.ST, b.sb
+    check(type(T.init_stance_icon) == "function", "stance: main.lua exposes the init seam")
+    if type(T.init_stance_icon) == "function" then
+        b.st.stance_icon = nil
+        eq(T:init_stance_icon(), false, "stance: an absent module is a harmless no-op")
+
+        b.st.stance_icon = { init = function() error("stance exploded") end }
+        eq(T:init_stance_icon(), false, "stance: a throwing init reports false")
+        eq(T.stance_icon_init_notice_shown, true, "stance: the isolation notice is latched")
+        local function stance_notices()
+            local count = 0
+            for _, notice in ipairs(F.notices) do
+                if tostring(notice):find("stance icon", 1, true) ~= nil then
+                    count = count + 1
+                end
+            end
+            return count
+        end
+        eq(stance_notices(), 1, "stance: the isolation failure is announced once")
+        T:init_stance_icon()
+        eq(stance_notices(), 1, "stance: a repeat failure does not re-announce")
+
+        b.st.stance_icon = { init = function() return true end }
+        eq(T:init_stance_icon(), true, "stance: a live module reports created")
+    end
+end
+
+do
+    -- Lead integration: post_init initialises the stance seam right AFTER the aura row,
+    -- and PLAYER_ENTERING_WORLD retries it exactly once.
+    local b = boot()
+    local order = {}
+    b.st.aura_icons = {
+        init = function()
+            order[#order + 1] = "aura"
+            return true
+        end,
+    }
+    b.st.stance_icon = {
+        init = function()
+            order[#order + 1] = "stance"
+            return true
+        end,
+    }
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    eq(order[1], "aura", "stance: post_init initialises the aura row first")
+    eq(order[2], "stance", "stance: post_init initialises the stance icon right after it")
+
+    -- The world-entry retry: a module that threw at post_init gets one more attempt.
+    local w = boot()
+    local attempts = 0
+    w.st.stance_icon = {
+        init = function()
+            attempts = attempts + 1
+            error("deferred stance init")
+        end,
+    }
+    fire_stl_ready(w)
+    fire_lrc_checkers(w)
+    eq(attempts, 1, "stance: post_init attempts the init")
+    w.st.stance_icon = {
+        init = function()
+            attempts = attempts + 1
+            return true
+        end,
+    }
+    w.ST:PLAYER_ENTERING_WORLD("PLAYER_ENTERING_WORLD", false, false)
+    eq(attempts, 2, "stance: world entry retries the failed init once")
+    w.ST:PLAYER_ENTERING_WORLD("PLAYER_ENTERING_WORLD", false, false)
+    eq(attempts, 2, "stance: the world-entry retry is used exactly once")
+end
+
 if failures == 0 then
     print("PASS  main_init_state.lua (" .. tostring(checks) .. " checks)")
 else

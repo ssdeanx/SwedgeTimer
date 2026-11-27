@@ -33,18 +33,20 @@
 -- text option, and the bar is still painted. On classic clients there are no secret
 -- values, so the same path is a plain render.
 --
--- PLACEMENT: in the slot directly below the bottom-most melee bar ROW - the offhand row
+-- PLACEMENT: in the slot directly below the bottom-most melee ROW - the offhand row
 -- when the class uses an offhand, else the mainhand row (operator order 2026-10-28:
 -- "ranged bar shouldnt be below mh/oh bar because thats where power bar should be for
--- each class"). The owning ROW is picked from the hand being enabled, not from whether it
--- is on screen at this instant: the offhand bar itself is activity-driven and hides while
--- idle, and the power bar must not hop up and down between the hands every time it does.
--- With no melee bar on screen the power bar hides. Width equals the owning bar's width;
--- height defaults to 14 px (operator range 10-30). Anchored to the bar frame itself, so
--- it follows the hunter melee stack (which pins MH/OH under the ranged bar) and any drag
--- (a rect change re-points it; frame identity alone is not the trigger).
--- If no melee bar is visible, or the power read is unknown (no API/type/value), the bar
--- hides instead of painting a guess. A restricted read is NOT unknown: it is painted.
+-- each class"). The owning ROW is picked from the hand being ENABLED, never from whether
+-- its bar is on screen: the melee bars are activity-driven and hide while idle, and the
+-- power bar must not vanish or hop between hands every time they do.
+-- The bar mounts on that hand's ANCHOR frame - bars.lua's position carrier, which
+-- hide_bar() never hides (it hides the bar frame and the hiding proxy) - with a RELATIVE
+-- TOPLEFT/BOTTOMLEFT point, so it is visible in and out of combat and follows a drag, a
+-- resize or the hunter melee stack automatically (2026-11-18 operator request: "power bar
+-- visible in AND out of combat"). Width equals the owning row's width; height defaults to
+-- 14 px (operator range 10-30). The bar hides only when the class has no enabled melee
+-- row, the module/option is off, or the power read is unknown (no API/type/value). A
+-- restricted read is NOT unknown: it is painted raw, never a guess.
 --
 -- DEFAULT: ON. The operator request is the explicit gate for a default-visible
 -- change; an explicit false hides it (class table key power_bar_enabled), and the
@@ -52,8 +54,9 @@
 --
 -- EVENTS: UNIT_POWER_FREQUENT / UNIT_POWER_UPDATE / UNIT_DISPLAYPOWER /
 -- UPDATE_SHAPESHIFT_FORM / PLAYER_ENTERING_WORLD / PLAYER_EQUIPMENT_CHANGED. The
--- 0.25 s driver is the layout/failsafe paint (it also catches a melee bar being
--- shown/hidden between power events). Every read goes through st.api (compat.lua):
+-- 0.25 s driver is the layout/failsafe paint (it also picks up a hand being enabled/
+-- disabled between power events; visibility no longer depends on a melee bar's own
+-- show state). Every read goes through st.api (compat.lua):
 -- GetPlayerPower returns the raw values + the restricted flag, and only a genuinely
 -- unknown read degrades to nil (then the bar hides).
 --
@@ -77,6 +80,11 @@ st.power_bar = st.power_bar or {}
 local pb = st.power_bar
 
 pb.DEFAULT_HEIGHT = 14
+-- Width default: the swing bars' own default (ST.bar_defaults.bar_width = 275). The
+-- rendered width still follows the owning row's anchor on every layout pass; this is the
+-- creation/fallback width so a fresh or unreadable anchor can never flash a narrower
+-- face than the bars (operator request 2026-11-18: "same size default as rest of the bars").
+pb.DEFAULT_WIDTH = 275
 pb.MIN_HEIGHT = 10
 pb.MAX_HEIGHT = 30
 pb.GAP = 2
@@ -199,7 +207,7 @@ end
 -- fraction * (width - 2 * BAR_PADDING) - exactly the pixel width the old SetWidth path
 -- computed - so the visible geometry does not change with the secret-safe widget.
 function pb.fill_dimensions(width, height)
-    local track_width = tonumber(width) or 200
+    local track_width = tonumber(width) or pb.DEFAULT_WIDTH
     local track_height = tonumber(height) or pb.DEFAULT_HEIGHT
     track_width = track_width - (pb.BAR_PADDING * 2)
     track_height = track_height - (pb.BAR_PADDING * 2)
@@ -216,55 +224,30 @@ end
 -- Frame driver
 --=========================================================================================
 
-local function frame_visible(frame)
-    if frame == nil then
-        return false
-    end
-    if type(frame.IsVisible) == "function" then
-        return frame:IsVisible() == true
-    end
-    if type(frame.IsShown) == "function" then
-        return frame:IsShown() == true
-    end
-    return false
-end
-
--- The hand's bar frame when the hand is ENABLED (built, bar on, weapon present); nil
--- otherwise. Visibility is deliberately not part of this test: the offhand's row owns
--- the bottom slot for as long as the class can use an offhand, so an idle (hidden)
--- offhand keeps the power bar where the offhand appears instead of letting the bar hop
--- between the hands every time the offhand idles out.
+-- The hand's ANCHOR frame when the hand is ENABLED (built, bar on, weapon present); nil
+-- otherwise. The anchor is the hand's position carrier: bars.lua moves/resizes it and
+-- hide_bar() never hides it (only the bar frame and the hiding proxy), so it answers the
+-- layout even while the bar itself is idle/hidden. Visibility is deliberately not part of
+-- this test: the offhand row owns the bottom slot for as long as the class can use an
+-- offhand, so an idle (hidden) offhand keeps the power bar where the offhand appears
+-- instead of letting the bar hop between the hands every time the offhand idles out.
 local function usable_hand_frame(ST, hand)
     local state = ST and ST[hand]
     local anchor = state and state.anchor_frame
-    local frame = anchor and anchor.bar_frame
-    if frame == nil then
+    if anchor == nil then
         return nil
     end
     if ST ~= nil and type(ST.bar_is_enabled) == "function" and ST:bar_is_enabled(hand) ~= true then
         return nil
     end
-    return frame
+    return anchor
 end
 
 local function choose_anchor(ST)
-    -- Resolve each hand's enabled row ONCE per poll. The old shape called
-    -- usable_hand_frame (and so ST:bar_is_enabled) twice per hand - once through the
-    -- now-inlined visible_hand_frame helper, once for the row choice. The two results
-    -- are the same within one tick, so cache them; this halves the bar_is_enabled /
-    -- get_hand_table reads on the power bar's driver cadence without changing any
-    -- decision below.
+    -- Resolve each hand's enabled row ONCE per poll (the two bar_is_enabled reads are
+    -- the only cost; no screen-rect or visibility query).
     local mainhand_row = usable_hand_frame(ST, "mainhand")
     local offhand_row = usable_hand_frame(ST, "offhand")
-    local mainhand_visible = mainhand_row ~= nil and frame_visible(mainhand_row)
-        and mainhand_row or nil
-    local offhand_visible = offhand_row ~= nil and frame_visible(offhand_row)
-        and offhand_row or nil
-    -- The bar hangs off the melee group: with no melee bar on screen it has nothing to
-    -- belong to and hides (the same rule as before).
-    if mainhand_visible == nil and offhand_visible == nil then
-        return nil, nil
-    end
     -- The slot directly below the bottom-most melee bar ROW belongs to the power bar
     -- (operator order 2026-10-28: "ranged bar shouldnt be below mh/oh bar because thats
     -- where power bar should be"). The offhand row owns it when the class uses an
@@ -277,12 +260,7 @@ local function choose_anchor(ST)
     if choice == "mainhand" then
         return mainhand_row, "mainhand"
     end
-    -- No row is enabled (an unbuilt/disabled melee pair while one is still on screen):
-    -- fall back to a visible frame, and name the hand it belongs to.
-    if mainhand_visible ~= nil then
-        return mainhand_visible, "mainhand"
-    end
-    return offhand_visible, "offhand"
+    return nil, nil
 end
 
 local function hide()
@@ -291,8 +269,6 @@ local function hide()
         frame:Hide()
     end
     pb.last_anchor = nil
-    pb.last_left = nil
-    pb.last_bottom = nil
     pb.last_width = nil
     pb.last_height = nil
     pb.last_fill_width = nil
@@ -303,34 +279,23 @@ local function hide()
     pb.last_color = nil
 end
 
--- Screen coordinates rounded to 1/10 px: float noise must not re-point the bar on every
--- tick, while a real drag / re-anchor (the layout policies move the melee bars) still
--- does. nil when the client cannot answer (a sandbox without GetLeft/GetBottom).
-local function round_tenth(value)
-    if type(value) ~= "number" then
-        return nil
-    end
-    return math.floor(value * 10 + 0.5) / 10
-end
-
-local function anchor_rect(anchor)
-    local left = round_tenth(type(anchor.GetLeft) == "function" and anchor:GetLeft() or nil)
-    local bottom = round_tenth(type(anchor.GetBottom) == "function" and anchor:GetBottom() or nil)
-    return left, bottom
-end
-
--- Layout only when an input changed: width follows the owning melee bar, height the
--- option, and the point is the bar's bottom-left. Frame identity alone is not enough:
--- the same owning bar is moved by the hunter melee stack and by a drag, so the bar's
--- rect is compared too. Strata/level are changed out of combat (a non-secure frame, but
--- the profile pass owns those fields).
-local function layout(ST, anchor, now)
+-- Layout only when an input changed: width follows the owning row's anchor, height the
+-- option, and the point is the anchor's bottom-left. The point is RELATIVE, so a drag, a
+-- resize or the hunter melee stack follows with no re-point (the owning frame is the
+-- same frame; its rect change is already reflected by the client). Strata/level are
+-- changed out of combat (a non-secure frame, but the profile pass owns those fields).
+local function layout(ST, anchor)
     local frame = pb.frame
     local class_db = type(ST.get_class_table) == "function" and ST:get_class_table() or nil
     local profile_db = type(ST.get_profile_table) == "function" and ST:get_profile_table() or nil
     local width = type(anchor.GetWidth) == "function" and anchor:GetWidth() or nil
-    if type(width) ~= "number" or width <= 0 then
-        width = 200
+    -- Secret-safety (WoW Forever): type() is safe on a secret, the <= comparison is not.
+    -- A restricted geometry read degrades to the bars' default width instead of throwing
+    -- the whole power-bar tick (and eventually quarantining it).
+    local width_is_secret = type(st.api) == "table"
+        and type(st.api.is_secret) == "function" and st.api.is_secret(width)
+    if type(width) ~= "number" or width_is_secret or width <= 0 then
+        width = pb.DEFAULT_WIDTH
     end
     local height = pb.height_for(class_db)
     if pb.last_width ~= width then
@@ -351,14 +316,8 @@ local function layout(ST, anchor, now)
             frame.fill:SetSize(fill_width, fill_height)
         end
     end
-    local left, bottom = anchor_rect(anchor)
-    local moved = pb.last_anchor ~= anchor
-        or (left ~= nil and pb.last_left ~= nil and pb.last_left ~= left)
-        or (bottom ~= nil and pb.last_bottom ~= nil and pb.last_bottom ~= bottom)
-    if moved then
+    if pb.last_anchor ~= anchor then
         pb.last_anchor = anchor
-        pb.last_left = left
-        pb.last_bottom = bottom
         frame:ClearAllPoints()
         frame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -pb.GAP)
     end
@@ -544,7 +503,7 @@ function pb.update(ST, now)
         hide()
         return
     end
-    layout(ST, state.anchor, now)
+    layout(ST, state.anchor)
     if not paint(state) then
         hide()
         return
@@ -631,7 +590,7 @@ function pb.init(ST)
         return false
     end
     local frame = CreateFrame("Frame", addon_name .. "PowerBar", UIParent)
-    frame:SetSize(200, pb.DEFAULT_HEIGHT)
+    frame:SetSize(pb.DEFAULT_WIDTH, pb.DEFAULT_HEIGHT)
     frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, -200)
     frame:SetFrameStrata("MEDIUM")
     frame:EnableMouse(false)
@@ -642,7 +601,7 @@ function pb.init(ST)
     -- through the widget's SetMinMaxValues/SetValue (AllowedWhenTainted, BarValue aspect),
     -- and the widget paints the fraction itself - no Lua arithmetic, no texture width.
     -- The 1 px inset is the old hand-computed fill geometry, kept so the pixels match.
-    local fill_width, fill_height = pb.fill_dimensions(200, pb.DEFAULT_HEIGHT)
+    local fill_width, fill_height = pb.fill_dimensions(pb.DEFAULT_WIDTH, pb.DEFAULT_HEIGHT)
     frame.fill = CreateFrame("StatusBar", addon_name .. "PowerBarFill", frame)
     frame.fill:SetPoint("LEFT", frame, "LEFT", pb.BAR_PADDING, 0)
     frame.fill:SetSize(fill_width, fill_height)

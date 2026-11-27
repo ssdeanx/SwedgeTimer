@@ -398,8 +398,8 @@ end
 -- runtime, and removing module and line together would slip past the disk-completeness
 -- check above, so the names are pinned explicitly on every toc.
 local REQUIRED_MODULES = {
-    "diag.lua", "hunter_window.lua", "power_bar.lua", "rogue_guide.lua", "classes\\rogue.lua",
-    "aura_icons.lua",
+    "diag.lua", "hunter_window.lua", "power_bar.lua", "stance_icon.lua",
+    "rogue_guide.lua", "classes\\rogue.lua", "aura_icons.lua",
 }
 for _, toc in ipairs(tocs) do
     for _, module_path in ipairs(REQUIRED_MODULES) do

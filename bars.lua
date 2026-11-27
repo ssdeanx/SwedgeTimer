@@ -1469,14 +1469,18 @@ function ST:onupdate_common(hand, elapsed)
         self:update_zones(hand)
     end
 
-    -- LibDataBroker feed (mainhand only, see ldb.lua): the broker object is created on
-    -- the first tick and throttled internally, so this stays free on the offhand/ranged
-    -- bars and when no broker display is installed.
-    if st.ldb and hand == "mainhand" then
+    -- LibDataBroker feed (see ldb.lua): the broker publishes the MAINHAND swing state and
+    -- ldb.update owns the throttle and the "mainhand only" rule, so the feed is driven by
+    -- whichever of the two visible bars can run a tick. 2026-11-18 (audit LOW L3): the
+    -- hunter mainhand now hides at range (and the melee hands hide in the dead zone), so a
+    -- mainhand-only trigger stalled the feed; the ranged tick passes the mainhand hand token
+    -- because that is the state ldb.update publishes - the ranged bar has no swing state of
+    -- its own to feed it with.
+    if st.ldb and (hand == "mainhand" or hand == "ranged") then
         -- Isolated like the class hook and the zones above: a throwing broker feed
         -- must not escape the tick. The bar is already painted above, so an isolated
         -- feed throw costs the feed and nothing else.
-        st.guard.run(self, "ldb:update", st.ldb.update, self, hand)
+        st.guard.run(self, "ldb:update", st.ldb.update, self, "mainhand")
     end
 
     -- The fill is this hand's OWN progress, and this is the tick's ONE fill write: it is

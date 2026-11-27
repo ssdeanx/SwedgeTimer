@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Status-Feature%20Complete-brightgreen?style=for-the-badge" alt="Status">
   <img src="https://img.shields.io/badge/WoW%20Forever-1.60.1%20Ready-blueviolet?style=for-the-badge" alt="WoW Forever">
   <img src="https://img.shields.io/badge/Classic-Era%20%7C%20SoD%20%7C%20TBC%20%7C%20Wrath-blue?style=for-the-badge" alt="Classic Support">
-  <img src="https://img.shields.io/badge/License-GPLv3-orange?style=for-the-badge" alt="License">
+  <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License">
 </p>
 
 ---
@@ -44,6 +44,14 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 - 🏹 **One range aid for hunters:** the standalone horizontal distance bar is retired for hunters; the left-side 4-state range helper is the single range indicator. A one-time settings migration turns the old saved toggle off, and the option is hidden for hunters. Other classes keep their opt-in distance bar.
 - ⏱️ **Forever GCD back on the ranged bar:** on WoW Forever restricted states the old numeric GCD timing is hidden, so the ranged swing bar's GCD underlay stopped showing. It now paints from the client's opaque GCD duration object through Blizzard's native cooldown sink — no timing number is read from the object — while classic clients and unrestricted Forever keep the original numeric underlay.
 
+### 🧭 Bar Layout Stability, Power Bar & Left Stance Icon (v2.2.2)
+
+- 🧷 **No more pop-then-jump on combat start:** the hunter melee stack is applied at build, on the always-running anchor tick and from a new pre-show seam before the first `Show()`, so the MH/OH bars appear where they belong instead of painting the stale saved row for a frame and then jumping.
+- 🔋 **Power bar visible in and out of combat, at the bars' width:** it mounts on the never-hidden melee anchor frame with a relative point (so it follows a drag or resize), defaults to the swing bars' **275 px** width (height stays 14 px), and stays up whenever the class has an enabled melee row. Restricted Forever width reads degrade to that default instead of throwing.
+- 🏹 **Hunter hand rule:** with an attackable target and a readable answer, the melee hands hide outside melee range and the ranged hand hides inside it. On WoW Forever the answer comes from Blizzard's own `C_SwingTimer.IsTargetWithinSwingRange` (auto-attack range) through `api.is_target_in_swing_range`; the distance state is only the fallback. No target, an unknown distance or practice mode changes nothing.
+- 🎭 **Left-side aspect/stance icon:** a single 20 px icon beside the swing bars shows the active aspect / stance / seal / shield / form / stealth for warrior, paladin, shaman, druid and rogue — visible in and out of combat. Its public state is an explicit `nil` (unknown) / `false` (none) / `string` (matched key), and its aura read unpacks the full ten-value + `restricted` shape with `api.is_secret` guards (never a table key on a secret). Hunter keeps its own aspect icon.
+- 🔒 **Forever geometry hardening:** frame-width reads that feed comparisons are guarded with `api.is_secret`; a restricted width falls back to the configured/default width instead of throwing and quarantining the power bar or the hunter stack.
+
 ### 🛡️ Class & Runtime Correctness (v2.2.2)
 
 - **Forever = Camelot:** the primary target is WoW Forever (Camelot, Interface 16001), a Mainline-code client that is **not** retail; it is no longer gated like retail. Era, TBC Anniversary and Wrath/Titanforge remain fully supported.
@@ -55,7 +63,7 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 - Fewer per-frame clock and frame-state reads in the HUD and power bar, cached aura-anchor tables, guarded font setup, and bounded caching of unresolved spell-name queries. No throttle or visibility behaviour changed.
 
 > [!NOTE]
-> **In-client validation pending:** all v2.2.2 in-client behaviour on Forever/Camelot and the classic clients is **UNCONFIRMED** until the operator runs the matrix in `bench/inclient_validation_matrix_v222_2026-11-16.md`. Offline verification: `bash tests/run.sh` **59 steps / 0 failed**.
+> **In-client validation pending:** all v2.2.2 in-client behaviour on Forever/Camelot and the classic clients is **UNCONFIRMED** until the operator runs the matrix in `bench/inclient_validation_matrix_v222_2026-11-16.md`. Offline verification: `bash tests/run.sh` **60 steps / 0 failed**.
 
 ## 🚀 What's New in v2.2.1
 
@@ -326,4 +334,5 @@ Pick from ready-made visual presets under `/st` → **Bar Appearance**:
 
 - **Paladin Seal-Twisting Research**: Credit to `forktale` ([SwedgeTimer TBC Anniversary Update](https://www.curseforge.com/wow/addons/swedgetimer-tbc-anniversary-update)).
 - **Simulation Models**: Action Priority Lists and rotations powered by the [wowsims](https://github.com/wowsims) project ([<span style="color:#1E90FF">wowsims.com</span>](https://www.wowsims.com)).
-- **License**: GNU General Public License v3.0 — see [LICENSE](LICENSE).
+- **Original Author**: `Swedge`; maintained by `AcidBomb`.
+- **License**: MIT — see [LICENSE](LICENSE).

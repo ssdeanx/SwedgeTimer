@@ -513,7 +513,9 @@ end
 --   built    - the frames exist (HU-22 lazy build; "no" is also the not-configured state)
 --   shown    - the bar frame is on screen right now
 --   why      - a short reason when the hand is NOT on screen (publish-audit P4-1):
---              unbuilt | class-off | off | no-weapon | spec | form | show-rule | idle;
+--              unbuilt | class-off | off | no-weapon | spec | form | show-rule | idle |
+--              range (the class distance rule: hunter melee hands at ranged / ranged in
+--              melee);
 --              "-" while shown, "?" when that cannot be read (main.lua records the token
 --              where the visibility decision hides the bar)
 --   gate     - the activity gate: open | closed | n/a (the mainhand has no gate) | ?

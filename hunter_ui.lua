@@ -185,6 +185,21 @@ local function ranged_bar_ready(self)
     return self.ranged ~= nil and self:bar_is_enabled("ranged") == true
 end
 
+-- The CONFIGURED half of the ranged set WITHOUT the hand's own show rule: the class/spec/
+-- hand enable flags only. The aspect icon's own gate uses this (2026-11-18): the icon is
+-- an IDENTITY display and must stay live out of combat / with "in combat only" set, but a
+-- switched-off class, hand or spec still hides it.
+local function ranged_config_allowed(self, db)
+    if type(db) == "table" and db.class_enabled == false then
+        return false
+    end
+    local check = self.check_bar_enable_settings
+    if type(check) == "function" and check(self, db, "ranged") ~= true then
+        return false
+    end
+    return true
+end
+
 -- The CONFIGURED half of the ranged bar's visibility (HU-37): the class/spec/hand enable
 -- flags and, while the bar frame is hidden, the hand's own show rule - i.e. main.lua's
 -- handle_bar_visibility MINUS the activity gate. The visual set is allowed to ignore
@@ -197,11 +212,7 @@ end
 -- so the answer is already known. Nil-safe: a sandbox that does not model main.lua
 -- skips the legs it does not provide.
 local function ranged_ui_allowed(self, db)
-    if type(db) == "table" and db.class_enabled == false then
-        return false
-    end
-    local check = self.check_bar_enable_settings
-    if type(check) == "function" and check(self, db, "ranged") ~= true then
+    if not ranged_config_allowed(self, db) then
         return false
     end
     if not frame_visible(ui.ranged_frame) then
@@ -232,6 +243,21 @@ local function hand_is_built(self, hand)
     end
     local state = self[hand]
     return type(state) == "table" and state.anchor_frame ~= nil
+end
+
+-- A frame width that is safe to compare/do arithmetic on. On WoW Forever a geometry read
+-- can carry a secret value (type() still says number, a comparison raises); the stack and
+-- the power bar must not throw on one, so a restricted width reads as "unknown" and the
+-- caller falls back to the configured/default width instead of quarantining the tick.
+local function readable_width(value)
+    if type(value) ~= "number" then
+        return nil
+    end
+    if type(st.api) == "table" and type(st.api.is_secret) == "function"
+        and st.api.is_secret(value) then
+        return nil
+    end
+    return value
 end
 
 --=========================================================================================
@@ -329,10 +355,18 @@ local function claim_tick_host(self)
     return anchor
 end
 
--- One anchor-tick frame: keep the host on the bar's layering, then update the set
--- unless the ranged bar's own tick is going to run this frame.
+-- One anchor-tick frame: keep the host on the bar's layering, pin the melee stack, then
+-- update the set unless the ranged bar's own tick is going to run this frame.
 local function tick_once(self)
     sync_tick_host_layering()
+    -- 2026-11-18: the melee stack is a LAYOUT invariant, not a per-bar paint. This tick
+    -- runs for as long as the ranged hand exists (hide_bar never stops it), so pin the
+    -- rows here BEFORE ui.update: an out-of-combat drag, a hidden MH bar or a stale
+    -- LibWindow row is repaired even while no visible bar tick runs. The pass is
+    -- idempotent/cheap (exact-point + width compare) and reentrancy-guarded.
+    if ui.ready then
+        ui.apply_melee_stack(self)
+    end
     if ranged_tick_is_live() then
         return
     end
@@ -371,12 +405,13 @@ function ui.poll(self)
 end
 
 -- Pin the thin melee bars under the ranged bar at its width. Runs on the ranged and
--- mainhand ticks (the ranged tick may be stopped while the bar is hidden). The anchor
+-- mainhand ticks (the ranged tick may be stopped while the bar is hidden), from the
+-- always-running anchor tick and from the build/show seams (2026-11-18). The anchor
 -- target is the RANGED BAR, never the cast bar: the 2026-10-25 regression happened
 -- because the old re-anchor was gated on cast-bar visibility, which is true for the
 -- Auto Shot window in every ranged cycle. Here the position is the requested layout,
 -- not a transient state, so the window cannot move it.
-function ui.apply_melee_stack(self)
+local function apply_melee_stack_pass(self)
     if not melee_stack_on(self) or not ranged_bar_ready(self) then
         return
     end
@@ -387,12 +422,12 @@ function ui.apply_melee_stack(self)
         return
     end
     local ranged_db = self:get_hand_table("ranged")
-    local width = ranged_db and ranged_db.bar_width
-    if type(width) ~= "number" or width <= 0 then
+    local width = readable_width(ranged_db and ranged_db.bar_width)
+    if width == nil or width <= 0 then
         -- A sandbox/flavor without the db width still has the live frame width.
-        width = parent.GetWidth and parent:GetWidth()
+        width = readable_width(parent.GetWidth and parent:GetWidth())
     end
-    if type(width) ~= "number" or width <= 0 then
+    if width == nil or width <= 0 then
         return
     end
     local configure = self.configure_bar_size_and_positions
@@ -401,13 +436,18 @@ function ui.apply_melee_stack(self)
         local anchor = state and state.anchor_frame
         if anchor ~= nil and hand_is_built(self, hand) then
             local bar_frame = anchor.bar_frame
-            local current_width = bar_frame and bar_frame.GetWidth and bar_frame:GetWidth()
-                or anchor.GetWidth and anchor:GetWidth()
+            local current_width = readable_width(
+                bar_frame and bar_frame.GetWidth and bar_frame:GetWidth())
+            if current_width == nil then
+                current_width = readable_width(anchor.GetWidth and anchor:GetWidth())
+            end
             -- Half a UI unit of tolerance (2026-10-28, mainhand report: the thin bar
             -- sat at 100% and never animated). An exact compare re-ran the resize - and
             -- with it the fill's width reset - on any float/scale noise, once per tick.
             -- A real width change is whole units, so this tolerance cannot hide one.
-            local matched = type(current_width) == "number" and current_width > 0
+            -- A restricted (secret) width is "unknown": resize from the configured width
+            -- rather than comparing it, and never let a Forever geometry read throw here.
+            local matched = current_width ~= nil and current_width > 0
                 and math.abs(current_width - width) <= 0.5
             if not matched and type(configure) == "function" then
                 -- Resize WITHOUT writing bar_width: the user's saved width returns
@@ -422,6 +462,22 @@ function ui.apply_melee_stack(self)
             end
             parent = anchor
         end
+    end
+end
+
+-- The public entry. Reentrancy-guarded (2026-11-18): configure_bar_size_and_positions
+-- can grow a hook that calls back into the layout pass, and a nested pass would fight
+-- its own SetPoints; the flagged mode is a no-op and is cleared even on a throw so one
+-- isolated failure can never disable the stack for the rest of the session.
+function ui.apply_melee_stack(self)
+    if ui.applying_stack then
+        return
+    end
+    ui.applying_stack = true
+    local ok, err = pcall(apply_melee_stack_pass, self)
+    ui.applying_stack = false
+    if not ok then
+        error(err, 0)
     end
 end
 
@@ -777,6 +833,12 @@ function ui.init(self)
         ranged_frame = ranged_state.anchor_frame.bar_frame
     end
     ui.build(self, ranged_frame)
+    -- 2026-11-18: settle the melee stack at BUILD, before the post_init show loop calls
+    -- the first Show() on either melee hand. The old first visible tick ran only after
+    -- the frame was already on screen - the operator's pop-then-jump.
+    if ui.ready then
+        ui.apply_melee_stack(self)
+    end
 end
 
 --=========================================================================================
@@ -1852,22 +1914,38 @@ function ui.update_aspect_icon(self, db, now)
     -- IDENTITY, and matching an identity does not need the row's measurements.
     -- api.UnitAura reports a restricted row as ABSENT, so the icon vanished whenever the
     -- client hid aura timing; api.UnitAuraRaw passes the same row through in the
-    -- documented ten-value shape plus a `restricted` flag. Every field used here is
-    -- access-checked first: a secret name/spell id is "cannot identify", never a throw.
+    -- documented ten-value shape plus a `restricted` flag.
+    -- 2026-11-18 (in/out-of-combat operator report): the FULL eleven-value shape is
+    -- unpacked and the identity tests run in secret-safe order - api.is_secret() FIRST
+    -- (a comparison or a table key on a secret raises on the real client), then type/nil
+    -- tests, then the id-first / localized-name fallback matcher. A row is the end of
+    -- the list only when all ten documented values are nil AND the raw reader did not
+    -- flag a restricted pass-through; a restricted row that cannot be identified is
+    -- "keep scanning", never "absent". Nothing formats, compares or table-keys a secret.
     local reader = (type(api.UnitAuraRaw) == "function") and api.UnitAuraRaw or api.UnitAura
     for index = 1, AURA_SCAN_LIMIT do
-        local name, _, _, _, _, _, _, _, _, aura_spell_id =
+        local row_name, row_icon, row_count, row_dispel, row_duration, row_expiration,
+        row_source, row_stealable, row_nameplate, row_spell_id, restricted =
             reader("player", index, "HELPFUL")
-        if name ~= nil then
-            if type(aura_spell_id) == "number" and canaccessvalue(aura_spell_id)
-                and ASPECT_SPELL_IDS[aura_spell_id] then
-                aspect_id = aura_spell_id
-            elseif canaccessvalue(name) then
-                aspect_id = ui.aspect_names[name]
-            end
-            if aspect_id then
+        local name_is_secret = api.is_secret(row_name)
+        local id_is_secret = api.is_secret(row_spell_id)
+        local row_is_restricted = restricted == true or name_is_secret or id_is_secret
+        if not row_is_restricted then
+            if row_name == nil and row_icon == nil and row_count == nil
+                and row_dispel == nil and row_duration == nil and row_expiration == nil
+                and row_source == nil and row_stealable == nil and row_nameplate == nil
+                and row_spell_id == nil then
                 break
             end
+        end
+        if not id_is_secret and type(row_spell_id) == "number"
+            and ASPECT_SPELL_IDS[row_spell_id] then
+            aspect_id = row_spell_id
+        elseif not name_is_secret and type(row_name) == "string" then
+            aspect_id = ui.aspect_names[row_name]
+        end
+        if aspect_id then
+            break
         end
     end
     local texture = aspect_id and ui.aspect_textures[aspect_id]
@@ -1889,7 +1967,11 @@ end
 --=========================================================================================
 -- Per-frame entry points
 --=========================================================================================
-function ui.hide_all(self)
+-- Hide the whole ranged widget set. `keep_aspect` (2026-11-18) leaves the aspect icon's
+-- current visual state alone: the icon is an IDENTITY display that must stay visible out
+-- of combat, so the show-rule branch hides the ranged set but lets the icon's own updater
+-- decide its state.
+function ui.hide_all(self, keep_aspect)
     hide_cast_bar()
     if ui.range_helper then
         ui.range_helper:Hide()
@@ -1897,7 +1979,7 @@ function ui.hide_all(self)
     if ui.rapid_fire_bar then
         ui.rapid_fire_bar:Hide()
     end
-    if ui.aspect_icon then
+    if ui.aspect_icon and not keep_aspect then
         ui.aspect_icon:Hide()
     end
     if ui.cast_zone then
@@ -1953,7 +2035,17 @@ function ui.update(self)
     -- the hand's own show rule). Ignoring the activity gate must not resurrect a set the
     -- user's own configuration keeps hidden.
     if not ranged_ui_allowed(self, db) then
-        ui.hide_all(self)
+        -- 2026-11-18 operator report: "aspect icon visible in AND out of combat". The
+        -- configuration (class/spec/hand) still hides everything, but the hand's SHOW
+        -- RULE (in combat only / no target) must not take the aspect icon down: it is an
+        -- identity display, so hide the ranged widget set and re-run its own updater
+        -- afterwards. The icon keeps its current state while the scan is throttled.
+        local config_allowed = ranged_config_allowed(self, db)
+        ui.hide_all(self, config_allowed)
+        if config_allowed then
+            local now = api.get_time()
+            st.guard.run(self, "hunter_ui:aspect_icon", ui.update_aspect_icon, self, db, now)
+        end
         return
     end
     local now = api.get_time()

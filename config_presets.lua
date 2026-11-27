@@ -131,6 +131,15 @@ ST.class_defaults = {
     power_bar_height = 14,
     power_bar_text_enabled = true,
 
+    -- Stance icon (stance_icon.lua): ONE left-side icon showing the active aspect /
+    -- stance / seal / shield / form / stealth, visible in AND out of combat. ON by
+    -- default - the operator request of 2026-11-18 is the explicit gate for this
+    -- default-visible change. Nil-safe: only an explicit false hides it, and the
+    -- profile/class master switches still gate it. No per-class override: the hunter
+    -- never uses this icon (its own aspect icon is the hunter renderer), and the module
+    -- answers "no state" for every class without a stance.
+    stance_icon_enabled = true,
+
     -- Aura icon row (aura_icons.lua): WoW FOREVER ONLY. The module's gate answers false
     -- on every other family before a frame exists, so these values are unreachable
     -- there and no classic-client default or behaviour changes. Nil-safe: the module

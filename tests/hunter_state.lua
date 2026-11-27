@@ -7106,10 +7106,18 @@ do
     local rapid = { name = "Rapid Fire", spell_id = 3045, duration = 15, expiration = 15 }
     local frenzy = { name = "Frenzy Effect", spell_id = 19615, count = 2, duration = 8, expiration = 8 }
     local aspect = { name = "Aspect of the Hawk", spell_id = 13165, duration = 60, expiration = 60 }
+    -- Rows 1/2/4 model a RESTRICTED row the way api.UnitAuraRaw really reports one: the
+    -- ten values pass through plus the eleventh `restricted` flag, which compat derives
+    -- from any secret field (here the secret count). A nil hole is NOT a restricted row -
+    -- under the 2026-11-18 read shape an all-nil row is the genuine end of the list.
+    local SECRET_COUNT = 7777
+    local restricted_row = { name = "Restricted Row", spell_id = 999, count = SECRET_COUNT }
     local sb = build_ui({
-        auras = { [3] = rapid, [5] = aspect },   -- [1]/[2]/[4] are restricted/absent rows
+        auras = { [1] = restricted_row, [2] = restricted_row, [3] = rapid,
+            [4] = restricted_row, [5] = aspect },
         pet_auras = { [3] = frenzy },
     })
+    sb.secret_marker = SECRET_COUNT
     sb.class_db.hunter_frenzy_stacks_enabled = true
     sb.now = 50
     sb.ST.HUNTER.post_init(sb.ST)
@@ -7325,6 +7333,282 @@ do
         "T9: an opaque gcd_object never becomes a numeric GCD swipe inside hunter.lua")
     eq(s.duration, nil,
         "T9: no duration is fabricated from the opaque handle (t22 owns the sink)")
+end
+
+--=========================================================================================
+-- L1 / L3 / L4 (2026-11-18 layout wave): melee-stack stabilisation, the range hand rule
+-- and the out-of-combat, secret-safe aspect icon. Operator report: the melee stack
+-- "pops in at the old location, then jumps" on combat start; the aspect icon must be
+-- visible in and out of combat; the hunter MH bar must hide at ranged and the ranged bar
+-- in melee.
+--=========================================================================================
+do
+    -- L1a: the melee stack is applied AT BUILD, before any visible bar tick. The old
+    -- wiring only ran it from the visible-bar hook, so the MH anchor kept its stale
+    -- LibWindow row until the first tick after Show() - the pop-then-jump.
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    local ui = sb.st.hunter_ui
+    eq(ui.ready, true, "L1a: the hunter set built")
+    local point, relative, relative_point, x, y = sb.mh_anchor:GetPoint(1)
+    eq(point, "TOPLEFT", "L1a: the mainhand is already stacked after post_init (no tick)")
+    eq(relative, sb.ranged_bar_frame, "L1a: the mainhand anchors to the ranged bar frame")
+    eq(relative_point, "BOTTOMLEFT", "L1a: the mainhand hangs off the ranged bar's bottom")
+    near(x, 0, "L1a: the mainhand keeps the left edge")
+    near(y, -2, "L1a: the mainhand gap is MELEE_STACK_GAP")
+    near(sb.mh_anchor.width, 275, "L1a: the mainhand takes the ranged width at build")
+    local op, orel, orelp, ox, oy = sb.oh_anchor:GetPoint(1)
+    eq(op, "TOPLEFT", "L1a: the offhand is stacked at build too")
+    eq(orel, sb.mh_anchor, "L1a: the offhand anchors under the mainhand")
+    eq(orelp, "BOTTOMLEFT", "L1a: the offhand hangs off the mainhand's bottom")
+    near(ox, 0, "L1a: the offhand keeps the mainhand's left edge")
+    near(oy, -2, "L1a: the offhand gap is MELEE_STACK_GAP")
+    near(sb.oh_anchor.width, 275, "L1a: the offhand takes the ranged width at build")
+    eq(#sb.configure_calls, 2, "L1a: exactly one sizing pass per melee hand at build")
+    -- Idempotent/cheap: the exact-point/width compare means a second init does nothing.
+    ui.init(sb.ST)
+    eq(#sb.configure_calls, 2, "L1a: a second init is an idempotent no-op")
+end
+
+do
+    -- L1b: the always-running anchor tick re-pins the stack while the melee bar itself
+    -- is hidden/idle (an out-of-combat ranged drag must not leave the rows stale).
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    sb.mh_anchor:ClearAllPoints()
+    sb.mh_anchor:SetPoint("CENTER", sb.env.UIParent, nil, 0, -142)
+    sb.mh_anchor.width = 200
+    tick_host(sb)
+    local point, relative, relative_point, _, y = sb.mh_anchor:GetPoint(1)
+    eq(point, "TOPLEFT", "L1b: the idle anchor tick re-pins a stale mainhand")
+    eq(relative, sb.ranged_bar_frame, "L1b: the tick keeps the ranged-bar target")
+    eq(relative_point, "BOTTOMLEFT", "L1b: the tick keeps the bottom-left point")
+    near(y, -2, "L1b: the tick keeps the stack gap")
+    near(sb.mh_anchor.width, 275, "L1b: the idle tick re-applies the ranged width")
+end
+
+do
+    -- L1c: ST.HUNTER.prepare_bar_show repairs the layout on demand (main.lua calls it
+    -- from ST:show_bar BEFORE the frame is shown) and is a nil-safe no-op otherwise.
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    local prepare = sb.ST.HUNTER.prepare_bar_show
+    check(type(prepare) == "function", "L1c: the hunter exposes prepare_bar_show")
+    if type(prepare) == "function" then
+        sb.mh_anchor:ClearAllPoints()
+        sb.mh_anchor:SetPoint("CENTER", sb.env.UIParent, nil, 0, -142)
+        local ok, err = pcall(prepare, sb.ST, "mainhand")
+        check(ok, "L1c: prepare_bar_show never throws (" .. tostring(err) .. ")")
+        local point, relative, relative_point = sb.mh_anchor:GetPoint(1)
+        eq(point, "TOPLEFT", "L1c: prepare repairs the stale mainhand point")
+        eq(relative, sb.ranged_bar_frame, "L1c: prepare targets the ranged bar")
+        eq(relative_point, "BOTTOMLEFT", "L1c: prepare uses the stack bottom-left point")
+
+        -- Stack off: no opinion, geometry untouched.
+        sb.class_db.hunter_melee_stack = false
+        sb.mh_anchor:ClearAllPoints()
+        sb.mh_anchor:SetPoint("CENTER", sb.env.UIParent, nil, 0, -142)
+        local ok_off = pcall(prepare, sb.ST, "mainhand")
+        check(ok_off, "L1c: prepare with the stack off never throws")
+        eq(select(1, sb.mh_anchor:GetPoint(1)), "CENTER",
+            "L1c: with the stack off prepare leaves the row alone")
+        sb.class_db.hunter_melee_stack = nil
+
+        -- Module absent: the seam is harmless (the TOC may lose hunter_ui in a flavor).
+        local saved_ui = sb.st.hunter_ui
+        sb.st.hunter_ui = nil
+        local ok_missing = pcall(prepare, sb.ST, "mainhand")
+        check(ok_missing, "L1c: prepare is nil-safe without the hunter_ui module")
+        sb.st.hunter_ui = saved_ui
+    end
+end
+
+do
+    -- L3: the hunter's hand visibility rule - melee hides at ranged, ranged hides in
+    -- melee (the dead zone), and an armed Auto Shot cannot keep the ranged bar up.
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    local S = sb.ST
+    local override = S.HUNTER.bar_visibility_override
+    check(type(override) == "function", "L3: the hunter exposes bar_visibility_override")
+    if type(override) == "function" then
+        S.has_attackable_target = true
+        S.target_distance = 30
+        S.in_melee_range = false
+        S.in_ranged_range = true
+        eq(override(S, "mainhand"), false, "L3: 30 yd hides the mainhand")
+        eq(override(S, "offhand"), false, "L3: 30 yd hides the offhand")
+        eq(override(S, "ranged"), nil, "L3: 30 yd leaves the ranged bar to its own rules")
+
+        S.target_distance = 3
+        S.in_melee_range = true
+        S.in_ranged_range = false
+        eq(override(S, "ranged"), false, "L3: 3 yd hides the ranged bar")
+        eq(override(S, "mainhand"), nil, "L3: 3 yd leaves the mainhand to its own rules")
+        eq(override(S, "offhand"), nil, "L3: 3 yd leaves the offhand to its own rules")
+        S.ranged.auto_repeat_active = true
+        eq(override(S, "ranged"), false,
+            "L3: an armed Auto Shot cannot keep the ranged bar up in melee")
+        S.ranged.auto_repeat_active = false
+
+        -- Unknown distance is no opinion (never a guess/force-hide).
+        S.target_distance = nil
+        S.in_melee_range = false
+        eq(override(S, "mainhand"), nil, "L3: an unknown distance changes nothing (mainhand)")
+        eq(override(S, "ranged"), nil, "L3: an unknown distance changes nothing (ranged)")
+
+        -- No attackable target: no rule (the shared show/fight gates decide).
+        S.has_attackable_target = false
+        eq(override(S, "mainhand"), nil, "L3: no attackable target means no opinion")
+        S.has_attackable_target = true
+
+        -- Practice owns the mainhand: leave the whole hand set alone.
+        sb.st.practice_ui = { is_active = function() return true end }
+        S.target_distance = 30
+        S.in_melee_range = false
+        eq(override(S, "mainhand"), nil, "L3: practice active leaves the mainhand alone")
+        eq(override(S, "offhand"), nil, "L3: practice active leaves the offhand alone")
+        eq(override(S, "ranged"), nil, "L3: practice active leaves the ranged bar alone")
+        sb.st.practice_ui = nil
+    end
+end
+
+do
+    -- L3-native (2026-11-18 operator: "on forever it should be using blizzard api"):
+    -- the Blizzard C_SwingTimer auto-attack range query is the PRIMARY source. Each hand
+    -- asks its own swing type; the distance state only fills in when the client answers
+    -- nil (classic line / restricted read). The distance melee state is a hide-only
+    -- backstop for the ranged hand.
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    local S = sb.ST
+    local override = S.HUNTER.bar_visibility_override
+    check(type(override) == "function", "L3-native: the hunter exposes the rule")
+    if type(override) == "function" then
+        S.has_attackable_target = true
+        S.target_distance = 30
+        S.in_melee_range = false
+        -- Blizzard: melee in range, ranged not in range.
+        sb.st.api.is_target_in_swing_range = function(hand)
+            if hand == "ranged" then return false end
+            return true
+        end
+        eq(override(S, "mainhand"), nil,
+            "L3-native: Blizzard melee true wins over the distance state")
+        eq(override(S, "offhand"), nil, "L3-native: Blizzard offhand true wins")
+        eq(override(S, "ranged"), false,
+            "L3-native: Blizzard ranged false hides the ranged bar")
+        -- Blizzard: melee out of range, ranged in range.
+        sb.st.api.is_target_in_swing_range = function(hand)
+            if hand == "ranged" then return true end
+            return false
+        end
+        eq(override(S, "mainhand"), false,
+            "L3-native: Blizzard melee false hides the melee hand")
+        eq(override(S, "ranged"), nil, "L3-native: Blizzard ranged true keeps the ranged hand")
+        -- A build that answers ranged true inside the melee band: the distance melee
+        -- state is still a hide-only backstop.
+        S.in_melee_range = true
+        eq(override(S, "ranged"), false,
+            "L3-native: the melee distance backstop still hides ranged")
+        -- nil answer (classic line): the distance rule decides.
+        sb.st.api.is_target_in_swing_range = nil
+        S.in_melee_range = false
+        eq(override(S, "mainhand"), false,
+            "L3-native: classic fallback hides melee at ranged distance")
+        eq(override(S, "ranged"), nil,
+            "L3-native: classic fallback keeps ranged at ranged distance")
+        S.in_melee_range = true
+        eq(override(S, "ranged"), false,
+            "L3-native: classic fallback hides ranged at melee distance")
+    end
+end
+
+do
+    -- L4a: the aspect icon is an IDENTITY display and must stay visible out of combat /
+    -- with the hand's show rule off, while the ranged widget set stays hidden.
+    local sb = build_ui({ auras = {
+        { name = "Aspect of the Hawk", spell_id = 13165, duration = 60, expiration = 61 },
+    } })
+    sb.ST.HUNTER.post_init(sb.ST)
+    local ui = sb.st.hunter_ui
+    sb.ranged_bar_frame:Hide()
+    sb.ST.hand_show_condition_met = function() return false end
+    local show_rule_false = sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+    eq(show_rule_false, nil, "L4a: the out-of-combat tick returns normally")
+    eq(ui.aspect_icon.shown, true,
+        "L4a: the aspect icon shows with the ranged show rule off (out of combat)")
+    eq(ui.aspect_icon.tex.texture, "icon_13165", "L4a: the icon uses the aspect's texture")
+    eq(ui.cast_frame.shown, false, "L4a: the ranged widget set stays hidden")
+    eq(ui.range_helper.shown, false, "L4a: the range helper stays hidden")
+    -- The option still owns the icon.
+    sb.class_db.hunter_aspect_icon_enabled = false
+    sb.now = 1
+    sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+    eq(ui.aspect_icon.shown, false, "L4a: the aspect option off still hides the icon")
+    sb.class_db.hunter_aspect_icon_enabled = true
+end
+
+do
+    -- L4b: the secret-safe read shape: (1) the scan stops at a genuinely absent row,
+    -- (2) a restricted row is keep-scanning (never "absent"), (3) a secret identity is
+    -- never a table key / never a match.
+    local sb = build_ui({})
+    sb.ST.HUNTER.post_init(sb.ST)
+    local ui = sb.st.hunter_ui
+    sb.class_db.hunter_rapid_fire_bar_enabled = false
+    local reads = 0
+    local real_reader = sb.st.api.UnitAuraRaw
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        reads = reads + 1
+        if index == 1 then
+            return "Some Other Buff", nil, nil, nil, 5, 5, nil, nil, nil, 999, false
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    local ok, err = pcall(sb.ST.HUNTER.on_bar_update, sb.ST, "ranged")
+    check(ok, "L4b: the aspect scan never throws (" .. tostring(err) .. ")")
+    eq(reads, 2, "L4b: the aspect scan stops at the first genuinely absent row")
+    eq(ui.aspect_icon.shown, false, "L4b: a non-aspect buff shows no icon")
+
+    -- A restricted pass-through row (all ten values nil + restricted) is NOT the end of
+    -- the list: the aspect row below it must still be found.
+    reads = 0
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        reads = reads + 1
+        if index == 1 then
+            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
+        end
+        if index == 2 then
+            return "Aspect of the Hawk", nil, nil, nil, 60, 61, nil, nil, nil, 13165, false
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    sb.now = 2
+    local ok_restricted = pcall(sb.ST.HUNTER.on_bar_update, sb.ST, "ranged")
+    check(ok_restricted, "L4b: a restricted row above the aspect never throws")
+    eq(reads, 2, "L4b: a restricted row is keep-scanning, never the end of the list")
+    eq(ui.aspect_icon.shown, true,
+        "L4b: the aspect below a restricted row still shows")
+    eq(ui.aspect_icon.tex.texture, "icon_13165", "L4b: the icon resolves from the readable id")
+
+    -- A secret name equal to a real aspect name is never a table key: no match, no throw.
+    sb.secret_marker = "Aspect of the Hawk"
+    reads = 0
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        reads = reads + 1
+        if index == 1 then
+            return "Aspect of the Hawk", nil, nil, nil, 60, 61, nil, nil, nil, 999, true
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    sb.now = 3
+    local ok_secret = pcall(sb.ST.HUNTER.on_bar_update, sb.ST, "ranged")
+    check(ok_secret, "L4b: a secret name never throws")
+    eq(ui.aspect_icon.shown, false,
+        "L4b: a secret name never matches (no table key on a secret)")
+    sb.secret_marker = nil
+    sb.st.api.UnitAuraRaw = real_reader
 end
 
 if failures == 0 then

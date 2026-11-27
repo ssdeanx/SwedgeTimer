@@ -1143,7 +1143,7 @@ do
     check(main:find("function ST:note_hand_hide_reason", 1, true) ~= nil,
         "main.lua records the hide reason at the visibility decision")
     for _, token in ipairs({ '"class-off"', '"off"', '"no-weapon"', '"spec"', '"form"',
-            '"show-rule"', '"idle"' }) do
+            '"show-rule"', '"idle"', '"range"' }) do
         check(main:find(token, 1, true) ~= nil,
             "the hide-reason token " .. token .. " is written in main.lua")
     end
@@ -1151,7 +1151,8 @@ do
         "note_hand_hide_reason stores the token on the hand state (the diag reads it)")
     -- Every branch that hides must record its reason right before the hide: a token that
     -- exists but is not wired to a hide would make the diag's why= field a lie.
-    for _, token in ipairs({ "class-off", "off", "form", "spec", "show-rule", "idle" }) do
+    for _, token in ipairs({ "class-off", "off", "form", "spec", "show-rule", "idle",
+            "range" }) do
         local callsite = 'note_hand_hide_reason(hand, "' .. token .. '")'
         local start = main:find(callsite, 1, true)
         check(start ~= nil, "the hide-reason token " .. token .. " is wired at a decision point")

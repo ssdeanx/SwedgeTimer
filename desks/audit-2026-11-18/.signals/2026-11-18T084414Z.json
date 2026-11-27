@@ -1,0 +1,28 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-18T08:44:14Z",
+  "run_id": "audit-2026-11-18",
+  "agent_name": "audit-desk",
+  "task": "audit lane / task-3",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Reading the five operator-facing modules plus the named contract modules before judging anything, then re-reading the exact quoted lines at write time, kept the report honest while two lanes edited the tree: the baseline at dd29b7a was clean, and the only concurrent writes at finish were lane test scaffolding plus the new untracked stance_icon.lua. The highest-value moves were (1) tracing the hunter stack dispatch to a visible bar's OnUpdate (hunter_ui.lua:334-340/1989-2008) and confirming the always-running anchor tick and ui.init do not apply it, which turns the operator's 'pop then jump' into a code-proven path; (2) separating 'restricted' from 'unknown' in the power bar and re-checking every sink against origin/forever (SetMinMaxValues/SetValue/SetText AllowedWhenTainted, SetAlphaFromBoolean, SetCooldownFromDurationObject IsProtectedFunction) so the audit states exactly what is sanctioned and what is only pcall-mitigated; (3) proving that `== nil` on a secret is legal from the repo's own wowlua-ls guide copy (docs/wowlua-ls/guide-secrets.md:41-42) before calling the hunter aspect reader a throw risk - it is not, it is a dropped-flag/perf problem; (4) measuring the gate on the clean tree before the lane test edits landed, so the recorded 59/0 is a real baseline rather than a mixed in-flight count.",
+    "what_was_hard": "The environment gives every bash call a private /tmp (bwrap --tmpfs /tmp), so the background job's redirected logs were invisible and its output could not be collected; the gates had to be re-run in the foreground with captured stdout (the 'private /tmp' lesson is already in bench/lessons.md, and it also means mutation copies cannot be shared across calls). The second judgement call was arbitration of overlapping evidence: scope_lock_v222_2026-11-16.md lists D3 as latent while the current forever_guide.lua:33-58 already carries the t14 fix and the matrix says FIXED; the audit records FIXED and notes the scope-lock text predates the landing rather than treating either document as authority. Third: the power bar anchor used a hidden offhand bar frame deliberately (comment says the row owns the slot even when idle), so 'cannot show out of combat' needed the visibility-gate proof at power_bar.lua:259-267 rather than an assumption from the header comment.",
+    "skill_gap": "No client, so the operator-ask closures (pop-then-jump timing, power bar out-of-combat render, aspect out-of-combat + restricted identity, U1 sink acceptance, U2 band answers, P2 cold-book throw, SEC-11 restricted paint) stay in a 13-row UNVERIFIED table with the exact /run or /st diag probe named for each. Also could not re-run the gate on the in-flight tree without measuring lane red-first state, so the recorded counts are explicitly the clean dd29b7a baseline; a later verifier must run the final post-merge matrix."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Lead: treat H1/H2/H3 as the baseline evidence for lanes L1/L2/L4+S (all three are exactly the chartered operator asks; no lane edit was reported as a defect). H2 and L3 are coupled - a power bar still anchored to bar_frame hides at ranged once the mainhand hides - so land L2 before or with L3. P2 (compat.GetSpellInfo) is still open and remains the one cheap code hardening: one pcall/is_secret wrapper closes V-9 for every consumer. Operator: one restricted Forever moment closes U1/V-4-V-5, U2, P2/V-9 and SEC-11/V-7-V-8 via /st diag; confirm U3 wording. Release: after the wave lands, add stance_icon.lua to AGENTS.md + CHANGELOG/README, then re-run bash tests/run.sh and toc_check on the merged tree - the audit's 59/0 is the pre-merge baseline only."
+  },
+  "artifacts": [
+    "bench/audit_2026-11-18.md",
+    "desks/audit-2026-11-18/journal.md"
+  ]
+}

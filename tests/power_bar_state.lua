@@ -224,11 +224,19 @@ local function reset_reads()
     reads = { type = 0, raw = 0, legacy = 0, legacy_max = 0 }
 end
 
--- The addon object: one visible melee bar by default.
-local mh_bar = new_region("Frame", "MHBar", env.UIParent)
+-- The addon object: one enabled melee ROW by default. The power bar mounts on the hand's
+-- ANCHOR frame - bars.lua's position carrier, which hide_bar() never hides - while the
+-- child bar_frame is the activity-gated surface that can be off screen.
+local mh_anchor = new_region("Frame", "MHAnchor", env.UIParent)
+mh_anchor.width, mh_anchor.height = 275, 14
+mh_anchor.left, mh_anchor.bottom = 10, -140
+local mh_bar = new_region("Frame", "MHBar", mh_anchor)
 mh_bar.width, mh_bar.height = 275, 14
 mh_bar:Hide()
-local oh_bar = new_region("Frame", "OHBar", env.UIParent)
+local oh_anchor = new_region("Frame", "OHAnchor", env.UIParent)
+oh_anchor.width, oh_anchor.height = 275, 14
+oh_anchor.left, oh_anchor.bottom = 10, -160
+local oh_bar = new_region("Frame", "OHBar", oh_anchor)
 oh_bar.width, oh_bar.height = 275, 14
 oh_bar:Hide()
 local ST = {
@@ -236,8 +244,8 @@ local ST = {
     class_db = { class_enabled = true, power_bar_enabled = nil, power_bar_height = nil,
         power_bar_text_enabled = nil },
     profile_db = { enabled = true, frame_strata = "MEDIUM" },
-    mainhand = { anchor_frame = { bar_frame = mh_bar } },
-    offhand = { anchor_frame = { bar_frame = oh_bar } },
+    mainhand = { anchor_frame = mh_anchor },
+    offhand = { anchor_frame = oh_anchor },
 }
 function ST:get_class_table() return self.class_db end
 function ST:get_profile_table() return self.profile_db end
@@ -283,7 +291,7 @@ if type(pb.fill_dimensions) == "function" then
     eq(inner_width, 273, "fill dimensions: the old 1 px inset each side")
     eq(inner_height, 12, "fill dimensions: the old 1 px inset top/bottom")
     inner_width, inner_height = pb.fill_dimensions(nil, nil)
-    eq(inner_width, 198, "fill dimensions: a missing width falls back to 200")
+    eq(inner_width, 273, "fill dimensions: a missing width falls back to the bars' 275")
     eq(inner_height, 12, "fill dimensions: a missing height falls back to 14")
     inner_width, inner_height = pb.fill_dimensions(2, 2)
     eq(inner_width, 1, "fill dimensions: never a zero/negative track")
@@ -317,7 +325,8 @@ check(fill ~= nil and fill.kind == "StatusBar",
     "the fill is a real StatusBar (the only secret-safe paint surface)")
 eq(fill and fill.statusbar_texture, pb.STATUS_BAR_TEXTURE,
     "the track uses the flat white StatusBar texture")
-eq(bar.shown, false, "no visible melee bar starts hidden")
+eq(bar.shown, true,
+    "the bar shows at init even with both melee bar frames hidden (visible out of combat)")
 check(events.events.UNIT_POWER_FREQUENT == true, "the event frame registers power events")
 check(events.events.UNIT_DISPLAYPOWER == true, "the event frame registers form changes")
 check(events.events.PLAYER_EQUIPMENT_CHANGED == true, "the event frame registers weapon changes")
@@ -328,20 +337,20 @@ check(events.events.PLAYER_EQUIPMENT_CHANGED == true, "the event frame registers
 mh_bar:Show()
 reset_reads()
 pb.update(ST)
-eq(bar.shown, true, "a visible mainhand shows the power bar")
+eq(bar.shown, true, "an enabled mainhand shows the power bar")
 eq(reads.type, 1, "one power-type read")
 eq(reads.raw, 1, "one raw power read")
 eq(reads.legacy + reads.legacy_max, 0,
     "the bar does not fall back to the nil-on-secret UnitPower pair")
-near(bar.width, 275, 1e-9, "width follows the owning melee bar")
+near(bar.width, 275, 1e-9, "width follows the owning melee anchor")
 near(bar.height, 14, 1e-9, "default height is 14")
 near(fill.width, 273, 1e-9, "the StatusBar track keeps the padded width")
 near(fill.height, 12, 1e-9, "the StatusBar track keeps the padded height")
 local point, relative, relative_point, x, y = bar:GetPoint(1)
 eq(point, "TOPLEFT", "the bar anchors at its top-left")
-eq(relative, mh_bar, "the bar anchors to the mainhand bar frame")
-eq(relative_point, "BOTTOMLEFT", "the bar hangs off the mainhand's bottom")
-near(x, 0, 1e-9, "the bar keeps the owning bar's left edge")
+eq(relative, mh_anchor, "the bar mounts on the mainhand anchor frame")
+eq(relative_point, "BOTTOMLEFT", "the bar hangs off the mainhand anchor's bottom")
+near(x, 0, 1e-9, "the bar keeps the owning anchor's left edge")
 near(y, -2, 1e-9, "the bar gap is 2 px")
 local min_value, max_value = fill:GetMinMaxValues()
 eq(min_value, 0, "the track minimum is 0")
@@ -374,92 +383,82 @@ pb.update(ST)
 eq(track_colour(fill)[1], pb.COLOR_FOCUS[1], "focus uses the orange fill")
 
 --=========================================================================================
--- 5. Offhand slot ownership; no melee row on screen hides; displaced hands
+-- 5. Rows and visibility: the bar mounts on the ANCHOR frame - visible in and out of
+-- combat; only an enabled melee ROW is required (the offhand row owns the bottom slot)
 --=========================================================================================
--- Operator order 2026-10-28: the slot directly below the bottom-most melee ROW belongs
--- to the power bar, and the offhand row owns it when the class uses an offhand. The
--- offhand hand's own bar is activity-driven and hides while idle, so the power bar must
--- NOT hop up to the mainhand every time that happens (it follows the ROW, not the
--- current visibility).
+-- Operator request 2026-11-18: "power bar visible in and out of combat". The old rule
+-- required a VISIBLE melee bar_frame and re-pointed on the poll; both bar frames are
+-- hidden out of combat by the activity gate, so the bar vanished. It now mounts on the
+-- hand's anchor frame (bars.lua never hides it) with a relative point, and chooses the
+-- row from enablement alone.
 power.type, power.token, power.value, power.max = pb.POWER_MANA, "MANA", 100, 100
-hand_enabled.offhand = true
-oh_bar:Show()
-pb.update(ST)
-local op, orel, orelp = bar:GetPoint(1)
-eq(op, "TOPLEFT", "the offhand anchor keeps the top-left point")
-eq(orel, oh_bar, "a visible offhand owns the bar (bottom-most)")
-eq(orelp, "BOTTOMLEFT", "the offhand anchor uses the offhand bottom-left")
-near(bar.width, 275, 1e-9, "the width follows the offhand")
-oh_bar:Hide()
-pb.update(ST)
-local mp, mrel = bar:GetPoint(1)
-eq(mp, "TOPLEFT", "the hidden-offhand anchor keeps the top-left point")
-eq(mrel, oh_bar, "an idle (hidden) offhand keeps its row: the bar does not hop to the mainhand")
--- A class that does not use an offhand: the mainhand row owns the slot.
 hand_enabled.offhand = false
 pb.update(ST)
-local dp, drel = bar:GetPoint(1)
-eq(dp, "TOPLEFT", "the mainhand fallback keeps the top-left point")
-eq(drel, mh_bar, "with no offhand row the mainhand owns the bar")
+eq(bar.shown, true, "both melee bar frames hidden: the power bar stays visible")
+local p, rel, relp, px, py = bar:GetPoint(1)
+eq(p, "TOPLEFT", "the bar keeps the top-left point")
+eq(rel, mh_anchor, "with no offhand row the mainhand anchor owns the bar")
+eq(relp, "BOTTOMLEFT", "the point hangs off the anchor's bottom-left")
+near(px, 0, 1e-9, "the bar keeps the anchor's left edge")
+near(py, -2, 1e-9, "the bar gap is 2 px")
+local resolved = pb.resolve(ST)
+eq(resolved.why, nil, "an enabled hidden melee row is a painted state, not no-anchor")
+eq(resolved.anchor, mh_anchor, "resolve names the anchor row")
+eq(resolved.anchor_hand, "mainhand", "resolve names the owning hand")
+
+-- The offhand ROW owns the bottom slot, whether or not its bar frame is on screen.
 hand_enabled.offhand = true
--- A hand whose bar is disabled is not a row either.
-mh_bar:Hide()
+pb.update(ST)
+local op, orel, orelp = bar:GetPoint(1)
+eq(op, "TOPLEFT", "the offhand row keeps the top-left point")
+eq(orel, oh_anchor, "an enabled offhand owns the bar (bottom-most row)")
+eq(orelp, "BOTTOMLEFT", "the offhand anchor uses its bottom-left point")
+near(bar.width, 275, 1e-9, "the width follows the offhand anchor")
+eq(bar.shown, true, "an idle (hidden) offhand row keeps the power bar up")
+eq(pb.resolve(ST).anchor_hand, "offhand", "resolve names the offhand row")
+-- A hidden offhand bar frame changes nothing: the row is chosen from enablement.
+oh_bar:Hide()
+pb.update(ST)
+eq(select(2, bar:GetPoint(1)), oh_anchor,
+    "a hidden offhand bar frame does not move the bar to the mainhand")
+
+-- No enabled melee row: the only honest state is hidden, with zero reads.
+hand_enabled.offhand = false
 hand_enabled.mainhand = false
 reset_reads()
 pb.update(ST)
-eq(bar.shown, false, "no melee row defined hides the power bar")
+eq(bar.shown, false, "no enabled melee row hides the power bar")
+eq(pb.resolve(ST).why, "no-anchor", "resolve reports no-anchor when no row exists")
 eq(read_total(), 0, "no anchor performs no power reads")
 hand_enabled.mainhand = true
-mh_bar:Show()
--- The offhand row visible while the mainhand is hidden still owns the bar.
-oh_bar:Show()
-pb.update(ST)
-local sp, srel = bar:GetPoint(1)
-eq(sp, "TOPLEFT", "the offhand-only case keeps the top-left point")
-eq(srel, oh_bar, "an offhand row owns the bar even when only it is on screen")
-mh_bar:Hide()
-reset_reads()
-pb.update(ST)
-eq(bar.shown, true, "an offhand-only melee group keeps the power bar up")
-eq(reads.type, 1, "the offhand anchor reads the power once")
-oh_bar:Hide()
-mh_bar:Hide()
-reset_reads()
-pb.update(ST)
-eq(bar.shown, false, "no visible melee bar hides the power bar")
-eq(read_total(), 0, "hidden anchor performs no power reads")
-mh_bar:Show()
 
 --=========================================================================================
--- 5b. The bar follows its owning bar when that bar MOVES (a rect change, not identity)
+-- 5b. The point is RELATIVE to the anchor: a move/resize follows with no re-point and
+-- no screen-rect poll; a row switch re-points exactly once
 --=========================================================================================
--- The hunter melee stack and a drag both re-anchor the SAME owning frame, so a
--- frame-identity latch alone would leave the bar behind. A screen-rect change re-points
--- it; an unchanged rect does not (no per-tick re-pointing).
-oh_bar:Show()
-mh_bar:Show()
+pb.update(ST) -- re-show after the no-row case: the first paint re-points once
+local setpoints_before = bar.setpoint_count
 pb.update(ST)
-local points_before = bar.setpoint_count
+eq(bar.setpoint_count, setpoints_before, "a still owner does not re-point the bar")
+mh_anchor.left, mh_anchor.bottom = 80, -200
 pb.update(ST)
-eq(bar.setpoint_count, points_before, "a still owning bar does not re-point the power bar")
-oh_bar.left, oh_bar.bottom = 40, -120
+eq(bar.setpoint_count, setpoints_before,
+    "a moved anchor needs no re-point (the relative point follows it)")
+mh_anchor.width = 320
 pb.update(ST)
-check(bar.setpoint_count > points_before, "a moved owning bar re-points the power bar")
-local moved_p, moved_rel, _, _, moved_y = bar:GetPoint(1)
-eq(moved_p, "TOPLEFT", "the moved anchor keeps the top-left point")
-eq(moved_rel, oh_bar, "the moved anchor still owns the bar")
-near(moved_y, -2, 1e-9, "the moved anchor keeps the 2 px gap")
-local settled = bar.setpoint_count
+near(bar.width, 320, 1e-9, "a resized anchor re-lays-out the width")
+mh_anchor.width = 275
 pb.update(ST)
-eq(bar.setpoint_count, settled, "a settled anchor stops re-pointing (latched)")
--- A height change moves the owning bar's bottom edge: same detection.
-oh_bar.bottom = -160
+hand_enabled.offhand = true
 pb.update(ST)
-check(bar.setpoint_count > settled, "a re-anchored owning bar (new bottom edge) re-points the bar")
-oh_bar:Hide()
-mh_bar:Hide()
+check(bar.setpoint_count > setpoints_before, "an owning-row switch re-points the bar")
+eq(select(2, bar:GetPoint(1)), oh_anchor, "the re-point follows the new owning row")
+local after_switch = bar.setpoint_count
+pb.update(ST)
+eq(bar.setpoint_count, after_switch, "a switched owner latches (no per-tick re-point)")
 hand_enabled.offhand = false
-oh_bar.left, oh_bar.bottom = 0, 0
+pb.update(ST)
+mh_anchor.left, mh_anchor.bottom = 10, -140
 
 --=========================================================================================
 -- 6. Disabled path: zero reads
@@ -519,10 +518,10 @@ ST.class_db.power_bar_height = nil
 pb.update(ST)
 near(bar.height, 14, 1e-9, "nil height reads 14")
 near(fill.height, 12, 1e-9, "the track height returns to the 14 px default minus padding")
-mh_bar.width = 300
+mh_anchor.width = 320
 pb.update(ST)
-near(bar.width, 300, 1e-9, "a resized owning bar re-layouts the power bar")
-near(fill.width, 298, 1e-9, "the track follows the owning bar width")
+near(bar.width, 320, 1e-9, "a resized owning anchor re-layouts the power bar")
+near(fill.width, 318, 1e-9, "the track follows the owning anchor width")
 
 --=========================================================================================
 -- 9. Event filter: player only
@@ -548,7 +547,7 @@ eq(reads.type, 1, "world entry is not filtered as another unit")
 -- 10. refresh
 --=========================================================================================
 check(pb.refresh(ST) == true, "refresh repaints an existing bar")
-near(painted_width(fill), 298, 1e-9, "refresh repaints the fill at the new width")
+near(painted_width(fill), 318, 1e-9, "refresh repaints the fill at the new width")
 
 --=========================================================================================
 -- 11. Wiring pin: main.lua's post_init calls the module
@@ -570,8 +569,7 @@ check(main_src:find("st.power_bar.init(self)", 1, true) ~= nil,
 -- (SimpleStatusBarAPIDocumentation.lua ~229-236 / ~354-361). The bar must therefore hand
 -- the values straight to the StatusBar: no nil (that hides the bar), no comparison, no
 -- fraction, no formatting.
-mh_bar:Show()
-mh_bar.width = 275
+mh_anchor.width = 275
 hand_enabled.offhand = false
 local SECRET_VALUE = 777001
 local SECRET_MAX = 777002
@@ -659,6 +657,31 @@ eq(fraction_calls, 1, "the readable path still resolves the fraction")
 
 -- Restore the real helpers so nothing later can observe the spies.
 pb.fraction, pb.format_value = real_fraction, real_format
+
+--=========================================================================================
+-- 9. Width default and a secret geometry read (2026-11-18)
+-- Operator: the power bar must default to the swing bars' own width. Forever: a restricted
+-- (secret) GetWidth must degrade to that default, never throw and quarantine the tick.
+--=========================================================================================
+eq(pb.DEFAULT_WIDTH, 275, "width: the creation/fallback default is the bars' 275")
+mh_anchor.width = 275
+pb.last_width = nil
+pb.update(ST)
+near(bar.width, 275, 1e-9, "width: the bar renders at the owning bar's width")
+
+local SECRET_WIDTH = 777004
+st.api.is_secret = function(value) return value == SECRET_WIDTH end
+mh_anchor.width = SECRET_WIDTH
+pb.last_width = nil
+local ok_width, err_width = pcall(pb.update, ST)
+check(ok_width, "secret width: update never throws (" .. tostring(err_width) .. ")")
+eq(bar.shown, true, "secret width: the bar still paints")
+near(bar.width, pb.DEFAULT_WIDTH, 1e-9,
+    "secret width: a restricted geometry read degrades to the 275 default")
+mh_anchor.width = 275
+st.api.is_secret = nil
+pb.last_width = nil
+pb.update(ST)
 
 print(string.format("PASS  power_bar_state.lua (%d checks)", checks))
 if failures > 0 then

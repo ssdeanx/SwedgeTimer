@@ -370,6 +370,12 @@ function ST:show_bar(hand)
 	if bar_frame == nil then
 		return
 	end
+	-- 2026-11-18 (operator report: the melee bar "pops in at the old location, then
+	-- jumps" on combat start): let the playing class settle the hand's geometry BEFORE
+	-- the first Show(). The per-frame stack pass cannot cover the Show() itself, so the
+	-- class gets this pre-Show seam. Guarded and nil-safe: a class without the hook (or
+	-- a throwing one) changes nothing about this path.
+	self:class_prepare_bar_show(hand)
 	if self:check_bar_enable_settings(db_class, hand) then
 		if self.player_class == "DRUID" then
 			if self.should_show_bar_this_form then
@@ -1145,6 +1151,27 @@ function ST:init_aura_icons()
 	return created == true
 end
 
+-- The left-side stance/aspect icon (stance_icon.lua, one per class id list): mirrors
+-- ST:init_aura_icons exactly. The module lands in the TOC from the stance lane, so an
+-- absent module (an older profile / a harness sandbox) is a harmless no-op; a throwing
+-- init costs only the icon, never the rest of post_init; and the once-per-session
+-- PLAYER_ENTERING_WORLD retry below gives a deferred/absent creation one more attempt.
+function ST:init_stance_icon()
+	local S = st.stance_icon
+	if type(S) ~= "table" or type(S.init) ~= "function" then
+		return false
+	end
+	local ok, created = pcall(S.init, self)
+	if not ok then
+		if not self.stance_icon_init_notice_shown then
+			self.stance_icon_init_notice_shown = true
+			self:Print("The stance icon could not be created and was isolated: " .. tostring(created))
+		end
+		return false
+	end
+	return created == true
+end
+
 function ST:post_init()
 	-- Takes care of any miscellaneous widget/state manipulation that needs to run
 	-- once the libraries and addon are initialised.
@@ -1196,8 +1223,12 @@ function ST:post_init()
 	else
 		self:unlock_frames()
 	end
+	-- 2026-11-18 (audit LOW L3): the post-init pass routes through the SAME visibility
+	-- decision the 0.05 s poll uses. A bare show_bar() here bypassed the show rule, the
+	-- activity gate and the class hand veto (the hunter distance rule), so a hunter
+	-- logging in at 30 yd would re-show the melee hands for one poll tick.
 	for hand in self:iter_hands() do
-		self:show_bar(hand)
+		self:handle_bar_visibility(hand)
 	end
 
 	-- Power bar (power_bar.lua): created after the swing bars are built and shown,
@@ -1212,6 +1243,12 @@ function ST:post_init()
 	-- answers false before a frame, an event or an aura read exists, so this call is the
 	-- only cross-family delta (one table lookup + one call).
 	self:init_aura_icons()
+
+	-- Stance/aspect icon (stance_icon.lua, 2026-11-18): one left-side identity slot,
+	-- initialised right after the aura row through the same guarded seam. An absent
+	-- module (before the stance lane's file is in the TOC) is a harmless no-op; a world
+	-- entry retry below covers a deferred creation exactly once.
+	self:init_stance_icon()
 
 	-- TBC Anniversary: UNIT_AURA does not fire reliably there, so start the 0.05 s
 	-- aura re-parse loop (TBC family only; a no-op everywhere else).
@@ -1917,6 +1954,13 @@ function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 	if not self.weave_range_world_retry_used then
 		self.weave_range_world_retry_used = true
 		self:init_weave_range()
+	end
+	-- 2026-11-18: the stance/aspect icon shares that once-per-session retry shape. If
+	-- its creation failed (or the module was absent) at post_init, world entry is the
+	-- reliable point to try once more; a second entry never re-runs it.
+	if not self.stance_icon_world_retry_used then
+		self.stance_icon_world_retry_used = true
+		self:init_stance_icon()
 	end
 end
 
@@ -3343,6 +3387,8 @@ end
 --   form       - the druid form rule hides it (should_show_bar_this_form is false)
 --   show-rule  - the configured show condition (combat / target / range) is not met
 --   idle       - the activity gate has no live receipt (offhand/ranged only)
+--   range      - the class distance rule hides it (hunter: melee hands at ranged and
+--                the ranged hand in melee; see class_bar_visibility_override)
 -- nil means "nothing recorded": /st diag renders that as "?" rather than a guess.
 function ST:note_hand_hide_reason(hand, reason)
 	local state = self[hand]
@@ -3391,6 +3437,15 @@ function ST:handle_bar_visibility(hand)
 	-- can no longer surface either hand.
 	if self:hand_visibility_needs_activity(hand) and not self:hand_is_in_use(hand) then
 		self:note_hand_hide_reason(hand, "idle")
+		self:hide_bar(hand)
+		return
+	end
+	-- Class hand veto (2026-11-18 operator rule: the hunter hides the melee hands at
+	-- ranged and the ranged hand in melee). The shared gates above stay authoritative:
+	-- this runs only after they pass, only an explicit false hides, true continues to
+	-- the normal show path, nil is no opinion, and it can never force-show.
+	if self:class_bar_visibility_override(hand) == false then
+		self:note_hand_hide_reason(hand, "range")
 		self:hide_bar(hand)
 		return
 	end
@@ -3652,6 +3707,56 @@ function ST:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 	if type(c) == "table" and c.on_spellcast_event then
 		c.on_spellcast_event(self, event, unit_id, cast_guid, spell_id)
 	end
+end
+
+-- Class hooks with a hand argument (2026-11-18): the pre-Show geometry seam and the
+-- hand-visibility veto. Both follow the class_on_* dispatch contract - only the SELECTED
+-- class has hooks, so an empty/absent class table is a no-op - and both run under the
+-- house guard, so a broken class hook costs only its own feature. The two local
+-- dispatchers are the same generic "class module hook" spelling the class post_init uses
+-- (tests/wiring_check.lua reads the `class_module.<hook>(` shape as the dispatch proof).
+local function dispatch_class_prepare_bar_show(addon, hand)
+	local class_module = addon[addon.player_class]
+	class_module.prepare_bar_show(addon, hand)
+end
+
+local function dispatch_class_bar_visibility_override(addon, hand)
+	local class_module = addon[addon.player_class]
+	return class_module.bar_visibility_override(addon, hand)
+end
+
+function ST:class_prepare_bar_show(hand)
+	local c = self[self.player_class]
+	if type(c) ~= "table" or type(c.prepare_bar_show) ~= "function" then
+		return false
+	end
+	local ok = st.guard.run(self,
+		"class:" .. tostring(self.player_class) .. ":prepare_bar_show",
+		dispatch_class_prepare_bar_show, self, hand)
+	return ok == true
+end
+
+-- Tri-state hand veto: false hides the hand (the caller writes the "range" token), true
+-- continues to the normal show path, nil (no hook / no opinion / an isolated throw) is
+-- neutral. Never a force-show.
+function ST:class_bar_visibility_override(hand)
+	local c = self[self.player_class]
+	if type(c) ~= "table" or type(c.bar_visibility_override) ~= "function" then
+		return nil
+	end
+	local ok, override = st.guard.run(self,
+		"class:" .. tostring(self.player_class) .. ":bar_visibility_override",
+		dispatch_class_bar_visibility_override, self, hand)
+	if not ok then
+		return nil
+	end
+	if override == false then
+		return false
+	end
+	if override == true then
+		return true
+	end
+	return nil
 end
 
 --=========================================================================================

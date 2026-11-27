@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-18T09:00:17Z",
+  "run_id": "stance-2026-11-18",
+  "agent_name": "stance-2026-11-18",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 4,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "The brief's explicit nil|false|string contract and the reference's stance tier made the module's surface unambiguous; writing the suite around the compat UnitAuraRaw eleven-value shape (with a protected-map __index that raises on a secret key) made the secret ordering machine-checkable offline. The Lead's two review findings (hidden-frame OnUpdate, wrong no-anchor fallback) were both real and both are now pinned with their own mutants (M7/M8).",
+    "what_was_hard": "The oracle gap: the client proof (pixels, Forever restricted auras, TBC event reliability, whether druid form auras appear in UnitAura) cannot be closed offline, so the druid GetShapeshiftFormInfo fallback was left out as UNVERIFIED rather than guessed. The mixed restricted-scan rule (readable rows + an unidentifiable restricted row -> false) is the brief's literal contract and is documented as a known limit. The layout lane was editing main.lua/power_bar while this lane built, so the full harness was only green at the end (first full run: 60 steps, 4 failed = layout-lane transients; final: 60 steps, 0 failed).",
+    "skill_gap": "In-client verification remains the operator's: this desk can prove the module against a modelled client but not against the real one. Also /tmp is per-call in this session, so the isolated mutation copy had to be created and consumed inside one shell invocation."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Operator in-client pass: icon beside the MH bar in and out of combat + drag-follow; a Forever restricted-aura moment; a druid form check (settles whether the GetShapeshiftFormInfo fallback is needed). Optional follow-up: hide the stance toggle on unsupported class panels."
+  },
+  "journal_marker": "desks/stance-2026-11-18/journal.md § 2026-11-18 lane done"
+}

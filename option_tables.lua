@@ -527,10 +527,14 @@ function ST:generate_top_level_options_table()
         type = "toggle",
         order = 1.14,
         name = "Power bar",
-        desc = "Show your primary resource under the bottom-most melee bar (offhand when "..
-            "used, else mainhand): mana, rage, energy or focus as the client reports it. "..
-            "The bar is the owning swing bar's width and 14 px tall by default. It hides "..
-            "when no melee bar is visible or the client cannot answer the power read.",
+        -- v2.2.2 (2026-11-18): the power bar is no longer hidden out of combat - it
+        -- anchors to the never-hidden melee anchor frame and hides only when the class
+        -- has no enabled melee bar / the client cannot answer the read. The description
+        -- states that final contract (the layout lane's 2026-11-18 change).
+        desc = "Show your primary resource under the bottom-most enabled melee bar: mana, "..
+            "rage, energy or focus as the client reports it. Visible in and out of combat; "..
+            "it hides only when the class has no enabled melee bar or the client cannot "..
+            "answer the power read.",
         get = function()
             return ST:get_class_table().power_bar_enabled ~= false
         end,
@@ -583,6 +587,35 @@ function ST:generate_top_level_options_table()
             return not db.class_enabled or db.power_bar_enabled == false
         end,
     }
+    -- Stance icon (stance_icon.lua): the single left-side aspect / stance / seal /
+    -- shield / form / stealth icon. Operator request 2026-11-18. Nil-safe: the getter
+    -- reads ~= false (nil reads ON, only an explicit false hides); the setter paints
+    -- immediately through the module's guarded update. The hunter has its own aspect
+    -- icon (hunter_ui.update_aspect_icon), so the toggle is hidden there - the module
+    -- refuses to create a second hunter icon as well.
+    self.opts_table.args.stance_icon_enabled = {
+        type = "toggle",
+        order = 1.17,
+        name = "Stance icon",
+        desc = "Show your active aspect, stance, seal, shield, form or stealth as a "..
+            "single icon to the left of the swing bars. Visible in and out of combat.",
+        get = function()
+            return ST:get_class_table().stance_icon_enabled ~= false
+        end,
+        set = function(_, value)
+            ST:get_class_table().stance_icon_enabled = value and true or false
+            local S = st.stance_icon
+            if type(S) == "table" and type(S.update) == "function" then
+                pcall(S.update, ST)
+            end
+        end,
+        hidden = function()
+            return ST.player_class == "HUNTER"
+        end,
+        disabled = function()
+            return not ST:get_class_table().class_enabled
+        end,
+    }
     -- Class activation (main.lua: ST:activate_class). Operator order 2026-10-21:
     -- only the selected class's module executes. "Auto" (default) is the class being
     -- played; an explicit pick activates that class's module instead. The value is read
@@ -590,7 +623,7 @@ function ST:generate_top_level_options_table()
     -- hides the widget, and nil reads as "Auto".
     self.opts_table.args.class_activation = {
         type = "select",
-        order = 1.17,
+        order = 1.18,
         name = "Class module",
         desc = "Which class module SwedgeTimer activates. Auto (the default) activates the "..
             "class you are playing; picking a class activates that class's module instead. "..

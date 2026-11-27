@@ -1,0 +1,28 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-11-18T09:00:00Z",
+  "run_id": "layout-2026-11-18",
+  "agent_name": "layout-desk",
+  "task": "layout lane / task-1",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "Tracing each operator symptom to its exact dispatch before editing turned all four asks into small, provable seams: the pop-then-jump was the melee stack having only a visible-tick caller (so the fix is build + idle anchor tick + a pre-Show class hook), the power bar was mounting on the activity-gated bar_frame instead of the never-hidden anchor, the aspect icon was behind the show-rule gate, and the aura read unpacked 10 of 11 values. Red-first pins (hunter_state 22/2177, power_bar_state every L2 pin, main_init_state 11/1166) then green against the fix, with 16/16 mutants killed on a one-shot /tmp copy. The wiring_check dead-hook failure on the two new class hooks was fixed by writing the dispatch in the generic `class_module.<hook>(` shape the checker recognises, instead of weakening the checker. The Lead's audit handoff items (range token in diag docs+tests, ldb feed, post_init visibility routing) each got their own pin, including a named 'post_init must not re-show a hunter at ranged' pin.",
+    "what_was_hard": "Three environment/contract traps: (1) every bash call gets a private /tmp, so the mutation copy cannot be shared across calls - the only correct shape is one self-contained call that copies, mutates, runs and deletes (the audit desk hit the same trap); (2) the mutation copy could not exclude bench/ as the brief said, because tests/hunter_state.lua reads bench/hunter_practice_designer_2026-10-19.md - including the 5.9 MB bench text made the copy runnable while still excluding Media/.git/docs/desks; (3) a Lua 5.1 `return` must be the block's last statement, so the first M8 mutant was a syntax error rather than a behavioural kill and had to be re-cut. Also the post_init routing change (§LOW L3) legitimately flipped two bars_state fixtures that assumed post_init unconditionally shows the ranged bar; the fixtures now set the state the gate needs (in combat for the visual set, unknown distance for the activity-gate section) instead of weakening the production gate.",
+    "skill_gap": "No client: the four visible behaviours, the real secret-raising contract on a restricted Forever aura row, and the narrow both-bars-hidden state where the class per-frame hooks pause all stay UNVERIFIED offline with the exact in-client probe named in the report. Also the session LSP reports pre-existing undefined-field warnings on Ace-mixin surfaces; baseline comparison (119 warnings before/after) is the only way to show no new static debt, so I kept a count-level check while using lsp_diagnostics per edited file."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Lead: report at bench/layout_fix_2026-11-18.md; final merged gate 60/0, wowlua_ls 0 errors / 119 warnings. File the exact power-bar option wording (in the report §2) for the stance lane, and send the operator the in-client probe list (combat-start MH position, power bar out of combat, 5-yd hand swap with Auto Shot armed, aspect icon out of combat, one restricted Forever aura moment). The named residual (class per-frame hooks pause when both hand sets hide) is deliberately not built; track it as a follow-up only if the operator observes it. No version bump, no git."
+  },
+  "artifacts": [
+    "bench/layout_fix_2026-11-18.md",
+    "desks/layout-2026-11-18/journal.md"
+  ]
+}

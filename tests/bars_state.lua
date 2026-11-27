@@ -1496,6 +1496,39 @@ do
 end
 
 --=========================================================================================
+-- 2z) LibDataBroker feed survives the hunter hand rules (2026-11-18 audit LOW L3)
+--=========================================================================================
+-- The broker publishes the MAINHAND swing state and ldb.update owns the throttle + the
+-- "mainhand only" guard. With the hunter mainhand hidden at range (and both melee hands
+-- hidden in the dead zone), a mainhand-only bar trigger stalled the feed, so the ranged
+-- tick now drives it too - normalising the hand token to "mainhand" because that is the
+-- state the feed publishes.
+do
+    local b = boot({ class = "HUNTER" })
+    local sb, ST = b.sb, b.ST
+    check(ST:get_bar_frame("mainhand") ~= nil, "ldb ranged: the hunter mainhand is built")
+    check(ST:get_bar_frame("ranged") ~= nil, "ldb ranged: the hunter ranged bar is built")
+    -- A live melee swing so the feed has real mainhand state to publish.
+    start_swing(b, "mainhand", 2.6, 1.0)
+    -- Hide the mainhand the way the range rule does: the ranged tick is the only tick left.
+    ST:get_bar_frame("mainhand"):Hide()
+    sb.clock = sb.clock + 1.0
+    tick(b, "ranged")
+    eq(sb.ldb_calls.mainhand, 1,
+        "ldb ranged: the ranged tick drives the broker feed (mainhand state)")
+    check(sb.broker_obj ~= nil, "ldb ranged: the ranged tick creates the data object")
+    if sb.broker_obj ~= nil then
+        near(tonumber(sb.broker_obj.value), 0, 0.006,
+            "ldb ranged: the feed publishes the live mainhand remaining (not a stalled face)")
+    end
+    -- The offhand tick still never feeds the broker.
+    ST:get_hand_table("offhand").enabled = true
+    ST:bring_up_hand("offhand")
+    tick(b, "offhand")
+    eq(sb.ldb_calls.offhand, nil, "ldb ranged: the offhand tick still never feeds the broker")
+end
+
+--=========================================================================================
 -- 2a) Per-tick cost: the tick clock, the spark decoration cache and the single fill write
 --=========================================================================================
 -- The 2026-11-06 bar perf pass (A1/A2/A3) removes work, not pixels: the same frame, fewer
@@ -2481,6 +2514,12 @@ do
     local ST = b.ST
     ST:get_hand_table("offhand").enabled = true
     ST:bring_up_hand("offhand")
+    -- Audit LOW L3 (2026-11-18): post_init routes each hand through the shared visibility
+    -- pass, so the ranged frame starts hidden out of combat (the show rule) instead of
+    -- being unconditionally shown. The hunter visual set is gated on the CONFIG half of
+    -- the rule, so the fixture puts the character in combat - the reference cast-bar
+    -- state this section pins.
+    ST.in_combat = true
     local ui = b.st.hunter_ui
     local db = hand_db(b, "ranged")
     local cdb = class_db(b)
@@ -3524,6 +3563,10 @@ do
 
     ST.in_combat = true
     ST.has_attackable_target = true
+    -- The hunter distance rule (mainhand hides at ranged) is pinned in hunter_state; this
+    -- section pins the ACTIVITY gate on a hand that is not being used, so leave the exact
+    -- distance unknown here (the shared gates must behave as before).
+    ST.target_distance = nil
     sb.clock = 10.0
     ST:set_bar_visibilities()
     eq(shown("mainhand"), true, "decouple: the mainhand keeps its configured combat visibility")
