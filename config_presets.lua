@@ -192,6 +192,41 @@ ST.class_defaults = {
     -- default), and an old profile with no key at all still hides the surface
     -- (nil reads as off).
     practice_panel_badge = true,
+
+    -- Right-Side Utility Cooldown HUD (utility_hud.lua): defaults mirrored in UH.DEFAULTS.
+    utility_hud_enabled = true,
+    utility_hud_locked = true,
+    utility_hud_visibility_key = "always",
+    utility_hud_x = 205,
+    utility_hud_y = -96,
+    utility_hud_scale = 1,
+    utility_hud_icon_size = 28,
+    utility_hud_spacing = 3,
+    utility_hud_orientation = "grid",
+    utility_hud_cols = 3,
+    utility_hud_show_text = true,
+    utility_hud_font = "Expressway",
+    utility_hud_text_size = 13,
+    utility_hud_text_outline = "outline",
+    utility_hud_border_size = 1,
+    utility_hud_desaturate = true,
+
+    -- Left-Side Class Tools / Trap / Totem HUD (class_tools_hud.lua): mirrored in CTH.DEFAULTS.
+    class_tools_hud_enabled = true,
+    class_tools_hud_locked = true,
+    class_tools_hud_visibility_key = "always",
+    class_tools_hud_x = -205,
+    class_tools_hud_y = -96,
+    class_tools_hud_scale = 1,
+    class_tools_hud_icon_size = 28,
+    class_tools_hud_spacing = 3,
+    class_tools_hud_orientation = "horizontal",
+    class_tools_hud_cols = 4,
+    class_tools_hud_show_text = true,
+    class_tools_hud_font = "Expressway",
+    class_tools_hud_text_size = 13,
+    class_tools_hud_text_outline = "outline",
+    class_tools_hud_border_size = 1,
 }
 
 -- This table is used by AceDB's smart defaults feature
@@ -483,6 +518,12 @@ ST.DRUID.defaults = {
     hud_show_frenzied_regen = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
+    -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    hud_forever_show_barkskin = false,
+    hud_forever_show_frenzied_regen = false,
+    hud_forever_show_enrage = false,
+    hud_forever_show_demo_roar = false,
+    hud_forever_show_faerie_fire = false,
     druid_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
@@ -582,9 +623,9 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
+            maul = true, swipe = true, demo_roar = false, enrage = false, faerie_fire = false,
             claw = true, shred = true, rip = true, bite = true, lacerate = true,
-            primal_bite = true, barkskin = true, frenzied_regen = true, rake = true, ravage = true,
+            primal_bite = true, barkskin = false, frenzied_regen = false, rake = true, ravage = true,
             tigers_fury = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -604,8 +645,8 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
-            claw = false, shred = false, rip = false, bite = false, lacerate = false,
+            maul = true, swipe = true, demo_roar = false, enrage = false, faerie_fire = false,
+            claw = true, shred = true, rip = true, bite = false, lacerate = false,
             primal_bite = false, barkskin = false, frenzied_regen = false, rake = false,
             ravage = false, tigers_fury = false, trinket1 = false, trinket2 = false,
         },
@@ -700,6 +741,11 @@ ST.HUNTER.defaults = {
     hud_show_aimed = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
+    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / aspect icon.
+    hud_forever_show_immolation_trap = false,
+    hud_forever_show_hawk = false,
+    hud_forever_show_aspect_hawk = false,
+    hud_forever_show_hunters_mark = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.HUNTER.HUD_TEMPLATES below; the options select applies one on
@@ -822,8 +868,8 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = true, arcane = true, multi = true, wing_clip = true,
-            immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
+            hunters_mark = false, arcane = true, multi = true, wing_clip = true,
+            immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
             trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -844,7 +890,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         label = "Forever Minimal",
         slots = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = true, arcane = false, multi = false, wing_clip = false,
+            hunters_mark = false, arcane = true, multi = false, wing_clip = false,
             immolation_trap = false, aimed = false, sniper = false, hawk = false,
             aspect_hawk = false, trinket1 = false, trinket2 = false,
         },
@@ -1034,6 +1080,12 @@ ST.PALADIN.defaults = {
     hud_show_how_wrath = false,
     hud_show_holy_shield = false,
     hud_show_holy_strike = false,
+    -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    hud_forever_show_divine_favor = false,
+    hud_forever_show_sor = false,
+    hud_forever_show_soc = false,
+    hud_forever_show_sof = false,
+    hud_forever_show_rf = false,
     -- Paladin Specialization (auto = detect from shield/talents, retribution, protection)
     paladin_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
@@ -1124,9 +1176,9 @@ ST.PALADIN.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            holy_strike = true, judge = true, sor = true, soc = true, sotc = false, sof = true,
+            holy_strike = true, judge = true, sor = false, soc = false, sotc = false, sof = false,
             consecration = true, exorcism = true, how = true, holy_shock = true,
-            divine_favor = true, holy_shield = true, rf = true, trinket1 = false, trinket2 = false,
+            divine_favor = false, holy_shield = true, rf = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1144,8 +1196,8 @@ ST.PALADIN.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            holy_strike = true, judge = true, sor = true, soc = true, sotc = false, sof = true,
-            consecration = false, exorcism = false, how = false, holy_shock = false,
+            holy_strike = true, judge = true, sor = false, soc = false, sotc = false, sof = false,
+            consecration = true, exorcism = true, how = true, holy_shock = false,
             divine_favor = false, holy_shield = false, rf = false, trinket1 = false,
             trinket2 = false,
         },
@@ -1291,6 +1343,9 @@ ST.ROGUE.defaults = {
     hud_show_coldblood = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
+    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD.
+    hud_forever_show_expose = false,
+    hud_forever_show_snd = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.ROGUE.HUD_TEMPLATES below; the options select applies one on
@@ -1398,8 +1453,8 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true, hemo = true,
-            backstab = true, riposte = true, envenom = true, expose = true, trinket1 = false,
+            ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true, hemo = true,
+            backstab = true, riposte = true, envenom = true, expose = false, trinket1 = false,
             trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1418,8 +1473,8 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true,
-            hemo = false, backstab = false, riposte = false, envenom = false, expose = false,
+            ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true,
+            hemo = true, backstab = false, riposte = false, envenom = false, expose = false,
             trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
@@ -1512,6 +1567,10 @@ ST.SHAMAN.defaults = {
     hud_show_coe = false,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
+    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / stance icon
+    -- (searing & lightningshield stay omitted from defaults per forever_hud_gate_state).
+    hud_forever_show_strength_of_earth = false,
+    hud_forever_show_watershield = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.SHAMAN.HUD_TEMPLATES below; the options select applies one on
@@ -1603,8 +1662,8 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
-            weave = true, lightningshield = true, watershield = true, searing = true,
-            strength_of_earth = true, trinket1 = false, trinket2 = false,
+            weave = true, lightningshield = false, watershield = false, searing = false,
+            strength_of_earth = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1772,6 +1831,12 @@ ST.WARRIOR.defaults = {
     hud_show_sunder = false,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
+    -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    hud_forever_show_shield_wall = false,
+    hud_forever_show_last_stand = false,
+    hud_forever_show_demo_shout = false,
+    hud_forever_show_thunder_clap = false,
+    hud_forever_show_battle_shout = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.WARRIOR.HUD_TEMPLATES below; the options select applies one on
@@ -1886,9 +1951,9 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
-            ww = true, execute = true, slam = true, sunder = true, thunder_clap = true,
-            demo_shout = true, revenge = true, shield_slam = true, shield_block = true,
-            shield_wall = true, last_stand = true, hamstring = true, cleave = true,
+            ww = true, execute = true, slam = true, sunder = true, thunder_clap = false,
+            demo_shout = false, revenge = true, shield_slam = true, shield_block = true,
+            shield_wall = false, last_stand = false, hamstring = true, cleave = true,
             battle_shout = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,

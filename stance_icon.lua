@@ -516,6 +516,9 @@ end
 -- spell data (the lazy resolve retries once per update).
 local function paint(detail)
     local frame = S.frame
+    if frame == nil then
+        return false
+    end
     local texture = type(detail) == "table" and detail.icon or nil
     if type(texture) ~= "string" then
         hide()

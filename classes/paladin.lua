@@ -1597,8 +1597,9 @@ function ST.PALADIN.update_seal_icons(self, hand)
                 slot.icon:Show()
             end
             local full = state.full or SEAL_FALLBACK_DURATION
-            local start = (type(state.expires) == "number") and (state.expires - full) or nil
-            if start ~= nil and state.expires > now then
+            local exp = type(state.expires) == "number" and state.expires or nil
+            local start = exp and (exp - full) or nil
+            if start ~= nil and exp ~= nil and exp > now then
                 if slot.cd_start ~= start or slot.cd_full ~= full then
                     slot.cd_start, slot.cd_full = start, full
                     slot.cooldown:SetCooldown(start, full)
@@ -1606,10 +1607,10 @@ function ST.PALADIN.update_seal_icons(self, hand)
                 if not slot.cooldown:IsShown() then
                     slot.cooldown:Show()
                 end
-                local quantised = math.floor(state.expires - now)
+                local quantised = math.floor(exp - now)
                 if slot.text_value ~= quantised then
                     slot.text_value = quantised
-                    slot.timer:SetText(string.format("%d", state.expires - now))
+                    slot.timer:SetText(string.format("%d", exp - now))
                 end
                 if not slot.timer:IsShown() then
                     slot.timer:Show()
@@ -1710,8 +1711,9 @@ local function get_twist_lust_remaining(self, now)
         end
         return spell_id == 2825 or spell_id == 32182
     end)
-    if type(remaining) == "number" and remaining > 0 then
-        self.twist_lust_remaining = remaining
+    local rem_n = type(remaining) == "number" and remaining or nil
+    if rem_n and rem_n > 0 then
+        self.twist_lust_remaining = rem_n
     end
     -- M5: a miss under a secret-aura regime is not the same as an honest "no lust".
     -- compat's new observability probe answers whether restricted aura rows can be
@@ -4304,10 +4306,11 @@ local function hud_ability_cooldown(self, slot, now)
         else
             remaining = 999   -- without the talent there is nothing to count
         end
-        if remaining >= 999 then
-            remaining = 0
+        local rem_n = type(remaining) == "number" and remaining or 999
+        if rem_n >= 999 then
+            rem_n = 0
         end
-        return remaining, 6
+        return rem_n, 6
     elseif key == "judgement" then
         if practice then
             return hud_sim_remaining("judge_cooldown_expires", now), 8
@@ -4712,10 +4715,10 @@ function ST.PALADIN.get_hud_state(self, slot, now)
         if not ok_target then
             s.desaturate = true
         end
-        s.glow = (ok_target and remaining <= 0 and self.in_combat == true) or false
+        s.glow = (ok_target and (remaining or 0) <= 0 and self.in_combat == true) or false
     elseif slot.key == "wings" then
         -- Glows the moment it is ready, in combat (archive 448-451).
-        s.glow = (remaining <= 0 and self.in_combat == true) or false
+        s.glow = ((remaining or 0) <= 0 and self.in_combat == true) or false
     elseif slot.key == "soc" then
         -- Seal aura swipe (the seal-icons shape): active shows the remaining aura
         -- over its tracked (or fallback 30 s) length; down keeps the GCD swipe
@@ -4736,7 +4739,7 @@ function ST.PALADIN.get_hud_state(self, slot, now)
             if not resolve_ds_spell_id(now) then
                 s.hidden = true
             else
-                s.glow = (remaining <= 0 and self.in_combat == true) or false
+                s.glow = ((remaining or 0) <= 0 and self.in_combat == true) or false
             end
         else
             -- Twist-seal aura: Era/Forever Righteousness, else Blood. Same shape
@@ -4768,7 +4771,7 @@ function ST.PALADIN.get_hud_state(self, slot, now)
         if hid == nil then
             s.hidden = true
         else
-            s.glow = (remaining <= 0 and self.in_combat == true) or false
+            s.glow = ((remaining or 0) <= 0 and self.in_combat == true) or false
         end
     elseif slot.key == "holy_shock" then
         -- Shockadin: ERA-gated + known, else hidden (no signal). Ready glows.
@@ -4776,7 +4779,7 @@ function ST.PALADIN.get_hud_state(self, slot, now)
         if hs_id == nil then
             s.hidden = true
         else
-            s.glow = (remaining <= 0 and self.in_combat == true) or false
+            s.glow = ((remaining or 0) <= 0 and self.in_combat == true) or false
         end
     elseif slot.key == "aura_mastery" then
         -- Shockadin legs rune: ERA-gated + known, else hidden. Ready glows.
@@ -4789,7 +4792,7 @@ function ST.PALADIN.get_hud_state(self, slot, now)
             if am_known ~= true and am_state ~= "unknown" then
                 s.hidden = true
             else
-                s.glow = (remaining <= 0 and self.in_combat == true) or false
+                s.glow = ((remaining or 0) <= 0 and self.in_combat == true) or false
             end
         end
     elseif slot.key == "how_wrath" then

@@ -4923,7 +4923,7 @@ function ui.update_overlays(self, now)
     for key, overlay in pairs(ui.overlays) do
         local ab = pr.ABILITIES[key]
         if ab and (ab.type == "ability" or ab.type == "buff" or ab.type == "haste_trinket") then
-            local expires = sim[key .. "_cooldown_expires"] or 0
+            local expires = tonumber(sim[key .. "_cooldown_expires"]) or 0
             local remaining = (expires > now) and (expires - now) or 0
             if not overlay.cooldown_set and remaining > 0 then
                 overlay.cooldown:SetCooldown(expires - ab.cooldown, ab.cooldown)
@@ -7222,7 +7222,7 @@ function ui.refresh_icons(self)
     end
     for _, icon in pairs(ui.bar_mappings) do
         if icon.cooldown_field then
-            local expires = sim[icon.cooldown_field] or 0
+            local expires = tonumber(sim[icon.cooldown_field]) or 0
             local remaining = (expires > now) and (expires - now) or 0
             set_swipe(icon.ability_swipe, icon.cooldown, remaining, icon.cooldown_full)
         end

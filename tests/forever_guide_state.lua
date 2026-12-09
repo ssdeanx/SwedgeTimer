@@ -587,7 +587,7 @@ local VERIFIED_IDS = {
     IMMOLATION_TRAP = { id = 13795, ids = { 13795, 14302, 14303, 14304, 14305 } },
     AIMED_SHOT = { id = 19434, ids = { 19434, 20900, 20901, 20902, 20903, 20904 } },
     SNIPER_SHOT = { id = 1310687, ids = { 1310687, 1310786 } },
-    SUMMON_HAWK = { id = 1293241, ids = { 1293241 } },
+    SUMMON_HAWK = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK = { id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
     -- Warrior
     HEROIC_STRIKE = { id = 78, ids = { 78, 284, 285, 1608, 11564, 11565, 11566, 11567, 25286 } },
@@ -843,11 +843,13 @@ eq(d5_judge.cooldown_key, "judge", "D5: paladin judge slot carries cooldown_key 
 eq(d5_judge.swipe_duration, 8, "D5: judge swipe fallback is the class slot's own 8 s")
 local d5_ss = d5_slot("SHAMAN", "stormstrike")
 eq(d5_ss.cooldown_key, "stormstrike", "D5: shaman stormstrike slot carries its cooldown key")
-eq(d5_ss.swipe_duration, 10, "D5: stormstrike swipe fallback is the shipped 10 s")
+eq(d5_ss.swipe_duration, 8, "D5: stormstrike swipe fallback is the Forever 8 s")
 local d5_fs = d5_slot("SHAMAN", "flameshock")
 eq(d5_fs.cooldown_key, "flameshock", "D5: flameshock slot follows the debuff-window input")
 local d5_arc = d5_slot("HUNTER", "arcane")
 eq(d5_arc.cooldown_key, "arcane", "D5: hunter arcane slot carries its structural key")
+local d5_aimed = d5_slot("HUNTER", "aimed")
+eq(d5_aimed.swipe_duration, 2.0, "D5: hunter aimed swipe fallback is the Forever 2.0 s cast")
 local d5_fr = d5_slot("DRUID", "frenzied_regen")
 eq(d5_fr.cooldown_key, "frenzied_regen", "D5: frenzied_regen slot carries its cooldown key")
 eq(d5_fr.swipe_duration, 180, "D5: frenzied_regen swipe fallback is the class slot's own 180 s")

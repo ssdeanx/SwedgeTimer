@@ -1314,7 +1314,8 @@ local function scan_target_druid_debuffs(now)
                     -- discipline): the rank-id table first, then the literal
                     -- English names, then the client's own localized names. A
                     -- name-carrying/id-less Anniversary row still lands the read.
-                    local ff_match = type(spell_id) == "number" and ff_ids[spell_id]
+                    local sid = type(spell_id) == "number" and spell_id or nil
+                    local ff_match = sid ~= nil and ff_ids[sid]
                     if not ff_match and type(name) == "string" then
                         ff_match = name == FF_NAME or name == FERAL_FF_NAME
                             or ff_localized_match(name, now)
@@ -1332,7 +1333,8 @@ local function scan_target_druid_debuffs(now)
                     local def = druid_debuff_defs[i]
                     local key = def.key
                     if found[key] == nil then
-                        local is_match = (type(spell_id) == "number" and def.ids[spell_id] ~= nil)
+                        local sid = type(spell_id) == "number" and spell_id or nil
+                        local is_match = (sid ~= nil and def.ids[sid] ~= nil)
                             or def.fallback_names[name] == true
                             or (def.localized_names ~= nil and def.localized_names[name] == true)
                         if is_match then
@@ -1419,7 +1421,8 @@ local function scan_player_druid_buffs(now)
                     local def = druid_player_defs[i]
                     local key = def.key
                     if found[key] == nil then
-                        local is_match = (type(spell_id) == "number" and def.ids[spell_id] ~= nil)
+                        local sid = type(spell_id) == "number" and spell_id or nil
+                        local is_match = (sid ~= nil and def.ids[sid] ~= nil)
                             or def.fallback_names[name] == true
                             or (def.localized_names ~= nil and def.localized_names[name] == true)
                         if is_match then
@@ -1434,10 +1437,11 @@ local function scan_player_druid_buffs(now)
                             elseif key == "sr" then
                                 -- The Roar's own expiry and the "was it ever up this
                                 -- fight" latch (the upkeep drill's measures).
-                                if type(aura_expiration) == "number"
-                                    and (druid_sr_last_expiration == nil
-                                        or aura_expiration > druid_sr_last_expiration) then
-                                    druid_sr_last_expiration = aura_expiration
+                                if type(aura_expiration) == "number" then
+                                    local last_exp = druid_sr_last_expiration
+                                    if last_exp == nil or aura_expiration > last_exp then
+                                        druid_sr_last_expiration = aura_expiration
+                                    end
                                 end
                                 druid_sr_seen = true
                             end
@@ -2311,9 +2315,10 @@ local function guide_cooldown_remaining(query, now)
         guide_reads_unknown = true
         return nil
     end
-    if type(remaining) == "number" and type(duration) == "number"
-        and duration > 1.51 and remaining > 0 then
-        return remaining
+    local rem_n = type(remaining) == "number" and remaining or nil
+    local dur_n = type(duration) == "number" and duration or nil
+    if rem_n and dur_n and dur_n > 1.51 and rem_n > 0 then
+        return rem_n
     end
     return 0
 end
@@ -3056,7 +3061,8 @@ function ST.DRUID.gather_guide_inputs(self, out)
             if name ~= nil then
                 if (src == "player" or src == nil) and (spell_id == 33745 or name == "Lacerate") then
                     inputs.lacerate_active = true
-                    inputs.lacerate_stacks = (type(count) == "number" and count > 0) and count or 1
+                    local cnt = type(count) == "number" and count or 0
+                    inputs.lacerate_stacks = (cnt > 0) and cnt or 1
                     if exp and exp > now then
                         inputs.lacerate_remaining = exp - now
                     end

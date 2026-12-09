@@ -816,7 +816,8 @@ local get_spell_power_cost = _G.GetSpellPowerCost
 	or (spell_api and spell_api.GetSpellPowerCost)
 
 -- Unknown client: a zero-cost entry of the expected shape instead of an error.
-api.GetSpellPowerCost = get_spell_power_cost or function()
+---@param _spell number|string
+api.GetSpellPowerCost = get_spell_power_cost or function(_spell)
 	return { { cost = 0, minCost = 0 } }
 end
 
@@ -836,7 +837,8 @@ if GetSpellBaseCooldown then
 		return first, second
 	end
 else
-	api.GetSpellBaseCooldown = function()
+	---@param _spell number|string
+	api.GetSpellBaseCooldown = function(_spell)
 		return 0, 0
 	end
 end
@@ -848,7 +850,8 @@ end
 -- naming it directly would be an undefined-global reference there.
 local is_current_spell = _G.IsCurrentSpell
 
-api.IsCurrentSpell = is_current_spell or (C_Spell and C_Spell.IsCurrentSpell) or function()
+---@param _spell number|string
+api.IsCurrentSpell = is_current_spell or (C_Spell and C_Spell.IsCurrentSpell) or function(_spell)
 	return false
 end
 
@@ -1412,6 +1415,49 @@ function api.UnitCastingSpell(unit)
 		end
 	end
 	return name, spell_id, start_seconds, end_seconds
+end
+
+-- Secret-safe Forever cast-bar duration object helper.
+-- On Mainline-code clients (WoW Forever), UnitCastingDuration / UnitChannelDuration
+-- return an opaque LuaDurationObject when a cast/channel is active, suitable for
+-- StatusBar:SetTimerDuration(duration_obj). Also returns is_channel and the raw
+-- cast name (for FontString:SetText, which is AllowedWhenTainted) when available.
+local unit_casting_duration_fn = rawget(_G, "UnitCastingDuration")
+local unit_channel_duration_fn = rawget(_G, "UnitChannelDuration")
+
+function api.UnitCastingDuration(unit)
+	if not unit then
+		return nil
+	end
+	if type(unit_casting_duration_fn) == "function" then
+		local ok, dur_obj = pcall(unit_casting_duration_fn, unit)
+		if ok and dur_obj ~= nil then
+			local raw_name, raw_spell_id
+			if legacy_unit_casting_info then
+				local ok_info, n, _, _, _, _, _, _, _, sid = pcall(legacy_unit_casting_info, unit)
+				if ok_info then
+					raw_name = n
+					raw_spell_id = sid
+				end
+			end
+			return dur_obj, false, raw_name, raw_spell_id
+		end
+	end
+	if type(unit_channel_duration_fn) == "function" then
+		local ok, dur_obj = pcall(unit_channel_duration_fn, unit)
+		if ok and dur_obj ~= nil then
+			local raw_name, raw_spell_id
+			if legacy_unit_channel_info then
+				local ok_info, n, _, _, _, _, _, _, sid = pcall(legacy_unit_channel_info, unit)
+				if ok_info then
+					raw_name = n
+					raw_spell_id = sid
+				end
+			end
+			return dur_obj, true, raw_name, raw_spell_id
+		end
+	end
+	return nil
 end
 
 -- Spell haste ----------------------------------------------------------------------------
@@ -2048,7 +2094,9 @@ st.cleu_supported = get_combat_log_event_info ~= nil and not st.is_mainline
 -- absent on some clients and MayReturnNothing means any slot can come back empty.
 
 local get_totem_info = rawget(_G, "GetTotemInfo")
+local get_totem_duration = rawget(_G, "GetTotemDuration")
 
+---@return boolean?, string?, number?, number?, (number|string)?, number?, number?
 function api.GetTotemInfo(slot)
 	if not get_totem_info then
 		return nil
@@ -2067,6 +2115,23 @@ function api.GetTotemInfo(slot)
 		return nil
 	end
 	return have_totem, totem_name, start_time, duration, icon, mod_rate, spell_id
+end
+
+-- Forever native totem duration-object pass-through (TotemDocumentation.lua:
+-- GetTotemDuration carries no SecretWhen* predicate and returns a LuaDurationObject).
+-- Returns nil on non-Forever families, absent global, or restricted/throwing calls.
+function api.GetTotemDuration(slot)
+	if st.family ~= "FOREVER" or type(get_totem_duration) ~= "function" then
+		return nil
+	end
+	if type(slot) ~= "number" then
+		return nil
+	end
+	local ok, obj = pcall(get_totem_duration, slot)
+	if not ok or obj == nil or is_secret(obj) then
+		return nil
+	end
+	return obj
 end
 
 -- Item probes (items, Thistle Tea) --------------------------------------------------------

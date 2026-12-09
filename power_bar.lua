@@ -34,11 +34,11 @@
 -- values, so the same path is a plain render.
 --
 -- PLACEMENT: in the slot directly below the bottom-most melee ROW - the offhand row
--- when the class uses an offhand, else the mainhand row (operator order 2026-10-28:
--- "ranged bar shouldnt be below mh/oh bar because thats where power bar should be for
--- each class"). The owning ROW is picked from the hand being ENABLED, never from whether
--- its bar is on screen: the melee bars are activity-driven and hide while idle, and the
--- power bar must not vanish or hop between hands every time they do.
+-- when the class uses an offhand, else the mainhand row, else the ranged row as a
+-- fallback when both melee rows are disabled (e.g. a ranged-only Hunter). The owning ROW
+-- is picked from the hand being ENABLED, never from whether its bar is on screen: the
+-- melee/ranged bars are activity-driven and hide while idle, and the power bar must not
+-- vanish or hop between hands every time they do.
 -- The bar mounts on that hand's ANCHOR frame - bars.lua's position carrier, which
 -- hide_bar() never hides (it hides the bar frame and the hiding proxy) - with a RELATIVE
 -- TOPLEFT/BOTTOMLEFT point, so it is visible in and out of combat and follows a drag, a
@@ -174,14 +174,18 @@ function pb.enabled_for(class_db, profile_db)
     return class_db.power_bar_enabled ~= false
 end
 
--- Which melee bar row owns the bar: the offhand when the class uses one (the bottom-most
--- row), else the mainhand. nil when neither is available - the caller hides.
-function pb.anchor_choice(mainhand_available, offhand_available)
+-- Which bar row owns the bar: the offhand when the class uses one (the bottom-most
+-- melee row), else the mainhand, else the ranged row when both melee rows are disabled.
+-- nil when none is available - the caller hides.
+function pb.anchor_choice(mainhand_available, offhand_available, ranged_available)
     if offhand_available == true then
         return "offhand"
     end
     if mainhand_available == true then
         return "mainhand"
+    end
+    if ranged_available == true then
+        return "ranged"
     end
     return nil
 end
@@ -244,21 +248,25 @@ local function usable_hand_frame(ST, hand)
 end
 
 local function choose_anchor(ST)
-    -- Resolve each hand's enabled row ONCE per poll (the two bar_is_enabled reads are
+    -- Resolve each hand's enabled row ONCE per poll (the bar_is_enabled reads are
     -- the only cost; no screen-rect or visibility query).
     local mainhand_row = usable_hand_frame(ST, "mainhand")
     local offhand_row = usable_hand_frame(ST, "offhand")
+    local ranged_row = (mainhand_row == nil and offhand_row == nil) and usable_hand_frame(ST, "ranged") or nil
     -- The slot directly below the bottom-most melee bar ROW belongs to the power bar
     -- (operator order 2026-10-28: "ranged bar shouldnt be below mh/oh bar because thats
     -- where power bar should be"). The offhand row owns it when the class uses an
     -- offhand (whether or not that hand is on screen at this instant), else the
-    -- mainhand row.
-    local choice = pb.anchor_choice(mainhand_row ~= nil, offhand_row ~= nil)
+    -- mainhand row, else the ranged row when both melee rows are disabled.
+    local choice = pb.anchor_choice(mainhand_row ~= nil, offhand_row ~= nil, ranged_row ~= nil)
     if choice == "offhand" then
         return offhand_row, "offhand"
     end
     if choice == "mainhand" then
         return mainhand_row, "mainhand"
+    end
+    if choice == "ranged" then
+        return ranged_row, "ranged"
     end
     return nil, nil
 end

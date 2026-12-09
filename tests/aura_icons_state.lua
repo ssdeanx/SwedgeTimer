@@ -478,7 +478,8 @@ local EXPECTED_BUFFS = {
     },
     PALADIN = {
         31884, 642, 1020, 10278, 1022, 5599, 1044, 20925, 20927, 20928, 1239570, 498, 5573,
-        20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 679, 1311606,
+        20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 1311015, 54149,
+        679, 1311606,
     },
     SHAMAN = {
         30823, 16280, 16257, 16277, 16278, 16279, 16256, 29180, 30165, 29177, 29178, 29179,
@@ -486,7 +487,7 @@ local EXPECTED_BUFFS = {
     },
     DRUID = {
         16870, 5217, 6793, 9845, 9846, 22842, 22895, 22896, 22812, 16689, 16810, 16811,
-        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 407995, 16958,
+        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 417141, 407995, 16958,
         1223246, 417051,
     },
     ROGUE = {
@@ -496,7 +497,8 @@ local EXPECTED_BUFFS = {
     },
     HUNTER = {
         19574, 3045, 34692, 34471, 6150, 34949, 35098, 35099, 19263, 24604, 24597, 24603,
-        24605, 34501, 34839, 34477, 19552, 1317257, 19306, 1495, 2973,
+        24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 5384, 19615,
+        34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 1317257, 19306, 1495, 2973,
     },
 }
 
@@ -504,15 +506,16 @@ local EXPECTED_DEBUFFS = {
     WARRIOR = {
         772, 6546, 6547, 6548, 11572, 11573, 11574, 12721, 12834, 7386, 7405, 8380,
         11596, 11597, 25225, 6343, 8198, 8204, 8205, 11580, 11581, 1160, 6190, 11554,
-        11555, 11556, 402927, 1310222, 1240193,
+        11555, 11556, 12294, 21551, 21552, 21553, 355, 1161, 694, 7400, 7402, 20559,
+        20560, 402927, 1310222, 1240193,
     },
     PALADIN = {
         20188, 20300, 20301, 20302, 20303, 20185, 20344, 20345, 20346, 20186, 20354,
-        20355, 20183, 20411, 20412, 20413, 20414, 679, 1311606,
+        20355, 20183, 20411, 20412, 20413, 20414, 20184, 679, 1311606,
     },
     SHAMAN = {
         8050, 8052, 8053, 10447, 10448, 29228, 17364, 8056, 8058, 10472, 10473, 8042,
-        8044, 8045, 8046, 10412, 10413, 10414, 408341,
+        8044, 8045, 8046, 10412, 10413, 10414, 425339, 408341,
     },
     DRUID = {
         1079, 9492, 9493, 9752, 9894, 9896, 27008, 1822, 1823, 1824, 9904, 27006,
@@ -521,13 +524,18 @@ local EXPECTED_DEBUFFS = {
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, 8647, 8649, 8650, 11197,
-        11198, 26996, 16511, 1329283, 399956, 1329256, 1328825,
+        11198, 26996, 16511, 1325756, 1325757, 1329549, 703, 8631, 8632, 8633, 11289,
+        11290, 2818, 2819, 11353, 11354, 25349, 1329283, 399956, 1329256, 1328825,
     },
     HUNTER = {
-        1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295, 2974, 14267,
-        14268, 5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068, 13795, 14302,
-        13813, 14303, 14304, 14305, 1499, 14310, 14311, 3355, 14308, 14309, 13809,
-        13810, 1130, 14323, 14324, 14325, 1310533, 1265831, 1317257, 19306, 1495, 2973,
+        1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295, 425728, 425729, 425730,
+        425732, 425733, 425734, 425735, 425736, 425737, 2974, 14267, 14268, 19229, 5116,
+        13585, 13586, 13587, 13588, 13589, 13590, 27068, 13795, 14302, 13797, 14298, 14299,
+        14300, 14301, 13813, 14303, 14304, 14305, 14316, 14317, 13812, 14314, 14315, 1499,
+        14310, 14311, 3355, 14308, 14309, 13809, 13810, 19185, 19503, 19386, 24132, 24133,
+        24131, 24134, 24135, 3034, 14279, 14280, 3043, 14275, 14276, 14277, 24394, 20909,
+        20910, 19434, 20900, 20901, 20902, 20903, 20904, 1130, 14323, 14324, 14325, 1310533,
+        1265831, 1317257, 19306, 1495, 2973,
     },
 }
 
@@ -550,8 +558,8 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 37, PALADIN = 24, SHAMAN = 20, DRUID = 25, ROGUE = 25, HUNTER = 21 },
-    debuffs = { WARRIOR = 29, PALADIN = 19, SHAMAN = 19, DRUID = 30, ROGUE = 19, HUNTER = 44 },
+    buffs = { WARRIOR = 37, PALADIN = 26, SHAMAN = 20, DRUID = 26, ROGUE = 25, HUNTER = 36 },
+    debuffs = { WARRIOR = 40, PALADIN = 20, SHAMAN = 20, DRUID = 30, ROGUE = 33, HUNTER = 88 },
 }
 
 -- A representative stance id per class (the reference's single-slot tier; the row must
@@ -1722,6 +1730,51 @@ do
     check(main:find("pcall%(A%.init", 1) ~= nil,
         "main.lua: the seam pcall-isolates the module so a throw costs only the row")
     check(main:find("aura_icons", 1, true) ~= nil, "main.lua: the seam is wired")
+end
+
+--=========================================================================================
+-- 10. Wave 1 Hunter Buffs / Procs / Trap Effect DoTs pins
+--=========================================================================================
+do
+    local h = new_harness({ family = "FOREVER", class = "HUNTER", race = "Orc" })
+    local buff_set = set_of(h.A.BUFFS.HUNTER)
+    local debuff_set = set_of(h.A.DEBUFFS.HUNTER)
+    for _, id in ipairs({ 1293241, 1293525, 1293526, 1293527, 5384, 19615, 34460, 19577 }) do
+        check(buff_set[id] == 1, "wave1 hunter buff id present: " .. tostring(id))
+    end
+    for _, id in ipairs({ 13797, 14298, 14299, 14300, 14301, 13812, 14314, 14315,
+        425728, 425737, 19185, 19229, 19503, 19386, 3034, 3043, 24394 }) do
+        check(debuff_set[id] == 1, "wave1 hunter debuff id present: " .. tostring(id))
+    end
+    eq(debuff_set[27019], nil, "wave1 hunter debuffs still exclude TBC 27019")
+    for _, sid in ipairs(STANCE_IDS) do
+        eq(buff_set[sid], nil, "wave1 hunter buffs exclude stance/aspect " .. tostring(sid))
+        eq(debuff_set[sid], nil, "wave1 hunter debuffs exclude stance/aspect " .. tostring(sid))
+    end
+end
+
+--=========================================================================================
+-- 11. Wave 3 Forever Raid-Prep Class Pins
+--=========================================================================================
+do
+    local d = new_harness({ family = "FOREVER", class = "DRUID" })
+    check(set_of(d.A.BUFFS.DRUID)[417141] == 1, "wave3 druid buff includes Berserk 417141")
+    local p = new_harness({ family = "FOREVER", class = "PALADIN" })
+    check(set_of(p.A.BUFFS.PALADIN)[1311015] == 1, "wave3 paladin buff includes Templar's Bulwark 1311015")
+    check(set_of(p.A.BUFFS.PALADIN)[54149] == 1, "wave3 paladin buff includes Infusion of Light 54149")
+    check(set_of(p.A.DEBUFFS.PALADIN)[20184] == 1, "wave3 paladin debuff includes Judgement of Justice 20184")
+    local r = new_harness({ family = "FOREVER", class = "ROGUE" })
+    local rdeb = set_of(r.A.DEBUFFS.ROGUE)
+    for _, id in ipairs({ 1325756, 1325757, 1329549, 11290, 25349 }) do
+        check(rdeb[id] == 1, "wave3 rogue debuff id present: " .. tostring(id))
+    end
+    local w = new_harness({ family = "FOREVER", class = "WARRIOR" })
+    local wdeb = set_of(w.A.DEBUFFS.WARRIOR)
+    for _, id in ipairs({ 355, 1161, 21553, 20560 }) do
+        check(wdeb[id] == 1, "wave3 warrior debuff id present: " .. tostring(id))
+    end
+    local s = new_harness({ family = "FOREVER", class = "SHAMAN" })
+    check(set_of(s.A.DEBUFFS.SHAMAN)[425339] == 1, "wave3 shaman debuff includes Molten Blast 425339")
 end
 
 --=========================================================================================

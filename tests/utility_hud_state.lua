@@ -1,0 +1,440 @@
+-- tests/utility_hud_state.lua: offline tests for utility_hud.lua (Right-Side Utility
+-- Cooldown HUD).
+--
+-- Covers:
+--   * UH.DEFAULTS parity with config_presets.lua ST.class_defaults (x = +205, y = -96)
+--   * All 6 supported classes + unsupported class (MAGE) safe no-op
+--   * Spell-known auto-hide (confirmed not_known hides, unknown stays fail-visible, unlocked
+--     Design Mode shows looping preview capped at 6 icons)
+--   * Numeric cooldown swipe, GCD filter (<= 1.51 s ignored), countdown text & desaturate
+--   * Forever secret-safe native duration-object pass-through (ignore_gcd = true passed
+--     directly to api.get_spell_cooldown_duration, handed to SetCooldownFromDurationObject +
+--     DurationTextBinding with zero secret number reads)
+--   * Layout geometry (grid wrapping, horizontal, vertical) & visibility gates
+--   * Design Mode registration (key = "utility_hud", save, reset, lock)
+--
+-- Plain Lua 5.1, no WoW client needed: lua5.1 tests/utility_hud_state.lua
+
+local script_dir = (arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+local ROOT = script_dir .. "/../"
+
+local checks, failures = 0, 0
+local function check(cond, label)
+    checks = checks + 1
+    if not cond then
+        failures = failures + 1
+        print("FAIL  " .. label)
+    end
+end
+local function eq(got, want, label)
+    checks = checks + 1
+    if got ~= want then
+        failures = failures + 1
+        print("FAIL  " .. label .. "  (got " .. tostring(got) .. ", want " .. tostring(want) .. ")")
+    end
+end
+
+local SECRETS = {}
+local function secret(v)
+    SECRETS[v] = true
+    return v
+end
+
+local function make_sandbox(opts)
+    opts = opts or {}
+    local sb = {
+        now = opts.clock or 500,
+        family = opts.family or "FOREVER",
+        in_combat = opts.in_combat == true,
+        target_attackable = opts.target_attackable == true,
+        cooldowns = opts.cooldowns or {},
+        known = opts.known or {},
+        known_states = opts.known_states or {},
+        secrecy = opts.secrecy or {},
+        dur_objs = opts.dur_objs or {},
+        dur_obj_calls = {},
+        design_elements = {},
+        class_db = opts.class_db or {},
+        by_name = {},
+        created = {},
+    }
+
+    local function new_tex()
+        return {
+            shown = true, desaturated = false, texture = nil, color = nil,
+            SetAllPoints = function() end,
+            SetTexCoord = function() end,
+            SetTexture = function(self, t) self.texture = t end,
+            SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
+            SetDesaturated = function(self, d) self.desaturated = d == true end,
+            ClearAllPoints = function() end,
+            SetPoint = function() end,
+            SetHeight = function() end,
+            SetWidth = function() end,
+            Show = function(self) self.shown = true end,
+            Hide = function(self) self.shown = false end,
+        }
+    end
+
+    local function new_fs()
+        return {
+            shown = true, text = "", color = nil,
+            SetPoint = function() end,
+            SetFont = function() return true end,
+            GetFont = function() return "Fonts\\FRIZQT__.TTF", 13, "OUTLINE" end,
+            SetText = function(self, t) self.text = t end,
+            SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end,
+            Show = function(self) self.shown = true end,
+            Hide = function(self) self.shown = false end,
+        }
+    end
+
+    local function new_frame(kind, name, parent)
+        local f = {
+            kind = kind, name = name, parent = parent,
+            shown = true, width = 28, height = 28, scale = 1, level = 10,
+            cx = 500, cy = 400, eff_scale = 1, mouse_enabled = false,
+            movable = false, clamped = false, strata = nil, drag_btn = nil, moving = false,
+            points = {}, events = {}, scripts = {},
+            cd_start = nil, cd_dur = nil, cd_obj = nil, cd_clear_if_zero = nil,
+        }
+        function f:SetSize(w, h) self.width, self.height = w, h end
+        function f:GetWidth() return self.width end
+        function f:GetHeight() return self.height end
+        function f:SetScale(s) self.scale = s end
+        function f:GetScale() return self.scale end
+        function f:GetEffectiveScale() return self.eff_scale end
+        function f:GetCenter() return self.cx, self.cy end
+        function f:SetFrameStrata(s) self.strata = s end
+        function f:SetClampedToScreen(c) self.clamped = c == true end
+        function f:SetMovable(m) self.movable = m == true end
+        function f:RegisterForDrag(btn) self.drag_btn = btn end
+        function f:EnableMouse(e) self.mouse_enabled = e == true end
+        function f:StartMoving() self.moving = true end
+        function f:StopMovingOrSizing() self.moving = false end
+        function f:ClearAllPoints() self.points = {} end
+        function f:SetPoint(pt, rel, rpt, x, y)
+            self.points[#self.points + 1] = { pt, rel, rpt, x, y }
+            self.last_point = self.points[#self.points]
+        end
+        function f:SetAllPoints() end
+        function f:Show() self.shown = true end
+        function f:Hide() self.shown = false end
+        function f:IsShown() return self.shown end
+        function f:GetFrameLevel() return self.level end
+        function f:SetFrameLevel(l) self.level = l end
+        function f:SetDrawEdge() end
+        function f:SetHideCountdownNumbers() end
+        function f:SetCooldown(s, d) self.cd_start, self.cd_dur = s, d end
+        function f:SetCooldownFromDurationObject(obj, clear_if_zero)
+            self.cd_obj = obj
+            self.cd_clear_if_zero = clear_if_zero
+        end
+        function f:RegisterEvent(ev) self.events[ev] = true end
+        function f:SetScript(sc, fn) self.scripts[sc] = fn end
+        function f:CreateTexture() return new_tex() end
+        function f:CreateFontString() return new_fs() end
+        sb.created[#sb.created + 1] = f
+        if name then sb.by_name[name] = f end
+        return f
+    end
+
+    local ST = {
+        player_class = opts.class or "HUNTER",
+        in_combat = sb.in_combat,
+        db = { profile = { enabled = opts.profile_enabled ~= false } },
+        get_class_table = function() return sb.class_db end,
+    }
+    for _, c in ipairs({ "DEATHKNIGHT", "DRUID", "HUNTER", "MAGE", "PALADIN",
+        "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR" }) do
+        ST[c] = {}
+    end
+
+    local st = {
+        family = sb.family,
+        utils = {
+            print_msg = function() end,
+            apply_font = function() return true end,
+            fetch_font_path = function() return "Fonts\\FRIZQT__.TTF" end,
+        },
+        guard = { label = function() end },
+        designmode = {
+            registry = { by_key = {} },
+            register_element = function(desc)
+                sb.design_elements[desc.key] = desc
+                sb.design_registered_calls = (sb.design_registered_calls or 0) + 1
+            end,
+        },
+        api = {
+            get_class_color_table = function(_, a) return { 1, 1, 1, a or 1 } end,
+            get_time = function() return sb.now end,
+            is_secret = function(v) return SECRETS[v] == true end,
+            GetSpellInfo = function(id) return "Spell_" .. tostring(id), nil, "icon_" .. tostring(id) end,
+            get_spell_query = function(name, id)
+                if sb.family == "TBC" or sb.family == "WRATH" then return name or id end
+                return id or name
+            end,
+            GetSpellCooldown = function(q)
+                local cd = sb.cooldowns[q]
+                if cd == nil then return 0, 0, 1, 1, false end
+                return cd.start, cd.duration, 1, 1, cd.restricted == true
+            end,
+            is_spell_known = function(q)
+                if sb.known[q] ~= nil then return sb.known[q] end
+                return opts.default_known ~= false
+            end,
+            is_spell_known_state = function(q, fb)
+                local st_v = sb.known_states[q] or (fb and sb.known_states[fb])
+                if st_v == "unknown" then return nil, "unknown" end
+                if sb.known[q] ~= nil then return sb.known[q], sb.known[q] and "known" or "not_known" end
+                if fb and sb.known[fb] ~= nil then return sb.known[fb], sb.known[fb] and "known" or "not_known" end
+                local k = opts.default_known ~= false
+                return k, k and "known" or "not_known"
+            end,
+            get_spell_cooldown_secrecy = function(q) return sb.secrecy[q] == true end,
+            get_spell_cooldown_duration = function(spell, ignore_gcd)
+                sb.dur_obj_calls[#sb.dur_obj_calls + 1] = { spell = spell, ignore_gcd = ignore_gcd }
+                return sb.dur_objs[spell] or sb.dur_objs.default
+            end,
+            create_duration_text_binding = function()
+                local b = { enabled = false, duration_obj = nil, zero_text = nil, expired_text = nil }
+                function b:SetFontString() end
+                function b:SetFormatter() end
+                function b:SetUpdateInterval() end
+                function b:SetZeroDurationText(t) self.zero_text = t end
+                function b:SetExpiredText(t) self.expired_text = t end
+                function b:SetTextColorCurve() end
+                function b:SetDuration(obj) self.duration_obj = obj end
+                function b:Enable() self.enabled = true end
+                function b:Disable() self.enabled = false end
+                sb.last_binding = b
+                return b
+            end,
+            create_duration_number_formatter = function() return {} end,
+            create_duration_text_color_curve = function() return {}, "remaining" end,
+        },
+    }
+
+    local env = setmetatable({}, { __index = _G })
+    env._G = env
+    env.UIParent = new_frame("Frame", "UIParent")
+    env.CreateFrame = function(kind, name, parent) return new_frame(kind, name, parent) end
+    env.InCombatLockdown = function() return sb.in_combat end
+    env.UnitExists = function(u) return u == "target" and sb.target_attackable end
+    env.UnitCanAttack = function() return sb.target_attackable end
+    env.canaccessvalue = function(v) return SECRETS[v] ~= true end
+    env.canaccessallvalues = function(a, b) return SECRETS[a] ~= true and SECRETS[b] ~= true end
+    env.LibStub = function(major)
+        if major == "AceAddon-3.0" then return { GetAddon = function() return ST end } end
+        return {}
+    end
+
+    for _, rel in ipairs({ "config_presets.lua", "utility_hud.lua" }) do
+        local chunk = assert(loadfile(ROOT .. rel))
+        setfenv(chunk, env)
+        chunk("SwedgeTimer", st)
+    end
+
+    return { ST = ST, st = st, sb = sb, UH = st.utility_hud, env = env }
+end
+
+-- 1. Defaults parity between UH.DEFAULTS and ST.class_defaults
+do
+    local b = make_sandbox()
+    for k, v in pairs(b.UH.DEFAULTS) do
+        eq(b.ST.class_defaults[k], v, "defaults parity: ST.class_defaults." .. k)
+    end
+    eq(b.UH.DEFAULTS.utility_hud_x, 205, "default utility_hud_x is +205 (right of bars)")
+    eq(b.UH.DEFAULTS.utility_hud_y, -96, "default utility_hud_y is -96")
+end
+
+-- 2. All 6 classes supported; MAGE unsupported safe no-op
+do
+    for _, cls in ipairs({ "HUNTER", "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE" }) do
+        local b = make_sandbox({ class = cls })
+        local slots = b.UH.get_slots(cls)
+        check(type(slots) == "table" and #slots >= 7, cls .. ": has >= 7 utility slots")
+        eq(b.UH.options_visible(b.ST), true, cls .. ": options_visible is true")
+        eq(b.UH.init(b.ST), true, cls .. ": init succeeds")
+        check(b.UH.frame ~= nil and #b.UH.icons == #slots, cls .. ": built matching icon frames")
+    end
+
+    local mage = make_sandbox({ class = "MAGE" })
+    eq(mage.UH.options_visible(mage.ST), false, "MAGE: options_visible is false")
+    eq(mage.UH.init(mage.ST), false, "MAGE: init safely returns false")
+    eq(mage.UH.frame, nil, "MAGE: creates no frame")
+
+    -- Wave 3 Forever raid slots: Druid Berserk (417141) and Rogue Death Mark (1325756)
+    local dr = make_sandbox({ class = "DRUID", default_known = false, known = { [417141] = true } })
+    dr.UH.init(dr.ST)
+    local berserk_icon = dr.UH.icons[#dr.UH.icons]
+    eq(berserk_icon.slot.key, "berserk", "DRUID last utility slot is berserk")
+    eq(berserk_icon:IsShown(), true, "DRUID Berserk (417141) shown when learned")
+    dr.sb.known[417141] = false
+    dr.UH.invalidate_known_cache()
+    dr.UH.layout(dr.ST)
+    eq(berserk_icon:IsShown(), false, "DRUID Berserk auto-hides when unlearned")
+
+    local rg = make_sandbox({ class = "ROGUE", default_known = false, known = { [1325756] = true } })
+    rg.UH.init(rg.ST)
+    local dm_icon = rg.UH.icons[#rg.UH.icons]
+    eq(dm_icon.slot.key, "death_mark", "ROGUE last utility slot is death_mark")
+    eq(dm_icon:IsShown(), true, "ROGUE Death Mark (1325756) shown when learned")
+    rg.sb.known[1325756] = false
+    rg.UH.invalidate_known_cache()
+    rg.UH.layout(rg.ST)
+    eq(dm_icon:IsShown(), false, "ROGUE Death Mark auto-hides when unlearned")
+end
+
+-- 3. Spell-known auto-hide + unlocked preview cap (6 icons)
+do
+    local b = make_sandbox({
+        class = "HUNTER",
+        default_known = false,
+        known = { [3045] = true, [5384] = true }, -- Rapid Fire & Feign Death learned
+        known_states = { [19263] = "unknown" },    -- Deterrence unknown -> fail-visible
+    })
+    b.UH.init(b.ST)
+    local icons = b.UH.icons
+    eq(icons[1]:IsShown(), true, "known Rapid Fire shown")
+    eq(icons[2]:IsShown(), true, "known Feign Death shown")
+    eq(icons[3]:IsShown(), true, "unknown Deterrence fail-visible")
+    eq(icons[4]:IsShown(), false, "unlearned Scatter Shot hidden")
+    eq(icons[8]:IsShown(), false, "unlearned Readiness hidden")
+
+    -- Design mode / unlocked shows up to 6 preview slots even when unlearned
+    b.sb.class_db.utility_hud_locked = false
+    b.UH.apply_settings(b.ST)
+    local shown_cnt = 0
+    for i = 1, #icons do
+        if icons[i]:IsShown() then shown_cnt = shown_cnt + 1 end
+    end
+    eq(shown_cnt, 6, "unlocked Design Mode shows 6-icon preview regardless of spellbook")
+end
+
+-- 4. Numeric cooldowns + GCD ignore + grid layout math
+do
+    local b = make_sandbox({
+        class = "WARRIOR",
+        family = "ERA",
+        clock = 1000,
+        cooldowns = {
+            [871] = { start = 995, duration = 12 },   -- Shield Wall: 7s left
+            [12975] = { start = 999, duration = 1.5 }, -- Last Stand: GCD-only (ignored)
+        },
+    })
+    b.UH.init(b.ST)
+    local sw, ls = b.UH.icons[1], b.UH.icons[2]
+    eq(sw.cooldown.shown, true, "numeric CD: shows swipe")
+    eq(sw.cooldown.cd_start, 995, "numeric CD: swipe start set")
+    eq(sw.cooldown.cd_dur, 12, "numeric CD: swipe dur set")
+    eq(sw.text.shown, true, "numeric CD: text shown")
+    eq(sw.text.text, "7", "numeric CD: text reads 7s")
+    eq(sw.texture.desaturated, true, "numeric CD: icon desaturated while on CD")
+    eq(ls.cooldown.shown, false, "GCD read (<=1.51s) does not arm CD swipe")
+    eq(ls.texture.desaturated, false, "GCD read does not desaturate")
+
+    -- Grid 3-col geometry: icon 1 at (0,0), icon 4 at (0, -(28+3))
+    eq(sw.last_point[4], 0, "grid slot 1 x = 0")
+    eq(sw.last_point[5], 0, "grid slot 1 y = 0")
+    local pummel = b.UH.icons[5] -- col 1, row 1 -> (31, -31)
+    eq(pummel.last_point[4], 31, "grid slot 5 x = 31")
+    eq(pummel.last_point[5], -31, "grid slot 5 y = -31")
+end
+
+-- 5. Forever secret-safe native DurationObject sink (ignore_gcd = true)
+do
+    local fake_obj = { opaque = "forever_cd_obj" }
+    local sec_start, sec_dur = secret(990), secret(60)
+    local b = make_sandbox({
+        class = "HUNTER",
+        family = "FOREVER",
+        cooldowns = {
+            [3045] = { start = sec_start, duration = sec_dur, restricted = true },
+        },
+        dur_objs = { [3045] = fake_obj },
+    })
+    b.UH.init(b.ST)
+    local rf = b.UH.icons[1]
+    check(#b.sb.dur_obj_calls >= 1, "Forever restricted: calls get_spell_cooldown_duration")
+    eq(b.sb.dur_obj_calls[1].spell, 3045, "Forever restricted: queried Rapid Fire spell id")
+    eq(b.sb.dur_obj_calls[1].ignore_gcd, true, "Forever restricted: passes ignore_gcd = true")
+    eq(rf.cooldown.cd_obj, fake_obj, "Forever restricted: passes opaque object to SetCooldownFromDurationObject")
+    eq(rf.cooldown.cd_clear_if_zero, true, "Forever restricted: clearIfZero is true")
+    check(b.sb.last_binding ~= nil and b.sb.last_binding.duration_obj == fake_obj and b.sb.last_binding.enabled,
+        "Forever restricted: binds DurationTextBinding cleanly")
+end
+
+-- 6. Visibility gates + Design Mode registration
+do
+    local b = make_sandbox({ class = "ROGUE", in_combat = false, target_attackable = false })
+    b.sb.class_db.utility_hud_visibility_key = "in_combat"
+    b.UH.init(b.ST)
+    eq(b.UH.frame:IsShown(), false, "visibility in_combat hides out of combat")
+    b.ST.in_combat = true
+    b.UH.update(b.ST, 500)
+    eq(b.UH.frame:IsShown(), true, "visibility in_combat shows in combat")
+
+    local desc = b.sb.design_elements.utility_hud
+    check(desc ~= nil, "Design Mode registered utility_hud element")
+    if desc then
+        desc.save(240.4, -88.6)
+        eq(b.sb.class_db.utility_hud_x, 240, "Design Mode save rounds X")
+        eq(b.sb.class_db.utility_hud_y, -89, "Design Mode save rounds Y")
+        desc.reset()
+        eq(b.sb.class_db.utility_hud_x, 205, "Design Mode reset restores default X")
+        eq(b.sb.class_db.utility_hud_y, -96, "Design Mode reset restores default Y")
+        desc.lock.set(false)
+        eq(desc.lock.get(), false, "Design Mode unlock propagates")
+        desc.lock.set(true)
+        eq(desc.lock.get(), true, "Design Mode re-lock propagates")
+    end
+    -- 7. Direct mouse drag when unlocked + Forever Hunter/Shaman raid utility CDs
+    b.ST.in_combat = false
+    b.UH.frame.cx, b.UH.frame.cy = 720, 310 -- UIParent center is (500, 400) -> +220, -90
+    eq(b.UH.frame.mouse_enabled, false, "locked Utility HUD is click-through (mouse_enabled=false)")
+    b.UH.frame.scripts.OnDragStart(b.UH.frame)
+    eq(b.UH.frame.moving, false, "drag refuses when locked")
+    b.sb.class_db.utility_hud_locked = false
+    b.UH.apply_settings(b.ST)
+    eq(b.UH.frame.mouse_enabled, true, "unlocked Utility HUD enables mouse for direct drag")
+    b.UH.frame.scripts.OnDragStart(b.UH.frame)
+    eq(b.UH.frame.moving, true, "unlocked Utility HUD starts moving on drag")
+    b.UH.frame.scripts.OnDragStop(b.UH.frame)
+    eq(b.UH.frame.moving, false, "drag stops cleanly")
+    eq(b.sb.class_db.utility_hud_x, 220, "direct drag saves rounded X offset")
+    eq(b.sb.class_db.utility_hud_y, -90, "direct drag saves rounded Y offset")
+
+    local h_raid = make_sandbox({
+        class = "HUNTER", family = "FOREVER", default_known = false,
+        known = { [19552] = true, [34477] = true, [1543] = true },
+    })
+    h_raid.UH.init(h_raid.ST)
+    local h_keys = {}
+    for i = 1, #h_raid.UH.icons do
+        local ic = h_raid.UH.icons[i]
+        h_keys[ic.slot.key] = ic:IsShown()
+    end
+    eq(h_keys.deadly_aspects, true, "HUNTER Deadly Aspects (19552) slot present and shown when learned")
+    eq(h_keys.misdirection, true, "HUNTER Misdirection (34477) slot present and shown when learned")
+    eq(h_keys.flare, true, "HUNTER Flare (1543) slot present and shown when learned")
+
+    local s_raid = make_sandbox({
+        class = "SHAMAN", family = "FOREVER", default_known = false,
+        known = { [425336] = true, [30823] = true },
+    })
+    s_raid.UH.init(s_raid.ST)
+    local s_keys = {}
+    for i = 1, #s_raid.UH.icons do
+        local ic = s_raid.UH.icons[i]
+        s_keys[ic.slot.key] = ic:IsShown()
+    end
+    eq(s_keys.rage_of_the_farseer, true, "SHAMAN Rage of the Farseer (425336) slot shown when learned")
+    eq(s_keys.shamanistic_rage, true, "SHAMAN Shamanistic Rage (30823) slot shown when learned")
+end
+
+print(string.format("\n%d checks, %d failed", checks, failures))
+if failures > 0 then
+    os.exit(1)
+end
+print("PASS  tests/utility_hud_state.lua")

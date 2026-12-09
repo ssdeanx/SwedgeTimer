@@ -307,9 +307,10 @@ local function build(opts)
     env.GetActiveTalentGroup = function() return 1 end
     env.GetShapeshiftForm = function() return 0 end
     env.IsCurrentSpell = function() return false end
-    env.UnitAttackSpeed = function(unit) return sb.attack_speed[1], sb.attack_speed[2] end
+    env.UnitAttackSpeed = function(unit) return sb.attack_speed[1], sb.attack_speed[2], sb.attack_speed[3] end
     sb.attack_speed = { 2.6, opts.off_speed or 0 } -- default: no offhand weapon
     env.UnitRangedDamage = function(unit) return 3.0 end
+    env.IsMounted = function() return sb.mounted == true end
     -- Cast-reset leg only: the lib's UNIT_SPELLCAST_START stores the cast's
     -- name/range through the captured GetSpellInfo global. Off by default, because
     -- every other leg runs the fixture's original shape (the lib captured nil).
@@ -1869,17 +1870,12 @@ do
 end
 
 do
-    -- Inert: Retail and Forever never take the classic-lib fallback (HU-31).
-    for _, profile in ipairs({ "retail", "forever" }) do
+    -- Inert: Retail never takes the fallback (no swing engine at all, HU-31).
+    for _, profile in ipairs({ "retail" }) do
         local b = build({ profile = profile })
         assert(b ~= nil, "fb-inert-" .. profile .. ": the sandbox builds")
         local T, F = b.ST, b.sb
         T:OnInitialize()
-        if profile == "forever" then
-            report_login(b)
-            addon_loaded(b)
-            pew(b)
-        end
         fire_lrc(b)
         eq(T.interfaces_are_initialised, true, "fb-inert-" .. profile .. ": init completes")
         T.ranged.auto_repeat_active = true
@@ -1890,6 +1886,77 @@ do
         eq(T.ranged.fallback_timer, nil, "fb-inert-" .. profile .. ": no fallback timer is armed")
         eq(#F.cb_errors, 0, "fb-inert-" .. profile .. ": no callback-bus error was swallowed")
     end
+end
+
+do
+    -- Forever Auto Shot fallback (v2.2.4 Wave 1): when PLAYER_SWING does not fire during
+    -- a concurrent cast (Aimed Shot / Sniper Shot), UNIT_SPELLCAST_SUCCEEDED(75) drives
+    -- the ranged bar, dedupes against real PLAYER_SWING receipts, and converges cleanly.
+    local b = build({ profile = "forever" })
+    assert(b ~= nil, "fb-forever: the sandbox builds")
+    local T, F = b.ST, b.sb
+    T:OnInitialize()
+    report_login(b)
+    addon_loaded(b)
+    pew(b)
+    fire_lrc(b)
+    eq(T.interfaces_are_initialised, true, "fb-forever: init completes")
+    eq(T.swing_engine, "forever-source", "fb-forever: Forever swing engine selected")
+
+    -- 1) Fallback drive when PLAYER_SWING does not fire:
+    F.attack_speed[3] = 2.8
+    T.ranged.is_full = true
+    T:UNIT_SPELLCAST_SUCCEEDED("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 75)
+    eq(wire_starts(b, "ranged"), 1, "fb-forever-fallback: SUCCEEDED(75) drives ranged START")
+    eq(T.ranged.start, F.clock, "fb-forever-fallback: START anchors at now")
+    near(T.ranged.speed, 2.8, "fb-forever-fallback: cycle uses UnitAttackSpeed ranged speed")
+    near(T.ranged.ends_at, F.clock + 2.8, "fb-forever-fallback: expiry spans full cycle")
+    eq(T.ranged.is_full, false, "fb-forever-fallback: START clears is_full")
+    check(T.ranged.fallback_timer ~= nil, "fb-forever-fallback: arms stop timer")
+    advance(b, 2.8 + 0.15)
+    eq(wire_stops(b, "ranged"), 1, "fb-forever-fallback: stop timer fires STOP after speed+0.1s")
+    advance(b, 0.6)
+    eq(T.ranged.is_full, true, "fb-forever-fallback: bar marks full after STOP")
+
+    -- 2) Dedupe suppression: a real PLAYER_SWING Ranged within 0.25s suppresses fallback.
+    local starts_before_swing = wire_starts(b, "ranged")
+    lib_event(b, "PLAYER_SWING", 2.8, 2)
+    eq(wire_starts(b, "ranged"), starts_before_swing + 1,
+        "fb-forever-dedupe: PLAYER_SWING(2) starts ranged cycle")
+    T:UNIT_SPELLCAST_SUCCEEDED("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 75)
+    eq(wire_starts(b, "ranged"), starts_before_swing + 1,
+        "fb-forever-dedupe: SUCCEEDED(75) within 0.25s does not double-drive")
+    eq(T.ranged.fallback_timer, nil, "fb-forever-dedupe: no fallback timer armed on dedupe")
+    advance(b, 3.0)
+
+    -- 3) Convergence: fallback START first, then real PLAYER_SWING cancels fallback timer.
+    local stops_before_conv = wire_stops(b, "ranged")
+    local starts_before_conv = wire_starts(b, "ranged")
+    T:UNIT_SPELLCAST_SUCCEEDED("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-3", 75)
+    eq(wire_starts(b, "ranged"), starts_before_conv + 1,
+        "fb-forever-converge: fallback STARTs first")
+    check(T.ranged.fallback_timer ~= nil, "fb-forever-converge: fallback timer armed")
+    advance(b, 0.05)
+    lib_event(b, "PLAYER_SWING", 2.8, 2)
+    eq(wire_starts(b, "ranged"), starts_before_conv + 2,
+        "fb-forever-converge: real PLAYER_SWING lands second")
+    eq(T.ranged.fallback_timer, nil,
+        "fb-forever-converge: arriving PLAYER_SWING cancels fallback timer")
+    advance(b, 2.95)
+    eq(wire_stops(b, "ranged"), stops_before_conv + 1,
+        "fb-forever-converge: exactly one STOP fires for the converged cycle")
+
+    -- 4) Gates: Aimed Shot (19434) and mounted state drive nothing.
+    local starts_before_gates = wire_starts(b, "ranged")
+    T:UNIT_SPELLCAST_SUCCEEDED("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-4", 19434)
+    eq(wire_starts(b, "ranged"), starts_before_gates,
+        "fb-forever-gates: Aimed Shot (19434) does not drive ranged fallback")
+    F.mounted = true
+    T:UNIT_SPELLCAST_SUCCEEDED("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-5", 75)
+    eq(wire_starts(b, "ranged"), starts_before_gates,
+        "fb-forever-gates: mounted Auto Shot drives nothing")
+    F.mounted = false
+    eq(#F.cb_errors, 0, "fb-forever: no callback-bus error was swallowed")
 end
 
 do

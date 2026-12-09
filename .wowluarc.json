@@ -51,6 +51,20 @@
         "functionReturnTypes": true,
         "variableTypes": true
     },
+    "completion": {
+        "callSnippets": true,
+        "snippets": true
+    },
+    "editor": {
+        "autoInsertEnd": true
+    },
+    "framexml": true,
+    "inference": {
+        "backwardParamTypes": true,
+        "correlatedReturnOverloads": true,
+        "implicitProtectedPrefix": false
+    },
+    "plugins": [],
     "codeLens": {
         "enable": true,
         "implementations": true,

@@ -1,5 +1,43 @@
 # Changelog
 
+## [2.2.4]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings across 51 files** (down from 48 warnings in 2.2.3). **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.4.
+
+### Added
+
+- **Right-Side Utility Cooldown HUD (`utility_hud.lua`, `config_presets.lua`, `option_tables.lua`, `SwedgeTimer.toc`):** separate movable/lockable icon grid anchored to the right of the swing/cast bars (`x = +205, y = -96`) tracking per-class defensives, interrupts, movement, and burst cooldowns for all six supported classes (including Forever raid utility like Hunter Deadly Aspects / Misdirection / Flare, Shaman Rage of the Farseer / Shamanistic Rage, Druid Berserk / Dash / Feral Charge, Rogue Death Mark / Cold Blood / Cloak of Shadows / Shadowstep, Warrior Sweeping Strikes / Retaliation / Spell Reflection, and Paladin Blessing of Sacrifice / Divine Protection). Click-through when locked, supports both Design Mode and direct mouse drag when unlocked, auto-hides unlearned spells (fail-visible when unknown), shows a 6-icon looping preview when unlocked, supports numeric Classic cooldowns cleanly ignoring GCD echoes (`<= 1.51 s`), and on WoW Forever routes restricted cooldowns through `api.get_spell_cooldown_duration(spell, true)` directly into `SetCooldownFromDurationObject` + native `DurationTextBinding`.
+- **Left-Side Per-Class Tools / Trap / Totem HUD (`class_tools_hud.lua`, `config_presets.lua`, `option_tables.lua`, `SwedgeTimer.toc`):** separate movable/lockable icon bar on the left side slightly above the range/cast bar (`x = -205, y = -96`, direct drag when unlocked, click-through when locked) tailored to each class:
+  - **Shaman:** 4-slot live elemental Totem HUD (Fire / Earth / Water / Air) via `api.GetTotemInfo` and Forever secret-safe `api.GetTotemDuration` (`compat.lua`) → `SetCooldownFromDurationObject` (with `IsZero()` empty-slot dimming).
+  - **Hunter:** Freezing / Frost / Immolation / Explosive Traps (shared cooldown + 60 s placed-trap tracking via `UNIT_SPELLCAST_SUCCEEDED` with active gold border), Summon Hawk (active buff/stacks + cooldown), and Hunter's Mark.
+  - **Warrior / Paladin / Druid / Rogue:** class-specific shouts/debuffs (incl. Sunder stacks), seals/Righteous Fury, Faerie Fire (supporting both Forever base ranks and Feral ranks) / Demoralizing Roar / Tiger's Fury / Omen of Clarity, and Slice and Dice / Expose Armor / Feint / Distract.
+- **Compat (`compat.lua`):** added `api.UnitCastingDuration(unit)` (Forever/Mainline `UnitCastingDuration` / `UnitChannelDuration` wrapper) and `api.GetTotemDuration(slot)` (Forever secret-safe totem duration-object wrapper).
+
+### Changed
+
+- **Version 2.2.4:** `SwedgeTimer.toc` and `main.lua` report `2.2.4`; `SwedgeTimer.toc` updates the Retail Midnight Interface target from `120100` to `120107` (`11509, 20506, 38002, 40402, 50500, 120107, 120105, 16001`).
+- **Forever Main HUD de-bloat (`config_presets.lua`):** offloaded defensive cooldowns, traps, totems, shields, seals, and shouts out of the Forever default Main HUD and `core` presets (`HUD_TEMPLATES_FOREVER.core` / `minimal`) into the dedicated Side HUDs and stance/aspect icons while keeping `Forever Full + Trinkets` and all Classic `HUD_TEMPLATES` intact.
+- **WoW Forever raid-prep class & aura coverage (`aura_icons.lua`, `forever_guide.lua`, `utility_hud.lua`):**
+  - **Hunter:** `SUMMON_HAWK` updated to verified Forever R1–R4 (`1293241, 1293525, 1293526, 1293527`), Aimed Shot guide swipe fallback updated to `2.0 s`, and Forever aura rows expanded (`21 → 36` buffs, `44 → 88` debuffs) with Immolation/Explosive Trap Effect DoTs (`13797, 14298..14301, 13812, 14314..14315`), Forever Serpent Sting ranks (`425728..425737`), Summon Hawk R1–R4, Feign Death, Frenzy, Ferocious Inspiration, Intimidation, Mend Pet, Wyvern/Viper/Scorpid Sting, Entrapment, Scatter Shot, and Aimed Shot healing-reduction debuffs. Expanded `hunter_ui.lua` `ASPECT_SPELL_IDS`.
+  - **Druid / Rogue / Paladin / Shaman / Warrior:** added Berserk (`417141` in `aura_icons.lua` + `utility_hud.lua`), Death Mark (`1325756/1325757` in `aura_icons.lua` + `utility_hud.lua`), Shank higher rank (`1329549`), Garrote r1–r6, Deadly Poison r1–r5, Templar's Bulwark (`1311015`), Infusion of Light (`54149`), Judgement of Justice (`20184`), Molten Blast (`425339`), Warrior Mortal Strike/Taunt/Challenging Shout/Mocking Blow debuffs, and updated Forever Stormstrike guide swipe fallback from `10 s` to `8 s`.
+
+### Fixed
+
+- **WoW Forever Hunter Auto Shot / Aimed Shot accuracy (`main.lua`, `classes/hunter.lua`, `hunter_ui.lua`):**
+  - Added `ST:maybe_drive_ranged_fallback` (`forever-source` Forever ranged fallback) so when Aimed Shot or Sniper Shot fires alongside Auto Shot without a ranged `PLAYER_SWING`, the ranged swing bar still starts cleanly, dedupes within `0.25 s` of real `PLAYER_SWING` events, and cancels pending fallback timers when real ranged events arrive.
+  - Added `ST.HUNTER.cast_does_not_clip_auto_shot` (Forever-only for Aimed Shot and Sniper Shot) so `track_live_cast` and the Hunter cast bar no longer penalize or tint red `clipZone` on non-clipping Forever casts.
+  - Hardened `ST.HUNTER.on_cooldown_update` (numeric `75` query on `ERA`/`FOREVER`, positive `canaccessallvalues` narrowing, ignoring `<= 1.51 s` GCD-length reads on Forever, preserving live `forever-source` cycles) and `ST.HUNTER.on_autorrepeat_event`.
+  - Added lazy secret-safe cast-bar rendering in `hunter_ui.lua` (`api.UnitCastingDuration` → `StatusBar:SetTimerDuration`) for restricted Forever casts while preserving baseline frame widget counts.
+- **Power bar ranged fallback (`power_bar.lua`):** added `ranged` as a fallback anchor when both melee bars are disabled/absent.
+- **Repo-wide `wowlua_ls` zero-warning cleanup (`48 → 0`):** fixed every remaining `wowlua_ls check .` warning across `compat.lua`, `option_tables.lua`, `hud.lua`, `nextaction_ui.lua`, `stance_icon.lua`, `weave_range.lua`, `design.lua`, `practice_ui.lua`, and all six class modules.
+
+### Tests
+
+- Added `tests/utility_hud_state.lua` (78 checks) and `tests/class_tools_hud_state.lua` (56 checks) and registered both in `tests/run.sh`.
+- Updated `tests/forever_hud_templates_state.lua`, `tests/aura_icons_state.lua`, `tests/forever_guide_state.lua`, `tests/hunter_state.lua` (+section Z), `tests/real_wire_state.lua` (+`fb-forever-*`), `tests/power_bar_state.lua`, and `tests/toc_check.lua` (all mutation-proved on isolated `/tmp` copies).
+
+# Changelog
+
 ## [2.2.3]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **61 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 108 files** (was 5); `wowlua_ls` per-file diagnostics report **0 warnings / 0 hints on every addon module**, and the repo-wide `wowlua_ls check .` gate is **56 warnings / 0 errors in 49 files** (the 2.2.2 tree measures 341 warnings). **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.3.

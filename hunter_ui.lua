@@ -104,11 +104,15 @@ local CLIP_TINT_COLORS = {                 -- clipSafe / clipZone, Constants:975
     clipSafe = {1, 1, 1, 0.55},
     clipZone = {1, 0, 0, 0.4},
 }
--- Aspect of the Hawk (both ranks), Cheetah, Monkey, Pack, Wild, Viper, Beast
--- (ClassMods.lua:6026-6035).
+-- Aspect of the Hawk (all Classic/Forever/TBC ranks), Cheetah, Monkey, Pack,
+-- Wild (r1-r2), Beast (13161/13171) and Viper (ClassMods.lua:6026-6035 + Forever/Classic).
 local ASPECT_SPELL_IDS = {
-    [13165] = true, [27044] = true, [5118] = true, [13163] = true,
-    [13159] = true, [20190] = true, [34074] = true, [13171] = true,
+    [13165] = true, [14318] = true, [14319] = true, [14320] = true,
+    [14321] = true, [14322] = true, [25296] = true, [27044] = true,
+    [5118] = true, [13163] = true, [13159] = true,
+    [20043] = true, [20190] = true,
+    [13161] = true, [13171] = true,
+    [34074] = true,
 }
 -- Bestial Wrath (wowhead TBC spell 19574: 18 s buff, 2 min cooldown - the badge shows
 -- the buff's duration, never the cooldown) and Frenzy Effect (wowhead TBC/WotLK spell
@@ -570,14 +574,46 @@ local function create_cast_bar(parent, ranged_frame, texture, font_path, db_hand
     -- "Font not set" on a real client. The chain (the LSM path, then
     -- STANDARD_TEXT_FONT, then the classic client font) never throws and always
     -- leaves a font that exists.
-    st.utils.apply_font(frame.text, font_path, db_hand.text_size or 12, "")
+    local cast_font_size = db_hand.text_size or 12
+    st.utils.apply_font(frame.text, font_path, cast_font_size, "")
     frame.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
     frame.text:SetTextColor(1, 1, 1, 1)
     frame.text:SetShadowColor(0, 0, 0, 1)
     frame.text:SetShadowOffset(1, -1)
+    frame.bar_texture = texture
+    frame.font_path = font_path
+    frame.cast_font_size = cast_font_size
 
     frame:Hide()
     return frame
+end
+
+-- Lazy secret-safe StatusBar fallback for WoW Forever when UnitCastingInfo returns
+-- restricted start/end timestamps. Created only on demand (never at build time so the
+-- build-time widget census stays untouched).
+local function ensure_secret_cast_bar(frame)
+    if frame.secret_bar then
+        return frame.secret_bar
+    end
+    local sb = CreateFrame("StatusBar", nil, frame)
+    sb:SetAllPoints(frame)
+    sb:SetFrameLevel(frame:GetFrameLevel())
+    sb:SetMinMaxValues(0, 1)
+    sb:SetValue(0)
+    sb:EnableMouse(false)
+    local tex = frame.bar_texture or "Interface\\Buttons\\WHITE8X8"
+    if type(sb.SetStatusBarTexture) == "function" then
+        sb:SetStatusBarTexture(tex)
+    end
+    sb.text = sb:CreateFontString(nil, "OVERLAY")
+    st.utils.apply_font(sb.text, frame.font_path, frame.cast_font_size or 12, "")
+    sb.text:SetPoint("CENTER", sb, "CENTER", 0, 0)
+    sb.text:SetTextColor(1, 1, 1, 1)
+    sb.text:SetShadowColor(0, 0, 0, 1)
+    sb.text:SetShadowOffset(1, -1)
+    sb:Hide()
+    frame.secret_bar = sb
+    return sb
 end
 
 local function create_range_helper(parent, ranged_frame)
@@ -884,6 +920,26 @@ local function read_live_cast()
     return name, spell_id, cast_start, cast_end
 end
 
+local function read_secret_cast()
+    if st.family ~= "FOREVER" then
+        return nil
+    end
+    if type(api.UnitCastingDuration) ~= "function" then
+        return nil
+    end
+    local dur_obj, is_channel, raw_name, raw_spell_id = api.UnitCastingDuration("player")
+    if dur_obj == nil then
+        return nil
+    end
+    local auto_name = ui.auto_shot_name or "Auto Shot"
+    if canaccessallvalues(raw_spell_id, raw_name) then
+        if raw_spell_id == AUTO_SHOT_ID or raw_name == auto_name then
+            return nil
+        end
+    end
+    return dur_obj, is_channel, raw_name
+end
+
 -- The hidden Auto Shot window of the current ranged cycle, cached on the phase-1 ranged
 -- state fields (hunter_window.hidden_window; reference UI.lua:394-430). Only an
 -- inside window is cached: past and future recompute every tick like the reference
@@ -936,6 +992,9 @@ local function hide_cast_bar()
     end
     if frame:IsShown() then
         frame:Hide()
+    end
+    if frame.secret_bar and frame.secret_bar:IsShown() then
+        frame.secret_bar:Hide()
     end
     frame.tint:Hide()
     frame.latency:Hide()
@@ -991,6 +1050,56 @@ function ui.update_cast_bar(self, db, now)
     end
 
     local cast_name, cast_spell_id, cast_start, cast_end = read_live_cast()
+    if cast_name == nil and st.family == "FOREVER" then
+        local secret_dur, _, secret_name = read_secret_cast()
+        if secret_dur ~= nil then
+            local sb = ensure_secret_cast_bar(frame)
+            if type(sb.SetTimerDuration) == "function" then
+                if frame.bar:IsShown() then
+                    frame.bar:Hide()
+                end
+                frame.tint:Hide()
+                frame.latency:Hide()
+                if frame.text:IsShown() then
+                    frame.text:Hide()
+                end
+                ui.tint_key = nil
+                ui.cast_key = nil
+                ui.cast_anchor = nil
+                if type(sb.SetStatusBarColor) == "function" then
+                    sb:SetStatusBarColor(r, g, b, a)
+                end
+                local ok_dur = pcall(sb.SetTimerDuration, sb, secret_dur)
+                if ok_dur then
+                    if secret_name ~= nil then
+                        pcall(sb.text.SetText, sb.text, secret_name)
+                        if not sb.text:IsShown() then
+                            sb.text:Show()
+                        end
+                    elseif sb.text:IsShown() then
+                        sb.text:Hide()
+                    end
+                    if not sb:IsShown() then
+                        sb:Show()
+                    end
+                    if not frame:IsShown() then
+                        frame:Show()
+                    end
+                    return
+                end
+            end
+        end
+    end
+    if frame.secret_bar and frame.secret_bar:IsShown() then
+        frame.secret_bar:Hide()
+    end
+    if not frame.bar:IsShown() then
+        frame.bar:Show()
+    end
+    if not frame.text:IsShown() then
+        frame.text:Show()
+    end
+
     local window_start, window_duration = get_hidden_window(self, now)
     local mode = st.hunter_window.cast_bar_display(
         cast_name ~= nil, window_start, window_duration, now)
@@ -1044,8 +1153,10 @@ function ui.update_cast_bar(self, db, now)
         -- the same bounds cast_bar_display just matched (the moment the window closes
         -- and the next Auto Shot fires). Falls back to the clamped arithmetic only if
         -- the kernel is absent (a flavor without hunter_window).
-        remaining = st.hunter_window.hold_seconds(window_start, window_duration, now)
-            or remaining
+        if type(window_duration) == "number" then
+            remaining = st.hunter_window.hold_seconds(window_start, window_duration, now)
+                or remaining
+        end
     end
 
     local bar_width = frame:GetWidth() or 0
@@ -1056,18 +1167,24 @@ function ui.update_cast_bar(self, db, now)
     frame.bar:SetWidth(math.max(1, progress * bar_width))
 
     -- No-clip tint: live casts only, never the Auto Shot window (its bar keeps the
-    -- configured colour, reference UI.lua:858-860).
+    -- configured colour, reference UI.lua:858-860), and never casts that do not clip
+    -- Auto Shot on Forever (Aimed Shot / Sniper Shot).
     local tint_key
     if mode == "cast" then
-        local ttl = st.hunter_window.time_until_next_shot(
-            now, self.ranged.start, self.ranged.synced_duration or self.ranged.speed, nil)
-        if ttl ~= nil then
-            local grace = st.hunter_window.STEADY_SHOT_GRACE
-            if self.HUNTER and self.HUNTER.get_cast_grace then
-                grace = self.HUNTER.get_cast_grace(self, cast_spell_id, cast_name)
+        local skips_clip = self.HUNTER
+            and type(self.HUNTER.cast_does_not_clip_auto_shot) == "function"
+            and self.HUNTER.cast_does_not_clip_auto_shot(cast_spell_id, cast_name) == true
+        if not skips_clip then
+            local ttl = st.hunter_window.time_until_next_shot(
+                now, self.ranged.start, self.ranged.synced_duration or self.ranged.speed, nil)
+            if ttl ~= nil then
+                local grace = st.hunter_window.STEADY_SHOT_GRACE
+                if self.HUNTER and self.HUNTER.get_cast_grace then
+                    grace = self.HUNTER.get_cast_grace(self, cast_spell_id, cast_name)
+                end
+                tint_key = st.hunter_window.clip_tint(st.hunter_window.is_cast_safe(
+                    remaining, ttl, grace, world_latency_seconds(self)))
             end
-            tint_key = st.hunter_window.clip_tint(st.hunter_window.is_cast_safe(
-                remaining, ttl, grace, world_latency_seconds(self)))
         end
     end
     local tint = tint_key and CLIP_TINT_COLORS[tint_key]

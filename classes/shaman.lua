@@ -824,8 +824,9 @@ local function scan_weave_auras()
 			end
 			if not sr_found and ((spell_id and spell_id == WEAVE_SR_SPELL_ID) or name == WEAVE_SR_NAME) then
 				sr_found = true
-				if type(expiration) == "number" and expiration > 0 then
-					sr_expires = expiration
+				local exp_n = type(expiration) == "number" and expiration or nil
+				if exp_n and exp_n > 0 then
+					sr_expires = exp_n
 				end
 			end
 			if not rockbiter
@@ -1120,12 +1121,13 @@ function ST.SHAMAN.refresh_twist_from_totems(self)
 	if not is_twist_totem(totem_name) and not is_twist_totem(spell_id) then
 		return
 	end
-	if type(start_time) ~= "number" or start_time <= 0 then
+	local st_n = type(start_time) == "number" and start_time or nil
+	if not st_n or st_n <= 0 then
 		return
 	end
 	local known = self.weave_twist_last_drop
-	if type(known) ~= "number" or known <= 0 or start_time > known then
-		self.weave_twist_last_drop = start_time
+	if type(known) ~= "number" or known <= 0 or st_n > known then
+		self.weave_twist_last_drop = st_n
 	end
 end
 
@@ -1201,12 +1203,13 @@ function ST.SHAMAN.refresh_magma_from_totems(self)
 	if not is_magma_totem(totem_name) and not is_magma_totem(spell_id) then
 		return false
 	end
-	if type(start_time) ~= "number" or start_time <= 0 then
+	local st_n = type(start_time) == "number" and start_time or nil
+	if not st_n or st_n <= 0 then
 		return false
 	end
 	local known = self.weave_magma_last_drop
-	if type(known) ~= "number" or known <= 0 or start_time > known then
-		self.weave_magma_last_drop = start_time
+	if type(known) ~= "number" or known <= 0 or st_n > known then
+		self.weave_magma_last_drop = st_n
 	end
 	return false
 end
@@ -1234,12 +1237,13 @@ function ST.SHAMAN.refresh_searing_from_totems(self)
 	if not is_searing_totem(totem_name) and not is_searing_totem(spell_id) then
 		return false, false
 	end
-	if type(start_time) ~= "number" or start_time <= 0 then
+	local st_n = type(start_time) == "number" and start_time or nil
+	if not st_n or st_n <= 0 then
 		return false, nil
 	end
 	local known = self.weave_searing_last_drop
-	if type(known) ~= "number" or known <= 0 or start_time > known then
-		self.weave_searing_last_drop = start_time
+	if type(known) ~= "number" or known <= 0 or st_n > known then
+		self.weave_searing_last_drop = st_n
 	end
 	return false, true
 end
@@ -1267,15 +1271,17 @@ function ST.SHAMAN.get_totem_slot_clock(self, slot, now)
 		-- there is no length to report.
 		return 0, nil
 	end
-	if type(start_time) ~= "number" or type(duration) ~= "number" or duration <= 0 then
+	local st_n = type(start_time) == "number" and start_time or nil
+	local dur_n = type(duration) == "number" and duration or nil
+	if not st_n or not dur_n or dur_n <= 0 then
 		return nil, nil
 	end
-	local elapsed = (now or api.get_time()) - start_time
-	local remaining = duration - elapsed
+	local elapsed = (now or api.get_time()) - st_n
+	local remaining = dur_n - elapsed
 	if remaining < 0 then
 		remaining = 0
 	end
-	return remaining, duration
+	return remaining, dur_n
 end
 
 -- The water-totem clock (S-20 / U-10): how long the water totem has left, and
@@ -2231,7 +2237,7 @@ local function update_wf_hold_wash(self, vf, db, now, d, w, h)
 			and type(d.start) == "number" and type(d.ends_at) == "number"
 			and type(d.speed) == "number" and d.speed > 0 then
 			local icd_remaining = st.weave.get_windfury_icd_remaining(d.start, now, windfury_window())
-			if st.weave.should_hold_stormstrike(icd_remaining, d.ends_at - now) then
+			if type(icd_remaining) == "number" and st.weave.should_hold_stormstrike(icd_remaining, d.ends_at - now) then
 				armed = true
 				wash_fraction = st.weave.get_wf_hold_wash_fraction(now - d.start, d.speed, icd_remaining)
 			end
@@ -2945,13 +2951,15 @@ local function get_guide_cooldown(spell)
 		ST.SHAMAN.guide_reads_unknown = true
 		return nil, nil
 	end
-	if type(remaining) ~= "number" or type(duration) ~= "number" or duration <= 1.51 then
+	local rem_n = type(remaining) == "number" and remaining or nil
+	local dur_n = type(duration) == "number" and duration or nil
+	if not rem_n or not dur_n or dur_n <= 1.51 then
 		return 0, nil
 	end
-	if remaining <= 0 then
+	if rem_n <= 0 then
 		return 0, nil
 	end
-	return remaining, duration
+	return rem_n, dur_n
 end
 
 -- Wrath cooldown-slot feed with the known gate: remaining seconds (>= 0) and the

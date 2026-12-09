@@ -1021,9 +1021,13 @@ end
 -- hides the icon (leveling: the spell is not in the book yet). A slot without
 -- a query, or a client without a knowledge probe, shows (never a guess).
 local function compute_spell_known(slot)
-    if slot.ids and type(slot.ids) == "table" and type(api.is_spell_known) == "function" then
-        for i = 1, #slot.ids do
-            local ok, known = pcall(api.is_spell_known, slot.ids[i])
+    if type(slot) ~= "table" then
+        return true
+    end
+    local ids = slot.ids
+    if type(ids) == "table" and type(api.is_spell_known) == "function" then
+        for i = 1, #ids do
+            local ok, known = pcall(api.is_spell_known, ids[i])
             if ok and known == true then
                 return true
             end

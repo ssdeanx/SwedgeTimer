@@ -718,7 +718,7 @@ function wr.update(ST, now)
             wr.last_source = band_source
             layout(ST, now)
             local inner = bar_inner_width()
-            local band_fraction = wr.band_fraction(band)
+            local band_fraction = wr.band_fraction(band) or 0
             local fill_width = band_fraction * inner
             if fill_width < 1 then
                 fill_width = 1

@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.2.3"
+local version = "2.2.4"
 -- local version = "2.0"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
@@ -1186,6 +1186,38 @@ function ST:init_stance_icon()
 	return created == true
 end
 
+function ST:init_utility_hud()
+	local U = st.utility_hud
+	if type(U) ~= "table" or type(U.init) ~= "function" then
+		return false
+	end
+	local ok, created = pcall(U.init, self)
+	if not ok then
+		if not self.utility_hud_init_notice_shown then
+			self.utility_hud_init_notice_shown = true
+			self:Print("The Utility Cooldown HUD could not be created and was isolated: " .. tostring(created))
+		end
+		return false
+	end
+	return created == true
+end
+
+function ST:init_class_tools_hud()
+	local C = st.class_tools_hud
+	if type(C) ~= "table" or type(C.init) ~= "function" then
+		return false
+	end
+	local ok, created = pcall(C.init, self)
+	if not ok then
+		if not self.class_tools_hud_init_notice_shown then
+			self.class_tools_hud_init_notice_shown = true
+			self:Print("The Class Tools HUD could not be created and was isolated: " .. tostring(created))
+		end
+		return false
+	end
+	return created == true
+end
+
 function ST:post_init()
 	-- Takes care of any miscellaneous widget/state manipulation that needs to run
 	-- once the libraries and addon are initialised.
@@ -1263,6 +1295,11 @@ function ST:post_init()
 	-- module (before the stance lane's file is in the TOC) is a harmless no-op; a world
 	-- entry retry below covers a deferred creation exactly once.
 	self:init_stance_icon()
+
+	-- Side HUDs (utility_hud.lua + class_tools_hud.lua): isolated so a deferred or missing
+	-- module never blocks post_init, with once-per-session PLAYER_ENTERING_WORLD retries.
+	self:init_utility_hud()
+	self:init_class_tools_hud()
 
 	-- TBC Anniversary: UNIT_AURA does not fire reliably there, so start the 0.05 s
 	-- aura re-parse loop (TBC family only; a no-op everywhere else).
@@ -1798,6 +1835,19 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 	-- purpose: it also starts cycles from resets (see "Hand activity" below).
 	if self.swing_engine == "forever-source"
 		and (hand == "offhand" or hand == "ranged") then
+		if hand == "ranged" and on_our_axis ~= true then
+			if type(now) == "number" then
+				self.forever_ranged_swing_stamp = now
+			end
+			local live_ranged = self.ranged
+			if type(live_ranged) == "table" and live_ranged.fallback_timer ~= nil then
+				local superseded = live_ranged.fallback_timer
+				live_ranged.fallback_timer = nil
+				if type(superseded.Cancel) == "function" then
+					pcall(function() superseded:Cancel() end)
+				end
+			end
+		end
 		self:note_hand_activity(hand, now, "forever")
 		-- A-4 (2026-11-06): that same receipt is ground truth for the hand's weapon. A
 		-- restricted stat read at init/equip can leave has_weapon=false, which refuses
@@ -1927,6 +1977,16 @@ function ST:SWING_TIMER_UPDATE(_, speed, expiration_time, hand, on_our_axis)
 	-- receipt (it also re-times reset cycles), so this stays engine-scoped.
 	if self.swing_engine == "forever-source"
 		and (hand == "offhand" or hand == "ranged") then
+		if hand == "ranged" and on_our_axis ~= true then
+			local live_ranged = self.ranged
+			if type(live_ranged) == "table" and live_ranged.fallback_timer ~= nil then
+				local superseded = live_ranged.fallback_timer
+				live_ranged.fallback_timer = nil
+				if type(superseded.Cancel) == "function" then
+					pcall(function() superseded:Cancel() end)
+				end
+			end
+		end
 		self:note_hand_activity(hand, t, "forever")
 		if self.interfaces_are_initialised then
 			self:handle_bar_visibility(hand)
@@ -1975,6 +2035,14 @@ function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 	if not self.stance_icon_world_retry_used then
 		self.stance_icon_world_retry_used = true
 		self:init_stance_icon()
+	end
+	if not self.utility_hud_world_retry_used then
+		self.utility_hud_world_retry_used = true
+		self:init_utility_hud()
+	end
+	if not self.class_tools_hud_world_retry_used then
+		self.class_tools_hud_world_retry_used = true
+		self:init_class_tools_hud()
 	end
 end
 
@@ -2555,6 +2623,22 @@ end
 -- numeric ids on every family, so the TBC name-vs-id rule (which governs
 -- GetSpellInfo query forms, compat.lua) does not apply here.
 local AUTO_SHOT_SPELL_ID = 75
+local FOREVER_SWING_DEDUPE_SECONDS = 0.25
+local FOREVER_STOP_GRACE_SECONDS = 0.1
+
+local function is_readable_positive_number(v)
+	if type(v) ~= "number" then
+		return false
+	end
+	if api and type(api.is_secret) == "function" and api.is_secret(v) then
+		return false
+	end
+	local can_access = rawget(_G, "canaccessvalue")
+	if type(can_access) == "function" and not can_access(v) then
+		return false
+	end
+	return v == v and v ~= math.huge and v > 0
+end
 
 function ST:maybe_drive_ranged_fallback(spell_id)
 	-- TBC ranged fallback driver (2026-10-22): when the vendored lib's isBCC
@@ -2568,13 +2652,79 @@ function ST:maybe_drive_ranged_fallback(spell_id)
 	-- Our own SUCCEEDED(75)+START_AUTOREPEAT path then carries the ranged
 	-- cycle instead. It never double-drives a live engine: a shot is skipped
 	-- whenever the engine's own ranged side reported within the last full
-	-- cycle (the dispatcher stamps every engine ranged START/UPDATE), and
-	-- the Retail inert stand-in plus the Forever source engine are excluded
-	-- outright (neither is a silent lib).
+	-- cycle (the dispatcher stamps every engine ranged START/UPDATE).
 	local is_auto_shot = (spell_id == AUTO_SHOT_SPELL_ID)
 		or (spell_id == "Auto Shot")
 		or (api.GetSpellInfo and spell_id == api.GetSpellInfo(AUTO_SHOT_SPELL_ID))
 	if not is_auto_shot then
+		return
+	end
+	if self.swing_engine == "forever-source" and st.family == "FOREVER" then
+		-- Forever Auto Shot fallback: if PLAYER_SWING did not fire for a real
+		-- Auto Shot (e.g. while concurrently casting Aimed Shot / Sniper Shot),
+		-- drive the ranged bar from UNIT_SPELLCAST_SUCCEEDED(75) using the same
+		-- on_our_axis=true dispatch, deduped against real PLAYER_SWING receipts.
+		local ranged = self.ranged
+		if type(ranged) ~= "table" or not self:has_hand("ranged") then
+			return
+		end
+		if api.IsMounted() then
+			return
+		end
+		local get_time = api and api.get_time
+		local now = (type(get_time) == "function") and get_time() or nil
+		if type(now) ~= "number" then
+			return
+		end
+		local stamp = self.forever_ranged_swing_stamp
+		if type(stamp) == "number" and now >= stamp
+			and (now - stamp) < FOREVER_SWING_DEDUPE_SECONDS then
+			return
+		end
+		local speed
+		local unit_attack_speed = rawget(_G, "UnitAttackSpeed")
+		if type(unit_attack_speed) == "function" then
+			local ok, _, _, ranged_speed = pcall(unit_attack_speed, "player")
+			if ok and is_readable_positive_number(ranged_speed) then
+				speed = ranged_speed
+			end
+		end
+		if not speed and api.UnitRangedDamage then
+			local ok, dmg_speed = pcall(api.UnitRangedDamage, "player")
+			if ok and is_readable_positive_number(dmg_speed) then
+				speed = dmg_speed
+			end
+		end
+		if not speed and is_readable_positive_number(ranged.speed) then
+			speed = ranged.speed
+		end
+		if not speed and is_readable_positive_number(ranged.synced_duration) then
+			speed = ranged.synced_duration
+		end
+		if not speed then
+			return
+		end
+		if ranged.has_weapon ~= true then
+			ranged.has_weapon = true
+			if type(self.ensure_bar) == "function" then
+				self:ensure_bar("ranged")
+			end
+		end
+		if ranged.fallback_timer ~= nil then
+			local pending = ranged.fallback_timer
+			ranged.fallback_timer = nil
+			if type(pending.Cancel) == "function" then
+				pcall(function() pending:Cancel() end)
+			end
+		end
+		self.callback_event_handler("SWING_TIMER_START", speed, now + speed, "ranged", true)
+		if self.interfaces_are_initialised then
+			self:handle_bar_visibility("ranged")
+		end
+		ranged.fallback_timer = C_Timer.NewTimer(speed + FOREVER_STOP_GRACE_SECONDS, function()
+			ranged.fallback_timer = nil
+			self.callback_event_handler("SWING_TIMER_STOP", "ranged")
+		end)
 		return
 	end
 	if self.swing_engine ~= "vendored-lib" then
@@ -3476,7 +3626,13 @@ function ST:set_bar_visibilities()
 	-- configuration that could enable a bar, so every hand lands on the disabled
 	-- branch (hide). That is the same state the class_enabled=false branch paints,
 	-- not a guess and not a silent skip.
-	if type(db_class) ~= "table" or not db_class.class_enabled then
+	local class_enabled = false
+	if type(db_class) == "table" then
+		if db_class.class_enabled then
+			class_enabled = true
+		end
+	end
+	if not class_enabled then
 		for hand in self:iter_hands() do
 			self:note_hand_hide_reason(hand, "class-off")
 			self:hide_bar(hand)

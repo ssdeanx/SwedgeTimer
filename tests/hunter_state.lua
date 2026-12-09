@@ -2011,6 +2011,10 @@ do
         function region:SetTexture(texture) self.texture = texture end
         function region:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
         function region:SetVertexColor(r, g, b, a) self.vertex = { r, g, b, a } end
+        if kind == "StatusBar" then
+            function region:SetTimerDuration(dur) self.timer_duration = dur end
+            function region:SetStatusBarColor(r, g, b, a) self.sb_color = { r, g, b, a } end
+        end
         return region
     end
 
@@ -2046,7 +2050,7 @@ do
         end
         return true
     end
-        env.WOW_PROJECT_ID = 11
+        env.WOW_PROJECT_ID = opts.project or 11
         env.WOW_PROJECT_CLASSIC = 2
         env.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5
         env.WOW_PROJECT_WRATH_CLASSIC = 11
@@ -2054,6 +2058,7 @@ do
         env.WOW_PROJECT_MISTS_CLASSIC = 19
         env.WOW_PROJECT_MAINLINE = 1
         env.WOW_PROJECT_FOREVER = 18
+        env.WOW_PROJECT_CAMELOT = 18
         env.UIParent = new_region("Frame", "UIParent", nil)
         env.CreateFrame = function(kind, name, parent)
             local region = new_region(kind or "Frame", name, parent)
@@ -2088,11 +2093,14 @@ do
         local spell_data = {
             [75] = "Auto Shot", [2973] = "Raptor Strike", [2974] = "Wing Clip",
             [3045] = "Rapid Fire", [2643] = "Multi-Shot", [27021] = "Multi-Shot",
-            [13165] = "Aspect of the Hawk", [27044] = "Aspect of the Hawk",
+            [13165] = "Aspect of the Hawk", [14318] = "Aspect of the Hawk",
+            [25296] = "Aspect of the Hawk", [27044] = "Aspect of the Hawk",
             [5118] = "Aspect of the Cheetah", [13163] = "Aspect of the Monkey",
-            [13159] = "Aspect of the Pack", [20190] = "Aspect of the Wild",
+            [13159] = "Aspect of the Pack", [20043] = "Aspect of the Wild",
+            [20190] = "Aspect of the Wild",
             [34074] = "Aspect of the Viper", [13171] = "Aspect of the Beast",
             [19574] = "Bestial Wrath", [19615] = "Frenzy Effect",
+            [19434] = "Aimed Shot", [1310687] = "Sniper Shot",
         }
         env.GetSpellInfo = function(id)
             if opts.missing_spells and opts.missing_spells[id] then
@@ -2104,7 +2112,7 @@ do
             end
             return name, nil, "icon_" .. id, 0, 0, 0, id
         end
-        env.UnitCastingInfo = function()
+        env.UnitCastingInfo = opts.live_cast_fn or function()
             sb.calls.cast = sb.calls.cast + 1
             local cast = sb.live_cast
             if not cast then
@@ -2112,6 +2120,9 @@ do
             end
             return cast.name, "", "cast_icon", cast.start_ms, cast.end_ms,
                 false, 1, false, cast.spell_id
+        end
+        if opts.unit_casting_duration then
+            env.UnitCastingDuration = opts.unit_casting_duration
         end
         env.UnitChannelInfo = function() return nil end
         env.UnitAura = function(unit, index, filter)
@@ -7609,6 +7620,214 @@ do
         "L4b: a secret name never matches (no table key on a secret)")
     sb.secret_marker = nil
     sb.st.api.UnitAuraRaw = real_reader
+end
+
+--=========================================================================================
+-- Z) v2.2.4 Wave 1: Forever cooldown sync, auto-repeat seed, non-clipping Aimed/Sniper,
+--    lazy secret cast bar, and expanded Hunter Aspect IDs
+--=========================================================================================
+do
+    -- Z1: Forever on_cooldown_update uses numeric 75, ignores <= 1.51s GCD reads,
+    -- preserves live forever-source cycles, tolerates secret values, and sets speed/is_full.
+    local cd_tokens = {}
+    local cd_resp = { s = 0, d = 0, e = 1 }
+    local sb = build({
+        project = 18,
+        GetSpellCooldown = function(spell)
+            cd_tokens[#cd_tokens + 1] = spell
+            return cd_resp.s, cd_resp.d, cd_resp.e, 1
+        end,
+        IsAutoRepeatSpell = function() return true end,
+    })
+    local T = sb.ST
+    T.swing_engine = "forever-source"
+    T.ranged = { start = 10, speed = 2.8, ends_at = 12.8, is_full = false, synced_duration = 2.8 }
+    sb.clock = 11.0
+
+    -- GCD-length read (1.5s) is ignored on Forever.
+    cd_resp = { s = 11.0, d = 1.5, e = 1 }
+    T.HUNTER.on_cooldown_update(T)
+    eq(cd_tokens[1], 75, "Z1: Forever Auto Shot cooldown probe uses numeric 75")
+    near(T.ranged.synced_duration, 2.8, "Z1: Forever ignores 1.5s GCD cooldown read")
+    near(T.ranged.ends_at, 12.8, "Z1: Forever GCD read leaves live ends_at untouched")
+
+    -- Live forever-source cycle is NOT overwritten by a 2.9s cooldown read while active.
+    cd_resp = { s = 10.5, d = 2.9, e = 1 }
+    T.HUNTER.on_cooldown_update(T)
+    near(T.ranged.start, 10.0, "Z1: live Forever cycle start is not overwritten")
+    near(T.ranged.ends_at, 12.8, "Z1: live Forever cycle ends_at is preserved")
+
+    -- GCD-length read (1.5s) is ignored on Forever even when the ranged bar is idle.
+    T.ranged = { start = 1.0, speed = 2.8, ends_at = 3.8, is_full = true, synced_duration = 2.8 }
+    cd_resp = { s = 11.0, d = 1.5, e = 1 }
+    T.HUNTER.on_cooldown_update(T)
+    near(T.ranged.synced_duration, 2.8, "Z1: Forever idle bar ignores 1.5s GCD cooldown read")
+    near(T.ranged.ends_at, 3.8, "Z1: Forever idle bar GCD read leaves ends_at untouched")
+
+    -- Idle cycle (is_full = true, nil speed) adopts reanchored duration, sets speed, clears is_full.
+    T.ranged = { start = 1.0, speed = nil, ends_at = 3.8, is_full = true, is_paused = true }
+    cd_resp = { s = 11.0, d = 2.9, e = 1 }
+    T.HUNTER.on_cooldown_update(T)
+    near(T.ranged.speed, 2.9, "Z1: idle reanchor populates ranged.speed")
+    eq(T.ranged.is_full, false, "Z1: idle reanchor clears is_full")
+    eq(T.ranged.is_paused, false, "Z1: idle reanchor clears is_paused")
+
+    -- Secret cooldown values do not throw or corrupt state.
+    sb.secret_marker = 999001
+    cd_resp = { s = 999001, d = 999001, e = 999001 }
+    local ok_sec, err_sec = pcall(T.HUNTER.on_cooldown_update, T)
+    check(ok_sec, "Z1: secret cooldown never throws (" .. tostring(err_sec) .. ")")
+    near(T.ranged.speed, 2.9, "Z1: secret cooldown preserves existing speed")
+    sb.secret_marker = nil
+end
+
+do
+    -- Z2: Forever on_autorrepeat_event populates speed/is_full when idle and preserves live cycles.
+    local sb = build({
+        project = 18,
+        IsAutoRepeatSpell = function() return true end,
+    })
+    local T = sb.ST
+    T.swing_engine = "forever-source"
+    sb.clock = 20.0
+    T.ranged = { start = nil, speed = nil, ends_at = nil, is_full = true, is_paused = true }
+    T.HUNTER.on_autorrepeat_event(T, true)
+    eq(T.ranged.start, 20.0, "Z2: idle autorrepeat start seeds start")
+    check(type(T.ranged.speed) == "number" and T.ranged.speed > 0,
+        "Z2: idle autorrepeat start populates positive speed")
+    eq(T.ranged.is_full, false, "Z2: idle autorrepeat start clears is_full")
+
+    -- Live cycle preserved:
+    sb.clock = 21.0
+    T.ranged.start = 20.0
+    T.ranged.ends_at = 22.8
+    T.ranged.speed = 2.8
+    T.ranged.last_restart_at = nil
+    T.HUNTER.on_autorrepeat_event(T, true)
+    eq(T.ranged.start, 20.0, "Z2: live Forever cycle is not clobbered by autorrepeat event")
+end
+
+do
+    -- Z3: Forever Aimed Shot and Sniper Shot do NOT clip Auto Shot (pure predicate, cast bar tint, track_live_cast).
+    local f_sb = build_ui({ project = 18, now = 10.0 })
+    local F_ST, F_UI = f_sb.ST, f_sb.st.hunter_ui
+    F_ST.HUNTER.post_init(F_ST)
+    F_ST.interfaces_are_initialised = true
+    eq(F_ST.HUNTER.cast_does_not_clip_auto_shot(19434, "Aimed Shot"), true,
+        "Z3: Forever Aimed Shot does not clip Auto Shot")
+    eq(F_ST.HUNTER.cast_does_not_clip_auto_shot(1310687, "Sniper Shot"), true,
+        "Z3: Forever Sniper Shot does not clip Auto Shot")
+    eq(F_ST.HUNTER.cast_does_not_clip_auto_shot(2643, "Multi-Shot"), false,
+        "Z3: Forever Multi-Shot still checks clipping")
+
+    -- On Forever, casting Aimed Shot right across next Auto Shot must NOT tint red (clipZone).
+    F_ST.ranged.start = 9.0
+    F_ST.ranged.speed = 2.0
+    F_ST.ranged.synced_duration = 2.0 -- next Auto Shot at t=11.0 (1.0s away)
+    f_sb.live_cast = { name = "Aimed Shot", spell_id = 19434, start_ms = 9800, end_ms = 11800 }
+    F_ST.HUNTER.on_bar_update(F_ST, "ranged")
+    eq(F_UI.cast_frame.shown, true, "Z3: Aimed Shot cast bar shows on Forever")
+    eq(F_UI.cast_frame.tint.shown, false,
+        "Z3: Forever Aimed Shot suppresses false red clipZone tint")
+    eq(F_UI.tint_key, nil, "Z3: Forever Aimed Shot leaves tint_key nil")
+
+    -- track_live_cast must NOT log Forever Aimed Shot as a clipped shot.
+    F_ST.HUNTER.track_live_cast(F_ST)
+    eq(F_ST.hunter_live_cast, nil, "Z3: Forever Aimed Shot is not tracked as a clipping cast")
+    f_sb.live_cast = nil
+    F_ST.HUNTER.track_live_cast(F_ST)
+    eq(F_ST.hunter_shots_clipped, 0, "Z3: Forever Aimed Shot logs zero clips")
+
+    -- Multi-Shot on Forever across Auto Shot still shows clipZone tint.
+    f_sb.live_cast = { name = "Multi-Shot", spell_id = 2643, start_ms = 9800, end_ms = 11800 }
+    F_ST.HUNTER.on_bar_update(F_ST, "ranged")
+    eq(F_UI.tint_key, "clipZone", "Z3: Forever Multi-Shot still tints clipZone when overlapping")
+
+    -- Era keeps classic Aimed Shot clipping behavior untouched.
+    local e_sb = build_ui({ project = 2, now = 10.0 })
+    local E_ST, E_UI = e_sb.ST, e_sb.st.hunter_ui
+    E_ST.HUNTER.post_init(E_ST)
+    E_ST.interfaces_are_initialised = true
+    eq(E_ST.HUNTER.cast_does_not_clip_auto_shot(19434, "Aimed Shot"), false,
+        "Z3: Era Aimed Shot still checks Auto Shot clipping")
+    E_ST.ranged.start = 9.0
+    E_ST.ranged.speed = 2.0
+    E_ST.ranged.synced_duration = 2.0
+    e_sb.live_cast = { name = "Aimed Shot", spell_id = 19434, start_ms = 9800, end_ms = 11800 }
+    E_ST.HUNTER.on_bar_update(E_ST, "ranged")
+    eq(E_UI.tint_key, "clipZone", "Z3: Era Aimed Shot still paints clipZone tint")
+end
+
+do
+    -- Z4: Lazy secret-safe cast bar fallback on Forever via UnitCastingDuration + SetTimerDuration.
+    local dur_handle = { __dur = true }
+    local secret_cast = { active = true, name = "SECRET_CAST_NAME", start_ms = 999111, end_ms = 999222 }
+    local sb = build_ui({
+        project = 18,
+        now = 10.0,
+        live_cast_fn = function()
+            if not secret_cast.active then return nil end
+            return secret_cast.name, "", "icon", secret_cast.start_ms, secret_cast.end_ms,
+                false, 1, false, 19434
+        end,
+        unit_casting_duration = function(unit)
+            if unit == "player" and secret_cast.active then
+                return dur_handle
+            end
+            return nil
+        end,
+    })
+    sb.secret_marker = 999111
+    -- Ensure issecretvalue flags both 999111 and 999222 and the secret cast name.
+    sb.st.api.is_secret = function(v)
+        return v == 999111 or v == 999222 or v == "SECRET_CAST_NAME"
+    end
+    local T, ui = sb.ST, sb.st.hunter_ui
+    T.HUNTER.post_init(T)
+    T.interfaces_are_initialised = true
+    -- Note: build-time census in bars_state stays intact because secret_bar is nil at init.
+    eq(ui.cast_frame.secret_bar, nil, "Z4: secret_bar is NOT created eagerly at init")
+    T.HUNTER.on_bar_update(T, "ranged")
+    check(ui.cast_frame.secret_bar ~= nil, "Z4: secret_bar is created lazily on restricted Forever cast")
+    eq(ui.cast_frame.shown, true, "Z4: cast frame shows during restricted cast")
+    eq(ui.cast_frame.secret_bar.shown, true, "Z4: secret_bar shows during restricted cast")
+    eq(ui.cast_frame.secret_bar.timer_duration, dur_handle, "Z4: secret_bar received LuaDurationObject")
+    eq(ui.cast_frame.secret_bar.text.text, "SECRET_CAST_NAME", "Z4: raw cast name passed to SetText")
+    eq(ui.cast_frame.bar.shown, false, "Z4: numeric bar hidden while secret_bar renders")
+
+    -- Ending the secret cast hides both frame and secret_bar.
+    secret_cast.active = false
+    T.HUNTER.on_bar_update(T, "ranged")
+    eq(ui.cast_frame.shown, false, "Z4: cast frame hides when secret cast ends")
+    eq(ui.cast_frame.secret_bar.shown, false, "Z4: secret_bar hides when secret cast ends")
+end
+
+do
+    -- Z5: Expanded Hunter Aspect IDs (Hawk ranks 14318..25296 and Wild 20043).
+    local sb = build_ui({ project = 18, now = 1.0 })
+    local T, ui = sb.ST, sb.st.hunter_ui
+    T.HUNTER.post_init(T)
+    T.interfaces_are_initialised = true
+    sb.st.api.UnitAuraRaw = function(_, index)
+        if index == 1 then
+            return "Aspect of the Hawk", nil, nil, nil, 0, 0, nil, nil, nil, 14318, false
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    T.HUNTER.on_bar_update(T, "ranged")
+    eq(ui.aspect_icon.shown, true, "Z5: Aspect of the Hawk rank 14318 shows")
+    eq(ui.aspect_icon.tex.texture, "icon_14318", "Z5: Aspect of the Hawk rank 14318 texture set")
+
+    sb.now = 2.0
+    sb.st.api.UnitAuraRaw = function(_, index)
+        if index == 1 then
+            return "Aspect of the Wild", nil, nil, nil, 0, 0, nil, nil, nil, 20043, false
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    T.HUNTER.on_bar_update(T, "ranged")
+    eq(ui.aspect_icon.shown, true, "Z5: Aspect of the Wild rank 20043 shows")
+    eq(ui.aspect_icon.tex.texture, "icon_20043", "Z5: Aspect of the Wild rank 20043 texture set")
 end
 
 if failures == 0 then

@@ -122,6 +122,7 @@ local toc_values, toc_lists, toc_entries = {}, {}, {}
 -- find no st.guard when it loads).
 local GUARD_CONSUMERS = {
     "bars.lua", "nextaction_ui.lua", "practice_ui.lua", "hud.lua", "rotationtext.lua",
+    "utility_hud.lua", "class_tools_hud.lua",
 }
 
 -- The shared font chain (utils.lua: st.utils.apply_font / st.utils.fetch_font_path)
@@ -130,6 +131,7 @@ local GUARD_CONSUMERS = {
 local FONT_CONSUMERS = {
     "bars.lua", "hunter_ui.lua", "practice_ui.lua", "designmode.lua",
     "nextaction_ui.lua", "classes\\rogue.lua",
+    "utility_hud.lua", "class_tools_hud.lua",
 }
 
 for _, toc in ipairs(tocs) do
@@ -369,7 +371,7 @@ check(lib_src and lib_src:find("LibStub:NewLibrary(MAJOR, MINOR)", 1, true) ~= n
 -- WoW Forever (safe now that the classic library is gated off on that client).
 local INTERFACE_EXACT = {
     { toc = SINGLE_TOC, values = {
-        "11509", "20506", "38002", "40402", "50500", "120100", "120105", "16001" } },
+        "11509", "20506", "38002", "40402", "50500", "120107", "120105", "16001" } },
 }
 local function interface_list(toc)
     local values = {}

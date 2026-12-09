@@ -600,7 +600,11 @@ end
 -- spell the client CONFIRMS is not learned yet draws nothing. Every other family,
 -- slots without a spell query, and a client that cannot answer keep the icon.
 local function slot_known_allows(slot)
-    if st.family ~= "FOREVER" or type(slot) ~= "table" or type(slot.ids) ~= "table" then
+    if st.family ~= "FOREVER" or type(slot) ~= "table" then
+        return true
+    end
+    local ids = slot.ids
+    if type(ids) ~= "table" then
         return true
     end
     if type(api.is_spell_known_state) ~= "function" then

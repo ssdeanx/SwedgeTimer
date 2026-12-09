@@ -109,7 +109,7 @@ FG.SPELLS = {
     IMMOLATION_TRAP = { name = "Immolation Trap",  id = 13795,   ids = { 13795, 14302, 14303, 14304, 14305 } },
     AIMED_SHOT      = { name = "Aimed Shot",       id = 19434,   ids = { 19434, 20900, 20901, 20902, 20903, 20904 } },
     SNIPER_SHOT     = { name = "Sniper Shot",      id = 1310687, ids = { 1310687, 1310786 } },
-    SUMMON_HAWK     = { name = "Summon Hawk",      id = 1293241, ids = { 1293241 } },
+    SUMMON_HAWK     = { name = "Summon Hawk",      id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK     = { name = "Aspect of the Hawk", id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
 
     -- Warrior
@@ -427,7 +427,7 @@ local FG_GUIDE_SWIPE = {
     aspect_hawk = { "hawk", 1.5 },
     arcane = { "arcane", 1.5 },
     multi = { "multi", 0.5 },
-    aimed = { "aimed", 3.0 },
+    aimed = { "aimed", 2.0 },
     sniper = { "sniper", 4.0 },
     -- Druid (frenzied_regen duration is the class slot's own:
     -- classes/druid.lua:2341-2342; the rest are FALLBACK/display-only).
@@ -440,7 +440,7 @@ local FG_GUIDE_SWIPE = {
     -- the class slots' own: classes/shaman.lua:2948-2949,2952. flameshock follows
     -- the class's debuff-window convention (flameshock_remaining), not the map's
     -- shared shock global (shock_remaining).)
-    stormstrike = { "stormstrike", 10 },
+    stormstrike = { "stormstrike", 8 },
     flameshock = { "flameshock", 12 },
     firenova = { "firenova", 15 },
 }

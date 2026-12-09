@@ -1056,32 +1056,69 @@ function ST.HUNTER.on_cooldown_update(self)
     if not ranged then
         return
     end
-    local auto_token = spell_token(AUTO_SHOT_ID)
+    local auto_token = (st.family == "ERA" or st.family == "FOREVER") and AUTO_SHOT_ID
+        or spell_token(AUTO_SHOT_ID)
     if auto_token == nil then
         return
     end
-    local cooldown_start, cooldown_duration, enabled = api.GetSpellCooldown(auto_token)
-    -- Inactive reading: no Auto Shot on this client (unknown spell -> 0/0/0 through
-    -- compat.lua) or a disabled spell (enabled == 0).
-    if canaccessvalue(cooldown_duration) then
-        if cooldown_duration <= 0 or enabled == 0 then
+    local cooldown_start, cooldown_duration, enabled, _, restricted = api.GetSpellCooldown(auto_token)
+    if restricted == true then
+        return
+    end
+    local cd_start, cd_dur
+    if canaccessallvalues(cooldown_start, cooldown_duration) then
+        cd_start, cd_dur = cooldown_start, cooldown_duration
+    end
+    if type(cd_dur) ~= "number" then
+        return
+    end
+    if canaccessvalue(enabled) then
+        if enabled == 0 then
             return
         end
+    elseif enabled ~= nil then
+        return
+    end
+    -- Inactive reading: no Auto Shot on this client (unknown spell -> 0/0/0 through
+    -- compat.lua) or a disabled spell (enabled == 0).
+    if cd_dur <= 0 then
+        return
+    end
+    -- Forever: ignore GCD-length cooldown reads (e.g. triggered by Aimed/Arcane Shot)
+    -- and never overwrite a live PLAYER_SWING ranged cycle.
+    if st.family == "FOREVER" and cd_dur <= 1.51 then
+        return
     end
     local duration, _, reanchor = hunter_window.sync_duration(
-        ranged.start, cooldown_start, cooldown_duration)
+        ranged.start, cd_start, cd_dur)
     if duration == nil then
+        return
+    end
+    local now = api.get_time()
+    local live_forever = st.family == "FOREVER"
+        and self.swing_engine == "forever-source"
+        and ranged.is_full ~= true
+        and type(ranged.start) == "number"
+        and type(ranged.ends_at) == "number"
+        and type(now) == "number"
+        and now < ranged.ends_at
+    if live_forever then
         return
     end
     ranged.synced_duration = duration
     ranged.hidden_window_start = nil
     ranged.hidden_window_duration = nil
     if reanchor then
-        ranged.start = cooldown_start
+        ranged.start = cd_start
         local speed = (type(ranged.speed) == "number" and ranged.speed > 0) and ranged.speed or duration
-        if canaccessvalue(cooldown_start) then
-            ranged.ends_at = cooldown_start + (duration > 0 and duration or speed)
+        if type(ranged.speed) ~= "number" or ranged.speed <= 0 then
+            ranged.speed = duration
         end
+        if type(cd_start) == "number" and canaccessvalue(cd_start) then
+            ranged.ends_at = cd_start + (duration > 0 and duration or speed)
+        end
+        ranged.is_full = false
+        ranged.is_paused = false
     end
 end
 
@@ -1109,12 +1146,37 @@ function ST.HUNTER.on_autorrepeat_event(self, is_start)
         return
     end
     local now = api.get_time()
+    if st.family == "FOREVER"
+        and self.swing_engine == "forever-source"
+        and ranged.is_full ~= true
+        and type(ranged.start) == "number"
+        and type(ranged.ends_at) == "number"
+        and type(now) == "number"
+        and now < ranged.ends_at then
+        return
+    end
     if not hunter_window.should_restart(now, ranged.last_restart_at, world_latency_seconds(self)) then
         return
     end
+    local speed = (type(ranged.speed) == "number" and ranged.speed > 0) and ranged.speed or nil
+    if not speed and type(api.UnitRangedDamage) == "function" then
+        local ok_dmg, dmg_speed = pcall(api.UnitRangedDamage, "player")
+        if ok_dmg and type(dmg_speed) == "number" and not api.is_secret(dmg_speed)
+            and canaccessvalue(dmg_speed) and dmg_speed > 0 then
+            speed = dmg_speed
+        end
+    end
+    if not speed and type(ranged.synced_duration) == "number" and ranged.synced_duration > 0 then
+        speed = ranged.synced_duration
+    end
+    if not speed then
+        speed = 2.0
+    end
     ranged.start = now
-    local speed = (type(ranged.speed) == "number" and ranged.speed > 0) and ranged.speed or 2.0
+    ranged.speed = speed
     ranged.ends_at = now + speed
+    ranged.is_full = false
+    ranged.is_paused = false
     ranged.last_restart_at = now
     ranged.hidden_window_start = nil
     ranged.hidden_window_duration = nil
@@ -1586,6 +1648,53 @@ end
 -- carry no table entry yet (UNCONFIRMED, ids unknown): unknown ids read the
 -- steady-shot grace here, which is also the correct grace for the 4 s Sniper
 -- cast (not a Multi-Shot rank, so the 0 grace never applies).
+-- On WoW Forever (Camelot 1.60.1), Aimed Shot (2.0s) and Sniper Shot do NOT block or
+-- clip Auto Shot (Auto Shot continues firing uninterrupted during the cast).
+-- Kept separate from summon_hawk_ids / sniper_shot_ids (legacy tables pinned empty in
+-- tests/hunter_state.lua).
+local FOREVER_NON_CLIP_IDS = get_tab({
+    19434, 20900, 20901, 20902, 20903, 20904, -- Aimed Shot r1-r6
+    1310687, 1310786,                          -- Sniper Shot
+})
+local FOREVER_NON_CLIP_NAMES = {
+    ["Aimed Shot"] = true,
+    ["Sniper Shot"] = true,
+}
+local forever_non_clip_localized
+
+function ST.HUNTER.cast_does_not_clip_auto_shot(spell_id, cast_name)
+    if st.family ~= "FOREVER" then
+        return false
+    end
+    if type(spell_id) == "number" and not api.is_secret(spell_id)
+        and FOREVER_NON_CLIP_IDS[spell_id] == true then
+        return true
+    end
+    if type(cast_name) == "string" and not api.is_secret(cast_name) then
+        if FOREVER_NON_CLIP_NAMES[cast_name] == true then
+            return true
+        end
+        if forever_non_clip_localized == nil then
+            local names = {}
+            local aimed_n = api.GetSpellInfo(19434)
+            if type(aimed_n) == "string" and not api.is_secret(aimed_n) then
+                names[aimed_n] = true
+            end
+            local sniper_n = api.GetSpellInfo(1310687)
+            if type(sniper_n) == "string" and not api.is_secret(sniper_n) then
+                names[sniper_n] = true
+            end
+            if next(names) ~= nil then
+                forever_non_clip_localized = names
+            end
+        end
+        if forever_non_clip_localized and forever_non_clip_localized[cast_name] == true then
+            return true
+        end
+    end
+    return false
+end
+
 function ST.HUNTER.get_cast_grace(self, spell_id, cast_name)
     if not hunter_window then
         return 0.5
@@ -1825,7 +1934,8 @@ function ST.HUNTER.track_live_cast(self)
         return
     end
     local cast_name, cast_spell_id, cast_start, cast_end = api.UnitCastingSpell("player")
-    local trackable = cast_name ~= nil and is_hunter_shot_cast(cast_spell_id, cast_name)
+    local non_clip = ST.HUNTER.cast_does_not_clip_auto_shot(cast_spell_id, cast_name)
+    local trackable = (not non_clip) and cast_name ~= nil and is_hunter_shot_cast(cast_spell_id, cast_name)
         and type(cast_start) == "number" and type(cast_end) == "number"
         and cast_end > cast_start
     local tracked = self.hunter_live_cast
@@ -3564,10 +3674,12 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- ERA/TBC/WRATH 0.5 s, nil elsewhere), cached once the spell cache answers
     -- (the same retry discipline as the Steady Shot cast time).
     if multi_cast_time == nil then
-        local cast_ms = select(4, api.GetSpellInfo(
-            multi_current_id or guide_slot_multi.spell_id))
-        if type(cast_ms) == "number" and cast_ms > 0 then
-            multi_cast_time = cast_ms / 1000
+        local multi_query = multi_current_id or guide_slot_multi.spell_id
+        if multi_query ~= nil then
+            local cast_ms = select(4, api.GetSpellInfo(multi_query))
+            if type(cast_ms) == "number" and cast_ms > 0 then
+                multi_cast_time = cast_ms / 1000
+            end
         end
     end
     inputs.multi_cast_seconds = multi_cast_time or ST.HUNTER.cast_time_fallback("multi")
@@ -3606,7 +3718,7 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- with the per-client fallback (ERA 3.0 s), cached once the spell cache answers.
     if is_era_guide then
         local aimed_id = aimed_current_id or guide_slot_aimed.spell_id
-        if aimed_cast_time == nil then
+        if aimed_cast_time == nil and aimed_id ~= nil then
             local cast_ms = select(4, api.GetSpellInfo(aimed_id))
             if type(cast_ms) == "number" and cast_ms > 0 then
                 aimed_cast_time = cast_ms / 1000

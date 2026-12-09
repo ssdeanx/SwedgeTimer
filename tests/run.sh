@@ -88,6 +88,8 @@ run "lua5.1 tests/bars_state.lua" lua5.1 tests/bars_state.lua
 run "lua5.1 tests/bars_lazy_state.lua" lua5.1 tests/bars_lazy_state.lua
 run "lua5.1 tests/weave_bar_state.lua" lua5.1 tests/weave_bar_state.lua
 run "lua5.1 tests/hud_state.lua" lua5.1 tests/hud_state.lua
+run "lua5.1 tests/utility_hud_state.lua" lua5.1 tests/utility_hud_state.lua
+run "lua5.1 tests/class_tools_hud_state.lua" lua5.1 tests/class_tools_hud_state.lua
 run "lua5.1 tests/rotationtext_state.lua" lua5.1 tests/rotationtext_state.lua
 run "lua5.1 tests/design_state.lua" lua5.1 tests/design_state.lua
 run "lua5.1 tests/designmode_state.lua" lua5.1 tests/designmode_state.lua

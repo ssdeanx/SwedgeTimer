@@ -359,8 +359,9 @@ local function find_unit_aura(unit, filter, wanted_id, wanted_name, now)
 				end
 			end
 			local stacks
-			if type(count) == "number" and count > 0 then
-				stacks = count
+			local count_n = type(count) == "number" and count or nil
+			if count_n and count_n > 0 then
+				stacks = count_n
 			end
 			return true, remaining, (type(duration) == "number" and duration or nil), stacks
 		end
@@ -401,13 +402,15 @@ local function spell_cooldown(self, query, now)
 		self.guide_reads_unknown = true
 		return nil
 	end
-	if type(remaining) ~= "number" or type(duration) ~= "number" or duration <= 1.51 then
+	local rem_n = type(remaining) == "number" and remaining or nil
+	local dur_n = type(duration) == "number" and duration or nil
+	if not rem_n or not dur_n or dur_n <= 1.51 then
 		return nil
 	end
-	if remaining <= 0 then
+	if rem_n <= 0 then
 		return nil
 	end
-	return remaining, duration
+	return rem_n, dur_n
 end
 
 -- One utility spell's readiness (the APL utility layer's rows): known + usable
@@ -1306,12 +1309,14 @@ function ST.ROGUE.gather_guide_inputs(self, out)
 		local garrote_entry = resolve_named_spell("guide:garrote", "Garrote", now)
 		if garrote_entry then
 			local query = rogue_query(garrote_entry)
-			local ok, costs = pcall(api.GetSpellPowerCost, query)
-			if (not ok or not costs) and garrote_entry.id and query ~= garrote_entry.id then
-				ok, costs = pcall(api.GetSpellPowerCost, garrote_entry.id)
-			end
-			if ok and costs then
-				inputs.garrote_energy_cost = energy_cost_of(costs)
+			if query ~= nil then
+				local ok, costs = pcall(api.GetSpellPowerCost, query)
+				if (not ok or not costs) and garrote_entry.id and query ~= garrote_entry.id then
+					ok, costs = pcall(api.GetSpellPowerCost, garrote_entry.id)
+				end
+				if ok and costs then
+					inputs.garrote_energy_cost = energy_cost_of(costs)
+				end
 			end
 		end
 		-- The Gnome Eureka! racial (the Forever APL's i=13 - the APL's own
@@ -1330,7 +1335,8 @@ function ST.ROGUE.gather_guide_inputs(self, out)
 		inputs.gnome_eureka_ready = utility_ready(self, "guide:gnome_eureka", "Eureka!", now)
 		local eureka_entry = resolve_named_spell("guide:gnome_eureka", "Eureka!", now)
 		if eureka_entry then
-			local base_ms = api.GetSpellBaseCooldown(rogue_query(eureka_entry))
+			local eureka_q = rogue_query(eureka_entry)
+			local base_ms = eureka_q ~= nil and api.GetSpellBaseCooldown(eureka_q) or nil
 			if is_secret(base_ms) then
 				base_ms = nil
 			end

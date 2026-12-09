@@ -261,6 +261,8 @@ A.BUFFS = {
 		20178, -- Reckoning proc buff
 		20216, -- Divine Favor
 		1310735, -- Unsealed Wrath (Forever: new, 15 s / 3 stacks)
+		1311015, -- Templar's Bulwark (Forever)
+		54149, -- Infusion of Light
 		679, 1311606, -- candidates
 	},
 	SHAMAN = {
@@ -287,6 +289,7 @@ A.BUFFS = {
 		1850, 9821, -- Dash r1-r2
 		5229, -- Enrage
 		29166, -- Innervate
+		417141, -- Berserk (Forever 31-pt Feral talent, 15 s)
 		407995, 16958, 1223246, 417051, -- candidates
 	},
 	ROGUE = {
@@ -318,6 +321,12 @@ A.BUFFS = {
 		34839, -- Master Tactician proc buff
 		34477, -- Misdirection
 		19552, -- Deadly Aspects (Forever: new, +30% melee haste, 12 s)
+		1293241, 1293525, 1293526, 1293527, -- Summon Hawk r1-r4 (Forever)
+		5384, -- Feign Death
+		19615, -- Frenzy
+		34460, -- Ferocious Inspiration
+		19577, -- Intimidation
+		136, 3111, 3661, 3662, 13542, 13543, 13544, -- Mend Pet r1-r7
 		1317257, 19306, 1495, 2973, -- candidates
 	},
 }
@@ -329,6 +338,10 @@ A.DEBUFFS = {
 		7386, 7405, 8380, 11596, 11597, 25225, -- Sunder Armor (unchanged, 5 stacks)
 		6343, 8198, 8204, 8205, 11580, 11581, -- Thunder Clap (10 s, 20% slow)
 		1160, 6190, 11554, 11555, 11556, -- Demoralizing Shout (Forever: 45 s)
+		12294, 21551, 21552, 21553, -- Mortal Strike debuff r1-r4
+		355, -- Taunt
+		1161, -- Challenging Shout
+		694, 7400, 7402, 20559, 20560, -- Mocking Blow r1-r5
 		402927, 1310222, 1240193, -- candidates (merged into both tiers)
 	},
 	PALADIN = {
@@ -336,6 +349,7 @@ A.DEBUFFS = {
 		20185, 20344, 20345, 20346, -- Judgement of Light r1-r4 (Forever: 40 s)
 		20186, 20354, 20355, -- Judgement of Wisdom r1-r3 (Forever: 40 s)
 		20183, 20411, 20412, 20413, 20414, -- Judgement of Fury r3-r7 (Forever: new 3 s taunt)
+		20184, -- Judgement of Justice
 		679, 1311606, -- candidates
 		-- Seal of Vengeance / Seal of Corruption do not exist in Forever: never add them.
 	},
@@ -344,6 +358,7 @@ A.DEBUFFS = {
 		17364, -- Stormstrike (Forever: 12 s)
 		8056, 8058, 10472, 10473, -- Frost Shock (Forever: 8 s slow)
 		8042, 8044, 8045, 8046, 10412, 10413, 10414, -- Earth Shock r1-r7
+		425339, -- Molten Blast (Forever)
 		408341, -- candidate
 	},
 	DRUID = {
@@ -360,17 +375,33 @@ A.DEBUFFS = {
 		1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, -- Rupture (Forever r6 = 11275)
 		8647, 8649, 8650, 11197, 11198, 26996, -- Expose Armor (Forever: 30 s)
 		16511, -- Hemorrhage (Forever: 15 s)
+		1325756, 1325757, -- Death Mark (Forever Assassination)
+		1329549, -- Shank higher rank (Forever)
+		703, 8631, 8632, 8633, 11289, 11290, -- Garrote r1-r6
+		2818, 2819, 11353, 11354, 25349, -- Deadly Poison r1-r5
 		1329283, 399956, 1329256, 1328825, -- candidates
 	},
 	HUNTER = {
 		1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295, -- Serpent Sting (r9 = 25295)
+		425728, 425729, 425730, 425732, 425733, 425734, 425735, 425736, 425737, -- Forever Serpent Sting ranks
 		-- 27019 is the TBC rank: EXCLUDED (the reference keeps it only for TBC Anniversary).
 		2974, 14267, 14268, -- Wing Clip (Forever r2/r3 = 14267/14268)
+		19229, -- Improved Wing Clip
 		5116, 13585, 13586, 13587, 13588, 13589, 13590, 27068, -- Concussion Shot
-		13795, 14302, -- Immolation Trap
-		13813, 14303, 14304, 14305, -- Explosive Trap
+		13795, 14302, 14303, 14304, 14305, -- Immolation Trap cast r1-r5
+		13797, 14298, 14299, 14300, 14301, -- Immolation Trap Effect DoTs r1-r5
+		13813, 14316, 14317, -- Explosive Trap cast r1-r3
+		13812, 14314, 14315, -- Explosive Trap Effect DoTs r1-r3
 		1499, 14310, 14311, 3355, 14308, 14309, -- Freezing Trap
 		13809, 13810, -- Frost Trap
+		19185, -- Entrapment
+		19503, -- Scatter Shot
+		19386, 24132, 24133, 24131, 24134, 24135, -- Wyvern Sting sleep + DoT r1-r3
+		3034, 14279, 14280, -- Viper Sting r1-r3
+		3043, 14275, 14276, 14277, -- Scorpid Sting r1-r4
+		24394, -- Intimidation stun
+		20909, 20910, -- Counterattack r2-r3
+		19434, 20900, 20901, 20902, 20903, 20904, -- Aimed Shot healing reduction debuff r1-r6
 		1130, 14323, 14324, 14325, -- Hunter's Mark (Forever ranks 1-4, 120 s)
 		1310533, -- Lacerating Strikes (Forever: 21 s bleed)
 		1265831, -- Savage Rend (Forever pet bleed, 18 s)

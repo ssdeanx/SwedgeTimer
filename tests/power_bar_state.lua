@@ -284,6 +284,9 @@ eq(pb.anchor_choice(false, false), nil, "anchor: no available hand is nil")
 eq(pb.anchor_choice(true, false), "mainhand", "anchor: mainhand only")
 eq(pb.anchor_choice(true, true), "offhand", "anchor: the offhand row wins when available")
 eq(pb.anchor_choice(false, true), "offhand", "anchor: offhand alone")
+eq(pb.anchor_choice(false, false, true), "ranged", "anchor: ranged fallback when melee rows are absent")
+eq(pb.anchor_choice(true, false, true), "mainhand", "anchor: mainhand beats ranged fallback")
+eq(pb.anchor_choice(false, true, true), "offhand", "anchor: offhand beats ranged fallback")
 check(type(pb.fill_dimensions) == "function",
     "the fill-dimensions helper exists (the StatusBar track keeps the old padded geometry)")
 if type(pb.fill_dimensions) == "function" then
@@ -681,6 +684,31 @@ near(bar.width, pb.DEFAULT_WIDTH, 1e-9,
 mh_anchor.width = 275
 st.api.is_secret = nil
 pb.last_width = nil
+pb.update(ST)
+
+--=========================================================================================
+-- 10. Ranged fallback anchor when both melee rows are disabled/absent
+--=========================================================================================
+local ranged_anchor = new_region("Frame", "RangedAnchor", env.UIParent)
+ranged_anchor.width, ranged_anchor.height = 290, 18
+ranged_anchor.left, ranged_anchor.bottom = 10, -180
+ST.ranged = { anchor_frame = ranged_anchor }
+hand_enabled.mainhand = false
+hand_enabled.offhand = false
+hand_enabled.ranged = true
+pb.update(ST)
+eq(bar.shown, true, "ranged fallback: power bar shows when only ranged row is enabled")
+eq(pb.resolve(ST).anchor_hand, "ranged", "ranged fallback: resolve names ranged")
+eq(select(2, bar:GetPoint(1)), ranged_anchor, "ranged fallback: mounts on ranged anchor")
+near(bar.width, 290, 1e-9, "ranged fallback: matches ranged anchor width")
+
+hand_enabled.ranged = false
+pb.update(ST)
+eq(bar.shown, false, "ranged fallback: hides when all three rows are disabled")
+eq(pb.resolve(ST).why, "no-anchor", "ranged fallback: reports no-anchor when all three disabled")
+
+hand_enabled.mainhand = true
+ST.ranged = nil
 pb.update(ST)
 
 print(string.format("PASS  power_bar_state.lua (%d checks)", checks))

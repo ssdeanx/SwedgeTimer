@@ -233,7 +233,9 @@ function D.snap(x, y, l, r, t, b, lines_x, nx, lines_y, ny, magnet, grid, border
     local box_ok = D.is_number(l) and D.is_number(r) and D.is_number(t) and D.is_number(b)
     if box_ok then
         mine_x, mine_y = D.box_lines(l, r, t, b, border, mine_x, mine_y)
-        dx, dy, gx, gy = D.align(mine_x, mine_y, lines_x, nx, lines_y, ny, magnet)
+        if mine_x and mine_y then
+            dx, dy, gx, gy = D.align(mine_x, mine_y, lines_x, nx, lines_y, ny, magnet)
+        end
     end
     local sx, sy
     if dx then

@@ -50,36 +50,50 @@ local function eq(got, want, label)
     end
 end
 
--- The expected evaluator vocabulary per Forever class, as HUD slot keys. Derived by
--- matching each action the Forever evaluators can return to the HUD slot carrying the
--- same spell (forever_guide.lua SPELLS entries are shared by both slot builders), then
--- dropping actions with no HUD icon on Forever (paladin "cs" is guide-only there).
+-- The expected evaluator vocabulary per Forever class, as Main HUD slot keys after
+-- Wave 2 de-bloat (defensives, traps, totems, shouts, seals, and upkeep moved to
+-- Utility HUD / Class Tools HUD / stance-aspect icons; kept in `full`).
 local EXPECTED_CORE = {
     HUNTER = {
-        "serpent", "raptor", "strider_kick", "mongoose_bite", "hunters_mark", "arcane",
-        "multi", "wing_clip", "immolation_trap", "aimed", "sniper", "hawk", "aspect_hawk",
+        "serpent", "raptor", "strider_kick", "mongoose_bite", "arcane",
+        "multi", "wing_clip", "aimed", "sniper",
     },
     WARRIOR = {
-        "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam", "sunder", "thunder_clap",
-        "demo_shout", "revenge", "shield_slam", "shield_block", "shield_wall",
-        "last_stand", "hamstring", "cleave",
+        "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam", "sunder",
+        "revenge", "shield_slam", "shield_block", "hamstring", "cleave",
     },
     PALADIN = {
-        "holy_strike", "judge", "sor", "soc", "sof", "consecration", "exorcism", "how",
-        "holy_shock", "divine_favor", "holy_shield", "rf",
+        "holy_strike", "judge", "consecration", "exorcism", "how",
+        "holy_shock", "holy_shield",
     },
     ROGUE = {
-        "ss", "eviscerate", "snd", "rupture", "mutilate", "hemo", "backstab", "riposte",
-        "envenom", "expose",
+        "ss", "eviscerate", "rupture", "mutilate", "hemo", "backstab",
+        "riposte", "envenom",
     },
     DRUID = {
-        "maul", "swipe", "demo_roar", "enrage", "faerie_fire", "claw", "shred", "rip",
-        "bite", "lacerate", "primal_bite", "barkskin", "frenzied_regen", "rake", "ravage",
+        "maul", "swipe", "claw", "shred", "rip",
+        "bite", "lacerate", "primal_bite", "rake", "ravage",
     },
     SHAMAN = {
-        "flameshock", "stormstrike", "earthshock", "firenova", "weave", "lightningshield",
-        "watershield", "searing", "strength_of_earth",
+        "flameshock", "stormstrike", "earthshock", "firenova", "weave",
     },
+}
+
+-- Keys intentionally offloaded from Forever core to the Side HUDs / stance-aspect icons.
+local DEBLOATED_KEYS = {
+    HUNTER  = { "immolation_trap", "hawk", "aspect_hawk", "hunters_mark" },
+    WARRIOR = { "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout" },
+    PALADIN = { "divine_favor", "sor", "soc", "sof", "rf" },
+    ROGUE   = { "expose", "snd" },
+    DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire" },
+    SHAMAN  = { "searing", "strength_of_earth", "lightningshield", "watershield" },
+}
+
+-- Actions intentionally covered by the class's dedicated stance/aspect icon rather
+-- than Main HUD `core` or the two Side HUDs.
+local STANCE_COVERED = {
+    HUNTER = { aspect_hawk = true },
+    SHAMAN = { lightningshield = true, watershield = true },
 }
 
 -- A couple of classic-only slot keys per class: the legacy presets must still carry them,
@@ -94,10 +108,12 @@ local CLASSIC_ONLY_KEY = {
 }
 
 -- Sandbox: config_presets.lua creates the ST.<CLASS> default tables (main.lua normally
--- creates the class rows first, TOC order), and forever_guide.lua provides the slots.
+-- creates the class rows first, TOC order), forever_guide.lua provides the Main HUD
+-- slots, and utility_hud.lua + class_tools_hud.lua provide the Side HUD slots.
 local st = {
     debug = false,
-    utils = { print_msg = function() end },
+    utils = { print_msg = function() end, apply_font = function() end, fetch_font_path = function() end },
+    guard = { label = function() end },
     family = "FOREVER",
     api = { get_class_color_table = function(_, alpha) return { 1, 2, 3, alpha or 1 } end },
 }
@@ -117,7 +133,7 @@ end
 env.canaccessvalue = function() return true end
 env.canaccessallvalues = function() return true end
 
-for _, path in ipairs({ "config_presets.lua", "forever_guide.lua" }) do
+for _, path in ipairs({ "config_presets.lua", "forever_guide.lua", "utility_hud.lua", "class_tools_hud.lua" }) do
     local chunk = assert(loadfile(ROOT .. path))
     setfenv(chunk, env)
     local ok, err = pcall(chunk, "SwedgeTimer", st)
@@ -256,9 +272,8 @@ do
 end
 
 -- Cross-check the derivation once more, independently of the hardcoded lists: every
--- evaluator-emitted action must resolve to a HUD slot that the class's `core` preset
--- exposes. The action keys come from the guide slot set (action -> spell id), the HUD
--- keys from the slot set (spell id -> key), so a spell shared by both maps through.
+-- evaluator-emitted action must be tracked by Main HUD `core` OR Utility HUD OR Class
+-- Tools HUD OR dedicated stance/aspect icon, and no de-bloated key may linger in `core`.
 do
     local ACTIONS = {
         HUNTER = { "aimed", "arcane", "aspect_hawk", "hawk", "hunters_mark",
@@ -277,8 +292,19 @@ do
         SHAMAN = { "earthshock", "firenova", "flameshock", "lightningshield", "searing",
             "stormstrike", "strength_of_earth", "watershield", "weave" },
     }
+    local function add_side_spells(set, list)
+        for _, slot in ipairs(list or {}) do
+            if slot.spell ~= nil then
+                set[slot.spell] = true
+            end
+            for _, id in ipairs(slot.ids or {}) do
+                set[id] = true
+            end
+        end
+    end
     for _, cls in ipairs(FAMILIES) do
         local core = ST[cls].HUD_TEMPLATES_FOREVER.core.slots
+        local full = ST[cls].HUD_TEMPLATES_FOREVER.full.slots
         local hud = fg.get_hud_slots(cls)
         local guide = fg.get_guide_slots(cls)
         local by_spell = {}
@@ -287,27 +313,49 @@ do
                 by_spell[slot.spell] = slot.key
             end
         end
+        local side_spells = {}
+        add_side_spells(side_spells, st.utility_hud.get_slots(cls))
+        add_side_spells(side_spells, st.class_tools_hud.get_slots(cls))
         local action_spell = {}
+        local action_ids = {}
         for _, slot in ipairs(guide) do
-            if slot.key ~= nil then action_spell[slot.key] = slot.spell_id end
+            if slot.key ~= nil then
+                action_spell[slot.key] = slot.spell_id
+                action_ids[slot.key] = slot.ids
+            end
         end
         local dead = {}
         for _, action in ipairs(ACTIONS[cls]) do
             local spell = action_spell[action]
             local hud_key = spell and by_spell[spell] or nil
-            if hud_key == nil then
-                -- An action with no HUD icon cannot be in the core row: it would be a cue
-                -- the player cannot track. (No Forever evaluator emits such an action
-                -- today - paladin's guide-only cs is never returned by its evaluator -
-                -- so this is a strict invariant, not a documented exception.)
-                dead[#dead + 1] = action
-            elseif core[hud_key] ~= true then
+            local in_core = hud_key ~= nil and core[hud_key] == true
+            local in_side = (spell ~= nil and side_spells[spell] == true)
+            if not in_side and action_ids[action] then
+                for _, id in ipairs(action_ids[action]) do
+                    if side_spells[id] then
+                        in_side = true
+                        break
+                    end
+                end
+            end
+            if not in_side and cls == "SHAMAN" and (action == "searing" or action == "strength_of_earth") then
+                -- Live 4-slot Totem HUD tracks Fire & Earth slots directly via GetTotemInfo.
+                in_side = true
+            end
+            local in_stance = STANCE_COVERED[cls] and STANCE_COVERED[cls][action] == true or false
+            if not in_core and not in_side and not in_stance then
                 dead[#dead + 1] = action
             end
         end
         table.sort(dead)
-        eq(#dead, 0, cls .. ": every evaluator action has a core HUD icon (dead: "
+        eq(#dead, 0, cls .. ": every evaluator action has core/side/stance coverage (dead: "
             .. table.concat(dead, " ") .. ")")
+
+        -- De-bloat pin: offloaded keys are false in `core` (not duplicated), still true in `full`.
+        for _, k in ipairs(DEBLOATED_KEYS[cls] or {}) do
+            eq(core[k], false, cls .. ".core: de-bloated key " .. k .. " is false")
+            eq(full[k], true, cls .. ".full: keeps key " .. k .. " enabled")
+        end
     end
 end
 

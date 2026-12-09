@@ -6986,7 +6986,10 @@ st.class_loaders["WARRIOR"] = function()
                     family = st.family
                 end
                 local prepulls = family and ST.WARRIOR.PRACTICE_PREPULLS[family] or nil
-                if type(prepulls) ~= "table" or #prepulls == 0 then
+                if type(prepulls) ~= "table" then
+                    return nil -- no sourced pre-pull sequence for this client
+                end
+                if #prepulls == 0 then
                     return nil -- no sourced pre-pull sequence for this client
                 end
                 local now = ctx.now

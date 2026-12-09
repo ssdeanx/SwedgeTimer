@@ -1,0 +1,993 @@
+--=========================================================================================
+-- Right-Side Utility Cooldown HUD (utility_hud.lua)
+--
+-- A separate, movable/lockable icon group anchored to the right of the swing/cast bars
+-- (default x = +205, y = -96) dedicated to defensive, interrupt, movement, and burst
+-- utility cooldowns across the six supported classes. Keeps the main rotation HUD focused
+-- cleanly on rotational cadence.
+--
+-- Cross-client & WoW Forever safety:
+--   * Numeric GetSpellCooldown reads use api.get_spell_query (localized name on TBC/Wrath,
+--     spell ID on Era/Forever) and ignore GCD-length reads (<= 1.51 s).
+--   * When Forever shrouds cooldowns (restricted = true or get_spell_cooldown_secrecy = true),
+--     an opaque LuaDurationObject from api.get_spell_cooldown_duration(spell, true) is
+--     handed directly to Cooldown:SetCooldownFromDurationObject(obj, true) and native
+--     DurationTextBinding — zero secret numbers are ever read or compared in Lua.
+--   * Unlearned spells stay hidden (fail-visible on unknown); Design Mode / unlocked shows a
+--     looping sample preview for clean positioning.
+--=========================================================================================
+local addon_name, st = ...
+local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
+local api = st.api
+
+st.utility_hud = st.utility_hud or {}
+local UH = st.utility_hud
+
+local floor = math.floor
+local ceil = math.ceil
+local max = math.max
+
+--=========================================================================================
+-- Constants & Defaults (mirrored in config_presets.lua ST.class_defaults)
+--=========================================================================================
+local TICK = 0.10
+local WARN_SECONDS = 3
+local GCD_MAX = 1.51
+local PREVIEW_COUNT = 6
+
+local OUTLINE_MAP = {
+    _none = "",
+    outline = "OUTLINE",
+    thick_outline = "THICKOUTLINE",
+}
+
+local COLOR_BG = { 0, 0, 0, 0.75 }
+local COLOR_BORDER = { 0.08, 0.08, 0.08, 0.95 }
+local COLOR_TEXT = { 1, 1, 1, 1 }
+local COLOR_WARN_TEXT = { 1, 0.40, 0.42, 1 }
+
+UH.DEFAULTS = {
+    utility_hud_enabled = true,
+    utility_hud_locked = true,
+    utility_hud_visibility_key = "always",
+    utility_hud_x = 205,
+    utility_hud_y = -96,
+    utility_hud_scale = 1,
+    utility_hud_icon_size = 28,
+    utility_hud_spacing = 3,
+    utility_hud_orientation = "grid",
+    utility_hud_cols = 3,
+    utility_hud_show_text = true,
+    utility_hud_font = "Expressway",
+    utility_hud_text_size = 13,
+    utility_hud_text_outline = "outline",
+    utility_hud_border_size = 1,
+    utility_hud_desaturate = true,
+}
+
+--=========================================================================================
+-- Per-Class Utility Cooldown Catalog
+--=========================================================================================
+UH.SLOTS = {
+    HUNTER = {
+        { key = "rapid_fire",     title = "Rapid Fire",          spell = 3045,  ids = { 3045 },  spell_name = "Rapid Fire" },
+        { key = "feign_death",    title = "Feign Death",         spell = 5384,  ids = { 5384 },  spell_name = "Feign Death" },
+        { key = "deterrence",     title = "Deterrence",          spell = 19263, ids = { 19263 }, spell_name = "Deterrence" },
+        { key = "scatter_shot",   title = "Scatter Shot",        spell = 19503, ids = { 19503 }, spell_name = "Scatter Shot" },
+        { key = "tranq_shot",     title = "Tranquilizing Shot",  spell = 19801, ids = { 19801 }, spell_name = "Tranquilizing Shot" },
+        { key = "intimidation",   title = "Intimidation",        spell = 19577, ids = { 19577 }, spell_name = "Intimidation" },
+        { key = "bestial_wrath",  title = "Bestial Wrath",       spell = 19574, ids = { 19574 }, spell_name = "Bestial Wrath" },
+        { key = "readiness",      title = "Readiness",           spell = 23989, ids = { 23989 }, spell_name = "Readiness" },
+        { key = "deadly_aspects", title = "Deadly Aspects",      spell = 19552, ids = { 19552 }, spell_name = "Deadly Aspects" },
+        { key = "misdirection",   title = "Misdirection",        spell = 34477, ids = { 34477 }, spell_name = "Misdirection" },
+        { key = "flare",          title = "Flare",               spell = 1543,  ids = { 1543 },  spell_name = "Flare" },
+    },
+    WARRIOR = {
+        { key = "shield_wall",       title = "Shield Wall",       spell = 871,   ids = { 871 },   spell_name = "Shield Wall" },
+        { key = "last_stand",        title = "Last Stand",        spell = 12975, ids = { 12975 }, spell_name = "Last Stand" },
+        { key = "recklessness",      title = "Recklessness",      spell = 1719,  ids = { 1719 },  spell_name = "Recklessness" },
+        { key = "death_wish",        title = "Death Wish",        spell = 12292, ids = { 12292 }, spell_name = "Death Wish" },
+        { key = "pummel",            title = "Pummel",            spell = 6552,  ids = { 6552 },  spell_name = "Pummel" },
+        { key = "bloodrage",         title = "Bloodrage",         spell = 2687,  ids = { 2687 },  spell_name = "Bloodrage" },
+        { key = "berserker_rage",    title = "Berserker Rage",    spell = 18499, ids = { 18499 }, spell_name = "Berserker Rage" },
+        { key = "challenging_shout", title = "Challenging Shout", spell = 1161,  ids = { 1161 },  spell_name = "Challenging Shout" },
+        { key = "sweeping_strikes",  title = "Sweeping Strikes",  spell = 12328, ids = { 12328 }, spell_name = "Sweeping Strikes" },
+        { key = "retaliation",       title = "Retaliation",       spell = 20230, ids = { 20230 }, spell_name = "Retaliation" },
+        { key = "spell_reflection",  title = "Spell Reflection",  spell = 23920, ids = { 23920 }, spell_name = "Spell Reflection" },
+    },
+    PALADIN = {
+        { key = "divine_shield",     title = "Divine Shield",          spell = 642,   ids = { 642 },              spell_name = "Divine Shield" },
+        { key = "lay_on_hands",      title = "Lay on Hands",           spell = 633,   ids = { 633 },              spell_name = "Lay on Hands" },
+        { key = "bop",               title = "Blessing of Protection", spell = 1022,  ids = { 1022, 5599, 10278 }, spell_name = "Blessing of Protection" },
+        { key = "sac",               title = "Blessing of Sacrifice",  spell = 6940,  ids = { 6940, 20729 },      spell_name = "Blessing of Sacrifice" },
+        { key = "hoj",               title = "Hammer of Justice",      spell = 853,   ids = { 853, 5588, 5589, 10308 }, spell_name = "Hammer of Justice" },
+        { key = "divine_favor",      title = "Divine Favor",           spell = 20216, ids = { 20216 },            spell_name = "Divine Favor" },
+        { key = "divine_protection", title = "Divine Protection",      spell = 498,   ids = { 498, 5573 },        spell_name = "Divine Protection" },
+        { key = "freedom",           title = "Blessing of Freedom",    spell = 1044,  ids = { 1044 },             spell_name = "Blessing of Freedom" },
+        { key = "avenging_wrath",    title = "Avenging Wrath",         spell = 31884, ids = { 31884 },            spell_name = "Avenging Wrath" },
+    },
+    SHAMAN = {
+        { key = "natures_swiftness",   title = "Nature's Swiftness",  spell = 16188,  ids = { 16188 },               spell_name = "Nature's Swiftness" },
+        { key = "elemental_mastery",   title = "Elemental Mastery",   spell = 16166,  ids = { 16166 },               spell_name = "Elemental Mastery" },
+        { key = "rage_of_the_farseer", title = "Rage of the Farseer", spell = 425336, ids = { 425336 },              spell_name = "Rage of the Farseer" },
+        { key = "shamanistic_rage",    title = "Shamanistic Rage",    spell = 30823,  ids = { 30823 },               spell_name = "Shamanistic Rage" },
+        { key = "grounding_totem",     title = "Grounding Totem",     spell = 8177,   ids = { 8177 },                spell_name = "Grounding Totem" },
+        { key = "tremor_totem",        title = "Tremor Totem",        spell = 8143,   ids = { 8143 },                spell_name = "Tremor Totem" },
+        { key = "mana_tide",           title = "Mana Tide Totem",     spell = 16190,  ids = { 16190, 17354, 17359 }, spell_name = "Mana Tide Totem" },
+        { key = "bloodlust",           title = "Bloodlust",           spell = 2825,   ids = { 2825 },                spell_name = "Bloodlust" },
+        { key = "heroism",             title = "Heroism",             spell = 32182,  ids = { 32182 },               spell_name = "Heroism" },
+    },
+    DRUID = {
+        { key = "barkskin",          title = "Barkskin",              spell = 22812,  ids = { 22812 },                           spell_name = "Barkskin" },
+        { key = "frenzied_regen",    title = "Frenzied Regeneration", spell = 22842,  ids = { 22842, 22895, 22896 },             spell_name = "Frenzied Regeneration" },
+        { key = "enrage",            title = "Enrage",                spell = 5229,   ids = { 5229 },                            spell_name = "Enrage" },
+        { key = "innervate",         title = "Innervate",             spell = 29166,  ids = { 29166 },                           spell_name = "Innervate" },
+        { key = "rebirth",           title = "Rebirth",               spell = 20484,  ids = { 20484, 20739, 20742, 20747, 20748 }, spell_name = "Rebirth" },
+        { key = "bash",              title = "Bash",                  spell = 5211,   ids = { 5211, 6798, 8983 },                spell_name = "Bash" },
+        { key = "dash",              title = "Dash",                  spell = 1850,   ids = { 1850, 9821 },                      spell_name = "Dash" },
+        { key = "feral_charge",      title = "Feral Charge",          spell = 16979,  ids = { 16979 },                           spell_name = "Feral Charge" },
+        { key = "challenging_roar",  title = "Challenging Roar",      spell = 5209,   ids = { 5209 },                            spell_name = "Challenging Roar" },
+        { key = "natures_swiftness", title = "Nature's Swiftness",    spell = 17116,  ids = { 17116 },                           spell_name = "Nature's Swiftness" },
+        { key = "berserk",           title = "Berserk",               spell = 417141, ids = { 417141, 50334 },                   spell_name = "Berserk" },
+    },
+    ROGUE = {
+        { key = "evasion",          title = "Evasion",          spell = 5277,    ids = { 5277 },                   spell_name = "Evasion" },
+        { key = "sprint",           title = "Sprint",           spell = 2983,    ids = { 2983, 8696, 11305 },      spell_name = "Sprint" },
+        { key = "vanish",           title = "Vanish",           spell = 1856,    ids = { 1856, 1857 },             spell_name = "Vanish" },
+        { key = "kick",             title = "Kick",             spell = 1766,    ids = { 1766, 1767, 1768, 1769 }, spell_name = "Kick" },
+        { key = "blind",            title = "Blind",            spell = 2094,    ids = { 2094 },                   spell_name = "Blind" },
+        { key = "blade_flurry",     title = "Blade Flurry",     spell = 13877,   ids = { 13877 },                  spell_name = "Blade Flurry" },
+        { key = "adrenaline_rush",  title = "Adrenaline Rush",  spell = 13750,   ids = { 13750 },                  spell_name = "Adrenaline Rush" },
+        { key = "preparation",      title = "Preparation",      spell = 14185,   ids = { 14185 },                  spell_name = "Preparation" },
+        { key = "cold_blood",       title = "Cold Blood",       spell = 14177,   ids = { 14177 },                  spell_name = "Cold Blood" },
+        { key = "cloak_of_shadows", title = "Cloak of Shadows", spell = 31209,   ids = { 31209 },                  spell_name = "Cloak of Shadows" },
+        { key = "shadowstep",       title = "Shadowstep",       spell = 36554,   ids = { 36554 },                  spell_name = "Shadowstep" },
+        { key = "death_mark",       title = "Death Mark",       spell = 1325756, ids = { 1325756, 1325757 },       spell_name = "Death Mark" },
+    },
+}
+
+--=========================================================================================
+-- Module State
+--=========================================================================================
+UH.frame = UH.frame or nil
+UH.driver = UH.driver or nil
+UH.icons = UH.icons or {}
+UH.ready = UH.ready or false
+UH.inert = UH.inert or false
+UH.pending_create = UH.pending_create or false
+UH.known_cache = UH.known_cache or {}
+UH.known_names = UH.known_names or {}
+UH.design_registered = UH.design_registered or false
+UH.update_elapsed = 0
+
+if st.guard and type(st.guard.label) == "function" then
+    st.guard.label("utility_hud", "Utility HUD")
+end
+
+--=========================================================================================
+-- Config & Helpers
+--=========================================================================================
+local function class_db(self)
+    self = self or ST
+    if type(self) == "table" and type(self.get_class_table) == "function" then
+        local t = self:get_class_table()
+        if type(t) == "table" then
+            return t
+        end
+    end
+    return {}
+end
+
+local function cfg_val(db, key)
+    if type(db) == "table" and db[key] ~= nil then
+        return db[key]
+    end
+    return UH.DEFAULTS[key]
+end
+
+local function spell_icon(spell_id)
+    if not spell_id or type(api.GetSpellInfo) ~= "function" then
+        return nil
+    end
+    local ok, _, _, icon = pcall(api.GetSpellInfo, spell_id)
+    if not ok then
+        return nil
+    end
+    if type(api.is_secret) == "function" and api.is_secret(icon) then
+        return nil
+    end
+    return icon
+end
+
+local function format_cd_text(remaining)
+    if type(remaining) ~= "number" or remaining <= 0 then
+        return ""
+    end
+    if remaining >= 60 then
+        return string.format("%dm", ceil(remaining / 60))
+    end
+    return string.format("%d", ceil(remaining))
+end
+
+local function slot_query(slot)
+    local name = slot.spell_name or slot.title
+    local id = slot.spell
+    if type(api.get_spell_query) == "function" then
+        return api.get_spell_query(name, id)
+    end
+    return id or name
+end
+
+local function compute_spell_known(slot)
+    if type(slot) ~= "table" then
+        return true
+    end
+    local ids = slot.ids
+    if type(ids) == "table" and type(api.is_spell_known) == "function" then
+        for i = 1, #ids do
+            local ok, known = pcall(api.is_spell_known, ids[i])
+            if ok and known == true then
+                return true
+            end
+        end
+    end
+    local q = slot_query(slot)
+    local fb = type(slot.spell) == "number" and slot.spell or nil
+    if q == nil and fb == nil then
+        return true
+    end
+    if type(api.is_spell_known_state) == "function" then
+        local known, state = api.is_spell_known_state(q, fb)
+        if state == "unknown" and fb and fb ~= q then
+            known, state = api.is_spell_known_state(fb)
+        end
+        if state == "unknown" then
+            return true
+        end
+        return known == true
+    end
+    if type(api.is_spell_known) == "function" then
+        local ok, known = pcall(api.is_spell_known, q, fb)
+        if (not ok or known == nil) and fb and fb ~= q then
+            ok, known = pcall(api.is_spell_known, fb)
+        end
+        if not ok or known == nil then
+            return true
+        end
+        return known == true
+    end
+    return true
+end
+
+local function is_slot_known(slot)
+    local key = slot and slot.key
+    if not key then
+        return true
+    end
+    local cached = UH.known_cache[key]
+    if cached ~= nil then
+        return cached
+    end
+    local known = compute_spell_known(slot)
+    UH.known_cache[key] = known
+    return known
+end
+
+function UH.invalidate_known_cache()
+    for k in pairs(UH.known_cache) do
+        UH.known_cache[k] = nil
+    end
+end
+
+function UH.get_slots(class)
+    if type(class) ~= "string" then
+        return nil
+    end
+    return UH.SLOTS[class]
+end
+
+function UH.options_visible(self)
+    local target = self or ST
+    local cls = type(target) == "table" and target.player_class or nil
+    if type(cls) ~= "string" then
+        return false
+    end
+    return UH.SLOTS[cls] ~= nil
+end
+
+function UH.should_show(self)
+    self = self or ST
+    if self.db and self.db.profile and self.db.profile.enabled == false then
+        return false
+    end
+    local db = class_db(self)
+    if db.class_enabled == false then
+        return false
+    end
+    if db.utility_hud_enabled == false then
+        return false
+    end
+    local cls = self.player_class
+    if type(cls) ~= "string" or not UH.SLOTS[cls] then
+        return false
+    end
+    if db.utility_hud_locked == false then
+        return true
+    end
+    local vis = cfg_val(db, "utility_hud_visibility_key")
+    if vis == "in_combat" then
+        return self.in_combat == true
+    elseif vis == "in_combat_or_target" then
+        if self.in_combat == true then
+            return true
+        end
+        local u_exists = rawget(_G, "UnitExists")
+        local u_attack = rawget(_G, "UnitCanAttack")
+        if type(u_exists) == "function" and type(u_attack) == "function" then
+            return (u_exists("target") and u_attack("player", "target")) and true or false
+        end
+        return false
+    end
+    return true
+end
+
+--=========================================================================================
+-- Forever Secret-Safe Native Duration-Object Sink
+--=========================================================================================
+local function forever_native_enabled()
+    return st.family == "FOREVER" and type(api.get_spell_cooldown_duration) == "function"
+end
+
+local function prepare_text_binding(icon)
+    if icon.text_binding ~= nil then
+        return icon.text_binding
+    end
+    if icon.text_binding_failed then
+        return nil
+    end
+    if type(api.create_duration_text_binding) ~= "function"
+        or type(api.create_duration_number_formatter) ~= "function" then
+        icon.text_binding_failed = true
+        return nil
+    end
+    local ok_b, binding = pcall(api.create_duration_text_binding)
+    local ok_f, formatter = pcall(api.create_duration_number_formatter)
+    if not ok_b or binding == nil or not ok_f or formatter == nil then
+        icon.text_binding_failed = true
+        return nil
+    end
+    local applied = pcall(function()
+        binding:SetFontString(icon.native_text or icon.text)
+        binding:SetFormatter(formatter)
+        binding:SetUpdateInterval(TICK)
+        binding:SetZeroDurationText("")
+        binding:SetExpiredText("")
+    end)
+    if not applied then
+        icon.text_binding_failed = true
+        return nil
+    end
+    icon.text_binding = binding
+    return binding
+end
+
+local function update_text_color_curve(binding, icon)
+    if type(api.create_duration_text_color_curve) ~= "function" then
+        return
+    end
+    if icon.text_curve_set then
+        return
+    end
+    local ok, curve, property = pcall(api.create_duration_text_color_curve, WARN_SECONDS,
+        { r = COLOR_WARN_TEXT[1], g = COLOR_WARN_TEXT[2], b = COLOR_WARN_TEXT[3], a = 1 },
+        { r = COLOR_TEXT[1], g = COLOR_TEXT[2], b = COLOR_TEXT[3], a = 1 })
+    if not ok or curve == nil then
+        return
+    end
+    local applied = pcall(function()
+        binding:SetTextColorCurve(curve, property)
+    end)
+    if applied then
+        icon.text_curve_set = true
+    end
+end
+
+local function release_text_binding(icon)
+    if icon.text_binding ~= nil and icon.text_binding_owned then
+        pcall(icon.text_binding.Disable, icon.text_binding)
+        icon.text_binding_owned = false
+        icon.text_value = nil
+    end
+    if icon.native_text ~= nil then
+        icon.native_text:Hide()
+    end
+end
+
+local function suppress_external_cd_text(icon)
+    if icon.cooldown.SetHideCountdownNumbers then
+        icon.cooldown:SetHideCountdownNumbers(true)
+    end
+    icon.cooldown.noCooldownCount = true
+    icon.cooldown.noOCC = true
+    icon.cooldown.hideText = true
+    icon.noCooldownCount = true
+    icon.noOCC = true
+    icon.hideText = true
+end
+
+--=========================================================================================
+-- Frame & Icon Construction
+--=========================================================================================
+local function apply_icon_font(icon, db)
+    local font_key = cfg_val(db, "utility_hud_font")
+    local size = tonumber(cfg_val(db, "utility_hud_text_size")) or 13
+    local outline_key = cfg_val(db, "utility_hud_text_outline")
+    local outline = type(outline_key) == "string" and OUTLINE_MAP[outline_key] or "OUTLINE"
+    local path = st.utils and st.utils.fetch_font_path and st.utils.fetch_font_path(font_key) or nil
+    if st.utils and st.utils.apply_font then
+        st.utils.apply_font(icon.text, path, size, outline)
+        if icon.native_text then
+            st.utils.apply_font(icon.native_text, path, size, outline)
+        end
+    end
+end
+
+local function create_icon(parent, slot, index, db)
+    local f = CreateFrame("Frame", addon_name .. "UtilityHudIcon" .. index, parent)
+    f.slot = slot
+
+    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints()
+    f.bg:SetColorTexture(COLOR_BG[1], COLOR_BG[2], COLOR_BG[3], COLOR_BG[4])
+
+    f.texture = f:CreateTexture(nil, "ARTWORK")
+    f.texture:SetAllPoints()
+    f.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+    local default_tex = spell_icon(slot.spell)
+    f.default_texture = default_tex
+    if default_tex ~= nil then
+        f.texture:SetTexture(default_tex)
+    end
+
+    f.borders = {}
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local b = f:CreateTexture(nil, "OVERLAY")
+        b:SetColorTexture(COLOR_BORDER[1], COLOR_BORDER[2], COLOR_BORDER[3], COLOR_BORDER[4])
+        f.borders[side] = b
+    end
+
+    f.cooldown = CreateFrame("Cooldown", addon_name .. "UtilityHudCd" .. index, f, "CooldownFrameTemplate")
+    f.cooldown:SetAllPoints()
+    f.cooldown:SetDrawEdge(false)
+    f.cooldown:Hide()
+
+    f.text_overlay = CreateFrame("Frame", nil, f)
+    f.text_overlay:SetAllPoints()
+    f.text_overlay:SetFrameLevel(f.cooldown:GetFrameLevel() + 2)
+
+    f.text = f.text_overlay:CreateFontString(nil, "OVERLAY")
+    f.text:SetPoint("CENTER", f.text_overlay, "CENTER", 0, 0)
+    f.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], COLOR_TEXT[4])
+    f.text:Hide()
+
+    f.native_text = f.text_overlay:CreateFontString(nil, "OVERLAY")
+    f.native_text:SetPoint("CENTER", f.text_overlay, "CENTER", 0, 0)
+    f.native_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], COLOR_TEXT[4])
+    f.native_text:Hide()
+
+    apply_icon_font(f, db)
+    f:Hide()
+    return f
+end
+
+local function layout_icon_borders(icon, border_size)
+    local b = max(0, floor(border_size or 1))
+    local borders = icon.borders
+    if not borders then
+        return
+    end
+    for _, tex in pairs(borders) do
+        if b == 0 then
+            tex:Hide()
+        else
+            tex:Show()
+        end
+    end
+    if b == 0 then
+        return
+    end
+    borders.TOP:ClearAllPoints()
+    borders.TOP:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, b)
+    borders.TOP:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, b)
+    borders.TOP:SetHeight(b)
+
+    borders.BOTTOM:ClearAllPoints()
+    borders.BOTTOM:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, -b)
+    borders.BOTTOM:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, -b)
+    borders.BOTTOM:SetHeight(b)
+
+    borders.LEFT:ClearAllPoints()
+    borders.LEFT:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, 0)
+    borders.LEFT:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, 0)
+    borders.LEFT:SetWidth(b)
+
+    borders.RIGHT:ClearAllPoints()
+    borders.RIGHT:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, 0)
+    borders.RIGHT:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, 0)
+    borders.RIGHT:SetWidth(b)
+end
+
+--=========================================================================================
+-- Layout & Settings
+--=========================================================================================
+function UH.layout(self)
+    local frame = UH.frame
+    if not frame then
+        return
+    end
+    local db = class_db(self)
+    local designing = db.utility_hud_locked == false
+    local size = max(12, tonumber(cfg_val(db, "utility_hud_icon_size")) or 28)
+    local spacing = max(0, tonumber(cfg_val(db, "utility_hud_spacing")) or 3)
+    local orient = cfg_val(db, "utility_hud_orientation") or "grid"
+    local cols = max(1, floor(tonumber(cfg_val(db, "utility_hud_cols")) or 3))
+    local border = max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1))
+
+    local visible = {}
+    for i = 1, #UH.icons do
+        local icon = UH.icons[i]
+        local want
+        if designing then
+            want = #visible < PREVIEW_COUNT
+        else
+            want = is_slot_known(icon.slot)
+        end
+        if want then
+            visible[#visible + 1] = icon
+        else
+            icon:Hide()
+            if icon.cooldown then
+                icon.cooldown:Hide()
+            end
+            release_text_binding(icon)
+        end
+    end
+
+    local count = #visible
+    if count == 0 then
+        frame:SetSize(size, size)
+        return
+    end
+
+    local used_cols, used_rows
+    if orient == "horizontal" then
+        used_cols = count
+        used_rows = 1
+    elseif orient == "vertical" then
+        used_cols = 1
+        used_rows = count
+    else
+        used_cols = count < cols and count or cols
+        used_rows = ceil(count / used_cols)
+    end
+
+    local total_w = used_cols * size + (used_cols - 1) * spacing
+    local total_h = used_rows * size + (used_rows - 1) * spacing
+    frame:SetSize(max(1, total_w), max(1, total_h))
+
+    for i = 1, count do
+        local icon = visible[i]
+        local col, row
+        if orient == "horizontal" then
+            col, row = i - 1, 0
+        elseif orient == "vertical" then
+            col, row = 0, i - 1
+        else
+            col = (i - 1) % used_cols
+            row = floor((i - 1) / used_cols)
+        end
+        icon:SetSize(size, size)
+        icon:ClearAllPoints()
+        icon:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + spacing), -row * (size + spacing))
+        layout_icon_borders(icon, border)
+        icon:Show()
+    end
+end
+
+function UH.save_position(self)
+    local frame = UH.frame
+    if not frame or type(frame.GetCenter) ~= "function" then
+        return
+    end
+    local cx, cy = frame:GetCenter()
+    local ux, uy
+    if type(UIParent.GetCenter) == "function" then
+        ux, uy = UIParent:GetCenter()
+    end
+    if type(cx) ~= "number" or type(cy) ~= "number" or type(ux) ~= "number" or type(uy) ~= "number" then
+        return
+    end
+    if type(api.is_secret) == "function"
+        and (api.is_secret(cx) or api.is_secret(cy) or api.is_secret(ux) or api.is_secret(uy)) then
+        return
+    end
+    local fs = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
+    local us = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+    local s = (type(fs) == "number" and type(us) == "number" and us > 0) and (fs / us) or 1
+    local db = class_db(self)
+    db.utility_hud_x = floor((cx * s - ux) + 0.5)
+    db.utility_hud_y = floor((cy * s - uy) + 0.5)
+    UH.apply_settings(self)
+end
+
+function UH.apply_settings(self)
+    self = self or ST
+    local frame = UH.frame
+    if not frame then
+        return
+    end
+    local db = class_db(self)
+    local scale = tonumber(cfg_val(db, "utility_hud_scale")) or 1
+    if scale <= 0 then
+        scale = 1
+    end
+    local x = tonumber(cfg_val(db, "utility_hud_x")) or UH.DEFAULTS.utility_hud_x
+    local y = tonumber(cfg_val(db, "utility_hud_y")) or UH.DEFAULTS.utility_hud_y
+
+    if type(frame.EnableMouse) == "function" then
+        frame:EnableMouse(db.utility_hud_locked == false)
+    end
+    frame:SetScale(scale)
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", x / scale, y / scale)
+
+    for i = 1, #UH.icons do
+        apply_icon_font(UH.icons[i], db)
+    end
+
+    UH.layout(self)
+    UH.update(self)
+end
+
+--=========================================================================================
+-- Painting & Tick Update
+--=========================================================================================
+local function paint_preview(icon, index, now, db)
+    if not icon.default_texture then
+        local tex = spell_icon(icon.slot.spell)
+        if tex then
+            icon.default_texture = tex
+            icon.texture:SetTexture(tex)
+        end
+    end
+    release_text_binding(icon)
+    icon.texture:SetDesaturated(false)
+    local cycle = 12
+    local phase = (now + index * 2) % cycle
+    if phase < 8 then
+        local rem = 8 - phase
+        icon.cooldown:SetCooldown(now - (8 - rem), 8)
+        icon.cooldown:Show()
+        if cfg_val(db, "utility_hud_show_text") ~= false then
+            icon.text:SetText(format_cd_text(rem))
+            if rem < WARN_SECONDS then
+                icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+            else
+                icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+            end
+            icon.text:Show()
+        else
+            icon.text:Hide()
+        end
+    else
+        icon.cooldown:Hide()
+        icon.text:Hide()
+    end
+end
+
+local function paint_live_slot(icon, now, db)
+    local slot = icon.slot
+    if not icon.default_texture then
+        local tex = spell_icon(slot.spell)
+        if tex then
+            icon.default_texture = tex
+            icon.texture:SetTexture(tex)
+        end
+    end
+
+    local query = slot_query(slot)
+    local start, duration, restricted
+    if type(api.GetSpellCooldown) == "function" and query ~= nil then
+        local _
+        start, duration, _, _, restricted = api.GetSpellCooldown(query)
+        local fb = slot.spell
+        if canaccessvalue(duration) and (not start or duration == 0) and fb ~= nil and fb ~= query then
+            local fb_restricted
+            start, duration, _, _, fb_restricted = api.GetSpellCooldown(fb)
+            if restricted then
+                restricted = fb_restricted == true
+            end
+        end
+    end
+
+    local is_secret_fn = api.is_secret
+    local has_secret_probe = type(is_secret_fn) == "function"
+    local is_restricted = restricted == true
+    if not is_restricted and has_secret_probe and (is_secret_fn(start) or is_secret_fn(duration)) then
+        is_restricted = true
+    end
+    if not is_restricted and type(api.get_spell_cooldown_secrecy) == "function" and query ~= nil then
+        local ok_sec, sec = pcall(api.get_spell_cooldown_secrecy, query)
+        if ok_sec and sec == true then
+            is_restricted = true
+        end
+    end
+
+    -- Forever native duration-object pass-through (secret-safe, ignore_gcd = true).
+    if is_restricted and forever_native_enabled() then
+        local cd_target = query ~= nil and query or slot.spell
+        local obj = cd_target ~= nil and api.get_spell_cooldown_duration(cd_target, true) or nil
+        if obj ~= nil and type(icon.cooldown.SetCooldownFromDurationObject) == "function" then
+            local sink_ok = pcall(icon.cooldown.SetCooldownFromDurationObject, icon.cooldown, obj, true)
+            if sink_ok then
+                suppress_external_cd_text(icon)
+                icon.cooldown:Show()
+                icon.text:Hide()
+                if cfg_val(db, "utility_hud_show_text") ~= false then
+                    local binding = prepare_text_binding(icon)
+                    if binding ~= nil then
+                        update_text_color_curve(binding, icon)
+                        local dur_ok = pcall(binding.SetDuration, binding, obj)
+                        if dur_ok then
+                            pcall(binding.Enable, binding)
+                            icon.text_binding_owned = true
+                            icon.native_text:Show()
+                        end
+                    end
+                else
+                    release_text_binding(icon)
+                end
+                local is_active = false
+                if type(api.get_spell_cooldown_state) == "function" and cd_target ~= nil then
+                    local s_ok, on_gcd, active = pcall(api.get_spell_cooldown_state, cd_target)
+                    if s_ok and active == true and on_gcd ~= true then
+                        is_active = true
+                    end
+                end
+                icon.texture:SetDesaturated(is_active and (cfg_val(db, "utility_hud_desaturate") ~= false) or false)
+                return
+            end
+        end
+        -- Restricted without duration object -> unknown grey face, never fabricate numbers.
+        release_text_binding(icon)
+        icon.cooldown:Hide()
+        icon.text:Hide()
+        icon.texture:SetDesaturated(true)
+        return
+    end
+
+    -- Numeric path (Classic / TBC / Wrath / readable Forever out-of-combat).
+    release_text_binding(icon)
+    local start_n, dur_n
+    if canaccessallvalues(start, duration) then
+        start_n = type(start) == "number" and start or nil
+        dur_n = type(duration) == "number" and duration or nil
+    end
+    local rem = 0
+    if start_n and dur_n and dur_n > GCD_MAX and start_n > 0 then
+        rem = (start_n + dur_n) - now
+        if rem < 0 then
+            rem = 0
+        end
+    end
+
+    if rem > 0 and dur_n then
+        if icon.cd_start ~= start_n or icon.cd_dur ~= dur_n then
+            icon.cd_start, icon.cd_dur = start_n, dur_n
+            icon.cooldown:SetCooldown(start_n, dur_n)
+        end
+        suppress_external_cd_text(icon)
+        icon.cooldown:Show()
+        icon.texture:SetDesaturated(cfg_val(db, "utility_hud_desaturate") ~= false)
+        if cfg_val(db, "utility_hud_show_text") ~= false then
+            local label = format_cd_text(rem)
+            if icon.text_value ~= label then
+                icon.text_value = label
+                icon.text:SetText(label)
+            end
+            if rem < WARN_SECONDS then
+                icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+            else
+                icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+            end
+            icon.text:Show()
+        else
+            icon.text:Hide()
+        end
+    else
+        if icon.cd_start ~= nil then
+            icon.cd_start, icon.cd_dur = nil, nil
+            icon.cooldown:SetCooldown(0, 0)
+        end
+        icon.cooldown:Hide()
+        icon.text:Hide()
+        icon.texture:SetDesaturated(false)
+    end
+end
+
+function UH.update(self, now)
+    self = self or ST
+    local frame = UH.frame
+    if not frame then
+        return
+    end
+    if not UH.should_show(self) then
+        if frame:IsShown() then
+            frame:Hide()
+        end
+        return
+    end
+    if not frame:IsShown() then
+        frame:Show()
+    end
+    now = now or (api.get_time and api.get_time() or 0)
+    local db = class_db(self)
+    local designing = db.utility_hud_locked == false
+
+    for i = 1, #UH.icons do
+        local icon = UH.icons[i]
+        if icon:IsShown() then
+            if designing then
+                paint_preview(icon, i, now, db)
+            else
+                paint_live_slot(icon, now, db)
+            end
+        end
+    end
+end
+
+--=========================================================================================
+-- Init & Design Mode Registration
+--=========================================================================================
+local function register_design_element()
+    if UH.design_registered then
+        return
+    end
+    local dm = st.designmode
+    if type(dm) ~= "table" or type(dm.register_element) ~= "function" then
+        return
+    end
+    if type(dm.registry) == "table" and type(dm.registry.by_key) == "table"
+        and dm.registry.by_key.utility_hud ~= nil then
+        UH.design_registered = true
+        return
+    end
+    dm.register_element({
+        key = "utility_hud",
+        title = "Utility Cooldown HUD",
+        get_frame = function()
+            return UH.frame
+        end,
+        available = function()
+            return UH.ready == true and UH.options_visible(ST)
+        end,
+        save = function(x, y)
+            local db = class_db(ST)
+            db.utility_hud_x = floor(x + 0.5)
+            db.utility_hud_y = floor(y + 0.5)
+            UH.apply_settings(ST)
+        end,
+        reset = function()
+            local db = class_db(ST)
+            db.utility_hud_x = UH.DEFAULTS.utility_hud_x
+            db.utility_hud_y = UH.DEFAULTS.utility_hud_y
+            UH.apply_settings(ST)
+        end,
+        lock = {
+            get = function()
+                return class_db(ST).utility_hud_locked ~= false
+            end,
+            set = function(locked)
+                class_db(ST).utility_hud_locked = locked
+                UH.apply_settings(ST)
+            end,
+        },
+    })
+    UH.design_registered = true
+end
+
+function UH.init(self)
+    self = self or ST
+    if UH.ready or UH.inert then
+        return UH.ready
+    end
+    if type(self) ~= "table" then
+        return false
+    end
+    local slots = UH.get_slots(self.player_class)
+    if slots == nil or type(slots) ~= "table" then
+        return false
+    end
+    if #slots == 0 then
+        return false
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        UH.pending_create = true
+        return false
+    end
+    if type(CreateFrame) ~= "function" or UIParent == nil then
+        UH.inert = true
+        return false
+    end
+
+    local db = class_db(self)
+    local frame = CreateFrame("Frame", addon_name .. "UtilityHudFrame", UIParent)
+    frame:SetSize(28, 28)
+    if type(frame.SetFrameStrata) == "function" then
+        frame:SetFrameStrata("MEDIUM")
+    end
+    if type(frame.SetClampedToScreen) == "function" then
+        frame:SetClampedToScreen(true)
+    end
+    if type(frame.SetMovable) == "function" then
+        frame:SetMovable(true)
+    end
+    if type(frame.RegisterForDrag) == "function" then
+        frame:RegisterForDrag("LeftButton")
+    end
+    frame:SetScript("OnDragStart", function(f)
+        if InCombatLockdown and InCombatLockdown() then
+            return
+        end
+        if class_db(self).utility_hud_locked ~= false then
+            return
+        end
+        if type(f.StartMoving) == "function" then
+            f:StartMoving()
+        end
+    end)
+    frame:SetScript("OnDragStop", function(f)
+        if type(f.StopMovingOrSizing) == "function" then
+            f:StopMovingOrSizing()
+        end
+        UH.save_position(self)
+    end)
+    frame:Hide()
+    UH.frame = frame
+
+    UH.icons = {}
+    for i = 1, #slots do
+        UH.icons[i] = create_icon(frame, slots[i], i, db)
+    end
+
+    local driver = CreateFrame("Frame", addon_name .. "UtilityHudDriver", UIParent)
+    UH.driver = driver
+    driver:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+    driver:RegisterEvent("SPELLS_CHANGED")
+    driver:RegisterEvent("PLAYER_REGEN_DISABLED")
+    driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+    driver:RegisterEvent("PLAYER_TARGET_CHANGED")
+    driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+    driver:SetScript("OnEvent", function(_, event)
+        if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+            UH.invalidate_known_cache()
+            UH.layout(self)
+        end
+        UH.update(self)
+    end)
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        UH.update_elapsed = (UH.update_elapsed or 0) + (elapsed or 0)
+        if UH.update_elapsed < TICK then
+            return
+        end
+        UH.update_elapsed = 0
+        UH.update(self)
+    end)
+
+    UH.pending_create = false
+    UH.ready = true
+    register_design_element()
+    UH.apply_settings(self)
+    return true
+end

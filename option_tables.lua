@@ -446,6 +446,307 @@ function ST:aura_icon_options_args()
     }
 end
 
+local function build_side_hud_options_args(module_key, prefix, title, desc, base_order)
+    local function module_table()
+        local m = st[module_key]
+        return type(m) == "table" and m or nil
+    end
+
+    local function module_default(key, fallback)
+        local m = module_table()
+        local d = m and m.DEFAULTS
+        if type(d) == "table" and d[key] ~= nil then
+            return d[key]
+        end
+        return fallback
+    end
+
+    local function hidden()
+        local m = module_table()
+        if m == nil or type(m.options_visible) ~= "function" then
+            return true
+        end
+        local ok, vis = pcall(m.options_visible, ST)
+        return not (ok and vis == true)
+    end
+
+    local function class_row()
+        local ok, cdb = pcall(ST.get_class_table, ST)
+        return (ok and type(cdb) == "table") and cdb or nil
+    end
+
+    local function apply()
+        local m = module_table()
+        if m ~= nil and type(m.apply_settings) == "function" then
+            pcall(m.apply_settings, ST)
+        end
+    end
+
+    local function k(suffix)
+        return prefix .. "_" .. suffix
+    end
+
+    local args = {}
+    args[k("header")] = {
+        type = "header",
+        order = base_order + 0.00,
+        name = title,
+        hidden = hidden,
+    }
+    args[k("desc")] = {
+        type = "description",
+        order = base_order + 0.01,
+        name = desc,
+        hidden = hidden,
+    }
+    args[k("enabled")] = {
+        type = "toggle",
+        order = base_order + 0.02,
+        name = "Enable",
+        desc = "Show this separate side HUD icon group.",
+        get = function()
+            local cdb = class_row()
+            if cdb == nil then
+                return true
+            end
+            return cdb[k("enabled")] ~= false
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("enabled")] = value and true or false
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("locked")] = {
+        type = "toggle",
+        order = base_order + 0.03,
+        name = "Lock " .. title,
+        desc = "Unlock to show the preview and reposition with Design Mode.",
+        get = function()
+            local cdb = class_row()
+            if cdb == nil then
+                return true
+            end
+            return cdb[k("locked")] ~= false
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("locked")] = value and true or false
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("visibility_key")] = {
+        type = "select",
+        order = base_order + 0.04,
+        name = "Visibility",
+        desc = "When to show this HUD when locked.",
+        values = {
+            always = "Always",
+            in_combat = "In combat",
+            in_combat_or_target = "In combat or hostile target",
+        },
+        sorting = { "always", "in_combat", "in_combat_or_target" },
+        get = function()
+            local cdb = class_row()
+            local v = cdb and cdb[k("visibility_key")] or nil
+            return type(v) == "string" and v or module_default(k("visibility_key"), "always")
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("visibility_key")] = value
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("orientation")] = {
+        type = "select",
+        order = base_order + 0.05,
+        name = "Layout",
+        desc = "Icon arrangement direction.",
+        values = { grid = "Grid", horizontal = "Horizontal", vertical = "Vertical" },
+        sorting = { "grid", "horizontal", "vertical" },
+        get = function()
+            local cdb = class_row()
+            local v = cdb and cdb[k("orientation")] or nil
+            return type(v) == "string" and v or module_default(k("orientation"), "horizontal")
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("orientation")] = value
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("icon_size")] = {
+        type = "range",
+        order = base_order + 0.06,
+        name = "Icon size",
+        desc = "Size of each icon, in pixels.",
+        min = 18, max = 48, step = 1,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("icon_size")])) or module_default(k("icon_size"), 28)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("icon_size")] = tonumber(value) or 28
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("spacing")] = {
+        type = "range",
+        order = base_order + 0.07,
+        name = "Spacing",
+        desc = "Gap between icons, in pixels.",
+        min = 0, max = 12, step = 1,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("spacing")])) or module_default(k("spacing"), 3)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("spacing")] = tonumber(value) or 3
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("cols")] = {
+        type = "range",
+        order = base_order + 0.08,
+        name = "Columns (grid)",
+        desc = "Icons per row when using Grid layout.",
+        min = 1, max = 8, step = 1,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("cols")])) or module_default(k("cols"), 3)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("cols")] = tonumber(value) or 3
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("scale")] = {
+        type = "range",
+        order = base_order + 0.09,
+        name = "Scale",
+        desc = "Scale factor for this HUD.",
+        min = 0.5, max = 2.0, step = 0.05,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("scale")])) or module_default(k("scale"), 1)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("scale")] = tonumber(value) or 1
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("x")] = {
+        type = "input",
+        order = base_order + 0.10,
+        name = "X offset",
+        desc = "Horizontal offset from screen centre.",
+        get = function()
+            local cdb = class_row()
+            local v = (cdb and tonumber(cdb[k("x")])) or module_default(k("x"), 0)
+            return tostring(v)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            local num = tonumber(value)
+            if cdb and num ~= nil then
+                cdb[k("x")] = num
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("y")] = {
+        type = "input",
+        order = base_order + 0.11,
+        name = "Y offset",
+        desc = "Vertical offset from screen centre.",
+        get = function()
+            local cdb = class_row()
+            local v = (cdb and tonumber(cdb[k("y")])) or module_default(k("y"), -96)
+            return tostring(v)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            local num = tonumber(value)
+            if cdb and num ~= nil then
+                cdb[k("y")] = num
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("show_text")] = {
+        type = "toggle",
+        order = base_order + 0.12,
+        name = "Show countdown text",
+        desc = "Show remaining duration numbers on icons.",
+        get = function()
+            local cdb = class_row()
+            if cdb == nil then
+                return true
+            end
+            return cdb[k("show_text")] ~= false
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("show_text")] = value and true or false
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    return args
+end
+
+function ST:utility_hud_options_args()
+    return build_side_hud_options_args(
+        "utility_hud",
+        "utility_hud",
+        "Utility Cooldown HUD (Right Side)",
+        "Separate right-side icon group for defensives, interrupts, and major utility cooldowns.",
+        3.1
+    )
+end
+
+function ST:class_tools_hud_options_args()
+    return build_side_hud_options_args(
+        "class_tools_hud",
+        "class_tools_hud",
+        "Class Tools HUD (Left Side)",
+        "Separate left-side icon group for traps/Summon Hawk (Hunter), live totems (Shaman), shouts/seals/poisons/upkeep per class.",
+        3.3
+    )
+end
+
 function ST:generate_top_level_options_table()
     -- Set the top-level options that are displayed above the settings menu.
     self.opts_table.handler = self.opts_funcs.global
@@ -769,6 +1070,14 @@ function ST:generate_top_level_options_table()
     for key, widget in pairs(aura_icon_args) do
         ST.behaviour_group.args[key] = widget
     end
+    local utility_hud_args = ST:utility_hud_options_args()
+    for key, widget in pairs(utility_hud_args) do
+        ST.behaviour_group.args[key] = widget
+    end
+    local class_tools_args = ST:class_tools_hud_options_args()
+    for key, widget in pairs(class_tools_args) do
+        ST.behaviour_group.args[key] = widget
+    end
     ST.opts_table.args.behaviour = ST.behaviour_group
 
     -- Add the Design Mode panel (designmode.lua): the global unlock. Its persisted keys
@@ -808,7 +1117,7 @@ function ST:generate_top_level_options_table()
                 desc = "Toggle design mode. Also available as /st design; Esc ends it.",
                 func = function()
                     if st.designmode and type(st.designmode.toggle) == "function" then
-                        st.designmode.toggle(ST)
+                        st.designmode.toggle()
                     end
                 end,
             },
