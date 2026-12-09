@@ -92,8 +92,11 @@ UH.SLOTS = {
         { key = "berserker_rage",    title = "Berserker Rage",    spell = 18499, ids = { 18499 }, spell_name = "Berserker Rage" },
         { key = "challenging_shout", title = "Challenging Shout", spell = 1161,  ids = { 1161 },  spell_name = "Challenging Shout" },
         { key = "sweeping_strikes",  title = "Sweeping Strikes",  spell = 12328, ids = { 12328 }, spell_name = "Sweeping Strikes" },
-        { key = "retaliation",       title = "Retaliation",       spell = 20230, ids = { 20230 }, spell_name = "Retaliation" },
-        { key = "spell_reflection",  title = "Spell Reflection",  spell = 23920, ids = { 23920 }, spell_name = "Spell Reflection" },
+        { key = "retaliation",       title = "Retaliation",       spell = 20230,  ids = { 20230 },              spell_name = "Retaliation" },
+        { key = "spell_reflection",  title = "Spell Reflection",  spell = 23920,  ids = { 23920 },              spell_name = "Spell Reflection" },
+        { key = "victory_rush",      title = "Victory Rush",      spell = 402927, ids = { 402927, 34428 },      spell_name = "Victory Rush" },
+        { key = "taunt",             title = "Taunt",             spell = 355,    ids = { 355 },                spell_name = "Taunt" },
+        { key = "intercept",         title = "Intercept",         spell = 20252,  ids = { 20252, 20616, 20617 }, spell_name = "Intercept" },
     },
     PALADIN = {
         { key = "divine_shield",     title = "Divine Shield",          spell = 642,   ids = { 642 },              spell_name = "Divine Shield" },
@@ -105,6 +108,7 @@ UH.SLOTS = {
         { key = "divine_protection", title = "Divine Protection",      spell = 498,   ids = { 498, 5573 },        spell_name = "Divine Protection" },
         { key = "freedom",           title = "Blessing of Freedom",    spell = 1044,  ids = { 1044 },             spell_name = "Blessing of Freedom" },
         { key = "avenging_wrath",    title = "Avenging Wrath",         spell = 31884, ids = { 31884 },            spell_name = "Avenging Wrath" },
+        { key = "repentance",        title = "Repentance",             spell = 20066, ids = { 20066 },            spell_name = "Repentance" },
     },
     SHAMAN = {
         { key = "natures_swiftness",   title = "Nature's Swiftness",  spell = 16188,  ids = { 16188 },               spell_name = "Nature's Swiftness" },
@@ -116,6 +120,8 @@ UH.SLOTS = {
         { key = "mana_tide",           title = "Mana Tide Totem",     spell = 16190,  ids = { 16190, 17354, 17359 }, spell_name = "Mana Tide Totem" },
         { key = "bloodlust",           title = "Bloodlust",           spell = 2825,   ids = { 2825 },                spell_name = "Bloodlust" },
         { key = "heroism",             title = "Heroism",             spell = 32182,  ids = { 32182 },               spell_name = "Heroism" },
+        { key = "totemic_recall",      title = "Totemic Recall",      spell = 36936,  ids = { 36936 },               spell_name = "Totemic Recall" },
+        { key = "earthbind_totem",     title = "Earthbind Totem",     spell = 2484,   ids = { 2484 },                spell_name = "Earthbind Totem" },
     },
     DRUID = {
         { key = "barkskin",          title = "Barkskin",              spell = 22812,  ids = { 22812 },                           spell_name = "Barkskin" },
@@ -129,6 +135,7 @@ UH.SLOTS = {
         { key = "challenging_roar",  title = "Challenging Roar",      spell = 5209,   ids = { 5209 },                            spell_name = "Challenging Roar" },
         { key = "natures_swiftness", title = "Nature's Swiftness",    spell = 17116,  ids = { 17116 },                           spell_name = "Nature's Swiftness" },
         { key = "berserk",           title = "Berserk",               spell = 417141, ids = { 417141, 50334 },                   spell_name = "Berserk" },
+        { key = "growl",             title = "Growl",                 spell = 6795,   ids = { 6795 },                            spell_name = "Growl" },
     },
     ROGUE = {
         { key = "evasion",          title = "Evasion",          spell = 5277,    ids = { 5277 },                   spell_name = "Evasion" },
@@ -143,6 +150,8 @@ UH.SLOTS = {
         { key = "cloak_of_shadows", title = "Cloak of Shadows", spell = 31209,   ids = { 31209 },                  spell_name = "Cloak of Shadows" },
         { key = "shadowstep",       title = "Shadowstep",       spell = 36554,   ids = { 36554 },                  spell_name = "Shadowstep" },
         { key = "death_mark",       title = "Death Mark",       spell = 1325756, ids = { 1325756, 1325757 },       spell_name = "Death Mark" },
+        { key = "kidney_shot",      title = "Kidney Shot",      spell = 408,     ids = { 408, 8643 },              spell_name = "Kidney Shot" },
+        { key = "gouge",            title = "Gouge",            spell = 1776,    ids = { 1776, 1777, 8629, 11285, 11286 }, spell_name = "Gouge" },
     },
 }
 

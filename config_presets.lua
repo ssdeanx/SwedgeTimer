@@ -741,7 +741,8 @@ ST.HUNTER.defaults = {
     hud_show_aimed = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
-    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / aspect icon.
+    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / aspect icon / debuff row.
+    hud_forever_show_serpent = false,
     hud_forever_show_immolation_trap = false,
     hud_forever_show_hawk = false,
     hud_forever_show_aspect_hawk = false,
@@ -867,7 +868,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
+            serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             hunters_mark = false, arcane = true, multi = true, wing_clip = true,
             immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
             trinket1 = false, trinket2 = false,
@@ -889,8 +890,8 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = false, arcane = true, multi = false, wing_clip = false,
+            serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
+            hunters_mark = false, arcane = true, multi = true, wing_clip = false,
             immolation_trap = false, aimed = false, sniper = false, hawk = false,
             aspect_hawk = false, trinket1 = false, trinket2 = false,
         },
@@ -1832,6 +1833,7 @@ ST.WARRIOR.defaults = {
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
     -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    hud_forever_show_sunder = false,
     hud_forever_show_shield_wall = false,
     hud_forever_show_last_stand = false,
     hud_forever_show_demo_shout = false,
@@ -1951,7 +1953,7 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
-            ww = true, execute = true, slam = true, sunder = true, thunder_clap = false,
+            ww = true, execute = true, slam = true, sunder = false, thunder_clap = false,
             demo_shout = false, revenge = true, shield_slam = true, shield_block = true,
             shield_wall = false, last_stand = false, hamstring = true, cleave = true,
             battle_shout = false, trinket1 = false, trinket2 = false,

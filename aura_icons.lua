@@ -160,6 +160,10 @@ A.TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 A.DURATION_FONT_SIZE = 12
 A.COUNT_FONT_SIZE = 11
 A.LOW_DURATION_THRESHOLD = 4.0
+A.HAWK_BADGE_NAME = addon_name .. "AuraIconsHawkBadge"
+A.HAWK_SPELL_ID = 1293241
+A.HAWK_FALLBACK_ICON = "Interface\\Icons\\Ability_Hunter_Pet_Owl"
+A.HAWK_MAX_BORDER_COLOR = { 1.0, 0.78, 0.20, 0.95 }
 
 -- One descriptor per row. `group` is the AddAuraGroup key (asserted unique by the
 -- client); `container` the global frame name (unique - a second init reuses the frame).
@@ -196,6 +200,7 @@ A.state = {
 		buffs = { container = nil, built = false, enabled = false },
 		debuffs = { container = nil, built = false, enabled = false },
 	},
+	hawk_badge = nil,
 	lists = nil,
 	class = nil,
 	shown = { buffs = false, debuffs = false },
@@ -248,6 +253,8 @@ A.BUFFS = {
 		12317, 12880, 14201, 14202, 14203, 14204, -- Enrage talent + r1-r5 buff auras
 		23881, 23892, 23893, 23894, -- Bloodthirst r1-r4 (Forever: new 10 s self buff)
 		1329555, -- Reckless Swings (Forever: new, 8 s)
+		1289681, 1289682, -- Bloodthrill (Forever)
+		1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966, -- Bloodthrill/Offensive State triggered, Gore Drinker, Blood Craze, Last Stand buff, Victory Rush proc, Shield Spec, Lingering Rage
 		402927, 1310222, 1240193, -- candidates
 	},
 	PALADIN = {
@@ -263,6 +270,8 @@ A.BUFFS = {
 		1310735, -- Unsealed Wrath (Forever: new, 15 s / 3 stacks)
 		1311015, -- Templar's Bulwark (Forever)
 		54149, -- Infusion of Light
+		1311703, 1311704, -- Echo of Command / Echo of Righteousness (Forever)
+		437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033, 456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912, 1311591, 1311593, 1311596, 1311597, 1280353, -- Infusion of Light Forever, Echo Fury/Justice/Light/Wisdom, Redoubt, Reckoning, Iron Creed, Shieldsworn, Shield Spec, Oath/Vigil, Consecrated Ground
 		679, 1311606, -- candidates
 	},
 	SHAMAN = {
@@ -277,6 +286,7 @@ A.BUFFS = {
 		408505, -- Maelstrom Weapon aura (Instant, 30 s, -20% Lightning Bolt)
 		408498, -- Maelstrom Weapon talent/buff record (passive; harmless if not an aura)
 		1223031, -- Improved Stormstrike (Forever: 15 s mana-regen buff)
+		408501, 1238931, 16177, 408521, 1239242, 1239243, 8179, -- Maelstrom Ready! (5-stack proc), Improved Stormstrike triggered, Ancestral Fortitude, Riptide, Grounding Totem
 		408341, -- candidate
 	},
 	DRUID = {
@@ -290,6 +300,8 @@ A.BUFFS = {
 		5229, -- Enrage
 		29166, -- Innervate
 		417141, -- Berserk (Forever 31-pt Feral talent, 15 s)
+		1322605, -- Shifting Power (Forever Feral)
+		408255, 16886, 1328829, 1330763, 408120, 1238214, 1238215, 17080, 17081, 417053, -- Eclipse, Nature's Grace, Poised, Wild Growth, Improved Enrage, Natural Reaction triggered
 		407995, 16958, 1223246, 417051, -- candidates
 	},
 	ROGUE = {
@@ -307,6 +319,7 @@ A.BUFFS = {
 		31209, -- Cloak of Shadows
 		14278, -- Ghostly Strike (Forever: 7 s)
 		1329328, 1310703, -- Venom ability + triggered buff aura
+		1329326, 1329282, 1310711, 1310710, 30918, 11327, 11329, 18461, 5302, -- Ghostly Strike triggered, Quick Getaway, Flawless Execution, Puncturing Wounds, Improved Sprint, Vanish triggered, Riposte/Defensive State
 		1329283, 399956, 1329256, 1328825, -- candidates
 	},
 	HUNTER = {
@@ -327,6 +340,7 @@ A.BUFFS = {
 		34460, -- Ferocious Inspiration
 		19577, -- Intimidation
 		136, 3111, 3661, 3662, 13542, 13543, 13544, -- Mend Pet r1-r7
+		415407, 1242512, 1242688, 1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, -- Rapid Killing Forever, Rapid Recuperation, Resourcefulness, Trickster's Dance, Enchanted Flare, Summon Hawk triggered, Heart of the Lion
 		1317257, 19306, 1495, 2973, -- candidates
 	},
 }
@@ -342,6 +356,8 @@ A.DEBUFFS = {
 		355, -- Taunt
 		1161, -- Challenging Shout
 		694, 7400, 7402, 20559, 20560, -- Mocking Blow r1-r5
+		1715, 7372, 7373, -- Hamstring r1-r3
+		12162, 412609, 676, 12809, 12323, 23694, 5246, 20511, 20253, 20614, 20615, -- Deep Wounds Forever bleed, Disarm, Concussion Blow, Piercing Howl, Improved Hamstring, Intimidating Shout, Intercept stun
 		402927, 1310222, 1240193, -- candidates (merged into both tiers)
 	},
 	PALADIN = {
@@ -350,6 +366,7 @@ A.DEBUFFS = {
 		20186, 20354, 20355, -- Judgement of Wisdom r1-r3 (Forever: 40 s)
 		20183, 20411, 20412, 20413, 20414, -- Judgement of Fury r3-r7 (Forever: new 3 s taunt)
 		20184, -- Judgement of Justice
+		440667, 853, 5588, 5589, 10308, 20066, -- Vindication Forever AP debuff, Hammer of Justice r1-r4, Repentance
 		679, 1311606, -- candidates
 		-- Seal of Vengeance / Seal of Corruption do not exist in Forever: never add them.
 	},
@@ -359,6 +376,7 @@ A.DEBUFFS = {
 		8056, 8058, 10472, 10473, -- Frost Shock (Forever: 8 s slow)
 		8042, 8044, 8045, 8046, 10412, 10413, 10414, -- Earth Shock r1-r7
 		425339, -- Molten Blast (Forever)
+		3600, 1238289, -- Earthbind Totem slow, Earthbound triggered
 		408341, -- candidate
 	},
 	DRUID = {
@@ -367,6 +385,8 @@ A.DEBUFFS = {
 		1328617, 1328616, 414644, 1235826, 1235827, -- Lacerate (Forever r1-r5, 15 s / 5)
 		770, 778, 9749, 9907, -- Faerie Fire (Forever: usable in forms, 40 s)
 		99, 1735, 9490, 9747, 9898, -- Demoralizing Roar (Forever: 30 s)
+		6795, 5209, -- Growl, Challenging Roar
+		8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835, 5570, 24974, 24975, 24976, 24977, 9005, 9823, 9827, 9007, 9824, 9826, 5211, 6798, 8983, 339, 1062, 5195, 5196, 9852, 9853, 19675, 2637, 18657, 18658, -- Moonfire r1-r10, Insect Swarm r1-r5, Pounce + Bleed, Bash, Roots, Feral Charge root, Hibernate
 		407995, 16958, 1223246, 417051, -- candidates
 		-- Mangle 33876/33878 and Faerie Fire (Feral) 16857 were REMOVED from Forever
 		-- 1.60.1 (Primal Bite 407995 replaces Mangle and has no debuff): never add back.
@@ -379,6 +399,8 @@ A.DEBUFFS = {
 		1329549, -- Shank higher rank (Forever)
 		703, 8631, 8632, 8633, 11289, 11290, -- Garrote r1-r6
 		2818, 2819, 11353, 11354, 25349, -- Deadly Poison r1-r5
+		408, 8643, 1833, 1776, 1777, 8629, 11285, 11286, -- Kidney Shot, Cheap Shot, Gouge
+		1310697, 18425, 2094, 6770, 2070, 11297, 13218, 13222, 13223, 13224, 3409, 11201, 5760, 8692, 11398, 439473, 439472, 458820, 1214170, 439471, -- Improved Expose Armor triggered, Improved Kick, Blind, Sap, Wound/Crippling/Mind-Numbing/Atrophic/Numbing/Occult/Sebacious Poisons
 		1329283, 399956, 1329256, 1328825, -- candidates
 	},
 	HUNTER = {
@@ -405,6 +427,7 @@ A.DEBUFFS = {
 		1130, 14323, 14324, 14325, -- Hunter's Mark (Forever ranks 1-4, 120 s)
 		1310533, -- Lacerating Strikes (Forever: 21 s bleed)
 		1265831, -- Savage Rend (Forever pet bleed, 18 s)
+		1310536, 1310726, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296, 19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, -- Lacerating Strikes triggered, Expose Prey triggered, Savage Rend triggered r1-r5, Black Arrow, Improved Concussive, Demoralizing Screech, Scorpid Poison
 		1317257, 19306, 1495, 2973, -- candidates
 	},
 }
@@ -1325,6 +1348,7 @@ function A.anchor(ST, force)
 		end
 		A.state.last.bar, A.state.last.bar_top = nil, nil
 		A.state.last.buff_offset, A.state.last.debuff_offset = nil, nil
+		A.update_hawk_badge(ST)
 		return ok
 	end
 
@@ -1368,7 +1392,218 @@ function A.anchor(ST, force)
 	if force == true or (debuffs_shown_changed and want_debuffs) then
 		refresh_container_auras(A.state.rows.debuffs.container)
 	end
+	A.update_hawk_badge(ST)
 	return ok and anchor_ok
+end
+
+--=========================================================================================
+-- Hunter Summon Hawk Active-Guardian Proc Icon (Forever Buff Row)
+--=========================================================================================
+local function resolve_hawk_texture()
+	local api = st.api
+	if type(api) == "table" and type(api.GetSpellInfo) == "function" then
+		local ok, _, _, icon = pcall(api.GetSpellInfo, A.HAWK_SPELL_ID)
+		if ok and icon ~= nil and not is_secret(icon) then
+			return icon
+		end
+	end
+	return A.HAWK_FALLBACK_ICON
+end
+
+local function set_hawk_badge_border(badge, color)
+	if type(badge) ~= "table" or type(badge.borders) ~= "table" then
+		return
+	end
+	local c = color or A.BORDER_COLOR
+	local k = badge._border_color
+	if k and k[1] == c[1] and k[2] == c[2] and k[3] == c[3] and k[4] == c[4] then
+		return
+	end
+	badge._border_color = c
+	for index = 1, #badge.borders do
+		pcall(badge.borders[index].SetColorTexture, badge.borders[index], c[1], c[2], c[3], c[4])
+	end
+end
+
+local function ensure_hawk_badge()
+	if A.state.hawk_badge ~= nil then
+		return A.state.hawk_badge
+	end
+	if type(CreateFrame) ~= "function" or UIParent == nil then
+		return nil
+	end
+	local ok, frame = pcall(CreateFrame, "Frame", A.HAWK_BADGE_NAME, UIParent)
+	if not ok or frame == nil then
+		return nil
+	end
+	local built = pcall(function()
+		frame:SetSize(current_icon_size(), current_icon_height())
+		local tex = frame:CreateTexture(nil, "BACKGROUND")
+		tex:SetAllPoints(frame)
+		if type(tex.SetTexCoord) == "function" then
+			tex:SetTexCoord(A.ICON_TEXCOORD[1], A.ICON_TEXCOORD[2], A.ICON_TEXCOORD[3], A.ICON_TEXCOORD[4])
+		end
+		tex:SetTexture(resolve_hawk_texture())
+		frame.texture = tex
+
+		local cd = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
+		if cd ~= nil then
+			cd:SetAllPoints(frame)
+			if type(cd.SetReverse) == "function" then
+				cd:SetReverse(true)
+			end
+			if type(cd.SetHideCountdownNumbers) == "function" then
+				cd:SetHideCountdownNumbers(true)
+			end
+			if type(cd.SetDrawEdge) == "function" then
+				cd:SetDrawEdge(true)
+			end
+			cd.noCooldownCount = true
+			cd.noOCC = true
+			cd:Hide()
+			frame.cooldown = cd
+		end
+
+		frame.borders = {}
+		local edges = {
+			{ "TOPLEFT", "TOPRIGHT", true },
+			{ "BOTTOMLEFT", "BOTTOMRIGHT", true },
+			{ "TOPLEFT", "BOTTOMLEFT", false },
+			{ "TOPRIGHT", "BOTTOMRIGHT", false },
+		}
+		for index = 1, #edges do
+			local edge = edges[index]
+			local line = frame:CreateTexture(nil, "OVERLAY")
+			line:SetColorTexture(A.BORDER_COLOR[1], A.BORDER_COLOR[2], A.BORDER_COLOR[3], A.BORDER_COLOR[4])
+			line:SetPoint(edge[1], frame, edge[1], 0, 0)
+			line:SetPoint(edge[2], frame, edge[2], 0, 0)
+			if edge[3] then
+				line:SetHeight(1)
+			else
+				line:SetWidth(1)
+			end
+			frame.borders[#frame.borders + 1] = line
+		end
+
+		local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		if type(text.SetFont) == "function" then
+			pcall(text.SetFont, text, font_path(), A.DURATION_FONT_SIZE, "OUTLINE")
+		end
+		if type(text.SetTextColor) == "function" then
+			pcall(text.SetTextColor, text, 1.0, 1.0, 1.0, 0.95)
+		end
+		text:SetPoint("BOTTOM", frame, "TOP", 0, 2)
+		if type(text.SetJustifyH) == "function" then
+			text:SetJustifyH("CENTER")
+		end
+		text:Hide()
+		frame.duration_text = text
+
+		local count = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		if type(count.SetFont) == "function" then
+			pcall(count.SetFont, count, font_path(), A.COUNT_FONT_SIZE, "OUTLINE")
+		end
+		if type(count.SetTextColor) == "function" then
+			pcall(count.SetTextColor, count, 1.0, 0.92, 0.25, 1.0)
+		end
+		count:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+		if type(count.SetJustifyH) == "function" then
+			count:SetJustifyH("RIGHT")
+		end
+		count:Hide()
+		frame.count_text = count
+		frame:Hide()
+	end)
+	if not built then
+		pcall(frame.Hide, frame)
+		return nil
+	end
+	A.state.hawk_badge = frame
+	return frame
+end
+
+function A.update_hawk_badge(ST, now)
+	if A.available ~= true or A.state.inert == true or A.state.ready ~= true then
+		return false
+	end
+	ST = ST or A.state.addon
+	local cls = A.state.class or (type(ST) == "table" and plain_upper(ST.player_class) or nil)
+	if cls ~= "HUNTER" then
+		if A.state.hawk_badge ~= nil then
+			pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
+		end
+		return false
+	end
+	local db = class_db(ST)
+	local enabled = A.option_enabled(db)
+	local cth = st.class_tools_hud
+	local count, rem, start_t, dur = 0, 0, nil, 18
+	if type(cth) == "table" and type(cth.get_active_hawks) == "function" then
+		local t = now or now_seconds() or 0
+		count, rem, start_t, dur = cth.get_active_hawks(t)
+	end
+	local bar = A.state.last.bar
+	local buff_offset = A.state.last.buff_offset
+	if not enabled or type(count) ~= "number" or count <= 0 or bar == nil or type(buff_offset) ~= "number" then
+		if A.state.hawk_badge ~= nil then
+			pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
+		end
+		return false
+	end
+	local badge = ensure_hawk_badge()
+	if badge == nil then
+		return false
+	end
+	local width = A.option_size(db)
+	local height = A.option_height(db)
+	local grow = A.option_grow(db)
+	pcall(function()
+		badge:SetSize(width, height)
+		badge:ClearAllPoints()
+		if grow == "left" then
+			badge:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, buff_offset)
+		else
+			badge:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, buff_offset)
+		end
+	end)
+	set_hawk_badge_border(badge, count >= 2 and A.HAWK_MAX_BORDER_COLOR or A.BORDER_COLOR)
+	if badge.cooldown ~= nil then
+		if type(rem) == "number" and rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
+			pcall(badge.cooldown.SetCooldown, badge.cooldown, start_t, dur)
+			pcall(badge.cooldown.Show, badge.cooldown)
+		else
+			pcall(badge.cooldown.Hide, badge.cooldown)
+		end
+	end
+	if badge.duration_text ~= nil then
+		if type(rem) == "number" and rem > 0 then
+			local label = string.format("%d", math.ceil(rem))
+			pcall(badge.duration_text.SetText, badge.duration_text, label)
+			if type(badge.duration_text.SetTextColor) == "function" then
+				if rem < A.LOW_DURATION_THRESHOLD then
+					pcall(badge.duration_text.SetTextColor, badge.duration_text, 1.0, 0.25, 0.25, 1.0)
+				else
+					pcall(badge.duration_text.SetTextColor, badge.duration_text, 1.0, 1.0, 1.0, 0.95)
+				end
+			end
+			pcall(badge.duration_text.Show, badge.duration_text)
+		else
+			pcall(badge.duration_text.Hide, badge.duration_text)
+		end
+	end
+	if badge.count_text ~= nil then
+		pcall(badge.count_text.SetText, badge.count_text, tostring(count))
+		if type(badge.count_text.SetTextColor) == "function" then
+			if count >= 2 then
+				pcall(badge.count_text.SetTextColor, badge.count_text, 1.0, 0.90, 0.30, 1.0)
+			else
+				pcall(badge.count_text.SetTextColor, badge.count_text, 1.0, 1.0, 1.0, 1.0)
+			end
+		end
+		pcall(badge.count_text.Show, badge.count_text)
+	end
+	pcall(badge.Show, badge)
+	return true
 end
 
 function A.on_target_changed()
@@ -1502,6 +1737,7 @@ function A.maintain(ST)
 	end
 	sync_layout(ST)
 	A.anchor(ST, false)
+	A.update_hawk_badge(ST)
 end
 
 function A.apply_settings(ST)

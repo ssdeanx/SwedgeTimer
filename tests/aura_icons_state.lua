@@ -138,6 +138,33 @@ local function new_frame(kind, name, parent, template)
     local function count(key) frame.calls[key] = (frame.calls[key] or 0) + 1 end
 
     function frame:SetSize(width, height) count("SetSize"); self.width, self.height = width, height end
+    function frame:CreateTexture()
+        local t = { points = {}, shown = true }
+        function t.SetAllPoints(region) region.all_points = true end
+        function t.SetTexCoord(region, ...) region.texcoord = { ... } end
+        function t.SetTexture(region, val) region.texture = val end
+        function t.SetColorTexture(region, ...) region.color = { ... } end
+        function t.SetPoint(region, ...) region.points[#region.points + 1] = { ... } end
+        function t.SetWidth(region, value) region.width = value end
+        function t.SetHeight(region, value) region.height = value end
+        return t
+    end
+    function frame:CreateFontString()
+        local f = { points = {}, shown = true, text = nil }
+        function f.SetFont(region, ...) region.font = { ... } end
+        function f.SetTextColor(region, ...) region.color = { ... } end
+        function f.SetPoint(region, ...) region.points[#region.points + 1] = { ... } end
+        function f.SetJustifyH(region, value) region.justify = value end
+        function f.SetText(region, value) region.text = value end
+        function f.Show(region) region.shown = true end
+        function f.Hide(region) region.shown = false end
+        return f
+    end
+    function frame:SetAllPoints() count("SetAllPoints") end
+    function frame:SetReverse(v) self.reverse = v end
+    function frame:SetHideCountdownNumbers(v) self.hide_cd_nums = v end
+    function frame:SetDrawEdge(v) self.draw_edge = v end
+    function frame:SetCooldown(start_t, dur_t) self.cd_start, self.cd_dur = start_t, dur_t end
     function frame:SetFrameStrata(value) count("SetFrameStrata"); self.strata = value end
     function frame:SetUnit(value) count("SetUnit"); self.unit = value end
     function frame:AddAuraGroup(key, filter, options)
@@ -230,7 +257,9 @@ local function new_frame(kind, name, parent, template)
     function frame:GetPoint() geometry_read(); return nil end
     function frame:GetSize() return geometry_read() end
     function frame:IsShown()
-        H.container_geometry_reads = H.container_geometry_reads + 1
+        if self.kind == "AuraContainer" then
+            H.container_geometry_reads = H.container_geometry_reads + 1
+        end
         return self.shown
     end
     return frame
@@ -474,31 +503,37 @@ local EXPECTED_BUFFS = {
         7384, 7887, 11584, 11585, 2565, 12319, 12320, 12966, 12967, 12968, 12969, 12970,
         12292, 1719, 12328, 20230, 871, 12975, 23920, 18499, 30033, 2687, 29131, 12317,
         12880, 14201, 14202, 14203, 14204, 23881, 23892, 23893, 23894, 1329555,
+        1289681, 1289682, 1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966,
         402927, 1310222, 1240193,
     },
     PALADIN = {
         31884, 642, 1020, 10278, 1022, 5599, 1044, 20925, 20927, 20928, 1239570, 498, 5573,
         20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 1311015, 54149,
-        679, 1311606,
+        1311703, 1311704, 437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033,
+        456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912,
+        1311591, 1311593, 1311596, 1311597, 1280353, 679, 1311606,
     },
     SHAMAN = {
         30823, 16280, 16257, 16277, 16278, 16279, 16256, 29180, 30165, 29177, 29178, 29179,
-        16166, 16188, 16246, 425336, 408505, 408498, 1223031, 408341,
+        16166, 16188, 16246, 425336, 408505, 408498, 1223031, 408501, 1238931, 16177,
+        408521, 1239242, 1239243, 8179, 408341,
     },
     DRUID = {
         16870, 5217, 6793, 9845, 9846, 22842, 22895, 22896, 22812, 16689, 16810, 16811,
-        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 417141, 407995, 16958,
-        1223246, 417051,
+        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 417141, 1322605,
+        408255, 16886, 1328829, 1330763, 408120, 1238214, 1238215, 17080, 17081, 417053,
+        407995, 16958, 1223246, 417051,
     },
     ROGUE = {
         5171, 6774, 13750, 13877, 14177, 5277, 26669, 2983, 8696, 11305, 1856, 1857, 14179,
-        14183, 14143, 14149, 36554, 31209, 14278, 1329328, 1310703, 1329283, 399956,
-        1329256, 1328825,
+        14183, 14143, 14149, 36554, 31209, 14278, 1329328, 1310703, 1329326, 1329282,
+        1310711, 1310710, 30918, 11327, 11329, 18461, 5302, 1329283, 399956, 1329256, 1328825,
     },
     HUNTER = {
         19574, 3045, 34692, 34471, 6150, 34949, 35098, 35099, 19263, 24604, 24597, 24603,
         24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 5384, 19615,
-        34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 1317257, 19306, 1495, 2973,
+        34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 415407, 1242512, 1242688,
+        1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, 1317257, 19306, 1495, 2973,
     },
 }
 
@@ -507,25 +542,33 @@ local EXPECTED_DEBUFFS = {
         772, 6546, 6547, 6548, 11572, 11573, 11574, 12721, 12834, 7386, 7405, 8380,
         11596, 11597, 25225, 6343, 8198, 8204, 8205, 11580, 11581, 1160, 6190, 11554,
         11555, 11556, 12294, 21551, 21552, 21553, 355, 1161, 694, 7400, 7402, 20559,
-        20560, 402927, 1310222, 1240193,
+        20560, 1715, 7372, 7373, 12162, 412609, 676, 12809, 12323, 23694, 5246, 20511,
+        20253, 20614, 20615, 402927, 1310222, 1240193,
     },
     PALADIN = {
         20188, 20300, 20301, 20302, 20303, 20185, 20344, 20345, 20346, 20186, 20354,
-        20355, 20183, 20411, 20412, 20413, 20414, 20184, 679, 1311606,
+        20355, 20183, 20411, 20412, 20413, 20414, 20184, 440667, 853, 5588, 5589, 10308,
+        20066, 679, 1311606,
     },
     SHAMAN = {
         8050, 8052, 8053, 10447, 10448, 29228, 17364, 8056, 8058, 10472, 10473, 8042,
-        8044, 8045, 8046, 10412, 10413, 10414, 425339, 408341,
+        8044, 8045, 8046, 10412, 10413, 10414, 425339, 3600, 1238289, 408341,
     },
     DRUID = {
         1079, 9492, 9493, 9752, 9894, 9896, 27008, 1822, 1823, 1824, 9904, 27006,
         1328617, 1328616, 414644, 1235826, 1235827, 770, 778, 9749, 9907, 99, 1735,
-        9490, 9747, 9898, 407995, 16958, 1223246, 417051,
+        9490, 9747, 9898, 6795, 5209, 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833,
+        9834, 9835, 5570, 24974, 24975, 24976, 24977, 9005, 9823, 9827, 9007, 9824,
+        9826, 5211, 6798, 8983, 339, 1062, 5195, 5196, 9852, 9853, 19675, 2637, 18657,
+        18658, 407995, 16958, 1223246, 417051,
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, 8647, 8649, 8650, 11197,
         11198, 26996, 16511, 1325756, 1325757, 1329549, 703, 8631, 8632, 8633, 11289,
-        11290, 2818, 2819, 11353, 11354, 25349, 1329283, 399956, 1329256, 1328825,
+        11290, 2818, 2819, 11353, 11354, 25349, 408, 8643, 1833, 1776, 1777, 8629,
+        11285, 11286, 1310697, 18425, 2094, 6770, 2070, 11297, 13218, 13222, 13223,
+        13224, 3409, 11201, 5760, 8692, 11398, 439473, 439472, 458820, 1214170, 439471,
+        1329283, 399956, 1329256, 1328825,
     },
     HUNTER = {
         1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295, 425728, 425729, 425730,
@@ -535,7 +578,9 @@ local EXPECTED_DEBUFFS = {
         14310, 14311, 3355, 14308, 14309, 13809, 13810, 19185, 19503, 19386, 24132, 24133,
         24131, 24134, 24135, 3034, 14279, 14280, 3043, 14275, 14276, 14277, 24394, 20909,
         20910, 19434, 20900, 20901, 20902, 20903, 20904, 1130, 14323, 14324, 14325, 1310533,
-        1265831, 1317257, 19306, 1495, 2973,
+        1265831, 1310536, 1310726, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296,
+        19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, 1317257, 19306, 1495,
+        2973,
     },
 }
 
@@ -558,8 +603,8 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 37, PALADIN = 26, SHAMAN = 20, DRUID = 26, ROGUE = 25, HUNTER = 36 },
-    debuffs = { WARRIOR = 40, PALADIN = 20, SHAMAN = 20, DRUID = 30, ROGUE = 33, HUNTER = 88 },
+    buffs = { WARRIOR = 47, PALADIN = 50, SHAMAN = 27, DRUID = 37, ROGUE = 34, HUNTER = 46 },
+    debuffs = { WARRIOR = 54, PALADIN = 26, SHAMAN = 22, DRUID = 66, ROGUE = 61, HUNTER = 106 },
 }
 
 -- A representative stance id per class (the reference's single-slot tier; the row must
@@ -1775,6 +1820,102 @@ do
     end
     local s = new_harness({ family = "FOREVER", class = "SHAMAN" })
     check(set_of(s.A.DEBUFFS.SHAMAN)[425339] == 1, "wave3 shaman debuff includes Molten Blast 425339")
+end
+
+--=========================================================================================
+-- 12. v2.2.5 Hunter Summon Hawk Buff-Row Proc Icon + Forever Class Raid Audit Pins
+--=========================================================================================
+do
+    local w = new_harness({ family = "FOREVER", class = "WARRIOR" })
+    check(set_of(w.A.BUFFS.WARRIOR)[1289681] == 1, "v2.2.5 warrior buff includes Bloodthrill 1289681")
+    check(set_of(w.A.BUFFS.WARRIOR)[1289682] == 1, "v2.2.5 warrior buff includes Bloodthrill 1289682")
+    check(set_of(w.A.DEBUFFS.WARRIOR)[1715] == 1, "v2.2.5 warrior debuff includes Hamstring 1715")
+
+    local p = new_harness({ family = "FOREVER", class = "PALADIN" })
+    check(set_of(p.A.BUFFS.PALADIN)[1311703] == 1, "v2.2.5 paladin buff includes Echo of Command 1311703")
+    check(set_of(p.A.BUFFS.PALADIN)[1311704] == 1, "v2.2.5 paladin buff includes Echo of Righteousness 1311704")
+
+    local d = new_harness({ family = "FOREVER", class = "DRUID" })
+    check(set_of(d.A.BUFFS.DRUID)[1322605] == 1, "v2.2.5 druid buff includes Shifting Power 1322605")
+    check(set_of(d.A.DEBUFFS.DRUID)[6795] == 1, "v2.2.5 druid debuff includes Growl 6795")
+    check(set_of(d.A.DEBUFFS.DRUID)[5209] == 1, "v2.2.5 druid debuff includes Challenging Roar 5209")
+
+    local r = new_harness({ family = "FOREVER", class = "ROGUE" })
+    check(set_of(r.A.DEBUFFS.ROGUE)[408] == 1, "v2.2.5 rogue debuff includes Kidney Shot 408")
+    check(set_of(r.A.DEBUFFS.ROGUE)[1833] == 1, "v2.2.5 rogue debuff includes Cheap Shot 1833")
+    check(set_of(r.A.DEBUFFS.ROGUE)[1776] == 1, "v2.2.5 rogue debuff includes Gouge 1776")
+
+    -- Triggered Forever proc/buff/debuff pins across all 6 classes (wowsims/forever)
+    check(set_of(w.A.BUFFS.WARRIOR)[1282733] == 1, "v2.2.5 warrior buff includes Bloodthrill triggered 1282733")
+    check(set_of(w.A.BUFFS.WARRIOR)[1323969] == 1, "v2.2.5 warrior buff includes Gore Drinker 1323969")
+    check(set_of(w.A.BUFFS.WARRIOR)[402975] == 1, "v2.2.5 warrior buff includes Victory Rush proc 402975")
+    check(set_of(w.A.DEBUFFS.WARRIOR)[412609] == 1, "v2.2.5 warrior debuff includes Deep Wounds Forever 412609")
+    check(set_of(p.A.BUFFS.PALADIN)[437063] == 1, "v2.2.5 paladin buff includes Infusion of Light Forever 437063")
+    check(set_of(p.A.BUFFS.PALADIN)[1311701] == 1, "v2.2.5 paladin buff includes Echo of Fury 1311701")
+    check(set_of(p.A.BUFFS.PALADIN)[456544] == 1, "v2.2.5 paladin buff includes Shieldsworn 456544")
+    check(set_of(p.A.DEBUFFS.PALADIN)[440667] == 1, "v2.2.5 paladin debuff includes Vindication 440667")
+    local s = new_harness({ family = "FOREVER", class = "SHAMAN" })
+    check(set_of(s.A.BUFFS.SHAMAN)[408501] == 1, "v2.2.5 shaman buff includes Maelstrom Ready! 408501")
+    check(set_of(s.A.BUFFS.SHAMAN)[1238931] == 1, "v2.2.5 shaman buff includes Improved Stormstrike triggered 1238931")
+    check(set_of(s.A.DEBUFFS.SHAMAN)[1238289] == 1, "v2.2.5 shaman debuff includes Earthbound 1238289")
+    check(set_of(d.A.BUFFS.DRUID)[408255] == 1, "v2.2.5 druid buff includes Eclipse triggered 408255")
+    check(set_of(d.A.BUFFS.DRUID)[16886] == 1, "v2.2.5 druid buff includes Nature's Grace 16886")
+    check(set_of(d.A.BUFFS.DRUID)[1328829] == 1, "v2.2.5 druid buff includes Poised Feral 1328829")
+    check(set_of(d.A.DEBUFFS.DRUID)[8921] == 1, "v2.2.5 druid debuff includes Moonfire 8921")
+    check(set_of(d.A.DEBUFFS.DRUID)[5570] == 1, "v2.2.5 druid debuff includes Insect Swarm 5570")
+    check(set_of(r.A.BUFFS.ROGUE)[1329326] == 1, "v2.2.5 rogue buff includes Ghostly Strike triggered 1329326")
+    check(set_of(r.A.DEBUFFS.ROGUE)[1310697] == 1, "v2.2.5 rogue debuff includes Improved Expose Armor triggered 1310697")
+    check(set_of(r.A.DEBUFFS.ROGUE)[439473] == 1, "v2.2.5 rogue debuff includes Atrophic Poison 439473")
+    local hu = new_harness({ family = "FOREVER", class = "HUNTER" })
+    check(set_of(hu.A.BUFFS.HUNTER)[415407] == 1, "v2.2.5 hunter buff includes Rapid Killing Forever 415407")
+    check(set_of(hu.A.BUFFS.HUNTER)[1242512] == 1, "v2.2.5 hunter buff includes Rapid Recuperation 1242512")
+    check(set_of(hu.A.BUFFS.HUNTER)[1310612] == 1, "v2.2.5 hunter buff includes Trickster's Dance 1310612")
+    check(set_of(hu.A.DEBUFFS.HUNTER)[1310536] == 1, "v2.2.5 hunter debuff includes Lacerating Strikes triggered 1310536")
+    check(set_of(hu.A.DEBUFFS.HUNTER)[1310726] == 1, "v2.2.5 hunter debuff includes Expose Prey 1310726")
+
+    -- Hunter active-hawk proc icon in the buff row
+    local active_count, active_rem, active_start = 0, 0, nil
+    local h = boot({ class = "HUNTER", race = "Orc" })
+    h.st.class_tools_hud = {
+        get_active_hawks = function()
+            return active_count, active_rem, active_start, 18, active_rem
+        end,
+    }
+    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: hidden & uncreated when 0 hawks active")
+    eq(h.A.state.hawk_badge, nil, "hawk badge: lazy creation skips 0 active hawks")
+
+    active_count, active_rem, active_start = 1, 15, 97
+    eq(h.A.update_hawk_badge(h.ST, 100), true, "hawk badge: shows when 1 hawk active")
+    local badge = h.A.state.hawk_badge
+    check(badge ~= nil and badge:IsShown(), "hawk badge: created and visible")
+    eq(badge.points[1].point, "BOTTOMLEFT", "hawk badge: grows-right anchors BOTTOMLEFT to bar TOPLEFT")
+    eq(badge.points[1].relative, h.A.state.last.bar, "hawk badge: anchors directly to plain swing/ranged bar")
+    eq(badge.points[1].relative_point, "TOPLEFT", "hawk badge: anchors at TOPLEFT")
+    eq(badge.points[1].y, h.A.state.last.buff_offset, "hawk badge: matches buff row vertical offset")
+    eq(badge.count_text.text, "1", "hawk badge: shows count 1")
+    eq(badge.duration_text.text, "15", "hawk badge: shows remaining 15s")
+    eq(h.container_geometry_reads, 0, "hawk badge: NEVER reads AuraContainer geometry")
+
+    active_count, active_rem, active_start = 2, 3, 85
+    eq(h.A.update_hawk_badge(h.ST, 100), true, "hawk badge: shows when 2 hawks active")
+    eq(badge.count_text.text, "2", "hawk badge: shows capped count 2")
+    eq(badge.duration_text.text, "3", "hawk badge: shows soonest remaining 3s")
+    eq(badge._border_color, h.A.HAWK_MAX_BORDER_COLOR, "hawk badge: 2/2 cap gets gold border")
+
+    h.ST.db.profile.HUNTER.aura_icons_grow = "left"
+    h.A.apply_settings(h.ST)
+    eq(badge.points[1].point, "BOTTOMRIGHT", "hawk badge: grow=left anchors BOTTOMRIGHT")
+    eq(badge.points[1].relative_point, "TOPRIGHT", "hawk badge: grow=left anchors to TOPRIGHT")
+
+    active_count, active_rem, active_start = 0, 0, nil
+    eq(h.A.update_hawk_badge(h.ST, 101), false, "hawk badge: hides cleanly when all hawks expire")
+    eq(badge:IsShown(), false, "hawk badge: frame hidden on expiry")
+
+    -- Non-Hunter class never creates or shows the hawk badge
+    local nw = boot({ class = "WARRIOR", race = "Human" })
+    nw.st.class_tools_hud = { get_active_hawks = function() return 2, 15, 97, 18, 15 end }
+    eq(nw.A.update_hawk_badge(nw.ST, 100), false, "hawk badge: stays inert for non-Hunter class")
+    eq(nw.A.state.hawk_badge, nil, "hawk badge: non-Hunter never creates hawk badge")
 end
 
 --=========================================================================================

@@ -55,11 +55,11 @@ end
 -- Utility HUD / Class Tools HUD / stance-aspect icons; kept in `full`).
 local EXPECTED_CORE = {
     HUNTER = {
-        "serpent", "raptor", "strider_kick", "mongoose_bite", "arcane",
+        "raptor", "strider_kick", "mongoose_bite", "arcane",
         "multi", "wing_clip", "aimed", "sniper",
     },
     WARRIOR = {
-        "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam", "sunder",
+        "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam",
         "revenge", "shield_slam", "shield_block", "hamstring", "cleave",
     },
     PALADIN = {
@@ -81,8 +81,8 @@ local EXPECTED_CORE = {
 
 -- Keys intentionally offloaded from Forever core to the Side HUDs / stance-aspect icons.
 local DEBLOATED_KEYS = {
-    HUNTER  = { "immolation_trap", "hawk", "aspect_hawk", "hunters_mark" },
-    WARRIOR = { "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout" },
+    HUNTER  = { "serpent", "immolation_trap", "hawk", "aspect_hawk", "hunters_mark" },
+    WARRIOR = { "sunder", "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout" },
     PALADIN = { "divine_favor", "sor", "soc", "sof", "rf" },
     ROGUE   = { "expose", "snd" },
     DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire" },
@@ -133,7 +133,7 @@ end
 env.canaccessvalue = function() return true end
 env.canaccessallvalues = function() return true end
 
-for _, path in ipairs({ "config_presets.lua", "forever_guide.lua", "utility_hud.lua", "class_tools_hud.lua" }) do
+for _, path in ipairs({ "config_presets.lua", "forever_guide.lua", "utility_hud.lua", "class_tools_hud.lua", "aura_icons.lua" }) do
     local chunk = assert(loadfile(ROOT .. path))
     setfenv(chunk, env)
     local ok, err = pcall(chunk, "SwedgeTimer", st)
@@ -316,6 +316,12 @@ do
         local side_spells = {}
         add_side_spells(side_spells, st.utility_hud.get_slots(cls))
         add_side_spells(side_spells, st.class_tools_hud.get_slots(cls))
+        local debuff_spells = {}
+        if st.aura_icons and st.aura_icons.DEBUFFS and st.aura_icons.DEBUFFS[cls] then
+            for _, id in ipairs(st.aura_icons.DEBUFFS[cls]) do
+                debuff_spells[id] = true
+            end
+        end
         local action_spell = {}
         local action_ids = {}
         for _, slot in ipairs(guide) do
@@ -330,11 +336,14 @@ do
             local hud_key = spell and by_spell[spell] or nil
             local in_core = hud_key ~= nil and core[hud_key] == true
             local in_side = (spell ~= nil and side_spells[spell] == true)
-            if not in_side and action_ids[action] then
+            local in_debuff_row = (spell ~= nil and debuff_spells[spell] == true)
+            if (not in_side or not in_debuff_row) and action_ids[action] then
                 for _, id in ipairs(action_ids[action]) do
                     if side_spells[id] then
                         in_side = true
-                        break
+                    end
+                    if debuff_spells[id] then
+                        in_debuff_row = true
                     end
                 end
             end
@@ -343,7 +352,7 @@ do
                 in_side = true
             end
             local in_stance = STANCE_COVERED[cls] and STANCE_COVERED[cls][action] == true or false
-            if not in_core and not in_side and not in_stance then
+            if not in_core and not in_side and not in_stance and not in_debuff_row then
                 dead[#dead + 1] = action
             end
         end

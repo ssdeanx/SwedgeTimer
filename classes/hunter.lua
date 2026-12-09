@@ -3784,7 +3784,13 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- 4.0 s), cached once the spell cache answers, and is read only while a
     -- Sniper rank is resolved.
     inputs.hawk_known = hawk_current_id ~= nil
-    inputs.hawk_active_count = nil
+    local cth = st.class_tools_hud
+    if st.family == "FOREVER" and type(cth) == "table" and cth.ready == true
+        and type(cth.get_active_hawks) == "function" then
+        inputs.hawk_active_count = cth.get_active_hawks(now)
+    else
+        inputs.hawk_active_count = nil
+    end
     inputs.hawk_remaining_cd = get_guide_cooldown(hawk_current_id)
     if sniper_cast_time == nil and sniper_current_id ~= nil then
         local cast_ms = select(4, api.GetSpellInfo(sniper_current_id))

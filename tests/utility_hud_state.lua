@@ -264,11 +264,20 @@ do
     eq(mage.UH.init(mage.ST), false, "MAGE: init safely returns false")
     eq(mage.UH.frame, nil, "MAGE: creates no frame")
 
+    local function find_icon(icons, key)
+        for i = 1, #icons do
+            if icons[i].slot.key == key then
+                return icons[i]
+            end
+        end
+        return nil
+    end
+
     -- Wave 3 Forever raid slots: Druid Berserk (417141) and Rogue Death Mark (1325756)
     local dr = make_sandbox({ class = "DRUID", default_known = false, known = { [417141] = true } })
     dr.UH.init(dr.ST)
-    local berserk_icon = dr.UH.icons[#dr.UH.icons]
-    eq(berserk_icon.slot.key, "berserk", "DRUID last utility slot is berserk")
+    local berserk_icon = find_icon(dr.UH.icons, "berserk")
+    check(berserk_icon ~= nil, "DRUID Berserk slot exists")
     eq(berserk_icon:IsShown(), true, "DRUID Berserk (417141) shown when learned")
     dr.sb.known[417141] = false
     dr.UH.invalidate_known_cache()
@@ -277,8 +286,8 @@ do
 
     local rg = make_sandbox({ class = "ROGUE", default_known = false, known = { [1325756] = true } })
     rg.UH.init(rg.ST)
-    local dm_icon = rg.UH.icons[#rg.UH.icons]
-    eq(dm_icon.slot.key, "death_mark", "ROGUE last utility slot is death_mark")
+    local dm_icon = find_icon(rg.UH.icons, "death_mark")
+    check(dm_icon ~= nil, "ROGUE Death Mark slot exists")
     eq(dm_icon:IsShown(), true, "ROGUE Death Mark (1325756) shown when learned")
     rg.sb.known[1325756] = false
     rg.UH.invalidate_known_cache()
@@ -431,6 +440,26 @@ do
     end
     eq(s_keys.rage_of_the_farseer, true, "SHAMAN Rage of the Farseer (425336) slot shown when learned")
     eq(s_keys.shamanistic_rage, true, "SHAMAN Shamanistic Rage (30823) slot shown when learned")
+
+    -- v2.2.5 All-6-Class Forever utility additions
+    local v225_checks = {
+        { class = "WARRIOR", known = { [402927] = true, [355] = true, [20252] = true }, want = { "victory_rush", "taunt", "intercept" } },
+        { class = "PALADIN", known = { [20066] = true }, want = { "repentance" } },
+        { class = "SHAMAN",  known = { [36936] = true, [2484] = true }, want = { "totemic_recall", "earthbind_totem" } },
+        { class = "DRUID",   known = { [6795] = true }, want = { "growl" } },
+        { class = "ROGUE",   known = { [408] = true, [1776] = true }, want = { "kidney_shot", "gouge" } },
+    }
+    for _, spec in ipairs(v225_checks) do
+        local m = make_sandbox({ class = spec.class, family = "FOREVER", default_known = false, known = spec.known })
+        m.UH.init(m.ST)
+        local keys = {}
+        for i = 1, #m.UH.icons do
+            keys[m.UH.icons[i].slot.key] = m.UH.icons[i]:IsShown()
+        end
+        for _, k in ipairs(spec.want) do
+            eq(keys[k], true, spec.class .. " utility slot " .. k .. " present and shown when learned")
+        end
+    end
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

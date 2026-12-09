@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.2.5]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings across 51 files**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.5.
+
+### Added
+
+- **Hunter Summon Hawk Live 2-Slot 18s Guardian Tracker (`class_tools_hud.lua`, `aura_icons.lua`, `classes/hunter.lua`):**
+  - Since WoW Forever's `Summon Hawk` summons up to 2 temporary guardian mini-pets (18 s each) without applying a `HELPFUL` player buff aura, `class_tools_hud.lua` now tracks `UNIT_SPELLCAST_SUCCEEDED` casts of `Summon Hawk` (`1293241, 1293525, 1293526, 1293527`) in a 2-slot FIFO queue (`CTH.record_hawk_cast` / `CTH.get_active_hawks`).
+  - **Buff/Proc Icon Row (`aura_icons.lua`):** lazily renders a live Summon Hawk proc badge in the Forever Hunter buff/proc row showing active hawk count (`1`/`2`), soonest-expiring cooldown swipe + countdown text, gold cap border at `2/2`, and automatic hide at `0` — anchored via plain bar geometry only (zero secret `AuraContainer` geometry reads, 100% inert on non-Forever clients).
+  - **Left Class Tools HUD (`class_tools_hud.lua`):** upgrades `summon_hawk` to `kind = "guardian"` so the icon illuminates green at `1`, gold at `2`, counts down the soonest-expiring hawk, and falls back to its 6 s shared cooldown swipe / native DurationObject sink when `0` are active.
+  - **Forever Guide (`classes/hunter.lua`):** feeds live `hawk_active_count` (`0`/`1`/`2`) from `st.class_tools_hud.get_active_hawks(now)` on Forever when `class_tools_hud` is active.
+- **All-6-Class Forever Buff, Debuff & Utility Polish (`aura_icons.lua`, `utility_hud.lua`):**
+  - **`aura_icons.lua` (triggered Forever 1.60.1 buffs, procs & debuffs across all 6 classes, verified against `wowsims/forever`):**
+    - **Warrior (`39 → 47` buffs, `43 → 54` debuffs):** added `Bloodthrill`/`Offensive State` triggered (`1282733`), `Gore Drinker` (`1323969`), `Victory Rush`/`Victorious State` proc (`402974`, `402975`), `Last Stand` buff (`12976`), `Blood Craze` (`16488`), `Shield Specialization` (`1310318`), `Lingering Rage` (`1323966`) buffs; `Deep Wounds` Forever triggered bleed (`12162`, `412609`), `Hamstring` r1–r3, `Improved Hamstring` (`23694`), `Disarm` (`676`), `Concussion Blow` (`12809`), `Piercing Howl` (`12323`), `Intimidating Shout`, and `Intercept` stun debuffs.
+    - **Paladin (`28 → 50` buffs, `20 → 26` debuffs):** added `Infusion of Light` Forever triggered (`437063`), `Echo of Command` (`1311703`), `Echo of Righteousness` (`1311704`), `Echo of Fury` (`1311701`), `Echo of Justice` (`1311705`), `Echo of Light` (`1328198`), `Echo of Wisdom` (`1328206`), `Shieldsworn` (`456544`, `1328551`), `Iron Creed` (`1311033`), `Oath of Light` (`1328548`), `Light's Vigil` (`1310909–1311597`), `Redoubt` (`20128`), `Reckoning` Forever (`1326084`), `Consecrated Ground` (`1280353`) buffs; `Vindication` Forever AP debuff (`440667`), `Hammer of Justice` r1–r4, and `Repentance` (`20066`) debuffs.
+    - **Shaman (`20 → 27` buffs, `20 → 22` debuffs):** added `Maelstrom Ready!` 5-stack proc (`408501`), `Improved Stormstrike` triggered buff (`1238931`), `Riptide` (`408521`, `1239242`, `1239243`), `Ancestral Fortitude` (`16177`), `Grounding Totem` (`8179`) buffs; `Earthbind Totem` slow (`3600`) and `Earthbound` (`1238289`) debuffs.
+    - **Druid (`27 → 37` buffs, `32 → 66` debuffs):** added `Shifting Power` (`1322605`), `Eclipse` triggered (`408255`), `Nature's Grace` (`16886`), `Poised` Feral (`1328829`, `1330763`), `Wild Growth`, `Improved Enrage`, `Natural Reaction` triggered (`417053`) buffs; `Moonfire` r1–r10, `Insect Swarm` r1–r5, `Pounce` + `Pounce Bleed`, `Bash`, `Growl`, `Challenging Roar`, `Entangling Roots`, `Feral Charge` root, and `Hibernate` debuffs.
+    - **Rogue (`25 → 34` buffs, `41 → 61` debuffs):** added `Ghostly Strike` triggered (`1329326`), `Quick Getaway` (`1329282`), `Flawless Execution` (`1310711`), `Puncturing Wounds` (`1310710`), `Improved Sprint`, `Vanish` triggered, `Defensive State` / `Riposte` (`5302`) buffs; `Kidney Shot`, `Cheap Shot`, `Gouge`, `Blind`, `Sap`, `Improved Expose Armor` triggered (`1310697`), `Improved Kick`, and `Wound`/`Crippling`/`Mind-Numbing`/`Atrophic`/`Numbing`/`Occult`/`Sebacious` Poison debuffs.
+    - **Hunter (`36 → 46` buffs, `88 → 106` debuffs):** added `Rapid Killing` Forever triggered (`415407`), `Rapid Recuperation` (`1242512`), `Resourcefulness` (`1242688`), `Trickster's Dance` (`1310612`, `1310617`), `Enchanted Flare` (`1221416`), `Summon Hawk` triggered (`1293248`, `1312639`), `Heart of the Lion` (`409580`, `409583`) buffs; `Lacerating Strikes` triggered bleed (`1310536`), `Expose Prey` triggered (`1310726`), `Savage Rend` triggered r1–r5, `Black Arrow`, `Improved Concussive Shot`, `Demoralizing Screech`, and `Scorpid Poison` debuffs.
+  - **`utility_hud.lua`:** added Warrior `Victory Rush` (`402927/34428`), `Taunt` (`355`), and `Intercept` (`20252`); Paladin `Repentance` (`20066`); Shaman `Totemic Recall` (`36936`) and `Earthbind Totem` (`2484`); Druid `Growl` (`6795`); and Rogue `Kidney Shot` (`408/8643`) and `Gouge` (`1776`). Unlearned abilities continue to auto-hide cleanly across clients.
+
+### Changed
+
+- **Version 2.2.5:** `SwedgeTimer.toc` and `main.lua` report `2.2.5` (Interface line `11509, 20506, 38002, 40402, 50500, 120107, 120105, 16001` unchanged).
+- **Main HUD De-Bloat (`config_presets.lua`):** removed `Serpent Sting` (`hud_forever_show_serpent = false`) from Hunter's default Forever Main HUD and `Forever Core` / `Forever Minimal` presets (already tracked on the target debuff row in `aura_icons.lua`), and removed `Sunder Armor` (`hud_forever_show_sunder = false`) from Warrior's default Forever Main HUD and `Forever Core` preset (already tracked with stack counts on the Left Class Tools HUD and debuff row). `Forever Full + Trinkets` and all Classic `HUD_TEMPLATES` remain unchanged.
+
+### Tests
+
+- Updated `tests/class_tools_hud_state.lua` (2-hawk 18 s FIFO queue, max-2 eviction, expiry, stack badges `1`/`2`), `tests/aura_icons_state.lua` (Hunter Hawk buff-row proc badge + Forever v2.2.5 class buff/debuff pins), `tests/forever_hud_templates_state.lua` (`serpent`/`sunder` de-bloat + `aura_icons.DEBUFFS` coverage check), and `tests/utility_hud_state.lua` (v2.2.5 utility slots). All mutation-proved on isolated `/tmp` copies (6/6 killed cleanly).
+
 ## [2.2.4]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings across 51 files** (down from 48 warnings in 2.2.3). **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.4.
@@ -35,8 +65,6 @@
 
 - Added `tests/utility_hud_state.lua` (78 checks) and `tests/class_tools_hud_state.lua` (56 checks) and registered both in `tests/run.sh`.
 - Updated `tests/forever_hud_templates_state.lua`, `tests/aura_icons_state.lua`, `tests/forever_guide_state.lua`, `tests/hunter_state.lua` (+section Z), `tests/real_wire_state.lua` (+`fb-forever-*`), `tests/power_bar_state.lua`, and `tests/toc_check.lua` (all mutation-proved on isolated `/tmp` copies).
-
-# Changelog
 
 ## [2.2.3]
 
@@ -373,6 +401,7 @@
 ## [2.1.4]
 
 ### Added
+
 - **Hunter Visual Enhancements & Cooldown HUD Text Recovery:**
   - Ranged Bar Class Color: The hunter ranged bar progress fill now uses authentic hunter raid class color (`#ABD473`) instead of generic bar tints.
   - Solid Red Auto Shot Endzone: Auto Shot cast endzone renders solid red (`COLOR_CAST_ENDZONE`) to clearly indicate unshootable / clip intervals without confusing shifting colors.

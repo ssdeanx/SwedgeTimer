@@ -359,12 +359,46 @@ do
     eq(immo.text.shown, false, "HUNTER trap: previous Immolation Trap cleared on new trap")
     eq(explo.text.text, "55", "HUNTER trap: Explosive Trap reads 55s remaining")
 
-    -- Summon Hawk stacks + buff timer & Hunter's Mark debuff
+    -- Summon Hawk active-guardian FIFO tracker (2-slot 18s queue via UNIT_SPELLCAST_SUCCEEDED)
+    -- When 0 hawks are recorded, the legacy/optional aura or CD path runs; once summoned,
+    -- each cast queues an 18s hawk capped at 2 with gold border and stack badge 1 / 2.
     b.sb.now = 200
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h1", 1293241)
     b.CTH.update(b.ST, 200)
-    eq(hawk.count_text.shown, true, "HUNTER Summon Hawk: stack badge shown at 2 hawks")
-    eq(hawk.count_text.text, "2", "HUNTER Summon Hawk: stack count is 2")
-    eq(hawk:GetAlpha(), 1, "HUNTER Summon Hawk: active alpha 1")
+    eq(hawk.count_text.shown, true, "HUNTER Summon Hawk: stack badge shown at 1 hawk")
+    eq(hawk.count_text.text, "1", "HUNTER Summon Hawk: stack count reads 1")
+    eq(hawk.text.text, "18", "HUNTER Summon Hawk: 1st hawk timer reads 18s")
+    check(hawk._border_color ~= nil and hawk._border_color[2] >= 0.85,
+        "HUNTER Summon Hawk: 1 active hawk uses green border")
+
+    b.sb.now = 206
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h2", 1293527)
+    b.CTH.update(b.ST, 206)
+    eq(hawk.count_text.text, "2", "HUNTER Summon Hawk: 2nd hawk raises stack count to 2")
+    eq(hawk.text.text, "12", "HUNTER Summon Hawk: shows soonest-expiring hawk (12s)")
+    check(hawk._border_color ~= nil and hawk._border_color[1] == 1.0,
+        "HUNTER Summon Hawk: 2/2 hawks uses gold cap border")
+
+    -- Casting a 3rd hawk caps active count at 2 and evicts the oldest (exp=218)
+    b.sb.now = 212
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h3", 1293527)
+    b.CTH.update(b.ST, 212)
+    eq(hawk.count_text.text, "2", "HUNTER Summon Hawk: 3rd cast remains capped at 2")
+    eq(hawk.text.text, "12", "HUNTER Summon Hawk: oldest evicted, new soonest expires at 224 (12s rem)")
+
+    -- At t=225, the 2nd cast (exp=224) expires, leaving 1 hawk (exp=230, rem=5)
+    b.sb.now = 225
+    b.CTH.update(b.ST, 225)
+    eq(hawk.count_text.text, "1", "HUNTER Summon Hawk: expiry drops stack count from 2 to 1")
+    eq(hawk.text.text, "5", "HUNTER Summon Hawk: surviving hawk reads 5s remaining")
+    check(hawk._border_color ~= nil and hawk._border_color[2] >= 0.85,
+        "HUNTER Summon Hawk: 1 remaining hawk reverts border to green")
+
+    -- At t=231, all hawks expired (reverts to empty / fallback aura or CD)
+    b.sb.player_auras = {}
+    b.sb.now = 231
+    b.CTH.update(b.ST, 231)
+    eq(hawk.count_text.shown, false, "HUNTER Summon Hawk: stack badge hides after all hawks expire")
     eq(mark:GetAlpha(), 1, "HUNTER Hunter's Mark: active target debuff alpha 1")
 
     -- Era skips Summon Hawk cleanly when unlearned

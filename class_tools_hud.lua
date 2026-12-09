@@ -34,6 +34,14 @@ local WARN_SECONDS = 3
 local GCD_MAX = 1.51
 local AURA_SCAN_LIMIT = 40
 local DEFAULT_TRAP_DURATION = 60
+local HAWK_DURATION = 18
+local HAWK_MAX_ACTIVE = 2
+local HAWK_SPELL_IDS = {
+    [1293241] = true,
+    [1293525] = true,
+    [1293526] = true,
+    [1293527] = true,
+}
 
 local OUTLINE_MAP = {
     _none = "",
@@ -88,7 +96,7 @@ CTH.SLOTS = {
         { key = "frost_trap",      title = "Frost Trap",      kind = "trap", spell = 13809,   ids = { 13809 },                                   spell_name = "Frost Trap",      trap_duration = 60 },
         { key = "immolation_trap", title = "Immolation Trap", kind = "trap", spell = 13795,   ids = { 13795, 14302, 14303, 14304, 14305 },       spell_name = "Immolation Trap", trap_duration = 60 },
         { key = "explosive_trap",  title = "Explosive Trap",  kind = "trap", spell = 13813,   ids = { 13813, 14316, 14317 },                     spell_name = "Explosive Trap",  trap_duration = 60 },
-        { key = "summon_hawk",     title = "Summon Hawk",     kind = "buff", spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk",     show_cd = true, show_stacks = true },
+        { key = "summon_hawk",     title = "Summon Hawk",     kind = "guardian", spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk",     guardian_duration = 18, max_active = 2, show_cd = true, show_stacks = true },
         { key = "hunters_mark",    title = "Hunter's Mark",   kind = "debuff", spell = 1130,  ids = { 1130, 14323, 14324, 14325 },               spell_name = "Hunter's Mark" },
     },
     WARRIOR = {
@@ -158,6 +166,7 @@ CTH.inert = CTH.inert or false
 CTH.pending_create = CTH.pending_create or false
 CTH.known_cache = CTH.known_cache or {}
 CTH.placed_trap = CTH.placed_trap or nil
+CTH.active_hawks = CTH.active_hawks or {}
 CTH.design_registered = CTH.design_registered or false
 CTH.update_elapsed = 0
 
@@ -333,13 +342,96 @@ function CTH.should_show(self)
 end
 
 --=========================================================================================
--- Trap Cast Tracking
+-- Trap & Summon Hawk Guardian Cast Tracking
 --=========================================================================================
+local function prune_hawks(now)
+    local hawks = CTH.active_hawks
+    if type(hawks) ~= "table" then
+        CTH.active_hawks = {}
+        return CTH.active_hawks
+    end
+    local write_idx = 0
+    for i = 1, #hawks do
+        local entry = hawks[i]
+        if type(entry) == "table" and type(entry.expires) == "number" and entry.expires > now then
+            write_idx = write_idx + 1
+            hawks[write_idx] = entry
+        end
+    end
+    for i = write_idx + 1, #hawks do
+        hawks[i] = nil
+    end
+    return hawks
+end
+
+function CTH.reset_hawks()
+    CTH.active_hawks = {}
+end
+
+function CTH.record_hawk_cast(now, duration)
+    now = now or (api.get_time and api.get_time() or 0)
+    local dur = (type(duration) == "number" and duration > 0) and duration or HAWK_DURATION
+    local hawks = prune_hawks(now)
+    hawks[#hawks + 1] = {
+        start = now,
+        expires = now + dur,
+        duration = dur,
+    }
+    while #hawks > HAWK_MAX_ACTIVE do
+        table.remove(hawks, 1)
+    end
+    return #hawks
+end
+
+function CTH.get_active_hawks(now)
+    now = now or (api.get_time and api.get_time() or 0)
+    local hawks = prune_hawks(now)
+    local count = #hawks
+    if count == 0 then
+        return 0, 0, nil, HAWK_DURATION, 0
+    end
+    local soonest = hawks[1]
+    local newest = hawks[count]
+    local rem = soonest.expires - now
+    if rem < 0 then
+        rem = 0
+    end
+    local newest_rem = newest.expires - now
+    if newest_rem < 0 then
+        newest_rem = 0
+    end
+    return count, rem, soonest.start, soonest.duration or HAWK_DURATION, newest_rem
+end
+
+local function is_summon_hawk_spell(spell_id)
+    if HAWK_SPELL_IDS[spell_id] == true then
+        return true
+    end
+    if type(api.GetSpellInfo) ~= "function" then
+        return false
+    end
+    local ok, name = pcall(api.GetSpellInfo, spell_id)
+    if not ok or type(name) ~= "string" then
+        return false
+    end
+    if type(api.is_secret) == "function" and api.is_secret(name) then
+        return false
+    end
+    return name == "Summon Hawk"
+end
+
 function CTH.on_spellcast_succeeded(unit, spell_id)
     if unit ~= "player" or type(spell_id) ~= "number" then
         return
     end
     if type(api.is_secret) == "function" and api.is_secret(spell_id) then
+        return
+    end
+    if is_summon_hawk_spell(spell_id) then
+        CTH.record_hawk_cast()
+        if type(st.aura_icons) == "table" and type(st.aura_icons.update_hawk_badge) == "function" then
+            pcall(st.aura_icons.update_hawk_badge, ST)
+        end
         return
     end
     local slot = TRAP_SPELL_TO_SLOT[spell_id]
@@ -1015,6 +1107,32 @@ local function paint_aura_slot(icon, now, show_text)
     icon.text:Hide()
 end
 
+local function paint_guardian_slot(icon, now, show_text)
+    local slot = icon.slot
+    ensure_icon_texture(icon, nil)
+    local count, rem, start_t, dur = CTH.get_active_hawks(now)
+    if count > 0 then
+        release_text_binding(icon)
+        icon:SetAlpha(1)
+        icon.texture:SetDesaturated(false)
+        local max_active = slot.max_active or HAWK_MAX_ACTIVE
+        set_border_color(icon, count >= max_active and COLOR_GOLD_BORDER or COLOR_ACTIVE_BORDER)
+        icon.count_text:SetText(tostring(count))
+        icon.count_text:Show()
+        if rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
+            icon.cooldown:SetCooldown(start_t, dur)
+            suppress_external_cd_text(icon)
+            icon.cooldown:Show()
+            set_countdown_text(icon, rem, show_text)
+        else
+            icon.cooldown:Hide()
+            icon.text:Hide()
+        end
+        return
+    end
+    paint_aura_slot(icon, now, show_text)
+end
+
 local function paint_spell_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1056,6 +1174,10 @@ local function paint_preview(icon, index, now, show_text)
     icon.texture:SetDesaturated(false)
     if slot.kind == "totem" and slot.totem_slot then
         set_border_color(icon, TOTEM_COLORS[slot.totem_slot] or COLOR_ACTIVE_BORDER)
+    elseif slot.kind == "guardian" then
+        set_border_color(icon, COLOR_GOLD_BORDER)
+        icon.count_text:SetText(tostring(slot.max_active or HAWK_MAX_ACTIVE))
+        icon.count_text:Show()
     elseif slot.kind == "trap" and index == 1 then
         set_border_color(icon, COLOR_GOLD_BORDER)
     else
@@ -1097,6 +1219,8 @@ function CTH.update(self, now)
                 paint_totem_slot(icon, now, show_text)
             elseif icon.slot.kind == "trap" then
                 paint_trap_slot(icon, now, show_text)
+            elseif icon.slot.kind == "guardian" then
+                paint_guardian_slot(icon, now, show_text)
             elseif icon.slot.kind == "buff" or icon.slot.kind == "debuff" then
                 paint_aura_slot(icon, now, show_text)
             else
