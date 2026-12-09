@@ -435,6 +435,87 @@ do
 end
 
 --=========================================================================================
+-- 5b) 2.2.3 full-alpha class colour: every swing hand moves to the class colour at 1
+--=========================================================================================
+do
+    -- The sandbox learns the client's class-colour source only now: config_presets was
+    -- loaded through its own fallback table, so the shipped defaults already used the same
+    -- canonical colours this stub answers.
+    local CLASS_COLORS = {
+        DEATHKNIGHT = { 196, 31, 59 }, DRUID = { 255, 125, 10 }, HUNTER = { 171, 212, 115 },
+        MAGE = { 105, 204, 240 }, PALADIN = { 245, 140, 186 }, PRIEST = { 255, 255, 255 },
+        ROGUE = { 255, 245, 105 }, SHAMAN = { 0, 112, 222 }, WARLOCK = { 148, 130, 201 },
+        WARRIOR = { 199, 156, 110 },
+    }
+    st.api = {
+        get_class_color_table = function(token, alpha)
+            local c = CLASS_COLORS[token] or { 93, 58, 207 }
+            return { c[1], c[2], c[3], alpha or 0.9 }
+        end,
+    }
+
+    check(type(ST.migrate_bar_color_alpha1_defaults) == "function",
+        "config.lua defines ST.migrate_bar_color_alpha1_defaults")
+
+    -- Every colour an older build shipped: dimmed class colour (mainhand/ranged), teal
+    -- off hand, violet caster wand, dark-red rogue/warrior ranged hand, generic purple.
+    local profile = {
+        WARRIOR = {
+            mainhand = { bar_color_default = { 199, 156, 110, 0.9 } },
+            offhand = { bar_color_default = { 13, 79, 115, 0.8 } },
+            ranged = { bar_color_default = { 112, 8, 11, 0.8 } },
+        },
+        MAGE = { ranged = { bar_color_default = { 125, 10, 201, 1.0 } } },
+        HUNTER = { offhand = { bar_color_default = { 13, 79, 115, 0.9 } } },
+        PALADIN = { mainhand = { bar_color_default = { 93, 58, 207, 0.9 } } },
+    }
+    eq(ST.migrate_bar_color_alpha1_defaults(profile), 6,
+        "every shipped hand colour migrates to the class colour")
+    check(colors_equal(profile.WARRIOR.mainhand.bar_color_default, { 199, 156, 110, 1 }),
+        "a dimmed class colour moves to alpha 1")
+    check(colors_equal(profile.WARRIOR.offhand.bar_color_default, { 199, 156, 110, 1 }),
+        "the teal off hand moves to the class colour at alpha 1")
+    check(colors_equal(profile.WARRIOR.ranged.bar_color_default, { 199, 156, 110, 1 }),
+        "the dark-red ranged hand moves to the class colour at alpha 1")
+    check(colors_equal(profile.MAGE.ranged.bar_color_default, { 105, 204, 240, 1 }),
+        "the violet caster wand moves to the class colour at alpha 1")
+    check(colors_equal(profile.HUNTER.offhand.bar_color_default, { 171, 212, 115, 1 }),
+        "the hunter off hand moves to the class colour at alpha 1")
+    check(colors_equal(profile.PALADIN.mainhand.bar_color_default, { 245, 140, 186, 1 }),
+        "the generic purple moves to the class colour at alpha 1")
+    eq(profile.bar_color_alpha1_223, true, "the migration latches once per profile")
+    eq(ST.migrate_bar_color_alpha1_defaults(profile), 0, "a second run changes nothing")
+
+    -- A player's own colour is preserved: a near-miss RGB and a custom alpha.
+    local custom = {
+        WARRIOR = {
+            mainhand = { bar_color_default = { 199, 156, 111, 1 } },
+            offhand = { bar_color_default = { 199, 156, 110, 0.75 } },
+        },
+    }
+    eq(ST.migrate_bar_color_alpha1_defaults(custom), 0, "custom colours are never rewritten")
+    check(colors_equal(custom.WARRIOR.mainhand.bar_color_default, { 199, 156, 111, 1 }),
+        "a custom RGB stays exactly as saved")
+
+    -- No class-colour source this session: nothing moves AND the flag is not latched, so
+    -- the migration still runs on the next session that can resolve it.
+    local saved_api = st.api
+    st.api = nil
+    local unsourced = { WARRIOR = { mainhand = { bar_color_default = { 199, 156, 110, 0.9 } } } }
+    eq(ST.migrate_bar_color_alpha1_defaults(unsourced), 0,
+        "no class-colour source migrates nothing")
+    eq(unsourced.bar_color_alpha1_223, nil, "no class-colour source does not latch the flag")
+    st.api = saved_api
+
+    -- nil / corrupt input is skipped, never thrown on.
+    local ok_bad, count_bad = pcall(ST.migrate_bar_color_alpha1_defaults, false)
+    check(ok_bad, "a non-table profile does not throw")
+    eq(count_bad, 0, "a non-table profile migrates nothing")
+    local corrupt = { ROGUE = { mainhand = 7, offhand = { bar_color_default = "red" } } }
+    check(pcall(ST.migrate_bar_color_alpha1_defaults, corrupt), "corrupt rows do not throw")
+end
+
+--=========================================================================================
 -- 6) Ranged distance bar: hunter ON, every other class opt-in
 --=========================================================================================
 do

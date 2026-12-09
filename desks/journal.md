@@ -2362,3 +2362,87 @@ Wiring split: L owns main.lua and adds S's `ST:init_stance_icon()` seam (S files
 the exact snippet). Version stays 2.2.2. No Libs, no docs/swedge edits. Briefs:
 bench/briefs/brief_layout_2026-11-18.md, brief_stance_2026-11-18.md,
 brief_audit_2026-11-18.md.
+
+## 2026-11-28 — v2.2.3 operator wave: LSP cleanup, class-colour bars, practice keybinds
+
+Operator request (v2.2.3): use `lsp_symbols`/`lsp_diagnostics` to clear the warnings and verify
+each class fully; default ranged bar = class colour at alpha 1; melee bars the same; practice to
+read the player's keybinds so presses are detected; WoW Forever is the focus but every other
+client must keep working. Follow-up orders during the pass: guard `forever_guide.lua`'s critical
+secret reads, and "add glow to config".
+
+Result (lead, single-thread; no dispatch — the operator drove the lane directly):
+- **forever_guide.lua:** the Execute / Hammer-of-Wrath HUD cues now share one
+  `canaccessvalue`-guarded target-HP helper (unreadable pair = no cue, never a guessed "below
+  20 %"). Mutation-proved: guards removed -> 2 explicit FAILs, exit 1.
+- **LSP per-file: 72 warnings/16 files -> 0 warnings / 0 hints on every addon module.**
+  Root cause found by probe: this analyzer scopes addon-root doc classes per file (a
+  `---@type LibCustomGlow`/`ST` in another file is invisible), so: LibCustomGlow is declared in
+  each of the 5 readers; every `---@class ST` extends `AceAddon-3.0` and declares the
+  cross-module fields that file reads; `ldb.lua`'s `SwedgeTimer` class carries the whole-object
+  surface for the repo-wide pass; vendored `LibGlobalCooldown`/`LibLatencyMonitor`/
+  `LibClassicDurations` entry points are declared next to their handles; optional globals
+  (`InterfaceOptionsFrame`, `debug`) read through `_G`; `LibStub` internals via `rawget`;
+  `GetItemIcon` -> `api.GetItemIcon` (C_Item first).
+- **Repo-wide `wowlua_ls check .`: 341 -> 60 warnings / 0 errors.** The 60 are recorded analyzer
+  narrowing limits (31 invalid-op, 17 need-check-nil, 10 redundant-parameter stub-signature, 2
+  nil-index) — NOT silenced, documented in CHANGELOG; restructuring ~30 working guards was
+  rejected as release risk.
+- **Class colour at alpha 1:** every hand of all ten class blocks ships
+  `get_class_color_table(<CLASS>, 1)`; `ST.bar_defaults` alpha 1. One-time
+  `ST.migrate_bar_color_alpha1_defaults` (flag `bar_color_alpha1_223`) rewrites ONLY an exact
+  shipped match (dimmed class colour 0.9, teal 0.8/0.9, violet wand, dark-red ranged, generic
+  purple, old hunter/druid colours); custom colours and near-miss alphas are preserved; no
+  class-colour source = no write and no latch. Test `appearance_defaults_state` §5b (200/0),
+  mutation-proved.
+- **Practice keybinds:** `compat.api.GetActionInfo`/`api.GetBindingKey` read each Blizzard bar
+  button's own `action` and `bindingAction`; `ui.detect_action_bindings`/
+  `ui.detected_keybinds`/`ui.apply_detected_keybinds` merge detected keys over the defaults at
+  all four session starts. Spell actions only; macros/items skipped. Test `practice_ui_state`
+  §33 (2733 checks), mutation-proved on the multi-bar binding-name fallback.
+- **Druid:** declared the four name constants that were undefined globals (LACERATE/SWIPE/
+  DEMO_ROAR/FRENZIED_REGEN), so name-resolving clients now issue real name queries;
+  `druid_state`'s restricted fixture restricts the name query too (a restricted client restricts
+  the spell, not one query form).
+- **luacheck 5 -> 0:** removed dead `strata_for`/`profile_db` (aura_icons), the empty warrior
+  branch, the dead `elapsed` write in `practice.tick`, and my own unused `self` assignment.
+- Gates: `bash tests/run.sh` **61 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 107
+  files**; per-file `lsp_diagnostics` **0/0**; `wowlua_ls check .` **56 warnings / 0 errors (49
+  files, 107 library files skipped)**. Version 2.2.3 in the single TOC + main.lua; Interface line
+  untouched; no Libs/, no docs/swedge edits. **In-client behaviour remains UNCONFIRMED.**
+
+### 2026-11-28 follow-up — Forever HUD layout presets (operator choice A)
+
+Operator verdict on the HUD/next-action Forever review: "A, focus on wow forever" — ship
+Forever-specific HUD layout presets rather than geometry-only or hiding the control.
+
+- **Data (`config_presets.lua`):** `ST.<CLASS>.HUD_TEMPLATES_FOREVER` for all six Forever
+  classes with three presets, each listing EVERY Forever HUD key explicitly (true/false), so a
+  pick hides the rest instead of leaving a stale slot on:
+  * `core` = the slots the Forever evaluator can actually emit (derived by matching each
+    evaluator action to the HUD slot carrying the same spell id; 0 actions without a HUD
+    icon — paladin's guide-only `cs` is never returned by its evaluator);
+  * `full` = every Forever slot, both trinkets;
+  * `minimal` = the first five core slots in the HUD's own declaration order.
+  Geometry mirrors the classic preset shapes (36/2/horizontal no-match, 36 + match width,
+  28).
+- **Options (`option_tables.lua`):** new `hud_template_table(class_tbl)` returns the Forever
+  table on FOREVER (fallback: the classic table), used by the inline design-group select and
+  by `hud_template_widget`; the widget also derives its value list from that table, so
+  Forever offers only the Forever ids/labels. `hud_template_matches` needed no change: it
+  already compares through the family-aware `hud_show_key`. The setter writes the Forever
+  namespace, and `HUD.layout_changed` polls `icon_should_show` every tick, so the pick
+  applies live.
+- **Tests:** new `tests/forever_hud_templates_state.lua` (147 checks) pins the data —
+  three presets, every Forever key toggled, exact shown sets (independent copies), geometry,
+  classic tables untouched, MAGE fallback, and a cross-check that every evaluator action
+  resolves to a shown core icon. `tests/options_load_state.lua` D1 now pins the Forever
+  pick (`core` writes the Forever namespace, hides what it does not list, refuses a
+  classic-only id, reads back "core"). Mutation proofs: paladin `judge` flipped off ->
+  `forever_hud_templates_state` 2 FAILs, exit 1; family-aware lookup reverted ->
+  `options_load_state` 5 FAILs, exit 1.
+- **Gates:** `bash tests/run.sh` **61 steps / 0 failed**; `luacheck .` **0/0 in 108 files**;
+  per-file `lsp_diagnostics` **0/0** on both edited modules; repo-wide `wowlua_ls check .`
+  **56 warnings / 0 errors** (unchanged; the 56 are the recorded narrowing limits).
+  CHANGELOG/README 2.2.3 sections carry the Forever presets; the 2.2.2 historical counts were
+  restored untouched.

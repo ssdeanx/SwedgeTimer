@@ -34,6 +34,39 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
+## 🚀 What's New in v2.2.3
+
+> [!IMPORTANT]
+> **<span style="color:#FFD700">Class-Coloured Full-Opacity Bars, Practice On Your Own Keys & a Clean Analyzer!</span>** SwedgeTimer v2.2.3 paints every swing hand in your class colour at full alpha, makes practice detect the abilities you actually press by reading your action-bar keybinds, and clears the analyzer across the whole addon. In-client validation is **pending** — the offline gate is green, but no in-client pass is recorded yet.
+
+### 🎨 Class Colour, Full Opacity (v2.2.3)
+
+- 🌈 **Every hand, your class colour, alpha 1:** the mainhand, offhand and ranged bars all default to your class colour at full opacity. Previously the melee bars were class-coloured at 90 %, the off hands were teal, the caster wands violet and the rogue/warrior ranged bars dark red.
+- 🔁 **One-time migration:** an existing profile moves to the new look automatically, but only a colour that exactly matches a previously shipped default is rewritten — a colour you picked yourself is never touched.
+
+### ⌨️ Practice Reads Your Real Keybinds (v2.2.3)
+
+- 🎯 **Your keys, detected:** practice resolves each rotation ability to the key you actually press by reading your action bars through Blizzard's own action-button data (`GetActionInfo` + `GetBindingKey`), so the panel icons show your real bindings and pressing them grades the attempt.
+- 🧩 **Nothing to set up:** abilities that are not on a bar keep their old default (or stay click-only), macros and items are left alone, and a manual capture still overrides any key for the session.
+
+### 🧩 Forever HUD Presets (v2.2.3)
+
+- 🎛️ **Layout templates that actually work on Forever:** the HUD's "Layout template" select now offers three Forever presets — **Forever Core** (exactly the abilities the Forever rotation can call for), **Forever Full + Trinkets** (every icon) and **Forever Minimal** (the first five core icons). Each one toggles every Forever slot explicitly, so picking it hides the rest instead of leaving a stale icon. The classic presets are untouched on the classic clients.
+
+### 🔍 Analyzer Clean (v2.2.3)
+
+- 🧹 **Zero warnings, per file:** every module now reports clean `wowlua_ls` diagnostics. The fixes are real declarations, not silencers — the glow library type is declared where it is used, the addon-object contract is declared per file and once for the whole project, optional client globals are read through `_G`, and the deprecated item-icon global now goes through compat.
+- 📉 **Repo-wide gate:** the whole-project `wowlua_ls check .` dropped from 341 warnings to 56, and every remaining one is a recorded analyzer narrowing limit (a guard the whole-project pass cannot see through), not a live defect.
+
+### 🛡️ Correctness (v2.2.3)
+
+- 🔒 **Forever Execute / Hammer of Wrath cues are secret-safe:** the two glow cues now probe restricted health readings with `canaccessvalue` and stay dark on an unreadable pair instead of raising.
+- 🐻 **Druid name path fixed:** four abilities (Lacerate, Swipe, Demoralizing Roar, Frenzied Regeneration) were read through undefined name constants; they are declared now, so name-resolving clients issue real name queries.
+- 🧰 **Small cleanups:** removed a shadowed `api` local and dead cast-zone aliases in the hunter modules, and the swing-library gate release reaches the LibStub registry through `rawget`.
+
+> [!NOTE]
+> **In-client validation pending:** all v2.2.3 in-client behaviour on Forever/Camelot and the classic clients is **UNCONFIRMED**. Offline verification: `bash tests/run.sh` **61 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 108 files**, per-file `wowlua_ls` **0 warnings**, repo-wide `wowlua_ls check .` **56 warnings / 0 errors**.
+
 ## 🚀 What's New in v2.2.2
 
 > [!IMPORTANT]

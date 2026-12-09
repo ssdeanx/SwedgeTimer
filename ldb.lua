@@ -37,6 +37,52 @@ local addon_name, st = ...
 ---@field db table
 ---@field interfaces_are_initialised boolean
 ---@field options_table_name string
+-- Cross-module surface of the ONE addon object every module reaches through
+-- LibStub:GetAddon. Each module declares the precise subset it uses next to that use (the
+-- per-file analysis never shares doc classes); this list is the whole-project view the
+-- repo-wide `wowlua_ls check .` resolves the object to, so it names every field the other
+-- modules define. Values stay `any` on purpose: a loose declaration here must not
+-- override the exact signature the owning module declares.
+---@field DRUID any
+---@field HUNTER any
+---@field PALADIN any
+---@field ROGUE any
+---@field SHAMAN any
+---@field WARRIOR any
+---@field bar_hook_errors any
+---@field bar_is_built any
+---@field convert_color any
+---@field defaults any
+---@field ensure_bar any
+---@field get_bar_frame any
+---@field get_hiding_anchor_frame any
+---@field get_visuals_frame any
+---@field handle_bar_visibility any
+---@field init_visuals_template any
+---@field iter_hands any
+---@field lock_frames any
+---@field mainhand any
+---@field migrate_ranged_placement any
+---@field new_pips any
+---@field on_attack_speed_change any
+---@field on_bar_active any
+---@field on_bar_inactive any
+---@field on_gcd_length_change any
+---@field on_latency_update any
+---@field opts_table any
+---@field pull_in_seconds any
+---@field rogue_is_sod any
+---@field set_bar_color any
+---@field set_bar_texts any
+---@field set_gcd_marker_positions any
+---@field set_gcd_times_before_swing_seconds any
+---@field set_opts any
+---@field show_bar any
+---@field swing_engine any
+---@field unlock_frames any
+---@field weave_catalog any
+---@field weave_mw_observed any
+---@field weave_mw_stacks any
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 -- Cross-client API wrappers (see compat.lua).
 local api = st.api
@@ -163,7 +209,11 @@ function ldb.init(self)
         return nil
     end
     ldb.owner = self or ST
-    local obj = broker:NewDataObject(OBJECT_NAME, {
+    -- The object table carries this addon's own extra broker keys (firstText/secondValue
+    -- and the MinValue/MaxValue range), so it is a plain table here rather than the
+    -- library's minimal DataObject shape.
+    ---@type table
+    local broker_object = {
         type = "data source",
         text = "SwedgeTimer",
         label = "Swing",
@@ -176,7 +226,8 @@ function ldb.init(self)
         secondValue = OUT_OF_COMBAT,
         OnTooltipShow = tooltip_show,
         OnClick = toggle_bars,
-    })
+    }
+    local obj = broker:NewDataObject(OBJECT_NAME, broker_object)
     -- NewDataObject returns nil when the name is taken (an object left behind by an
     -- earlier copy or reload): adopt that one rather than publishing a second.
     if not obj then

@@ -357,6 +357,10 @@ local function build(opts)
     sb.LCG = LCG
 
     local env = setmetatable({}, { __index = _G })
+    -- A client's _G IS the global table; the sandbox must agree, or a read through
+    -- _G (the analyzer-clean form for optional client globals) misses every stub set
+    -- on the sandbox itself.
+    env._G = env
     env.WOW_PROJECT_ID = 11
     env.WOW_PROJECT_CLASSIC = 2
     env.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5

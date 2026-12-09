@@ -15,14 +15,25 @@ local addon_name, st = ...
 -- alias for the client's raw global print here: a bare call to it would bypass the
 -- addon's chat path, so the identifier is kept out of the file on purpose.
 local LSM = LibStub("LibSharedMedia-3.0")
+---@class LibCustomGlow
+---@field PixelGlow_Start fun(frame: any, color?: table, N?: number, frequency?: number, length?: number, th?: number, xOffset?: number, yOffset?: number, border?: boolean, key?: any, frameLevel?: number)
+---@field PixelGlow_Stop fun(frame: any, key?: any)
 ---@type LibCustomGlow
 local LCG = LibStub("LibCustomGlow-1.0")
 local floor = math.floor
 local max = math.max
 local format = string.format
----@class ST: AceAddon
+---@class ST: AceAddon-3.0
 ---@field get_hand_table fun(self: ST, hand: string): table
 ---@field get_class_table fun(self: ST): table
+---@field get_profile_table fun(self: ST): table
+---@field has_hand fun(self: ST, hand: string): boolean
+---@field iter_hands fun(self: ST): function
+---@field defaults table
+---@field zones table
+---@field bar_text_lookup table
+---@field class_bar_hook_class string?
+---@field class_bar_hook_site string?
 ---@field options_table_name string
 ---@field player_class string
 ---@field target_min_range any

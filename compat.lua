@@ -33,14 +33,6 @@
 -- class modules in classes/.
 --=========================================================================================
 
----@class LibCustomGlow
----@field PixelGlow_Start fun(frame: any, color?: table, N?: number, frequency?: number, length?: number, th?: number, xOffset?: number, yOffset?: number, border?: boolean, key?: any, frameLevel?: number)
----@field PixelGlow_Stop fun(frame: any, key?: any)
----@field ButtonGlow_Start fun(frame: any, color?: table, frequency?: number, frameLevel?: number)
----@field ButtonGlow_Stop fun(frame: any)
----@field AutoCastGlow_Start fun(frame: any, color?: table, N?: number, frequency?: number, scale?: number, xOffset?: number, yOffset?: number, key?: any, frameLevel?: number)
----@field AutoCastGlow_Stop fun(frame: any, key?: any)
-
 local addon_name, st = ...
 st.addon_name = st.addon_name or addon_name
 
@@ -2106,6 +2098,32 @@ do
 	item_cooldown_probe = item_cooldown_probe or rawget(_G, "GetItemCooldown")
 end
 
+-- Item icon (practice proc icons): C_Item.GetItemIconByID is the documented modern
+-- reader (ItemDocumentation.lua: Name = "GetItemIconByID" on live:589,
+-- origin/forever:611, classic_era:379); the classic global GetItemIcon is its
+-- deprecated predecessor and the fallback for clients without the C_Item namespace.
+-- A missing probe or a throwing read answers nil, so the caller keeps its own
+-- fallback texture instead of an invisible icon.
+local item_icon_probe
+do
+	local c_item = rawget(_G, "C_Item")
+	if type(c_item) == "table" and type(c_item.GetItemIconByID) == "function" then
+		item_icon_probe = c_item.GetItemIconByID
+	end
+	item_icon_probe = item_icon_probe or rawget(_G, "GetItemIcon")
+end
+
+function api.GetItemIcon(item_id)
+	if type(item_icon_probe) ~= "function" or type(item_id) ~= "number" then
+		return nil
+	end
+	local ok, icon = pcall(item_icon_probe, item_id)
+	if not ok then
+		return nil
+	end
+	return icon
+end
+
 -- Item info: the classic leading block (name, link, quality, level, minLevel, and the
 -- item's type and subtype).
 --
@@ -2518,6 +2536,48 @@ function api.get_spell_query(name, id)
 	end
 	-- ERA (1.15.9, SoD included): ids.
 	return id
+end
+
+--------------------------------------------------------------------------------
+-- Action bars and keybindings (practice live-key detection)
+--------------------------------------------------------------------------------
+-- Both reads exist on every supported client, but neither is a documented global on
+-- every branch, so they are resolved once through _G here (the same rule the
+-- UnitHealth / UnitPower wrappers follow) instead of being called directly from
+-- practice_ui.lua:
+--   * GetActionInfo(slot) -> actionType, id, subType. Blizzard's own action button
+--     update calls this global on origin/forever
+--     (Blizzard_ActionBar/Shared/ActionButton.lua:267 and :515) and on live
+--     (ActionButton.lua:878 and :914), so a spell action answers ("spell", <spellID>).
+--   * GetBindingKey(bindingName) -> key string. ActionButton's UpdateHotkeys builds
+--     the name as buttonType..id ("ACTIONBUTTON3", "MULTIACTIONBAR1BUTTON4", ...) on
+--     origin/forever ActionButton.lua:480-500 and live ActionButton.lua:500-520, and
+--     resolves it through this same global.
+-- An absent API (or a throwing protected read) answers nil; every caller degrades to
+-- "no detected bind" and the practice panel keeps its manual capture flow.
+local legacy_get_action_info = rawget(_G, "GetActionInfo")
+local legacy_get_binding_key = rawget(_G, "GetBindingKey")
+
+function api.GetActionInfo(slot)
+	if type(legacy_get_action_info) ~= "function" or type(slot) ~= "number" then
+		return nil
+	end
+	local ok, action_type, id, sub_type = pcall(legacy_get_action_info, slot)
+	if not ok then
+		return nil
+	end
+	return action_type, id, sub_type
+end
+
+function api.GetBindingKey(binding)
+	if type(legacy_get_binding_key) ~= "function" or type(binding) ~= "string" then
+		return nil
+	end
+	local ok, key = pcall(legacy_get_binding_key, binding)
+	if not ok then
+		return nil
+	end
+	return key
 end
 
 --------------------------------------------------------------------------------

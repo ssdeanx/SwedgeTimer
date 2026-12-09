@@ -5,10 +5,11 @@ local addon_name, st = ...
 -- No LSM fetch here: this file only declares default values (plain media-key
 -- strings); this file's only LSM handle lives in option_table_presets.lua
 -- (values = LSM:HashTable), which resolves them when the widgets are built.
----@type AceAddon
----@class AceAddon
+---@class ST: AceAddon-3.0
 ---@field class_defaults table
 ---@field bar_defaults table
+---@field PRACTICE_DEFAULTS table
+---@field THEME_PRESETS table
 ---@field DEATHKNIGHT table
 ---@field DRUID table
 ---@field HUNTER table
@@ -375,14 +376,14 @@ ST.DEATHKNIGHT.defaults = {
     ['**'] = ST.bar_defaults,
 	mainhand = {
         enable_deadzone = true,
-        bar_color_default = get_default_class_color("DEATHKNIGHT", 0.9),
+        bar_color_default = get_default_class_color("DEATHKNIGHT", 1),
         gcd1a_marker_mode = "phys",
         gcd1b_marker_mode = "spell",
     },
 	offhand = {
         enabled = false,
         y = -142,
-		bar_color_default = {13, 79, 115, 0.8},
+		bar_color_default = get_default_class_color("DEATHKNIGHT", 1),
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -510,7 +511,7 @@ ST.DRUID.defaults = {
     ['**'] = ST.bar_defaults,
     mainhand = {
         enable_deadzone = true,
-        bar_color_default = get_default_class_color("DRUID", 0.9),
+        bar_color_default = get_default_class_color("DRUID", 1),
         gcd1a_marker_mode = "form",
         gcd1b_marker_mode = "form",
     },
@@ -563,6 +564,52 @@ ST.DRUID.HUD_TEMPLATES = {
             trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 32, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+}
+
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.DRUID.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
+            claw = true, shred = true, rip = true, bite = true, lacerate = true,
+            primal_bite = true, barkskin = true, frenzied_regen = true, rake = true, ravage = true,
+            tigers_fury = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
+            claw = true, shred = true, rip = true, bite = true, lacerate = true,
+            primal_bite = true, barkskin = true, frenzied_regen = true, rake = true, ravage = true,
+            tigers_fury = true, trinket1 = true, trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
+            claw = false, shred = false, rip = false, bite = false, lacerate = false,
+            primal_bite = false, barkskin = false, frenzied_regen = false, rake = false,
+            ravage = false, tigers_fury = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
     },
 }
@@ -687,7 +734,7 @@ ST.HUNTER.defaults = {
     mainhand = {
         require_in_range = false,
         show_condition = "either",
-        bar_color_default = get_default_class_color("HUNTER", 0.9),
+        bar_color_default = get_default_class_color("HUNTER", 1),
         bar_height = 14,
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
@@ -699,7 +746,7 @@ ST.HUNTER.defaults = {
         enabled = false,
         require_in_range = false,
         show_condition = "either",
-		bar_color_default = {13, 79, 115, 0.9},
+		bar_color_default = get_default_class_color("HUNTER", 1),
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -711,7 +758,7 @@ ST.HUNTER.defaults = {
         enable_deadzone = true,
         require_in_range = false,
         force_show_in_combat = false,
-		bar_color_default = get_default_class_color("HUNTER", 0.9),
+		bar_color_default = get_default_class_color("HUNTER", 1),
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
         show_gcd_underlay = true,
@@ -760,6 +807,52 @@ ST.HUNTER.HUD_TEMPLATES = {
     },
 }
 
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.HUNTER.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
+            hunters_mark = true, arcane = true, multi = true, wing_clip = true,
+            immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
+            trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
+            hunters_mark = true, arcane = true, multi = true, wing_clip = true,
+            immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
+            trinket1 = true, trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
+            hunters_mark = true, arcane = false, multi = false, wing_clip = false,
+            immolation_trap = false, aimed = false, sniper = false, hawk = false,
+            aspect_hawk = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+}
+
 ------------------------------------------------------------------------------------
 -- MAGE
 ------------------------------------------------------------------------------------
@@ -769,7 +862,7 @@ ST.MAGE.defaults = {
     ['**'] = ST.bar_defaults,
     mainhand = {
         enabled = false,
-        bar_color_default = get_default_class_color("MAGE", 0.9),
+        bar_color_default = get_default_class_color("MAGE", 1),
         y = -142,
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -778,7 +871,7 @@ ST.MAGE.defaults = {
     ranged = {
         bar_x_offset = 0,
 		bar_y_offset = -102,
-        bar_color_default = {125, 10, 201, 1.0},
+        bar_color_default = get_default_class_color("MAGE", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
     }
@@ -952,7 +1045,7 @@ ST.PALADIN.defaults = {
     -- Bar options
     ['**'] = ST.bar_defaults,
 	mainhand = {
-        bar_color_default = get_default_class_color("PALADIN", 0.9),
+        bar_color_default = get_default_class_color("PALADIN", 1),
         enable_deadzone = true,
         gcd1a_marker_mode = "phys",
         gcd1b_marker_mode = "spell",
@@ -1017,6 +1110,50 @@ ST.PALADIN.HUD_TEMPLATES = {
     },
 }
 
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.PALADIN.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            holy_strike = true, judge = true, sor = true, soc = true, sotc = false, sof = true,
+            consecration = true, exorcism = true, how = true, holy_shock = true,
+            divine_favor = true, holy_shield = true, rf = true, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            holy_strike = true, judge = true, sor = true, soc = true, sotc = true, sof = true,
+            consecration = true, exorcism = true, how = true, holy_shock = true,
+            divine_favor = true, holy_shield = true, rf = true, trinket1 = true, trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            holy_strike = true, judge = true, sor = true, soc = true, sotc = false, sof = true,
+            consecration = false, exorcism = false, how = false, holy_shock = false,
+            divine_favor = false, holy_shield = false, rf = false, trinket1 = false,
+            trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+}
+
 ------------------------------------------------------------------------------------
 -- PRIEST
 ------------------------------------------------------------------------------------
@@ -1026,7 +1163,7 @@ ST.PRIEST.defaults = {
     ['**'] = ST.bar_defaults,
     mainhand = {
         enabled = false,
-        bar_color_default = get_default_class_color("PRIEST", 0.9),
+        bar_color_default = get_default_class_color("PRIEST", 1),
         y = -142,
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1035,7 +1172,7 @@ ST.PRIEST.defaults = {
     ranged = {
         bar_x_offset = 0,
 		bar_y_offset = -102,
-        bar_color_default = {125, 10, 201, 1.0},
+        bar_color_default = get_default_class_color("PRIEST", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
     }
@@ -1164,12 +1301,12 @@ ST.ROGUE.defaults = {
     ['**'] = ST.bar_defaults,
 	mainhand = {
         enable_deadzone = true,
-        bar_color_default = get_default_class_color("ROGUE", 0.9),
+        bar_color_default = get_default_class_color("ROGUE", 1),
     },
 	offhand = {
         enabled = false,
         y = -142,
-		bar_color_default = {13, 79, 115, 0.8},
+		bar_color_default = get_default_class_color("ROGUE", 1),
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -1191,7 +1328,7 @@ ST.ROGUE.defaults = {
         -- scaled row is re-placed once into this layout too, then latched at
         -- RANGED_PLACEMENT_VERSION; a drag made AFTER that pass is preserved.
         y = -98,
-		bar_color_default = {112, 8, 11, 0.8},
+		bar_color_default = get_default_class_color("ROGUE", 1),
 		font_size = 10,
         show_gcd_underlay = false,
         show_gcd_markers = false,
@@ -1244,6 +1381,49 @@ ST.ROGUE.HUD_TEMPLATES = {
         },
         hud_icon_size = 32, hud_spacing = 4,
         hud_orientation = "vertical", hud_match_bar_width = false,
+    },
+}
+
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.ROGUE.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true, hemo = true,
+            backstab = true, riposte = true, envenom = true, expose = true, trinket1 = false,
+            trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true, hemo = true,
+            backstab = true, riposte = true, envenom = true, expose = true, trinket1 = true,
+            trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true,
+            hemo = false, backstab = false, riposte = false, envenom = false, expose = false,
+            trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
     },
 }
 
@@ -1342,14 +1522,14 @@ ST.SHAMAN.defaults = {
     ['**'] = ST.bar_defaults,
 	mainhand = {
         enable_deadzone = true,
-        bar_color_default = get_default_class_color("SHAMAN", 0.9),
+        bar_color_default = get_default_class_color("SHAMAN", 1),
         gcd1a_marker_mode = "phys",
         gcd1b_marker_mode = "spell",
     },
 	offhand = {
         enabled = false,
         y = -142,
-		bar_color_default = {13, 79, 115, 0.8},
+		bar_color_default = get_default_class_color("SHAMAN", 1),
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -1408,6 +1588,49 @@ ST.SHAMAN.HUD_TEMPLATES = {
     },
 }
 
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            flameshock = true, stormstrike = true, earthshock = true, firenova = true,
+            weave = true, lightningshield = true, watershield = true, searing = true,
+            strength_of_earth = true, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            flameshock = true, stormstrike = true, earthshock = true, firenova = true,
+            weave = true, lightningshield = true, watershield = true, searing = true,
+            strength_of_earth = true, trinket1 = true, trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            flameshock = true, stormstrike = true, earthshock = true, firenova = true,
+            weave = true, lightningshield = false, watershield = false, searing = false,
+            strength_of_earth = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+}
+
 ------------------------------------------------------------------------------------
 -- WARLOCK
 ------------------------------------------------------------------------------------
@@ -1418,7 +1641,7 @@ ST.WARLOCK.defaults = {
     mainhand = {
         y = -142,
         enabled = false,
-        bar_color_default = get_default_class_color("WARLOCK", 0.9),
+        bar_color_default = get_default_class_color("WARLOCK", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
 
@@ -1426,7 +1649,7 @@ ST.WARLOCK.defaults = {
     ranged = {
         bar_x_offset = 0,
 		bar_y_offset = -102,
-        bar_color_default = {125, 10, 201, 1.0},
+        bar_color_default = get_default_class_color("WARLOCK", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
     }
@@ -1559,12 +1782,12 @@ ST.WARRIOR.defaults = {
     ['**'] = ST.bar_defaults,
 	mainhand = {
         enable_deadzone = true,
-        bar_color_default = get_default_class_color("WARRIOR", 0.9),
+        bar_color_default = get_default_class_color("WARRIOR", 1),
     },
 	offhand = {
         enabled = false,
         y = -142,
-		bar_color_default = {13, 79, 115, 0.8},
+		bar_color_default = get_default_class_color("WARRIOR", 1),
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -1586,7 +1809,7 @@ ST.WARRIOR.defaults = {
         -- scaled row is re-placed once into this layout too, then latched at
         -- RANGED_PLACEMENT_VERSION; a drag made AFTER that pass is preserved.
         y = -98,
-		bar_color_default = {112, 8, 11, 0.8},
+		bar_color_default = get_default_class_color("WARRIOR", 1),
 		font_size = 10,
         show_gcd_underlay = false,
         show_gcd_markers = false,
@@ -1644,6 +1867,55 @@ ST.WARRIOR.HUD_TEMPLATES = {
             trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+}
+
+-- Forever presets (v2.2.3). The classic templates above name classic-only spells
+-- (Kill Command, Cold Blood, Bestial Wrath...), so the Forever client ships its own three,
+-- keyed on the icons its HUD actually draws - forever_guide.get_hud_slots is that one
+-- authority. Every template lists EVERY Forever key with an explicit true/false, so
+-- switching one hides the rest instead of leaving a stale slot on:
+--   core    = the slots the Forever evaluator can actually emit (every action it can
+--             return maps to one of these; 0 dead actions, pinned by
+--             tests/forever_hud_templates_state.lua)
+--   full    = every Forever slot, both trinkets included
+--   minimal = the first five core slots in the HUD's own declaration order
+ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
+    core = {
+        label = "Forever Core",
+        slots = {
+            hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            ww = true, execute = true, slam = true, sunder = true, thunder_clap = true,
+            demo_shout = true, revenge = true, shield_slam = true, shield_block = true,
+            shield_wall = true, last_stand = true, hamstring = true, cleave = true,
+            battle_shout = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = false,
+    },
+    full = {
+        label = "Forever Full + Trinkets",
+        slots = {
+            hs = true, rend = true, op = true, bloodthrill = true, ms = true, bt = true, ww = true,
+            execute = true, slam = true, sunder = true, thunder_clap = true, demo_shout = true,
+            revenge = true, shield_slam = true, shield_block = true, shield_wall = true,
+            last_stand = true, hamstring = true, cleave = true, battle_shout = true,
+            trinket1 = true, trinket2 = true,
+        },
+        hud_icon_size = 36, hud_spacing = 2,
+        hud_orientation = "horizontal", hud_match_bar_width = true,
+    },
+    minimal = {
+        label = "Forever Minimal",
+        slots = {
+            hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            ww = false, execute = false, slam = false, sunder = false, thunder_clap = false,
+            demo_shout = false, revenge = false, shield_slam = false, shield_block = false,
+            shield_wall = false, last_stand = false, hamstring = false, cleave = false,
+            battle_shout = false, trinket1 = false, trinket2 = false,
+        },
+        hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
     },
 }

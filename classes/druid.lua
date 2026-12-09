@@ -443,6 +443,15 @@ local SP_NAME = "Shifting Power"
 local FERAL_FF_NAME = "Faerie Fire (Feral)"
 local INNERVATE_NAME = "Innervate"
 local ELUNES_LIGHT_NAME = "Elune's Light"
+-- The four APL ability names that were referenced by the Forever gather without a
+-- declaration (LACERATE_NAME/SWIPE_NAME/DEMO_ROAR_NAME/FRENZIED_REGEN_NAME used to be
+-- undefined globals - a nil on every name-resolving client, so those gates/durations
+-- silently ran through the id fallback only). Literal English names, same convention as
+-- the block above: the localized name covers every rank.
+local LACERATE_NAME = "Lacerate"
+local SWIPE_NAME = "Swipe"
+local DEMO_ROAR_NAME = "Demoralizing Roar"
+local FRENZIED_REGEN_NAME = "Frenzied Regeneration"
 
 -- Rank resolution retry throttle: a client that cannot answer right now (a cold spell
 -- book, a restricted read) is asked again after the backoff instead of on every bar frame

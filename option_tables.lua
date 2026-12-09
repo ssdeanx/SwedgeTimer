@@ -7,7 +7,7 @@
 -- class options.
 ------------------------------------------------------------------------------------
 local addon_name, st = ...
----@class ST: AceAddon
+---@class ST: AceAddon-3.0
 ---@field opts_table table
 ---@field opts_funcs table
 ---@field set_adjusted_latencies fun(self: ST)
@@ -46,6 +46,17 @@ local addon_name, st = ...
 ---@field show_bar_conditions table
 ---@field show_bar_conditions_sorting table
 ---@field build_preset_options_tables fun(self: ST)
+---@field apply_blizzard_swing_timer_visibility fun(self: ST)
+---@field weave_range_default_enabled fun(class_token: string): boolean
+---@field swing_engine table
+---@field melee_pair_height fun(self: ST): number?
+---@field bring_up_hand fun(self: ST, hand: string)
+---@field outlines table
+---@field opts_case_dict table
+---@field class_getsetters table
+---@field migrate_appearance_defaults fun(profile: table): number
+---@field migrate_class_color_defaults fun(profile: table): number
+---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
@@ -147,6 +158,23 @@ local function hud_slot_toggles_for(class_token, fallback)
         return fallback
     end
     return toggles
+end
+
+-- The layout-template table this client edits. Forever ships its OWN presets
+-- (ST.<CLASS>.HUD_TEMPLATES_FOREVER, config_presets.lua): the classic templates name
+-- classic-only spells (Kill Command, Cold Blood, Bestial Wrath...), so on Forever they
+-- wrote hud_forever_show_<classic key> keys for icons that do not exist and could never
+-- hide the Forever-only icons. The Forever presets are keyed on the Forever slot set
+-- itself, so the switch now actually curates the row. Every other family keeps the
+-- legacy table untouched, and a class without Forever presets falls back to it.
+local function hud_template_table(class_tbl)
+    if type(class_tbl) ~= "table" then
+        return nil
+    end
+    if st.family == "FOREVER" and type(class_tbl.HUD_TEMPLATES_FOREVER) == "table" then
+        return class_tbl.HUD_TEMPLATES_FOREVER
+    end
+    return class_tbl.HUD_TEMPLATES
 end
 
 -- Setter and getter for global funcs
@@ -885,7 +913,7 @@ function ST:generate_top_level_options_table()
                     local vals = { custom = "Custom" }
                     local class_token = ST.player_class
                     local class_tbl = class_token and ST[class_token]
-                    local tmpls = class_tbl and class_tbl.HUD_TEMPLATES
+                    local tmpls = hud_template_table(class_tbl)
                     if type(tmpls) == "table" then
                         for k, v in pairs(tmpls) do
                             vals[k] = v.label or k
@@ -901,7 +929,7 @@ function ST:generate_top_level_options_table()
                     end
                     local class_token = ST.player_class
                     local class_tbl = class_token and ST[class_token]
-                    local tmpls = class_tbl and class_tbl.HUD_TEMPLATES
+                    local tmpls = hud_template_table(class_tbl)
                     local template = tmpls and tmpls[stored] or nil
                     if template == nil then
                         return "custom"
@@ -920,7 +948,7 @@ function ST:generate_top_level_options_table()
                     end
                     local class_token = ST.player_class
                     local class_tbl = class_token and ST[class_token]
-                    local tmpls = class_tbl and class_tbl.HUD_TEMPLATES
+                    local tmpls = hud_template_table(class_tbl)
                     local template = tmpls and tmpls[value] or nil
                     if template == nil then
                         db.hud_template = nil
@@ -2681,6 +2709,22 @@ hud_template_matches = function(db, template)
 end
 
 local function hud_template_widget(class_token, values)
+    -- Family-aware value list: on Forever the select offers the Forever presets
+    -- (ST.<CLASS>.HUD_TEMPLATES_FOREVER, its own ids and labels) instead of the classic
+    -- ones, whose ids have no entry there and would be refused by the setter. Every
+    -- other family keeps the caller's legacy value table untouched, and a class without
+    -- Forever presets falls back to it too.
+    local value_class_tbl = ST[class_token]
+    local templates_for_values = hud_template_table(value_class_tbl)
+    if st.family == "FOREVER" and type(templates_for_values) == "table" then
+        local forever_values = { custom = "Custom" }
+        for id, tmpl in pairs(templates_for_values) do
+            if type(tmpl) == "table" then
+                forever_values[id] = tmpl.label or id
+            end
+        end
+        values = forever_values
+    end
     return {
         type = "select",
         order = 8.02,
@@ -2698,7 +2742,7 @@ local function hud_template_widget(class_token, values)
                 return "custom"
             end
             local class_tbl = ST[class_token]
-            local templates = class_tbl and class_tbl.HUD_TEMPLATES or nil
+            local templates = hud_template_table(class_tbl)
             local template = templates and templates[stored] or nil
             if template == nil then
                 return "custom"
@@ -2718,7 +2762,7 @@ local function hud_template_widget(class_token, values)
                 return
             end
             local class_tbl = ST[class_token]
-            local templates = class_tbl and class_tbl.HUD_TEMPLATES or nil
+            local templates = hud_template_table(class_tbl)
             local template = templates and templates[value] or nil
             if template == nil then
                 db.hud_template = nil
@@ -8205,6 +8249,12 @@ function ST:set_opts()
             pcall(self.migrate_appearance_defaults, profile)
             if type(self.migrate_class_color_defaults) == "function" then
                 pcall(self.migrate_class_color_defaults, profile)
+            end
+            -- 2.2.3: every swing hand moves to the class colour at full alpha. Runs after
+            -- the class-colour migration above so a profile that only carries the old
+            -- purple default is first resolved to its class colour and then raised.
+            if type(self.migrate_bar_color_alpha1_defaults) == "function" then
+                pcall(self.migrate_bar_color_alpha1_defaults, profile)
             end
         end
     end

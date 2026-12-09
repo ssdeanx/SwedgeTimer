@@ -4971,7 +4971,12 @@ do
     sb.secret_marker = sb.power -- make the marker the restricted value
     sb.target_auras = {}
     sb.known[22842] = true -- Frenzied Regeneration known: the cooldown helper is reached
+    -- The restriction is per SPELL (C_Secrets.ShouldCooldownsBeSecret is on for this
+    -- tick), so the name-first query the name-resolving families issue answers the same
+    -- restricted timing as the id query. Keying only the id left the name query on the
+    -- sandbox's readable 0,0 default - a fixture artefact, not a client shape.
     sb.cooldowns_by_query[22842] = { sb.secret_marker, sb.secret_marker }
+    sb.cooldowns_by_query["Frenzied Regeneration"] = { sb.secret_marker, sb.secret_marker }
     local prev_secrets = rawget(_G, "C_Secrets")
     _G.C_Secrets = {
         ShouldCooldownsBeSecret = function() return true end,

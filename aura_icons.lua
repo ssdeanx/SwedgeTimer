@@ -146,7 +146,6 @@ A.HUNTER_RANGED_GAP = 29
 A.TEXT_CLEARANCE = 16
 A.DURATION_BAR_HEIGHT = 3
 A.DURATION_BAR_GAP = 2
-A.STRATA_FALLBACK = "MEDIUM"
 -- The comma-joined template string is ONE argument - Blizzard joins templates the same
 -- way (Blizzard_AuraContainerFrameProviders.lua:34). The second template opts the frame
 -- into the forbidden-aspect discipline the container needs once a group exists.
@@ -509,26 +508,6 @@ local function class_db(ST)
 		return db
 	end
 	return nil
-end
-
-local function profile_db(ST)
-	if type(ST) ~= "table" or type(ST.get_profile_table) ~= "function" then
-		return nil
-	end
-	local ok, db = pcall(ST.get_profile_table, ST)
-	if ok and type(db) == "table" then
-		return db
-	end
-	return nil
-end
-
-local function strata_for(ST)
-	local db = profile_db(ST)
-	local strata = db and db.frame_strata
-	if type(strata) == "string" and strata ~= "" then
-		return strata
-	end
-	return A.STRATA_FALLBACK
 end
 
 local function announce(message)

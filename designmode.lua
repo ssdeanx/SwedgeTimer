@@ -278,7 +278,11 @@ end
 -- shown, or while the Classic Interface Options window (which hosts the AddToBlizOptions
 -- embed) is shown. Every read is nil-safe: a missing global or library reports "closed".
 local function options_window_open()
-    if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then
+    -- Read through _G: the global is a client-provided frame, and a direct reference is
+    -- an undefined-global for the analyzer on clients whose frame is named/loaded
+    -- differently (the same rule compat.lua follows for optional client globals).
+    local options_frame = _G.InterfaceOptionsFrame
+    if options_frame and options_frame:IsShown() then
         return true
     end
     local ACD = LibStub("AceConfigDialog-3.0", true)

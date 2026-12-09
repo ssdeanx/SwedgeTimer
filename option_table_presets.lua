@@ -4,7 +4,7 @@
 -- NOTE: the second chunk vararg (st) is deliberately unbound: this preset file only
 -- defines ST tables and reads LSM; it never touches the st utils table.
 local addon_name = ...
----@class AceAddon
+---@class ST: AceAddon-3.0
 ---@field valid_anchor_points table
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")

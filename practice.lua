@@ -1081,9 +1081,9 @@ end
 -- `elapsed` is accepted for call-site parity with the archive's frame delta but the
 -- simulation is driven by absolute `now` values. See the header for the out contract.
 function st.practice.tick(sim, now, elapsed, out)
-    -- `elapsed` is the frame delta; the simulation is driven by absolute `now`,
-    -- but it is retained (and validated) for call-site parity with the archive.
-    if type(elapsed) ~= "number" then elapsed = 0 end
+    -- `elapsed` is the frame delta; the simulation is driven by absolute `now`, so the
+    -- parameter is accepted for call-site parity with the archive and deliberately not
+    -- read (a validation here wrote a value nothing consumed).
     out.seal_faded = false
     out.buffs_changed = false
     out.bl_fired = false

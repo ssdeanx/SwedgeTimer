@@ -656,6 +656,38 @@ eq(name_only_state.restricted, true, "restricted name-only slot: the flag stands
 eq(name_only_state.remaining, 0, "restricted name-only slot: no cooldown or GCD swipe is invented")
 st.api.GetSpellCooldown = orig_get_cooldown
 
+-- 4d. Execute / Hammer-of-Wrath glow cues are secret-safe. A restricted Forever client
+-- keeps type() == "number" on UnitHealth / UnitHealthMax readings, and every comparison
+-- or division on such a value raises inside addon code. The cue must read the pair only
+-- through canaccessvalue and answer "no cue" when either side is unreadable. The same
+-- numbers are used for the readable and restricted passes, so removing the guard makes
+-- the 10%-health arithmetic fire and this block fails (mutation proof).
+local how_slot = { key = "how", kind = "spell", spell_name = "Hammer of Wrath" }
+local execute_slot = { key = "execute", kind = "spell", spell_name = "Execute" }
+local orig_canaccessvalue = _G.canaccessvalue
+local restricted_probe = nil
+_G.canaccessvalue = function(value) return value ~= restricted_probe end
+_G.UnitHealthMax = function() return 1000 end
+_G.UnitHealth = function() return 100 end
+local how_readable = st.forever_guide.get_hud_state("PALADIN", {}, how_slot, 1002.0)
+eq(how_readable.glow, true, "how: readable 10% target arms the glow cue")
+local execute_readable = st.forever_guide.get_hud_state("WARRIOR", {}, execute_slot, 1002.0)
+eq(execute_readable.glow, true, "execute: readable 10% target arms the glow cue")
+_G.UnitHealth = function() return 400 end
+local how_healthy = st.forever_guide.get_hud_state("PALADIN", {}, how_slot, 1002.0)
+eq(how_healthy.glow, false, "how: readable 40% target leaves the cue dark")
+_G.UnitHealth = function() return 100 end
+restricted_probe = 1000
+local how_secret_max = st.forever_guide.get_hud_state("PALADIN", {}, how_slot, 1002.0)
+eq(how_secret_max.glow, false, "how: a restricted max reading leaves the cue dark")
+restricted_probe = 100
+local execute_secret_hp = st.forever_guide.get_hud_state("WARRIOR", {}, execute_slot, 1002.0)
+eq(execute_secret_hp.glow, false, "execute: a restricted hp reading leaves the cue dark")
+restricted_probe = nil
+_G.canaccessvalue = orig_canaccessvalue
+_G.UnitHealthMax = nil
+_G.UnitHealth = nil
+
 -- 5. Test Next Action Leveling Fallback Logic across ALL 6 CLASSES
 
 local na_out = {}

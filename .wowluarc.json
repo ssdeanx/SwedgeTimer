@@ -1,7 +1,11 @@
 {
     "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
     "flavors": [
-        "retail", "mainline", "classic", "classic_era", "forever"
+        "retail",
+        "mainline",
+        "classic",
+        "classic_era",
+        "forever"
     ],
     "library": [
         "Libs/AceAddon-3.0/",
@@ -88,7 +92,6 @@
             "missing-return-annotation",
             "missing-return-value",
             "mixed-enum-values",
-            "multi-return-projection",
             "need-check-nil",
             "nil-index",
             "nil-table-key",

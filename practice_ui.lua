@@ -60,12 +60,16 @@
 --     a swipe is started only when a cooldown appears or restarts, never re-set per frame.
 --
 -- Deviations / deferrals (documented for the later phases):
---   * Keybinds and bar mappings are session-local (ui.keybinds, from
---     st.practice.DEFAULT_KEYBINDS): the archived practice_key_* / practice_bar_mappings
---     persistence needs new options, which this lane may not add. Right-clicking a panel
---     icon assigns a key via the capture overlay; action-bar button discovery, manual
---     linking (click-catchers) and bar overlays plug in through ui.attach_overlay
---     (see the "Bar overlays (deferred)" section).
+--   * Keybinds and bar mappings are session-local (ui.keybinds): the session starts from
+--     st.practice.DEFAULT_KEYBINDS and then reads the player's OWN action-bar keys
+--     (ui.apply_detected_keybinds -> api.GetActionInfo / api.GetBindingKey over the
+--     Blizzard bar buttons, operator order 2026-11-28), so the panel icons show the keys
+--     the player actually presses and those presses grade the attempt. Right-clicking a
+--     panel icon still assigns a key via the capture overlay (a manual capture wins for
+--     the rest of the session). The archived practice_key_* / practice_bar_mappings
+--     persistence still needs new options, which this lane may not add; manual linking
+--     (click-catchers) and bar overlays plug in through ui.attach_overlay (see the
+--     "Bar overlays (deferred)" section).
 --   * The archive's calculate_spell_GCD_duration hook is emulated only through
 --     gcd.spell_length here; the guide's cooldown inputs still come from the live
 --     spell cooldowns until the phase-4 haste/rotation/guide integration.
@@ -927,9 +931,10 @@ function ui.begin_drill_session(self, now)
     ui.combat_paused = false
     ui.last_compute = 0
     ui.result_remaining = 0
-    -- Drill casts start unbound (the keybind capture flow assigns them); the
-    -- paladin defaults do not apply to drill keys.
+    -- Drill casts start from the player's OWN action-bar keys; the paladin defaults do
+    -- not apply to drill keys, and the manual capture flow still overrides any key.
     ui.keybinds = {}
+    ui.apply_detected_keybinds()
     ui.score = pr.new_score()
     -- The progression hook: a fresh pure session, the live clock stamp and the
     -- drill key (the session's graded attempts feed it from here on).
@@ -2421,6 +2426,120 @@ function ui.build_bar_mappings(self)
     for key, icon in pairs(panel.ability_icons) do
         ui.bar_mappings[key] = icon
     end
+end
+
+--=========================================================================================
+-- Keybinds: live action-bar detection
+--=========================================================================================
+-- Operator request (2026-11-28, v2.2.3): "when im doing it, can it read my keybinds for my
+-- abilities so it will detect them" - practice must use the keys the player actually
+-- presses, not only the archived 1-9 paladin defaults or a manual capture.
+--
+-- Each Blizzard action button carries `bindingAction` (the binding name its own
+-- UpdateHotkeys built: "ACTIONBUTTON3", "MULTIACTIONBAR1BUTTON4", ...) and `action` (its
+-- action slot). Both are plain fields on frames Blizzard has already created, so reading
+-- them needs no binding map, no protected write and no bar-layout guess. The two reads go
+-- through compat (api.GetActionInfo / api.GetBindingKey), which mirror the calls
+-- Blizzard's own ActionButton makes on every client branch (origin/forever
+-- Shared/ActionButton.lua:480-500 and :267; live ActionButton.lua:500-520 and :878).
+--
+-- Only spell actions are matched: a macro would need tooltip scanning to resolve its
+-- spell, and an item use is not the ability the drill grades. An unmatched ability keeps
+-- its shipped bind (or stays icon-click only), so a player without a bar layout is never
+-- worse off than before.
+local ACTION_BAR_BUTTONS = {
+    { frame = "ActionButton", binding = "ACTIONBUTTON" },
+    { frame = "MultiBarBottomLeftButton", binding = "MULTIACTIONBAR1BUTTON" },
+    { frame = "MultiBarBottomRightButton", binding = "MULTIACTIONBAR2BUTTON" },
+    { frame = "MultiBarRightButton", binding = "MULTIACTIONBAR3BUTTON" },
+    { frame = "MultiBarLeftButton", binding = "MULTIACTIONBAR4BUTTON" },
+    { frame = "MultiBar5Button", binding = "MULTIACTIONBAR5BUTTON" },
+    { frame = "MultiBar6Button", binding = "MULTIACTIONBAR6BUTTON" },
+    { frame = "MultiBar7Button", binding = "MULTIACTIONBAR7BUTTON" },
+}
+local ACTION_BUTTONS_PER_BAR = 12
+
+-- Spell id -> the key the player presses for it, read from the live action bars.
+-- Returns nil when the client cannot answer at all (no compat probes), else a table
+-- (possibly empty, which simply means "nothing is on a bar").
+function ui.detect_action_bindings()
+    if type(api.GetActionInfo) ~= "function" or type(api.GetBindingKey) ~= "function" then
+        return nil
+    end
+    local by_spell = {}
+    for _, bar in ipairs(ACTION_BAR_BUTTONS) do
+        for i = 1, ACTION_BUTTONS_PER_BAR do
+            -- _G: the bar frames are client globals on every layout (a bar a layout mod
+            -- never created simply reads nil here).
+            local btn = _G[bar.frame .. i]
+            if type(btn) == "table" and type(btn.action) == "number" then
+                local action_type, id = api.GetActionInfo(btn.action)
+                if action_type == "spell" and type(id) == "number" and by_spell[id] == nil then
+                    local binding = btn.bindingAction or (bar.binding .. i)
+                    local key = api.GetBindingKey(binding)
+                    if type(key) == "string" and key ~= "" then
+                        by_spell[id] = key
+                    end
+                end
+            end
+        end
+    end
+    return by_spell
+end
+
+-- The practice order mapped to the player's own keys: { [ability_key] = "SHIFT-2" }.
+-- Returns nil when the client cannot answer, else the table plus how many keys matched.
+function ui.detected_keybinds(order)
+    local by_spell = ui.detect_action_bindings()
+    if not by_spell then
+        return nil
+    end
+    local pr = st.practice
+    if type(order) ~= "table" then
+        order = ui.practice_order()
+    end
+    local detected = {}
+    local count = 0
+    for _, key in ipairs(order) do
+        local spell_id = nil
+        local def = ui.practice_class_def(key)
+        if def and def.spell_id then
+            spell_id = def.spell_id
+        end
+        if not spell_id and pr and type(pr.ABILITIES) == "table" then
+            local ability = pr.ABILITIES[key]
+            if type(ability) == "table" then
+                spell_id = ability.spell_id
+            end
+        end
+        local bind = spell_id and by_spell[spell_id] or nil
+        if bind then
+            detected[key] = bind
+            count = count + 1
+        end
+    end
+    return detected, count
+end
+
+-- Merge the detected keys into the session table. Only detected keys are written, so a
+-- shipped default (or a manual capture) survives for every ability the bars do not carry.
+function ui.apply_detected_keybinds()
+    local detected = ui.detected_keybinds()
+    if not detected then
+        return 0
+    end
+    ui.keybinds = ui.keybinds or {}
+    local applied = 0
+    for key, bind in pairs(detected) do
+        if ui.keybinds[key] ~= bind then
+            ui.keybinds[key] = bind
+            applied = applied + 1
+        end
+    end
+    if applied > 0 then
+        ui.detected_keybind_count = applied
+    end
+    return applied
 end
 
 --=========================================================================================
@@ -4596,8 +4715,10 @@ function ui.build_proc_icons(self)
     end
     local bl_tex = spell_texture(BLOODLUST_SPELL_ID) or BLOODLUST_FALLBACK
     local dst_tex = DST_FALLBACK
-    if GetItemIcon then
-        dst_tex = GetItemIcon(DST_ITEM_ID) or DST_FALLBACK
+    -- Through compat: C_Item.GetItemIconByID on modern clients, the deprecated
+    -- GetItemIcon global on the classic line (it is not called directly here).
+    if api.GetItemIcon then
+        dst_tex = api.GetItemIcon(DST_ITEM_ID) or DST_FALLBACK
     end
     ui.proc_icons = {
         bl = create_proc_icon("bl", bl_tex),
@@ -5715,8 +5836,10 @@ local function scenario_start_session(self, now)
     ui.combat_paused = false
     ui.last_compute = 0
     ui.result_remaining = 0
-    -- The scenario has no keybinds of its own (the class lane owns the key space).
+    -- The scenario keys ride the live action bars (see detect_action_bindings); an
+    -- ability that is not on a bar stays icon-click only.
     ui.keybinds = {}
+    ui.apply_detected_keybinds()
     ui.score = pr.new_score()
     -- The progression scope follows the running mode: a scenario run grades under
     -- the scenario's id. The class owns the name (its own practice_scenario_key);
@@ -5971,6 +6094,7 @@ local function drill_list_start_session(self, now)
     ui.last_compute = 0
     ui.result_remaining = 0
     ui.keybinds = {}
+    ui.apply_detected_keybinds()
     ui.score = pr.new_score()
     -- The progression scope follows the drill that runs; until one is pressed the
     -- class's own default drill stands: the panel map's key when the class owns
@@ -6169,11 +6293,14 @@ function ui.start(self)
     ui.combat_paused = false
     ui.last_compute = 0
     ui.result_remaining = 0
-    -- Session-local keybinds (archived defaults; capture edits this table).
+    -- Session-local keybinds: the archived defaults, then the player's OWN keys read
+    -- from the action bars (a detected key replaces the default; capture still edits
+    -- this table).
     ui.keybinds = {}
     for key, bind in pairs(pr.DEFAULT_KEYBINDS) do
         ui.keybinds[key] = bind
     end
+    ui.apply_detected_keybinds()
     ui.dst_enabled = (type(db) == "table" and db.practice_dst_enabled == true)
     -- Fresh session score; bests load from the addon's own class profile table
     -- (nil-safe on a fresh profile) and the score line repaints from empty.

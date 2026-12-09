@@ -10,7 +10,10 @@ local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 st.class_loaders = st.class_loaders or {}
 st.class_loaders["WARRIOR"] = function()
-    ---@type LibCustomGlow
+    ---@class LibCustomGlow
+---@field PixelGlow_Start fun(frame: any, color?: table, N?: number, frequency?: number, length?: number, th?: number, xOffset?: number, yOffset?: number, border?: boolean, key?: any, frameLevel?: number)
+---@field PixelGlow_Stop fun(frame: any, key?: any)
+---@type LibCustomGlow
     local LCG = LibStub("LibCustomGlow-1.0")
     local LSM = LibStub("LibSharedMedia-3.0")
     -- Cross-client API wrappers (see compat.lua).
@@ -5676,9 +5679,7 @@ st.class_loaders["WARRIOR"] = function()
         for i = 1, #WARRIOR_UTILITY.keys do
             local key = WARRIOR_UTILITY.keys[i]
             local line = WARRIOR_UTILITY[key]
-            if not line then
-                -- skip missing utility entries
-            else
+            if line then
                 local entry = {
                     action = key,
                     label = line.label,

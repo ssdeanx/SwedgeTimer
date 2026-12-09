@@ -312,6 +312,9 @@ local function build(opts)
         font_requests = {},
         day = opts.day or "2026-10-19",
         practice_writes = 0,
+        -- Live action-bar fixture: slot -> { actionType, id } and binding name -> key.
+        action_info = {},
+        bindings = {},
     }
 
     -- The real PALADIN practice defaults (config_presets.lua): a wrong fixture value
@@ -562,6 +565,20 @@ local function build(opts)
             return LSM
         end
         return {}
+    end
+
+    -- Live action-bar reads (practice key detection): the same two globals compat
+    -- captures at load. The closures read the fixture tables above, so a test can lay
+    -- out bars without rebuilding the sandbox.
+    env.GetActionInfo = function(slot)
+        local entry = sb.action_info[slot]
+        if not entry then
+            return nil
+        end
+        return entry[1], entry[2], entry[3]
+    end
+    env.GetBindingKey = function(binding)
+        return sb.bindings[binding]
     end
 
     -- compat.lua reads several legacy globals through rawget(_G, ...); mirror every
@@ -8094,6 +8111,68 @@ do
     u.stop(T)
     check(P.scope_xp(u.progress_profile.progress, "PALADIN") > 0,
         "32f: the timed press earns XP")
+end
+
+--=========================================================================================
+-- 33) Live action-bar keybinds (2.2.3): practice reads the player's own keys
+--=========================================================================================
+do
+    local b = build()
+    local u, sb = b.st.practice_ui, b.sb
+
+    -- Two abilities on real bars: Crusader Strike on the main bar (slot 3, bound to "4")
+    -- and Judgement on the bottom-left bar (slot 61, bound to SHIFT-J). Judgement's button
+    -- carries no `bindingAction`, so the bar-prefix fallback names it.
+    sb.action_info[3] = { "spell", 35395 }
+    sb.bindings["ACTIONBUTTON3"] = "4"
+    sb.action_info[61] = { "spell", 20271 }
+    sb.bindings["MULTIACTIONBAR1BUTTON1"] = "SHIFT-J"
+    -- A macro on slot 5 and an item on slot 7 are not the graded abilities.
+    sb.action_info[5] = { "macro", 12 }
+    sb.bindings["ACTIONBUTTON5"] = "9"
+    sb.action_info[7] = { "item", 13446, 0 }
+    sb.bindings["ACTIONBUTTON7"] = "0"
+    _G.ActionButton3 = { action = 3, bindingAction = "ACTIONBUTTON3" }
+    _G.MultiBarBottomLeftButton1 = { action = 61 }
+    _G.ActionButton5 = { action = 5, bindingAction = "ACTIONBUTTON5" }
+    _G.ActionButton7 = { action = 7, bindingAction = "ACTIONBUTTON7" }
+
+    local detected, count = u.detected_keybinds({ "cs", "judge", "soc" })
+    check(type(detected) == "table", "detection answers a table when the client can read bars")
+    eq(detected.cs, "4", "a spell on the main bar maps to the key it is bound to")
+    eq(detected.judge, "SHIFT-J",
+        "a spell on a multi bar maps through the bar-prefix binding name")
+    eq(detected.soc, nil, "an ability that is not on a bar keeps no detected key")
+    eq(count, 2, "only the two spell actions are detected")
+    eq(detected.macro, nil, "a macro action is never resolved to a key")
+
+    -- The session merge writes only detected keys: a shipped default survives for
+    -- everything the bars do not carry.
+    u.keybinds = { cs = "3", soc = "1", hpot = "8" }
+    eq(u.apply_detected_keybinds(), 2, "the merge reports the keys it applied")
+    eq(u.keybinds.cs, "4", "a detected key replaces the shipped default")
+    eq(u.keybinds.judge, "SHIFT-J", "a detected key is added")
+    eq(u.keybinds.soc, "1", "an undetected ability keeps its shipped default")
+    eq(u.keybinds.hpot, "8", "an undetected ability keeps its shipped default")
+
+    -- An empty bar layout is a normal answer, not an error: nothing is applied.
+    _G.ActionButton3, _G.ActionButton5, _G.ActionButton7 = nil, nil, nil
+    _G.MultiBarBottomLeftButton1 = nil
+    local empty, empty_count = u.detected_keybinds({ "cs", "judge" })
+    check(type(empty) == "table", "an empty bar layout still answers a table")
+    eq(empty_count, 0, "an empty bar layout detects nothing")
+    u.keybinds = { cs = "3" }
+    eq(u.apply_detected_keybinds(), 0, "an empty bar layout applies nothing")
+    eq(u.keybinds.cs, "3", "an empty bar layout leaves the defaults alone")
+
+    -- A client without the two probes answers nil (the detection is skipped, never
+    -- guessed), and the session keeps every default.
+    local addon_api = b.st.api
+    local saved_action_info = addon_api.GetActionInfo
+    addon_api.GetActionInfo = nil
+    eq(u.detected_keybinds({ "cs" }), nil, "no action-info probe answers nil")
+    eq(u.apply_detected_keybinds(), 0, "no action-info probe applies nothing")
+    addon_api.GetActionInfo = saved_action_info
 end
 
 if failures == 0 then

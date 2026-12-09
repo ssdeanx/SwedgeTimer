@@ -1445,7 +1445,6 @@ function ST.HUNTER.bar_visibility_override(self, hand)
     -- Primary source: Blizzard's per-swing-type auto-attack range query. nil = this
     -- client cannot answer (classic line) or the read is restricted, never "out of range".
     local native
-    local api = st.api
     if type(api) == "table" and type(api.is_target_in_swing_range) == "function" then
         native = api.is_target_in_swing_range(hand)
     end

@@ -14,14 +14,16 @@ local _ = ...
 
 local MAJOR = "LibClassicSwingTimerAPI"
 
-if LibStub ~= nil and type(LibStub.libs) == "table" then
-    -- Mutate through locals: luacheck reads a direct `LibStub.libs[..] = nil` as mutating
-    -- a non-standard global, and the registry write itself is intentional (see above).
-    local libs = LibStub.libs
+-- The registry tables are LibStub internals (not part of its documented API), so they
+-- are reached with rawget/rawset instead of `LibStub.libs` field access: the write is
+-- intentional (see the header) and raw access keeps it a deliberate registry
+-- operation rather than an undefined-field read.
+local libs = LibStub ~= nil and rawget(LibStub, "libs") or nil
+if type(libs) == "table" then
     local lib = libs[MAJOR]
     if lib ~= nil and lib.__st_gate_stub == true then
         libs[MAJOR] = nil
-        local minors = LibStub.minors
+        local minors = rawget(LibStub, "minors")
         if type(minors) == "table" then
             minors[MAJOR] = nil
         end

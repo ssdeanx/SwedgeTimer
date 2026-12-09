@@ -487,6 +487,39 @@ function FG.get_guide_slots(class)
 end
 
 local fg_hud_state_reused = {}
+-- Target-HP fraction test for the Execute / Hammer-of-Wrath glow cues, secret-safe.
+-- A restricted Forever client keeps type() == "number" on UnitHealth / UnitHealthMax
+-- readings, but EVERY comparison or division on such a value raises inside addon code.
+-- compat's api.UnitHealth / api.UnitHealthMax already degrade a secret read to nil; the
+-- raw globals are only the absent-compat fallback, so both are probed with
+-- canaccessvalue here (the polyfilled form the checker narrows through, matching
+-- is_ready above). An unreadable pair is UNKNOWN: no cue, never a guessed "below 20 %".
+local function target_hp_fraction_below(api, threshold)
+    local hp_fn = (api and api.UnitHealth) or rawget(_G, "UnitHealth")
+    local max_fn = (api and api.UnitHealthMax) or rawget(_G, "UnitHealthMax")
+    if type(hp_fn) ~= "function" or type(max_fn) ~= "function" then
+        return false
+    end
+    local max_hp = max_fn("target")
+    if type(max_hp) ~= "number" then
+        return false
+    end
+    if canaccessvalue and not canaccessvalue(max_hp) then
+        return false
+    end
+    if max_hp <= 0 then
+        return false
+    end
+    local hp = hp_fn("target")
+    if type(hp) ~= "number" then
+        return false
+    end
+    if canaccessvalue and not canaccessvalue(hp) then
+        return false
+    end
+    return (hp / max_hp) < threshold
+end
+
 function FG.get_hud_state(class, self, slot, now)
     if type(class) == "table" then
         now = slot
@@ -605,23 +638,10 @@ function FG.get_hud_state(class, self, slot, now)
                 glow = true
             end
         end
-    elseif k == "how" then
+    elseif k == "how" or k == "execute" then
+        -- Both cues fire on the same reading: the target is below 20 % health.
         if rem <= 0 and UnitExists and UnitExists("target") then
-            local hp_fn = api.UnitHealth or UnitHealth
-            local max_fn = api.UnitHealthMax or UnitHealthMax
-            local max_hp = max_fn and max_fn("target")
-            local hp = hp_fn and hp_fn("target")
-            if type(max_hp) == "number" and max_hp > 0 and type(hp) == "number" and (hp / max_hp) < 0.2 then
-                glow = true
-            end
-        end
-    elseif k == "execute" then
-        if rem <= 0 and UnitExists and UnitExists("target") then
-            local hp_fn = api.UnitHealth or UnitHealth
-            local max_fn = api.UnitHealthMax or UnitHealthMax
-            local max_hp = max_fn and max_fn("target")
-            local hp = hp_fn and hp_fn("target")
-            if type(max_hp) == "number" and max_hp > 0 and type(hp) == "number" and (hp / max_hp) < 0.2 then
+            if target_hp_fraction_below(api, 0.2) then
                 glow = true
             end
         end

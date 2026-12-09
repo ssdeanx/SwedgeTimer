@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.2.2"
+local version = "2.2.3"
 -- local version = "2.0"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
@@ -57,7 +57,21 @@ end
 local REAL_STL = STL
 local REAL_SWING_ENGINE = ST.swing_engine
 local LRC = LibStub("LibRangeCheck-2.0")
+-- The vendored callback libraries are plain tables carrying LibStub's callback mixin.
+-- Their shipped declarations name the events but not the registration entry point, so each
+-- class is declared next to the handle that uses it (a doc overlay in an ordinary file
+-- merges additively - it never downgrades the library's own declarations).
+---@class LibLatencyMonitor
+---@field LATENCY_CHANGED string
+---@field RegisterCallback fun(...)
 local LLM = LibStub("LibLatencyMonitor")
+---@class LibGlobalCooldown
+---@field GCD_STARTED string
+---@field GCD_OVER string
+---@field GCD_DURATIONS_UPDATED string
+---@field GCD_OBJECT_STARTED string?
+---@field GCD_OBJECT_OVER string?
+---@field RegisterCallback fun(...)
 local LGC = LibStub("LibGlobalCooldown")
 local LWIN = LibStub("LibWindow-1.1")
 

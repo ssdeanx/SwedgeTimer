@@ -5,6 +5,14 @@ local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 st.class_loaders = st.class_loaders or {}
 st.class_loaders["PALADIN"] = function()
+---@class LibCustomGlow
+---@field PixelGlow_Start fun(frame: any, color?: table, N?: number, frequency?: number, length?: number, th?: number, xOffset?: number, yOffset?: number, border?: boolean, key?: any, frameLevel?: number)
+---@field PixelGlow_Stop fun(frame: any, key?: any)
+-- LibClassicDurations powers the seal timers: the shipped declaration omits the two
+-- entry points this module calls, so they are named here (additive overlay).
+---@class LibClassicDurations
+---@field Register fun(self: table, addon: string): any
+---@field GetAuraDurationByUnit fun(self: table, unit: string, spell_id: number, ...): any
 ---@type LibCustomGlow
 local LCG = LibStub("LibCustomGlow-1.0")
 local LSM = LibStub("LibSharedMedia-3.0")

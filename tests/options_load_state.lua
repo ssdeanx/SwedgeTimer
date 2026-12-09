@@ -4880,20 +4880,37 @@ do
                 "D1: the Forever toggle never writes the legacy key")
         end
 
-        -- The template writer and matcher use the same namespace.
+        -- The template writer and matcher use the same namespace, and Forever ships its
+        -- OWN presets (2026-11-28): the classic ids name classic-only spells, so on
+        -- Forever they used to write dead hud_forever_show_<classic key> entries and could
+        -- never hide a Forever-only icon. The Forever table is keyed on the Forever slot
+        -- set, so "core" writes the forever namespace AND hides what it does not list.
         local tmpl = args.hud_template
         check(type(tmpl) == "table" and type(tmpl.set) == "function"
                 and type(tmpl.get) == "function",
             "D1: the Forever paladin template widget is present")
         if type(tmpl) == "table" and type(tmpl.set) == "function" then
+            local fvalues = type(tmpl.values) == "function" and tmpl.values() or tmpl.values
+            check(type(fvalues) == "table" and fvalues.core ~= nil
+                    and fvalues.twist_core == nil,
+                "D1: Forever offers its own template ids only")
+            fsb.class_db = {}
+            tmpl.set(nil, "core")
+            eq(fsb.class_db.hud_forever_show_judge, true,
+                "D1: the Forever template writer writes the forever namespace")
+            eq(fsb.class_db.hud_forever_show_sotc, false,
+                "D1: the Forever template hides a slot it does not list")
+            check(fsb.class_db.hud_show_judge == nil,
+                "D1: the Forever template writer never writes the legacy namespace")
+            eq(tmpl.get(), "core",
+                "D1: the template matcher reads back its own forever keys")
+            -- A classic-only id has no Forever entry: refused, and nothing is written.
             fsb.class_db = {}
             tmpl.set(nil, "twist_core")
-            eq(fsb.class_db.hud_forever_show_cs, true,
-                "D1: the template writer writes the forever namespace")
-            check(fsb.class_db.hud_show_cs == nil,
-                "D1: the template writer never writes the legacy namespace")
-            eq(tmpl.get(), "twist_core",
-                "D1: the template matcher reads back its own forever keys")
+            eq(fsb.class_db.hud_template, nil,
+                "D1: a classic-only template id is refused on Forever")
+            eq(fsb.class_db.hud_forever_show_judge, nil,
+                "D1: a refused classic id writes no forever slot")
         end
     end
 

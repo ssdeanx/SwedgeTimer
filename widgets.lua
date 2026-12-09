@@ -74,13 +74,16 @@ end
 -- One upvalue of a function by name, through the standard Lua debug API; nil when the
 -- API or the name is absent. pcall-guarded: probing must never raise.
 local function find_upvalue(func, name)
-    if type(func) ~= "function" or type(debug) ~= "table"
-        or type(debug.getupvalue) ~= "function" then
+    -- Through _G: the debug library is absent on some clients (and is a plain global,
+    -- not a declared one), so it is probed rather than referenced.
+    local debug_lib = _G.debug
+    if type(func) ~= "function" or type(debug_lib) ~= "table"
+        or type(debug_lib.getupvalue) ~= "function" then
         return nil
     end
     local i = 1
     while true do
-        local ok, up_name, value = pcall(debug.getupvalue, func, i)
+        local ok, up_name, value = pcall(debug_lib.getupvalue, func, i)
         if not ok or up_name == nil then
             return nil
         end

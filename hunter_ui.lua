@@ -132,8 +132,6 @@ local BADGE_GLOW_COLOR = {1, 0.85, 0, 0.35}
 -- Operator order: constant red ("the endzone part of the ranged should be just red
 -- because the changing colors is just confusing").
 local CAST_ZONE_COLOR = {1, 0, 0, 0.4}
-local CAST_ZONE_SAFE = CAST_ZONE_COLOR
-local CAST_ZONE_UNSAFE = CAST_ZONE_COLOR
 local CAST_ZONE_MARKER_WIDTH = 3            -- the reference's threshold marker (UI.lua:834)
 -- Target-of-target warning (H1, bench/competitor_gaps_2026-10-19.md §Hunter): HST's
 -- "target warning state ... when your target's target is you", as a red label above

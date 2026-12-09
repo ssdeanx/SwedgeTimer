@@ -5,8 +5,21 @@ local addon_name, st = ...
 -- No LSM/LWIN fetch here: defaults are plain media-key strings and positions; the
 -- only LSM/LWIN handles live in option_table_presets.lua / option_tables.lua and
 -- bars.lua, which resolve them at runtime.
----@class ST: AceAddon
+---@class ST: AceAddon-3.0
 ---@field defaults table
+---@field class_defaults table
+---@field PRACTICE_DEFAULTS table
+---@field THEME_PRESETS table
+---@field DEATHKNIGHT table
+---@field DRUID table
+---@field HUNTER table
+---@field MAGE table
+---@field PALADIN table
+---@field PRIEST table
+---@field ROGUE table
+---@field SHAMAN table
+---@field WARLOCK table
+---@field WARRIOR table
 ---@field APPEARANCE_DEFAULTS_MIGRATION_FLAG string
 ---@field APPEARANCE_OLD_BACKGROUND_COLOR number[]
 ---@field migrate_appearance_defaults fun(profile: table): number
@@ -15,6 +28,7 @@ local addon_name, st = ...
 ---@field OLD_GENERIC_BAR_COLOR_85 number[]
 ---@field OLD_DRUID_BAR_COLOR number[]
 ---@field migrate_class_color_defaults fun(profile: table): number
+---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -265,6 +279,103 @@ function ST.migrate_class_color_defaults(profile)
 	return count
 end
 
+--=========================================================================================
+-- One-time full-alpha class colour migration (2.2.3)
+--=========================================================================================
+-- Operator order (2026-11-28, v2.2.3): every swing hand - ranged, mainhand and offhand -
+-- ships the player's CLASS colour at FULL alpha. Older builds shipped class colours dimmed
+-- (0.9 on the mainhand/ranged) and non-class colours for the off hand (teal 0.8/0.9), the
+-- caster wand (violet 1.0) and the rogue/warrior ranged hand (dark red 0.8), so this
+-- migration rewrites ONLY an exact match to one of those shipped values (or to the
+-- class colour at a dimmed alpha) into get_class_color_table(token, 1). A colour the
+-- player picked is never touched: a near-miss alpha, a custom RGB or a corrupt value is
+-- preserved as-is.
+ST.BAR_COLOR_ALPHA1_MIGRATION_FLAG = "bar_color_alpha1_223"
+ST.OLD_OFFHAND_BAR_COLOR_80 = { 13, 79, 115, 0.8 }
+ST.OLD_OFFHAND_BAR_COLOR_90 = { 13, 79, 115, 0.9 }
+ST.OLD_RANGED_VIOLET = { 125, 10, 201, 1.0 }
+ST.OLD_RANGED_DARK_RED = { 112, 8, 11, 0.8 }
+
+-- The shipped NON-class colours in one list, so the migration never grows a branch per
+-- hand. Every entry is a colour some build shipped as a default; anything else was chosen
+-- by the player.
+local OLD_SHIPPED_BAR_COLORS = {
+	ST.OLD_GENERIC_BAR_COLOR_90,
+	ST.OLD_GENERIC_BAR_COLOR_85,
+	ST.OLD_DRUID_BAR_COLOR,
+	ST.OLD_HUNTER_RANGED_BAR_COLOR,
+	ST.OLD_OFFHAND_BAR_COLOR_80,
+	ST.OLD_OFFHAND_BAR_COLOR_90,
+	ST.OLD_RANGED_VIOLET,
+	ST.OLD_RANGED_DARK_RED,
+}
+
+local function bar_color_is_old_shipped(color)
+	for _, old in ipairs(OLD_SHIPPED_BAR_COLORS) do
+		if colors_equal(color, old) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The class colour at the ONE alpha a previous build shipped (0.9 - the value
+-- migrate_class_color_defaults wrote, and the mainhand/ranged default before 2.2.3).
+-- Deliberately an EXACT alpha match: a player who dimmed the class colour to any other
+-- alpha made a choice, and the operator rule is that a choice is never overwritten.
+local OLD_CLASS_COLOR_ALPHA = 0.9
+
+local function bar_color_is_dimmed_class_color(color, class_color)
+	return type(color) == "table" and type(class_color) == "table"
+		and color[1] == class_color[1]
+		and color[2] == class_color[2]
+		and color[3] == class_color[3]
+		and color[4] == OLD_CLASS_COLOR_ALPHA
+end
+
+function ST.migrate_bar_color_alpha1_defaults(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.BAR_COLOR_ALPHA1_MIGRATION_FLAG) == true then
+		return 0
+	end
+	local get_class_color_table = st and st.api and st.api.get_class_color_table
+	if type(get_class_color_table) ~= "function" then
+		-- No class-colour source this session: leave the profile untouched and do NOT
+		-- latch the flag, so the migration runs on the next session that can resolve it.
+		return 0
+	end
+	local hands = { "mainhand", "offhand", "ranged" }
+	local changed = 0
+	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+		-- rawget for the AceDB trap: a class row the profile does not carry must stay
+		-- absent instead of being created by a plain read.
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			local target = get_class_color_table(token, 1)
+			if type(target) == "table" then
+				for _, hand_name in ipairs(hands) do
+					-- Hand tables carry no '**' metatable of their own, so these leaf
+					-- reads cannot create anything (see migrate_appearance_defaults).
+					local hand = rawget(class_db, hand_name)
+					if type(hand) == "table" then
+						local color = hand.bar_color_default
+						if type(color) == "table"
+							and not colors_equal(color, target)
+							and (bar_color_is_old_shipped(color)
+								or bar_color_is_dimmed_class_color(color, target)) then
+							hand.bar_color_default = target
+							changed = changed + 1
+						end
+					end
+				end
+			end
+		end
+	end
+	rawset(profile, ST.BAR_COLOR_ALPHA1_MIGRATION_FLAG, true)
+	return changed
+end
 
 --=========================================================================================
 -- End, if debug verify module was read.
