@@ -18,3 +18,11 @@ Media/StatusBar/
 .serena/
 .omg/
 .dsh-progress/
+# Local APL reference snapshots (2026-12-10): payloads re-fetchable from the
+# pinned-commit manifests; git would flood with hundreds of upstream files.
+docs/apls_forever_2026-12-10/*
+!docs/apls_forever_2026-12-10/_MANIFEST.tsv
+!docs/apls_forever_2026-12-10/_README.md
+docs/apls_tbc_2026-12-10/*
+!docs/apls_tbc_2026-12-10/_MANIFEST.tsv
+!docs/apls_tbc_2026-12-10/_README.md

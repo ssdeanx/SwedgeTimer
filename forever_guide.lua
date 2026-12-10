@@ -111,6 +111,10 @@ FG.SPELLS = {
     SNIPER_SHOT     = { name = "Sniper Shot",      id = 1310687, ids = { 1310687, 1310786 } },
     SUMMON_HAWK     = { name = "Summon Hawk",      id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK     = { name = "Aspect of the Hawk", id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
+    -- Dec 2026 APL additions (wowsims/forever spell_data_auto_gen.go Ranked tables,
+    -- pinned commit 0bc8bf0): Explosive Trap + Volley power the AoE arms below.
+    EXPLOSIVE_TRAP  = { name = "Explosive Trap",  id = 13813,   ids = { 13813, 14316, 14317 } },
+    VOLLEY          = { name = "Volley",          id = 1510,    ids = { 1510, 14294, 14295 } },
 
     -- Warrior
     HEROIC_STRIKE   = { name = "Heroic Strike",    id = 78,      ids = { 78, 284, 285, 1608, 11564, 11565, 11566, 11567, 25286 } },
@@ -133,6 +137,11 @@ FG.SPELLS = {
     HAMSTRING       = { name = "Hamstring",        id = 1715,    ids = { 1715, 7372, 7373 } },
     CLEAVE          = { name = "Cleave",           id = 845,     ids = { 845, 7369, 11608, 11609, 20569 } },
     BATTLE_SHOUT    = { name = "Battle Shout",     id = 6673,    ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } },
+    -- Dec 2026 APL additions (spell_data_auto_gen.go): Reckless Swings is a
+    -- cooldown-group cast (HUD-tracked; no guide arm yet - its Dec gate context
+    -- is unverified). Spearing Strike is gated in the arms/fury evaluators.
+    RECKLESS_SWINGS = { name = "Reckless Swings",  id = 1329555, ids = { 1329555 } },
+    SPEARING_STRIKE = { name = "Spearing Strike",  id = 1310222, ids = { 1310222 } },
 
     -- Paladin
     HOLY_STRIKE     = { name = "Holy Strike",      id = 679,     ids = { 679, 678, 1866, 680, 2495, 5569, 10332, 10333 } },
@@ -160,6 +169,10 @@ FG.SPELLS = {
     RIPOSTE         = { name = "Riposte",          id = 14251,   ids = { 14251 } },
     ENVENOM         = { name = "Venom",            id = 1310703, ids = { 1310703 } },
     EXPOSE_ARMOR    = { name = "Expose Armor",     id = 8647,    ids = { 8647, 8649, 8650, 11197, 11198 } },
+    -- Dec 2026 APL additions (spell_data_auto_gen.go Ranked tables).
+    DEATH_MARK      = { name = "Death Mark",       id = 1325758, ids = { 1316709, 1325756, 1325757, 1325758 } },
+    GARROTE         = { name = "Garrote",          id = 11290,   ids = { 703, 8631, 8632, 8633, 11289, 11290 } },
+    SHANK           = { name = "Shank",            id = 1329549, ids = { 1329283, 1329549 } },
 
     -- Druid
     MAUL            = { name = "Maul",             id = 6807,    ids = { 6807, 6808, 6809, 8972, 9745, 9880, 9881 } },
@@ -181,6 +194,8 @@ FG.SPELLS = {
     RAKE            = { name = "Rake",             id = 1822,    ids = { 1822, 1823, 1824, 9904 } },
     RAVAGE          = { name = "Ravage",           id = 6785,    ids = { 6785, 6787, 9866, 9867 } },
     TIGERS_FURY     = { name = "Tiger's Fury",     id = 5217,    ids = { 5217 } },
+    -- Dec 2026 adaptive APL (spell_data Talent 1322605; cat-only, energy ceiling).
+    SHIFTING_POWER  = { name = "Shifting Power",   id = 1322605, ids = { 1322605 } },
 
     -- Shaman
     FLAME_SHOCK     = { name = "Flame Shock",      id = 8050,    ids = { 8050, 8052, 8053, 10447, 10448, 29228 } },
@@ -192,6 +207,8 @@ FG.SPELLS = {
     WATER_SHIELD    = { name = "Water Shield",     id = 408510,  ids = { 408510 } },
     SEARING_TOTEM   = { name = "Searing Totem",    id = 3599,    ids = { 3599, 6363, 6364, 6365, 10437, 10438 } },
     STRENGTH_OF_EARTH = { name = "Strength of Earth Totem", id = 8075, ids = { 8075, 8160, 8161, 10442, 25361 } },
+    -- Dec 2026 AoE rotation (spell_data Ranked ladder).
+    CHAIN_LIGHTNING = { name = "Chain Lightning",  id = 10605,   ids = { 421, 930, 2860, 10605 } },
 }
 
 -- Registry by Class for /st diag in-game auditing
@@ -201,7 +218,7 @@ FG.SPELLS_BY_CLASS = {
         FG.SPELLS.MONGOOSE_BITE, FG.SPELLS.HUNTERS_MARK, FG.SPELLS.ARCANE_SHOT,
         FG.SPELLS.MULTI_SHOT, FG.SPELLS.WING_CLIP, FG.SPELLS.IMMOLATION_TRAP,
         FG.SPELLS.AIMED_SHOT, FG.SPELLS.SNIPER_SHOT, FG.SPELLS.SUMMON_HAWK,
-        FG.SPELLS.ASPECT_HAWK,
+        FG.SPELLS.ASPECT_HAWK, FG.SPELLS.EXPLOSIVE_TRAP, FG.SPELLS.VOLLEY,
     },
     WARRIOR = {
         FG.SPELLS.HEROIC_STRIKE, FG.SPELLS.REND, FG.SPELLS.OVERPOWER,
@@ -210,7 +227,7 @@ FG.SPELLS_BY_CLASS = {
         FG.SPELLS.SUNDER_ARMOR, FG.SPELLS.THUNDER_CLAP, FG.SPELLS.DEMO_SHOUT,
         FG.SPELLS.REVENGE, FG.SPELLS.SHIELD_SLAM, FG.SPELLS.SHIELD_BLOCK,
         FG.SPELLS.SHIELD_WALL, FG.SPELLS.LAST_STAND, FG.SPELLS.HAMSTRING, FG.SPELLS.CLEAVE,
-        FG.SPELLS.BATTLE_SHOUT,
+        FG.SPELLS.BATTLE_SHOUT, FG.SPELLS.RECKLESS_SWINGS, FG.SPELLS.SPEARING_STRIKE,
     },
     PALADIN = {
         FG.SPELLS.HOLY_STRIKE, FG.SPELLS.JUDGEMENT, FG.SPELLS.SEAL_RIGHTEOUSNESS,
@@ -223,18 +240,20 @@ FG.SPELLS_BY_CLASS = {
         FG.SPELLS.SINISTER_STRIKE, FG.SPELLS.EVISCERATE, FG.SPELLS.SLICE_AND_DICE,
         FG.SPELLS.RUPTURE, FG.SPELLS.MUTILATE, FG.SPELLS.HEMORRHAGE,
         FG.SPELLS.BACKSTAB, FG.SPELLS.RIPOSTE, FG.SPELLS.ENVENOM, FG.SPELLS.EXPOSE_ARMOR,
+        FG.SPELLS.DEATH_MARK, FG.SPELLS.GARROTE, FG.SPELLS.SHANK,
     },
     DRUID = {
         FG.SPELLS.MAUL, FG.SPELLS.SWIPE, FG.SPELLS.DEMO_ROAR, FG.SPELLS.ENRAGE,
         FG.SPELLS.FAERIE_FIRE_FERAL, FG.SPELLS.CLAW, FG.SPELLS.SHRED,
         FG.SPELLS.RIP, FG.SPELLS.FEROCIOUS_BITE, FG.SPELLS.LACERATE,
         FG.SPELLS.PRIMAL_BITE, FG.SPELLS.BARKSKIN, FG.SPELLS.FRENZIED_REGEN,
-        FG.SPELLS.RAKE, FG.SPELLS.RAVAGE, FG.SPELLS.TIGERS_FURY,
+        FG.SPELLS.RAKE, FG.SPELLS.RAVAGE, FG.SPELLS.TIGERS_FURY, FG.SPELLS.SHIFTING_POWER,
     },
     SHAMAN = {
         FG.SPELLS.FLAME_SHOCK, FG.SPELLS.STORMSTRIKE, FG.SPELLS.EARTH_SHOCK,
         FG.SPELLS.FIRE_NOVA, FG.SPELLS.LIGHTNING_BOLT, FG.SPELLS.LIGHTNING_SHIELD,
         FG.SPELLS.WATER_SHIELD, FG.SPELLS.SEARING_TOTEM, FG.SPELLS.STRENGTH_OF_EARTH,
+        FG.SPELLS.CHAIN_LIGHTNING,
     },
 }
 
@@ -276,6 +295,8 @@ local SPELL_KEY_BY_NAME = {
     ["Hamstring"] = "hamstring",
     ["Cleave"] = "cleave",
     ["Battle Shout"] = "battle_shout",
+    ["Reckless Swings"] = "reckless_swings",
+    ["Spearing Strike"] = "spearing_strike",
 
     -- Hunter
     ["Serpent Sting"] = "serpent",
@@ -291,6 +312,8 @@ local SPELL_KEY_BY_NAME = {
     ["Sniper Shot"] = "sniper",
     ["Summon Hawk"] = "hawk",
     ["Aspect of the Hawk"] = "aspect_hawk",
+    ["Explosive Trap"] = "explosive_trap",
+    ["Volley"] = "volley",
 
     -- Rogue
     ["Sinister Strike"] = "ss",
@@ -303,6 +326,9 @@ local SPELL_KEY_BY_NAME = {
     ["Riposte"] = "riposte",
     ["Venom"] = "envenom",
     ["Expose Armor"] = "expose",
+    ["Death Mark"] = "death_mark",
+    ["Garrote"] = "garrote",
+    ["Shank"] = "shank",
 
     -- Druid
     ["Maul"] = "maul",
@@ -321,6 +347,7 @@ local SPELL_KEY_BY_NAME = {
     ["Rake"] = "rake",
     ["Ravage"] = "ravage",
     ["Tiger's Fury"] = "tigers_fury",
+    ["Shifting Power"] = "shifting_power",
 
     -- Shaman
     ["Flame Shock"] = "flameshock",
@@ -332,6 +359,7 @@ local SPELL_KEY_BY_NAME = {
     ["Water Shield"] = "watershield",
     ["Searing Totem"] = "searing",
     ["Strength of Earth Totem"] = "strength_of_earth",
+    ["Chain Lightning"] = "chain_lightning",
 }
 
 FG.SPELLS_BY_NAME = {}
@@ -788,7 +816,7 @@ function FG.evaluate_warrior(spec, inputs, out)
         elseif is_known(inputs, "Revenge", "revenge_known") and inputs.revenge_usable == true and is_ready(inputs.revenge_remaining) and rage >= 5 then
             out.action = "revenge"
             out.spell_name = "Revenge"
-        elseif is_known(inputs, "Sunder Armor", "sunder_known") and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5 or (type(inputs.sunder_remaining) == "number" and inputs.sunder_remaining <= 10)) and rage >= 15 then
+        elseif is_known(inputs, "Sunder Armor", "sunder_known") and inputs.expose_armor_active ~= true and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5 or (type(inputs.sunder_remaining) == "number" and inputs.sunder_remaining <= 10)) and rage >= 15 then
             out.action = "sunder"
             out.spell_name = "Sunder Armor"
         -- D4 (filed): no Forever target_count producer - unreachable in-game.
@@ -822,6 +850,10 @@ function FG.evaluate_warrior(spec, inputs, out)
         if is_known(inputs, "Overpower", "op_known") and op_proc and is_ready(inputs.op_remaining) and rage >= 5 then
             out.action = "op"
             out.spell_name = "Overpower"
+        -- Dec APL: Spearing Strike vs dragonkin/giant (bridge creature-type gate).
+        elseif is_known(inputs, "Spearing Strike", "spearing_known") and inputs.spearing_suitable == true and not is_execute and is_ready(inputs.spearing_remaining) and rage >= 15 then
+            out.action = "spearing_strike"
+            out.spell_name = "Spearing Strike"
         elseif is_known(inputs, "Mortal Strike", "ms_known") and is_ready(inputs.ms_remaining) and rage >= 30 then
             out.action = "ms"
             out.spell_name = "Mortal Strike"
@@ -850,7 +882,7 @@ function FG.evaluate_warrior(spec, inputs, out)
         elseif is_known(inputs, "Hamstring", "hamstring_known") and rage >= 80 then
             out.action = "hamstring"
             out.spell_name = "Hamstring"
-        elseif is_known(inputs, "Sunder Armor", "sunder_known") and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
+        elseif is_known(inputs, "Sunder Armor", "sunder_known") and inputs.expose_armor_active ~= true and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
             out.action = "sunder"
             out.spell_name = "Sunder Armor"
         elseif rage < 15 then
@@ -866,6 +898,9 @@ function FG.evaluate_warrior(spec, inputs, out)
         if is_known(inputs, "Overpower", "op_known") and op_proc and is_ready(inputs.op_remaining) and rage >= 5 then
             out.action = "op"
             out.spell_name = "Overpower"
+        elseif is_known(inputs, "Spearing Strike", "spearing_known") and inputs.spearing_suitable == true and not is_execute and is_ready(inputs.spearing_remaining) and rage >= 15 then
+            out.action = "spearing_strike"
+            out.spell_name = "Spearing Strike"
         elseif is_known(inputs, "Execute", "execute_known") and is_execute and is_ready(inputs.execute_remaining) and rage >= 15 then
             out.action = "execute"
             out.spell_name = "Execute"
@@ -885,13 +920,14 @@ function FG.evaluate_warrior(spec, inputs, out)
         elseif is_known(inputs, "Heroic Strike", "hs_known") and ((not is_execute and rage >= (inputs.hs_rage_floor or 40)) or rage >= 60) then
             out.action = "hs"
             out.spell_name = "Heroic Strike"
-        elseif is_known(inputs, "Rend", "rend_known") and inputs.rend_active ~= true and not is_execute and rage >= 10 and inputs.rend_upkeep_enabled == true then
+        -- Dec fury APL: Rend only at rage <= 40 (and single-target when counted).
+        elseif is_known(inputs, "Rend", "rend_known") and inputs.rend_active ~= true and not is_execute and rage >= 10 and rage <= 40 and (type(inputs.target_count) ~= "number" or inputs.target_count == 1) and inputs.rend_upkeep_enabled == true then
             out.action = "rend"
             out.spell_name = "Rend"
         elseif is_known(inputs, "Hamstring", "hamstring_known") and rage >= 80 then
             out.action = "hamstring"
             out.spell_name = "Hamstring"
-        elseif is_known(inputs, "Sunder Armor", "sunder_known") and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
+        elseif is_known(inputs, "Sunder Armor", "sunder_known") and inputs.expose_armor_active ~= true and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
             out.action = "sunder"
             out.spell_name = "Sunder Armor"
         elseif rage < 15 then
@@ -912,7 +948,7 @@ function FG.evaluate_warrior(spec, inputs, out)
     elseif is_known(inputs, "Rend", "rend_known") and inputs.rend_active ~= true and not is_execute and rage >= 10 then
         out.action = "rend"
         out.spell_name = "Rend"
-    elseif is_known(inputs, "Sunder Armor", "sunder_known") and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
+    elseif is_known(inputs, "Sunder Armor", "sunder_known") and inputs.expose_armor_active ~= true and (type(inputs.sunder_stacks) ~= "number" or inputs.sunder_stacks < 5) and rage >= 15 then
         out.action = "sunder"
         out.spell_name = "Sunder Armor"
     elseif inputs.hs_queued == true or inputs.cleave_queued == true then
@@ -1035,8 +1071,8 @@ function FG.evaluate_paladin(spec, inputs, out)
         -- 2. Hammer of Wrath (instant or execute < 20%)
         -- 3. Holy Strike (weaves when Judgement is on CD)
         -- 4. Seal of Command / Righteousness refresh
-        -- 5. Consecration (mana >= 10%, Judgement & Holy Strike on CD)
-        -- 6. Exorcism (mana >= 10%, Judgement & Holy Strike on CD)
+        -- 5. Consecration (Dec APL: mana >= 10% only)
+        -- 6. Exorcism (Dec APL: mana >= 10% only)
         -- 7. Holy Strike fallback
         local how_instant = inputs.how_cast_seconds == 0 or (inputs.auto_age_seconds and inputs.auto_age_seconds < 0.2)
         if is_known(inputs, "Judgement", "judge_known") and is_ready(inputs.judge_remaining) then
@@ -1049,13 +1085,22 @@ function FG.evaluate_paladin(spec, inputs, out)
         elseif is_known(inputs, "Holy Strike", "holy_strike_known") and is_ready(inputs.holy_strike_remaining) and not is_ready(inputs.judge_remaining) then
             out.action = "holy_strike"
             out.spell_name = "Holy Strike"
+        -- Dec APL MCP twist (Unsealed Wrath + Manual Crowd Pummeler): the swap
+        -- decisions ride explicit inputs - no producer reads item-swap/Echo stacks
+        -- yet (D4-style skeleton; pinned by direct-input tests, never guessed).
+        elseif inputs.mcp_swap_to_sof == true and is_known(inputs, "Seal of Fury", "sof_known") then
+            out.action = "sof"
+            out.spell_name = "Seal of Fury"
+        elseif inputs.mcp_swap_from_sof == true and is_known(inputs, "Seal of Righteousness", "seal_known") then
+            out.action = "sor"
+            out.spell_name = "Seal of Righteousness"
         elseif (inputs.seal_inactive == true or inputs.seal_active ~= true) and (is_known(inputs, "Seal of Command", "soc_known") or is_known(inputs, "Seal of Righteousness", "seal_known")) then
             out.action = is_known(inputs, "Seal of Command", "soc_known") and "soc" or "sor"
             out.spell_name = out.action == "soc" and "Seal of Command" or "Seal of Righteousness"
-        elseif is_known(inputs, "Consecration", "cons_known") and is_ready(inputs.cons_remaining) and mana_pct >= (inputs.mana_consecration_threshold or 10) and not is_ready(inputs.judge_remaining) and not is_ready(inputs.holy_strike_remaining) then
+        elseif is_known(inputs, "Consecration", "cons_known") and is_ready(inputs.cons_remaining) and mana_pct >= (inputs.mana_consecration_threshold or 10) then
             out.action = "consecration"
             out.spell_name = "Consecration"
-        elseif is_known(inputs, "Exorcism", "exo_known") and is_ready(inputs.exo_remaining) and mana_pct >= (inputs.mana_exorcism_threshold or 10) and not is_ready(inputs.judge_remaining) and not is_ready(inputs.holy_strike_remaining) then
+        elseif is_known(inputs, "Exorcism", "exo_known") and is_ready(inputs.exo_remaining) and mana_pct >= (inputs.mana_exorcism_threshold or 10) then
             out.action = "exorcism"
             out.spell_name = "Exorcism"
         elseif is_known(inputs, "Holy Strike", "holy_strike_known") and is_ready(inputs.holy_strike_remaining) then
@@ -1165,6 +1210,11 @@ function FG.evaluate_hunter(spec, inputs, out)
         elseif is_known(inputs, "Immolation Trap", "immolation_trap_known") and is_ready(inputs.immolation_trap_remaining_cd) then
             out.action = "immolation_trap"
             out.spell_name = "Immolation Trap"
+        -- Dec APL: Explosive Trap at feet when >= 2 targets in melee (target_count
+        -- has no in-game producer yet - D4 skeleton, pinned by direct inputs).
+        elseif is_known(inputs, "Explosive Trap", "explosive_trap_known") and type(inputs.target_count) == "number" and inputs.target_count >= 2 and is_ready(inputs.explosive_trap_remaining_cd) then
+            out.action = "explosive_trap"
+            out.spell_name = "Explosive Trap"
         elseif is_known(inputs, "Wing Clip", "wing_clip_known") and is_ready(inputs.wing_clip_remaining_cd) then
             out.action = "wing_clip"
             out.spell_name = "Wing Clip"
@@ -1176,6 +1226,14 @@ function FG.evaluate_hunter(spec, inputs, out)
     if is_known(inputs, "Hunter's Mark", "hunters_mark_known") and inputs.hunters_mark_active ~= true then
         out.action = "hunters_mark"
         out.spell_name = "Hunter's Mark"
+    -- Dec APL AoE (target_count skeletons - see D4 note above): Volley at >= 5
+    -- targets channels first; Multi-Shot outranks Serpent at >= 2 targets.
+    elseif is_known(inputs, "Volley", "volley_known") and type(inputs.target_count) == "number" and inputs.target_count >= 5 and is_ready(inputs.volley_remaining_cd) then
+        out.action = "volley"
+        out.spell_name = "Volley"
+    elseif is_known(inputs, "Multi-Shot", "multi_known") and type(inputs.target_count) == "number" and inputs.target_count >= 2 and is_ready(inputs.multi_remaining_cd) then
+        out.action = "multi"
+        out.spell_name = "Multi-Shot"
     elseif is_known(inputs, "Serpent Sting", "serpent_known") and inputs.serpent_active ~= true and mana_pct >= 20 then
         out.action = "serpent"
         out.spell_name = "Serpent Sting"
@@ -1237,7 +1295,11 @@ function FG.evaluate_rogue(spec, inputs, out)
     end
 
     if cp >= 4 or (cp >= 3 and snd_rem <= 2) then
-        if is_known(inputs, "Expose Armor", "ea_known") and inputs.use_ea == true and inputs.ea_active ~= true then
+        -- Dec APL: Death Mark is the priority finisher at CP >= 4.
+        if is_known(inputs, "Death Mark", "death_mark_known") and cp >= 4 and is_ready(inputs.death_mark_remaining) then
+            out.action = "death_mark"
+            out.spell_name = "Death Mark"
+        elseif is_known(inputs, "Expose Armor", "ea_known") and inputs.use_ea == true and inputs.ea_active ~= true then
             out.action = "ea"
             out.spell_name = "Expose Armor"
         elseif is_known(inputs, "Slice and Dice", "snd_known") and snd_rem <= 3 then
@@ -1254,6 +1316,29 @@ function FG.evaluate_rogue(spec, inputs, out)
             out.spell_name = "Eviscerate"
         end
         if out.action then return out end
+    end
+
+    -- Dec APL Garrote upkeep: dot down (bridge-fed from garrote_dot_active,
+    -- explicit false only) + ready + energy covers the live cost.
+    if is_known(inputs, "Garrote", "garrote_known") and inputs.garrote_active == false and inputs.garrote_ready == true and energy >= (inputs.garrote_energy_cost or 50) then
+        out.action = "garrote"
+        out.spell_name = "Garrote"
+        return out
+    end
+
+    -- Dec APL Shank (Boot Knife variable): builder fallback when the spec
+    -- builder is unaffordable but Shank fits (CP < 4, outside finisher range).
+    do
+        local builder_cost = (spec == "mutilate" and (inputs.mutilate_cost or 60))
+            or ((spec == "combat_bs" or spec == "sub_bs") and (inputs.backstab_cost or 60))
+            or (spec == "hemo" and (inputs.hemo_cost or 35))
+            or (inputs.ss_cost or 45)
+        if cp < 4 and energy >= (inputs.shank_cost or 40) and energy < builder_cost
+            and is_known(inputs, "Shank", "shank_known") and is_ready(inputs.shank_remaining) then
+            out.action = "shank"
+            out.spell_name = "Shank"
+            return out
+        end
     end
 
     -- Builders
@@ -1298,7 +1383,7 @@ end
 
 --=========================================================================================
 -- 5. DRUID (Feral Bear, Feral Cat, Caster Baseline)
--- Based on wowsims/forever druid APLs: feralcat/adaptive.apl.json, feralbear/adaptive.apl.json
+-- Based on wowsims/forever druid APLs: feralcat/adaptive.apl.siml, feralbear/adaptive.apl.siml (Dec 2026; json retired upstream)
 --=========================================================================================
 function FG.evaluate_druid(spec, inputs, out)
     inputs = inputs or {}
@@ -1374,6 +1459,14 @@ function FG.evaluate_druid(spec, inputs, out)
             return out
         end
 
+        -- Dec adaptive APL: Shifting Power when energy <= 53 (the Howling
+        -- variant's 48 ceiling needs a talent input that does not exist yet).
+        if is_known(inputs, "Shifting Power", "shifting_power_known") and is_ready(inputs.shifting_power_remaining) and energy <= 53 then
+            out.action = "shifting_power"
+            out.spell_name = "Shifting Power"
+            return out
+        end
+
         -- Finishers at 5 Combo Points
         if cp >= 5 then
             if is_known(inputs, "Rip", "rip_known") and inputs.rip_active ~= true and (inputs.ttd == nil or inputs.ttd >= 8) and energy >= 30 then
@@ -1429,7 +1522,7 @@ end
 
 --=========================================================================================
 -- 6. SHAMAN (Enhancement, General Leveling)
--- Based on wowsims/forever shaman APL: enhancement/testing.build.json
+-- Based on wowsims/forever shaman APL: enhancement/defaults.siml (Dec 2026; testing.build.json removed upstream)
 --=========================================================================================
 function FG.evaluate_shaman(spec, inputs, out)
     inputs = inputs or {}
@@ -1451,6 +1544,11 @@ function FG.evaluate_shaman(spec, inputs, out)
     elseif is_known(inputs, "Lightning Bolt", "mw_known") and mw_stacks >= 5 then
         out.action = "weave"
         out.spell_name = "Lightning Bolt"
+    -- Dec AoE rotation: Chain Lightning when multi-target with Stormstrike's
+    -- debuff up (explicit input; no gather producer yet - fail-closed skeleton).
+    elseif is_known(inputs, "Chain Lightning", "chain_lightning_known") and is_ready(inputs.chain_lightning_remaining) and type(inputs.target_count) == "number" and inputs.target_count > 1 and inputs.stormstrike_debuff_active == true then
+        out.action = "chain_lightning"
+        out.spell_name = "Chain Lightning"
     elseif is_known(inputs, "Earth Shock", "earthshock_known") and is_ready(inputs.shock_remaining) then
         out.action = "earthshock"
         out.spell_name = "Earth Shock"
@@ -1495,6 +1593,7 @@ local CD_SPELL_BY_FIELD = {
     shield_block_remaining = "Shield Block", tc_remaining = "Thunder Clap",
     demo_remaining = "Demoralizing Shout", op_remaining = "Overpower",
     slam_remaining = "Slam", execute_remaining = "Execute",
+    spearing_remaining = "Spearing Strike", reckless_swings_remaining = "Reckless Swings",
     -- Paladin
     judge_remaining = "Judgement", cons_remaining = "Consecration", exo_remaining = "Exorcism",
     holy_strike_remaining = "Holy Strike", holy_shock_remaining = "Holy Shock",
@@ -1507,11 +1606,16 @@ local CD_SPELL_BY_FIELD = {
     hawk_remaining_cd = "Aspect of the Hawk", arcane_remaining_cd = "Arcane Shot",
     multi_remaining_cd = "Multi-Shot", aimed_remaining_cd = "Aimed Shot",
     sniper_remaining_cd = "Sniper Shot",
+    explosive_trap_remaining_cd = "Explosive Trap", volley_remaining_cd = "Volley",
     -- Druid
     barkskin_remaining = "Barkskin", frenzied_regen_remaining = "Frenzied Regeneration",
     enrage_remaining = "Enrage", primal_bite_remaining = "Primal Bite",
+    shifting_power_remaining = "Shifting Power",
     -- Shaman
     stormstrike_remaining = "Stormstrike", firenova_remaining = "Fire Nova",
+    chain_lightning_remaining = "Chain Lightning",
+    -- Rogue (Dec APL): lazy reads for the new finisher/builder arms.
+    death_mark_remaining = "Death Mark", garrote_remaining = "Garrote", shank_remaining = "Shank",
     shock_remaining = "Flame Shock",
 }
 
@@ -1602,6 +1706,37 @@ local function live_hunters_mark(memo)
     return memo.hunters_mark
 end
 
+-- Expose Armor debuff on the target (memoised per evaluate call; identical
+-- unknown contract to live_hunters_mark). Feeds the Dec Sunder suppression:
+-- the APLs never Sunder while Expose Armor is up.
+local function live_expose_armor(memo)
+    if memo.expose_armor ~= nil then
+        return memo.expose_armor
+    end
+    local result = nil
+    local api = st and st.api
+    if api and api.scan_unit_aura then
+        local remaining = api.scan_unit_aura("target", function(_, name)
+            return name == "Expose Armor"
+        end, "HARMFUL")
+        if remaining ~= nil then
+            result = true
+        else
+            local may_be_secret = false
+            local may = api.spell_aura_may_be_secret
+            if type(may) == "function" and may(FG.SPELLS.EXPOSE_ARMOR.id) == true then
+                may_be_secret = true
+            elseif type(api.auras_may_be_secret) == "function"
+                and api.auras_may_be_secret() == true then
+                may_be_secret = true
+            end
+            result = may_be_secret and "unknown" or false
+        end
+    end
+    memo.expose_armor = result == nil and "unknown" or result
+    return memo.expose_armor
+end
+
 local ALIAS = {
     -- Warrior
     shield_block_active = function(r) return r.has_shield_block_buff end,
@@ -1634,6 +1769,9 @@ local ALIAS = {
         return r.rupture_remains ~= nil
     end,
     ea_active = function(r) return r.ea_remains ~= nil end,
+    -- Dec Garrote upkeep: the gather's garrote_dot_active is already tri-state
+    -- (true up / false down / nil unknown); pass it through untouched.
+    garrote_active = function(r) return r.garrote_dot_active end,
     use_ea = function(r) return r.ea_duty end,
     -- The Forever Venom finisher's usability. The class gather NEVER writes
     -- envenom_usable; it supplies venom_ready (known + usable + off cooldown,
@@ -1705,6 +1843,33 @@ local bridge_view = setmetatable({}, {
                 return true
             end
             return mark
+        end
+        if key == "expose_armor_active" then
+            local exposed = live_expose_armor(bridge_memo)
+            if exposed == "unknown" then
+                -- Unlike the Hunter's Mark cue, an unreadable list must NOT
+                -- suppress Sunder: the Dec gate is "aura confirmed active".
+                -- Unknown stays nil (gate passes) but flags the tick unknown.
+                restricted_seen = true
+                return nil
+            end
+            return exposed
+        end
+        if key == "spearing_suitable" then
+            -- Dec APL mob-type gate (dragonkin/giant). The client's creature-type
+            -- strings for those families are UNCONFIRMED in-client, so an answer
+            -- outside the known set is unknown (nil), never a guessed match.
+            local api = st and st.api
+            if api and api.UnitCreatureType then
+                local ok, ctype = pcall(api.UnitCreatureType, "target")
+                if ok and type(ctype) == "string" then
+                    if ctype == "Dragonkin" or ctype == "Dragon" or ctype == "Giant" then
+                        return true
+                    end
+                    return false
+                end
+            end
+            return nil
         end
         if key == "mongoose_bite_usable" and raw.now ~= nil then
             local api = st and st.api

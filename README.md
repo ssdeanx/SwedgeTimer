@@ -29,7 +29,15 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.2.5
+## 🚀 What's New in v2.2.6
+
+> [!IMPORTANT]
+> **<span style="color:#FFD700">WoW Forever Audit & Latest APL Refresh!</span>** SwedgeTimer v2.2.6 kicks off the Forever raid-readiness pass: a full audit of every class against the latest `wowsims/forever` APLs (2026-12-10), with **WoW Forever as the active development focus** (Era/TBC/Wrath maintained). December rotation changes are implemented per class — Warrior Rend/Sunder/Spearing gates, Paladin mana-only Exorcism/Consecration, Hunter Volley/Multi/Explosive-trap AoE, Rogue Death Mark/Garrote/Shank, Druid Shifting Power, Shaman Chain Lightning (`bench/audit_forever_2026-12-10.md`). A few arms are fail-closed skeletons pending in-game producers (enemy-count sensor, MCP item-swap state) — see the 2.2.6 changelog entry.
+
+> [!NOTE]
+> **In-client validation pending:** all v2.2.6 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED**. Offline verification: `bash tests/run.sh` **63 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 112 files**.
+
+### 🧭 Previous Release Highlights (v2.2.5)
 
 > [!IMPORTANT]
 > **<span style="color:#FFD700">WoW Forever Live Summon Hawk Tracker, Cleaner Main HUDs & All-Class Raid Polish!</span>** SwedgeTimer v2.2.5 adds a live 2-slot 18 s `Summon Hawk` tracker right inside the Hunter Forever Buff/Proc icon row and Left Class Tools HUD, removes redundant `Serpent Sting` (Hunter) and `Sunder Armor` (Warrior) clutter from the Forever Main HUD core presets, and rounds out missing Forever 1.60.1 buffs, debuffs, and utility cooldowns across all six classes.

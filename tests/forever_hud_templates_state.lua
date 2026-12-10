@@ -57,10 +57,12 @@ local EXPECTED_CORE = {
     HUNTER = {
         "raptor", "strider_kick", "mongoose_bite", "arcane",
         "multi", "wing_clip", "aimed", "sniper",
+        "explosive_trap", "volley",
     },
     WARRIOR = {
         "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam",
         "revenge", "shield_slam", "shield_block", "hamstring", "cleave",
+        "spearing_strike",
     },
     PALADIN = {
         "holy_strike", "judge", "consecration", "exorcism", "how",
@@ -68,14 +70,15 @@ local EXPECTED_CORE = {
     },
     ROGUE = {
         "ss", "eviscerate", "rupture", "mutilate", "hemo", "backstab",
-        "riposte", "envenom",
+        "riposte", "envenom", "death_mark", "garrote", "shank",
     },
     DRUID = {
         "maul", "swipe", "claw", "shred", "rip",
-        "bite", "lacerate", "primal_bite", "rake", "ravage",
+        "bite", "lacerate", "primal_bite", "rake", "ravage", "shifting_power",
     },
     SHAMAN = {
         "flameshock", "stormstrike", "earthshock", "firenova", "weave",
+        "chain_lightning",
     },
 }
 

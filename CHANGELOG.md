@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.2.6]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings** (all re-run 2026-12-10). **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.6. Full audit: `bench/audit_forever_2026-12-10.md`.
+
+### Changed
+
+- **Version 2.2.6:** `SwedgeTimer.toc` and `main.lua` report `2.2.6` (single TOC and Interface line `11509, 20506, 38002, 40402, 50500, 120107, 120105, 16001` unchanged).
+- **WoW Forever is the active development focus.** Era/TBC/Wrath support is maintained, but rotation work now targets the Forever (Camelot 1.60.1) client first; see `bench/audit_forever_2026-12-10.md` §4 for the per-class lane order.
+
+### Added
+
+- **Refreshed upstream APL snapshots (local reference, gitignored):** latest `wowsims/forever` (`0bc8bf0`, 2026-12-10) and `wowsims/tbc-new` (`24606be`, 2026-11-01) `ui/specs/` trees at `docs/apls_forever_2026-12-10/` and `docs/apls_tbc_2026-12-10/`, with pinned-commit `_MANIFEST.tsv` + `_README.md` provenance (those two files per snapshot stay tracked; the APL payloads are ignored — re-fetch from the manifest URLs). November snapshots (`docs/apls_2026-11-03/`, `docs/apls_tbc_2026-11-03/`) are superseded and kept untouched.
+- **Forever audit (`bench/audit_forever_2026-12-10.md`):** Nov→Dec APL drift mapped per class. Headlines: druid APLs migrated json→siml; hunter APL now extracts `weave_common.apl.siml` and adds AoE arms; paladin adds an Unsealed Wrath + Manual Crowd Pummeler twist rotation (`uw_sor_sof.apl.siml`); warrior changes Rend/Overpower gating and Battle Shout rank; rogue reworks finishers/openers; shaman's cited `testing.build.json` was removed upstream.
+
+- **December Forever rotations implemented (`forever_guide.lua`, `config_presets.lua`):** Warrior Fury Rend rage≤40 gate + Sunder suppression while Expose Armor is up (secret-aware lazy target scan; unknown never suppresses) + Spearing Strike arm gated on a creature-type read; Paladin Ret Exorcism/Consecration loosened to the Dec mana-only gates; Hunter Volley (≥5 targets), Multi-Shot priority (≥2), Explosive Trap weave arm (≥2 melee); Rogue Death Mark finisher (CP≥4), Garrote upkeep (dot/ready/cost from the existing gather), Shank builder fallback; Druid Cat Shifting Power at energy ≤53; Shaman Chain Lightning AoE arm. Nine new tracked spells (90 total, ladder-pinned in `tests/forever_guide_state.lua` §12) with Forever HUD slots + `core/full/minimal` preset entries. All evaluator behaviour is direct-input pinned; six mutations (Rend gate, Death Mark, Shifting Power ceiling, Exorcism threshold, Sunder/Expose gate, Volley count) killed on isolated `/tmp` copies.
+- **Filed residuals (honest skeletons, fail-closed):** target-count arms (Volley/Multi/Explosive/Chain Lightning) have no in-game enemy-count producer yet (D4 precedent); paladin MCP/Unsealed-Wrath swap arms ride explicit inputs (no item-swap/Echo-stack producer); Spearing Strike creature-type strings (`Dragonkin`/`Dragon`/`Giant`) are UNCONFIRMED in-client; Reckless Swings (`1329555`) is HUD-tracked with no guide arm (Dec gate unverified); hunter Serpent multidot, druid Howling 48-energy variant and Blood-Frenzy Bite table, shaman Chain Lightning talent/Stormstrike-debuff producers remain open. Standing in-client unknowns unchanged: U1 protected duration-object sink, U2 native swing-range band, P2 `compat.api.GetSpellInfo` hardening, and matrix V-1…V-10 (`bench/inclient_validation_matrix_v222_2026-11-16.md`).
+
 ## [2.2.5]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings across 51 files**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.5.

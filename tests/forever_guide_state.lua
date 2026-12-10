@@ -589,6 +589,8 @@ local VERIFIED_IDS = {
     SNIPER_SHOT = { id = 1310687, ids = { 1310687, 1310786 } },
     SUMMON_HAWK = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK = { id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
+    EXPLOSIVE_TRAP = { id = 13813, ids = { 13813, 14316, 14317 } },
+    VOLLEY = { id = 1510, ids = { 1510, 14294, 14295 } },
     -- Warrior
     HEROIC_STRIKE = { id = 78, ids = { 78, 284, 285, 1608, 11564, 11565, 11566, 11567, 25286 } },
     REND = { id = 772, ids = { 772, 6546, 6547, 6548, 11572, 11573, 11574 } },
@@ -610,6 +612,8 @@ local VERIFIED_IDS = {
     HAMSTRING = { id = 1715, ids = { 1715, 7372, 7373 } },
     CLEAVE = { id = 845, ids = { 845, 7369, 11608, 11609, 20569 } },
     BATTLE_SHOUT = { id = 6673, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } },
+    RECKLESS_SWINGS = { id = 1329555, ids = { 1329555 } },
+    SPEARING_STRIKE = { id = 1310222, ids = { 1310222 } },
     -- Paladin
     HOLY_STRIKE = { id = 679, ids = { 679, 678, 1866, 680, 2495, 5569, 10332, 10333 } },
     JUDGEMENT = { id = 20271, ids = { 20271 } },
@@ -635,6 +639,9 @@ local VERIFIED_IDS = {
     RIPOSTE = { id = 14251, ids = { 14251 } },
     ENVENOM = { id = 1310703, ids = { 1310703 } },
     EXPOSE_ARMOR = { id = 8647, ids = { 8647, 8649, 8650, 11197, 11198 } },
+    DEATH_MARK = { id = 1325758, ids = { 1316709, 1325756, 1325757, 1325758 } },
+    GARROTE = { id = 11290, ids = { 703, 8631, 8632, 8633, 11289, 11290 } },
+    SHANK = { id = 1329549, ids = { 1329283, 1329549 } },
     -- Druid
     MAUL = { id = 6807, ids = { 6807, 6808, 6809, 8972, 9745, 9880, 9881 } },
     SWIPE = { id = 779, ids = { 779, 780, 769, 9754, 9908, 1264494, 1264497, 1264498, 1264501, 1264502 } },
@@ -652,6 +659,7 @@ local VERIFIED_IDS = {
     RAKE = { id = 1822, ids = { 1822, 1823, 1824, 9904 } },
     RAVAGE = { id = 6785, ids = { 6785, 6787, 9866, 9867 } },
     TIGERS_FURY = { id = 5217, ids = { 5217 } },
+    SHIFTING_POWER = { id = 1322605, ids = { 1322605 } },
     -- Shaman
     FLAME_SHOCK = { id = 8050, ids = { 8050, 8052, 8053, 10447, 10448, 29228 } },
     STORMSTRIKE = { id = 17364, ids = { 17364 } },
@@ -662,6 +670,7 @@ local VERIFIED_IDS = {
     WATER_SHIELD = { id = 408510, ids = { 408510 } },
     SEARING_TOTEM = { id = 3599, ids = { 3599, 6363, 6364, 6365, 10437, 10438 } },
     STRENGTH_OF_EARTH = { id = 8075, ids = { 8075, 8160, 8161, 10442, 25361 } },
+    CHAIN_LIGHTNING = { id = 10605, ids = { 421, 930, 2860, 10605 } },
 }
 
 local function contains_id(sp, id)
@@ -687,7 +696,7 @@ for key, want in pairs(VERIFIED_IDS) do
         end
     end
 end
-eq(verified_keys, 81, "the verified table pins every tracked spell")
+eq(verified_keys, 90, "the verified table pins every tracked spell")
 
 -- The operator order (2026-11-05): the Feral Faerie Fire ladder carries ALL candidate
 -- ids for now - the classic fallback (16857/17390-17392) plus the unverified Forever
@@ -711,7 +720,7 @@ for key in pairs(FG.SPELLS) do
     declared_count = declared_count + 1
     check(VERIFIED_IDS[key] ~= nil, key .. " is pinned by the verified ladder table")
 end
-eq(declared_count, 81, "FG.SPELLS still declares eighty-one tracked spells")
+eq(declared_count, 90, "FG.SPELLS still declares ninety tracked spells")
 
 -- Structural invariants: non-empty ids, primary id inside ids, no repeated rank inside
 -- one spell, and no id claimed by two different spell names. The documented alternates
@@ -987,6 +996,60 @@ do
         and fsrc:find("local ct = UnitCreatureType", 1, true) == nil,
         "SEC-3: forever_guide.lua has no raw UnitCreatureType read")
 end
+
+-- 13. Dec 2026 APL pins (wowsims/forever pinned 0bc8bf0, 2026-12-10)
+-- Warrior fury Rend: rage <= 40 gate (Dec fury APL Rend strict sequence).
+out = FG.evaluate("WARRIOR", "fury", { ["Rend"] = true, rend_upkeep_enabled = true, bt_remaining = 4, ww_remaining = 4, rage = 35 })
+eq(out.action, "rend", "dec warrior fury: rend prompts at rage 35")
+out = FG.evaluate("WARRIOR", "fury", { ["Rend"] = true, rend_upkeep_enabled = true, bt_remaining = 4, ww_remaining = 4, rage = 50 })
+check(out.action ~= "rend", "dec warrior fury: rend withheld above rage 40")
+-- Warrior Overpower: Dec APL removed the rage 73 cap - proc at rage 80 still cues.
+out = FG.evaluate("WARRIOR", "arms", { ["Overpower"] = true, bloodthrill_active = true, rage = 80 })
+eq(out.action, "op", "dec warrior arms: overpower has no rage cap")
+-- Warrior Sunder suppressed while Expose Armor is on the target (Dec all specs).
+out = FG.evaluate("WARRIOR", "arms", { ["Sunder Armor"] = true, sunder_stacks = 0, expose_armor_active = true, ms_remaining = 4, ww_remaining = 4, slam_remaining = 4, rend_active = true, rage = 20 })
+check(out.action ~= "sunder", "dec warrior arms: sunder withheld while expose up")
+out = FG.evaluate("WARRIOR", "arms", { ["Sunder Armor"] = true, sunder_stacks = 0, expose_armor_active = false, ms_remaining = 4, ww_remaining = 4, slam_remaining = 4, rend_active = true, rage = 20 })
+eq(out.action, "sunder", "dec warrior arms: sunder cues when expose down")
+-- Warrior Spearing Strike gated on the creature-type input.
+out = FG.evaluate("WARRIOR", "arms", { ["Spearing Strike"] = true, spearing_suitable = true, rage = 20 })
+eq(out.action, "spearing_strike", "dec warrior arms: spearing strike on suitable target")
+out = FG.evaluate("WARRIOR", "arms", { ["Spearing Strike"] = true, spearing_suitable = false, ["Mortal Strike"] = true, rage = 35 })
+eq(out.action, "ms", "dec warrior arms: no spearing on unsuitable target")
+-- Paladin ret Exorcism: Dec gate is mana only (no Judge/HS-ready coupling).
+out = FG.evaluate("PALADIN", "ret", { ["Exorcism"] = true, exo_remaining = 0, judge_remaining = 4, cons_remaining = 4, seal_active = true, mana_pct = 50 })
+eq(out.action, "exorcism", "dec paladin ret: exorcism on mana alone")
+-- Paladin MCP skeleton arms fire only on the explicit swap inputs.
+out = FG.evaluate("PALADIN", "ret", { ["Seal of Fury"] = true, sof_known = true, mcp_swap_to_sof = true, judge_remaining = 4 })
+eq(out.action, "sof", "dec paladin ret: MCP swap to Seal of Fury")
+out = FG.evaluate("PALADIN", "ret", { ["Seal of Fury"] = true, sof_known = true, judge_remaining = 4 })
+check(out.action ~= "sof", "dec paladin ret: no MCP arm without the swap input")
+-- Hunter AoE arms (target_count skeletons, direct inputs).
+out = FG.evaluate("HUNTER", "ranged", { ["Volley"] = true, target_count = 5, hunters_mark_active = true })
+eq(out.action, "volley", "dec hunter: volley at five targets")
+out = FG.evaluate("HUNTER", "ranged", { ["Multi-Shot"] = true, ["Serpent Sting"] = true, serpent_active = true, target_count = 2, hunters_mark_active = true })
+eq(out.action, "multi", "dec hunter: multi-shot outranks serpent at two targets")
+out = FG.evaluate("HUNTER", "ranged", { ["Explosive Trap"] = true, weave_band = "melee", target_count = 2 })
+eq(out.action, "explosive_trap", "dec hunter weave: explosive trap at two melee targets")
+-- Rogue Death Mark finisher at CP >= 4; Garrote upkeep; Shank fallback.
+out = FG.evaluate("ROGUE", "mutilate", { ["Death Mark"] = true, combo_points = 5, energy_now = 80 })
+eq(out.action, "death_mark", "dec rogue: death mark finisher at five CP")
+out = FG.evaluate("ROGUE", "mutilate", { ["Garrote"] = true, garrote_dot_active = false, garrote_ready = true, combo_points = 0, energy_now = 60 })
+eq(out.action, "garrote", "dec rogue: garrote upkeep when dot down")
+out = FG.evaluate("ROGUE", "mutilate", { ["Garrote"] = true, garrote_ready = true, combo_points = 0, energy_now = 60 })
+check(out.action ~= "garrote", "dec rogue: no garrote cue on unknown dot state")
+out = FG.evaluate("ROGUE", "mutilate", { ["Mutilate"] = true, ["Shank"] = true, combo_points = 0, energy_now = 45 })
+eq(out.action, "shank", "dec rogue: shank fallback when mutilate unaffordable")
+-- Druid cat Shifting Power at energy <= 53 only.
+out = FG.evaluate("DRUID", "cat", { ["Shifting Power"] = true, ff_debuff_remaining = 5, combo_points = 0, energy = 40 })
+eq(out.action, "shifting_power", "dec druid cat: shifting power at low energy")
+out = FG.evaluate("DRUID", "cat", { ["Shifting Power"] = true, ["Shred"] = true, ff_debuff_remaining = 5, combo_points = 0, energy = 60 })
+check(out.action ~= "shifting_power", "dec druid cat: no shifting power above the ceiling")
+-- Shaman Chain Lightning AoE arm (explicit debuff input, fail-closed).
+out = FG.evaluate("SHAMAN", "enhancement", { ["Flame Shock"] = true, flameshock_active = true, stormstrike_remaining = 4, ["Chain Lightning"] = true, target_count = 3, stormstrike_debuff_active = true, mw_stacks = 0 })
+eq(out.action, "chain_lightning", "dec shaman: chain lightning in AoE with SS debuff up")
+out = FG.evaluate("SHAMAN", "enhancement", { ["Chain Lightning"] = true, ["Earth Shock"] = true, shock_remaining = 0, target_count = 3, stormstrike_debuff_active = false, mw_stacks = 0 })
+check(out.action ~= "chain_lightning", "dec shaman: no chain lightning without the SS debuff")
 
 if failures == 0 then
     print(string.format("PASS  forever_guide_state.lua (%d checks)", checks))
