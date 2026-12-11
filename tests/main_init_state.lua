@@ -1221,7 +1221,9 @@ do
     run_cmd(b, "st", "bogus")
     local usage = F.notices[#F.notices]
     contains(usage, "Unknown argument 'bogus'.", "the unknown argument is echoed")
-    contains(usage, "Usage: /st practice", "the usage line lists the routes")
+    contains(usage, "Usage: /st (dashboard)", "the usage line lists the routes")
+    contains(usage, "/st options", "the usage line lists /st options")
+    contains(usage, "/st practice", "the usage line lists /st practice")
     run_cmd(b, "st", "DiAg ")
     eq(F.diag.calls, diag_before + 2, "the diag route is case-insensitive too")
 

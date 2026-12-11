@@ -378,6 +378,82 @@ function ST.migrate_bar_color_alpha1_defaults(profile)
 end
 
 --=========================================================================================
+-- One-time sizing migration (2.2.6, operator order 2026-12-10)
+--=========================================================================================
+-- The ranged hand ships 15 px on every class with one (hunter was inheriting the
+-- shared 20 px melee default; warrior/rogue already shipped 15), the Forever
+-- aura icon width ships 25 px (was 27), aura spacing ships 2 px (was the
+-- reference 3 - ten 25 px icons then fit the 275 px bar exactly) and the swing
+-- spark ships 2 px wide (was 4). ONLY an exact match to those shipped values
+-- is rewritten: a size the player picked (any other number) is never touched.
+-- Melee (20 shared / hunter thin-stack 14), power bar (14) and the cast bar
+-- (15) keep their own sizes by design. The flag latches after a full pass;
+-- exact-match makes re-runs harmless.
+ST.SIZING_226_MIGRATION_FLAG = "sizing_226"
+ST.HUNTER_RANGED_HEIGHT_226_FLAG = "hunter_ranged_height_226"
+ST.UTILITY_COLS_226_FLAG = "utility_cols_226"
+
+function ST.migrate_sizing_defaults_226(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	local changed = 0
+	if rawget(profile, ST.UTILITY_COLS_226_FLAG) ~= true then
+		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+			local class_db = rawget(profile, token)
+			if type(class_db) == "table" and rawget(class_db, "utility_hud_cols") == 3 then
+				class_db.utility_hud_cols = 6
+				changed = changed + 1
+			end
+		end
+		rawset(profile, ST.UTILITY_COLS_226_FLAG, true)
+	end
+	if rawget(profile, ST.HUNTER_RANGED_HEIGHT_226_FLAG) ~= true then
+		if rawget(profile, ST.SIZING_226_MIGRATION_FLAG) == true then
+			local hunter_db = rawget(profile, "HUNTER")
+			if type(hunter_db) == "table" then
+				local hunter_ranged = rawget(hunter_db, "ranged")
+				if type(hunter_ranged) == "table" and hunter_ranged.bar_height == 15 then
+					hunter_ranged.bar_height = 20
+					changed = changed + 1
+				end
+			end
+		end
+		rawset(profile, ST.HUNTER_RANGED_HEIGHT_226_FLAG, true)
+	end
+	if rawget(profile, ST.SIZING_226_MIGRATION_FLAG) == true then
+		return changed
+	end
+	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			local ranged = rawget(class_db, "ranged")
+			if token ~= "HUNTER" and type(ranged) == "table" and ranged.bar_height == 20 then
+				ranged.bar_height = 15
+				changed = changed + 1
+			end
+			for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+				local hand = rawget(class_db, hand_name)
+				if type(hand) == "table" and hand.spark_width == 4 then
+					hand.spark_width = 2
+					changed = changed + 1
+				end
+			end
+			if rawget(class_db, "aura_icons_size") == 27 then
+				class_db.aura_icons_size = 25
+				changed = changed + 1
+			end
+			if rawget(class_db, "aura_icons_spacing") == 3 then
+				class_db.aura_icons_spacing = 2
+				changed = changed + 1
+			end
+		end
+	end
+	rawset(profile, ST.SIZING_226_MIGRATION_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
 -- End, if debug verify module was read.
 --=========================================================================================
 if st.debug then st.utils.print_msg('-- Parsed config.lua module correctly') end

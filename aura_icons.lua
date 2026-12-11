@@ -113,9 +113,9 @@ end
 A.DEFAULTS = {
 	enabled = true, -- operator order 2026-11-08: the Forever row ships ON
 	show_debuffs = true,
-	size = 27, -- width (px); the option label is "Icon width"
+	size = 25, -- width (px); the option label is "Icon width" (2026-12-10: 25 px)
 	height = 20, -- height (px); the option label is "Icon height"
-	spacing = 3,
+	spacing = 2, -- 25 px icons: ten fit a 275 px bar (10*25 + 9*2 = 268); reference default was 3
 	grow = "right",
 }
 
@@ -135,11 +135,12 @@ A.BAR_GAP = 6
 -- bar: the row was correctly above the cast bar but visually touching it. This is added
 -- only for the hunter-widget anchor; the swing-bar gap stays A.BAR_GAP.
 A.HUNTER_GAP = 6
--- Fallback when the hunter cast bar is not visible: 29 px above the ranged bar (17 px
--- standard cast bar + 6 px BAR_GAP + 6 px HUNTER_GAP) so the 5 px debuff duration bar
--- clears the 17 px Auto Shot cast bar by 7 px and never overlaps or jumps when Auto Shot
--- starts/stops casting.
-A.HUNTER_RANGED_GAP = 29
+-- Fallback when the hunter cast bar is not visible: 37 px above the ranged bar
+-- (2 px CAST_BAR_GAP + 6 px Auto Shot strip + 2 px stack gap + 15 px cast bar
+-- + 6 px BAR_GAP + 6 px HUNTER_GAP, operator sizing 2026-12-10) so the debuff
+-- duration bar clears the whole cast stack and never overlaps or jumps when a
+-- cast or the Auto Shot window starts/stops.
+A.HUNTER_RANGED_GAP = 37
 -- Clearance above the debuff row for the client's duration text (the reference's
 -- DEBUFF_TEXT_CLEARANCE; the buff row is anchored above this fixed band, never above a
 -- measured container).
@@ -174,7 +175,7 @@ A.ROWS = {
 		unit = "player",
 		filter = "HELPFUL",
 		container = addon_name .. "AuraIconsBuffs",
-		with_bar = false,
+		with_bar = true,
 		with_cooldown = true,
 		max_duration = A.BUFF_MAX_DURATION,
 	},
@@ -464,12 +465,20 @@ A.RACIAL = {
 	Troll = { 26297, 20554, 26635, 20555, 20557, 20558 },
 	Draenei = { 28880 },
 	BloodElf = { 28730 },
-	Human = { 20600 },
-	Dwarf = { 20594 },
-	Gnome = { 20589 },
-	Undead = { 7744 },
-	Scourge = { 7744 },
-	NightElf = { 58984, 20580 },
+	Human = { 20600, 1259719, 59752 },
+	Dwarf = { 20594, 1259813 },
+	Gnome = { 20589, 1259812, 1259823 },
+	Undead = { 7744, 1259821 },
+	Scourge = { 7744, 1259821 },
+	Tauren = { 20549 },
+	NightElf = { 58984, 20580, 1259799 }, -- Shadowmeld + Forever Elune's Light (1259799)
+	["Night Elf"] = { 58984, 20580, 1259799 },
+	Skyborne = { 1259705, 1259686, 1259416 }, -- Forever Read Leyline, Skysight, Walk on Air
+	HighOrderSkyborne = { 1259705, 1259416 },
+	["High Order Skyborne"] = { 1259705, 1259416 },
+	WindshaperSkyborne = { 1259686, 1259416 },
+	["Windshaper Skyborne"] = { 1259686, 1259416 },
+	Windshaper = { 1259686, 1259416 },
 }
 
 --=========================================================================================
@@ -1224,7 +1233,7 @@ end
 -- The row must clear the hunter Auto Shot cast bar while it is SHOWN. When the visible
 -- cast/Rapid Fire/target-warning top is above the topmost swing bar, anchor above that
 -- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use the explicit
--- HUNTER_RANGED_GAP (29 px) above the ranged bar. Reading GetTop/IsShown is plain frame
+-- HUNTER_RANGED_GAP (37 px) above the ranged bar. Reading GetTop/IsShown is plain frame
 -- geometry (not aura-container geometry), so it is secret-safe and does not depend on a
 -- hard-coded cast-bar height.
 -- Hot-path tables are module constants, not per-poll allocations: A.anchor() runs on
@@ -1363,6 +1372,8 @@ function A.anchor(ST, force)
 		or A.state.last.bar_top ~= bar_top
 		or A.state.last.buff_offset ~= buff_offset
 		or A.state.last.debuff_offset ~= debuff_offset
+		or A.state.last.buffs_container ~= A.state.rows.buffs.container
+		or A.state.last.debuffs_container ~= A.state.rows.debuffs.container
 	local anchor_ok = true
 	if changed then
 		if want_debuffs then
@@ -1374,6 +1385,8 @@ function A.anchor(ST, force)
 		if anchor_ok then
 			A.state.last.bar, A.state.last.bar_top = bar, bar_top
 			A.state.last.buff_offset, A.state.last.debuff_offset = buff_offset, debuff_offset
+			A.state.last.buffs_container = A.state.rows.buffs.container
+			A.state.last.debuffs_container = A.state.rows.debuffs.container
 			A.state.anchor_error = nil
 		else
 			-- Taint rules can refuse a container SetPoint in combat; retry on the next pass.
@@ -1397,213 +1410,13 @@ function A.anchor(ST, force)
 end
 
 --=========================================================================================
--- Hunter Summon Hawk Active-Guardian Proc Icon (Forever Buff Row)
+-- Hunter Summon Hawk: tracked on Utility HUD (never overlaid on the AuraContainer)
 --=========================================================================================
-local function resolve_hawk_texture()
-	local api = st.api
-	if type(api) == "table" and type(api.GetSpellInfo) == "function" then
-		local ok, _, _, icon = pcall(api.GetSpellInfo, A.HAWK_SPELL_ID)
-		if ok and icon ~= nil and not is_secret(icon) then
-			return icon
-		end
-	end
-	return A.HAWK_FALLBACK_ICON
-end
-
-local function set_hawk_badge_border(badge, color)
-	if type(badge) ~= "table" or type(badge.borders) ~= "table" then
-		return
-	end
-	local c = color or A.BORDER_COLOR
-	local k = badge._border_color
-	if k and k[1] == c[1] and k[2] == c[2] and k[3] == c[3] and k[4] == c[4] then
-		return
-	end
-	badge._border_color = c
-	for index = 1, #badge.borders do
-		pcall(badge.borders[index].SetColorTexture, badge.borders[index], c[1], c[2], c[3], c[4])
-	end
-end
-
-local function ensure_hawk_badge()
+function A.update_hawk_badge(_ST, _now)
 	if A.state.hawk_badge ~= nil then
-		return A.state.hawk_badge
+		pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
 	end
-	if type(CreateFrame) ~= "function" or UIParent == nil then
-		return nil
-	end
-	local ok, frame = pcall(CreateFrame, "Frame", A.HAWK_BADGE_NAME, UIParent)
-	if not ok or frame == nil then
-		return nil
-	end
-	local built = pcall(function()
-		frame:SetSize(current_icon_size(), current_icon_height())
-		local tex = frame:CreateTexture(nil, "BACKGROUND")
-		tex:SetAllPoints(frame)
-		if type(tex.SetTexCoord) == "function" then
-			tex:SetTexCoord(A.ICON_TEXCOORD[1], A.ICON_TEXCOORD[2], A.ICON_TEXCOORD[3], A.ICON_TEXCOORD[4])
-		end
-		tex:SetTexture(resolve_hawk_texture())
-		frame.texture = tex
-
-		local cd = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
-		if cd ~= nil then
-			cd:SetAllPoints(frame)
-			if type(cd.SetReverse) == "function" then
-				cd:SetReverse(true)
-			end
-			if type(cd.SetHideCountdownNumbers) == "function" then
-				cd:SetHideCountdownNumbers(true)
-			end
-			if type(cd.SetDrawEdge) == "function" then
-				cd:SetDrawEdge(true)
-			end
-			cd.noCooldownCount = true
-			cd.noOCC = true
-			cd:Hide()
-			frame.cooldown = cd
-		end
-
-		frame.borders = {}
-		local edges = {
-			{ "TOPLEFT", "TOPRIGHT", true },
-			{ "BOTTOMLEFT", "BOTTOMRIGHT", true },
-			{ "TOPLEFT", "BOTTOMLEFT", false },
-			{ "TOPRIGHT", "BOTTOMRIGHT", false },
-		}
-		for index = 1, #edges do
-			local edge = edges[index]
-			local line = frame:CreateTexture(nil, "OVERLAY")
-			line:SetColorTexture(A.BORDER_COLOR[1], A.BORDER_COLOR[2], A.BORDER_COLOR[3], A.BORDER_COLOR[4])
-			line:SetPoint(edge[1], frame, edge[1], 0, 0)
-			line:SetPoint(edge[2], frame, edge[2], 0, 0)
-			if edge[3] then
-				line:SetHeight(1)
-			else
-				line:SetWidth(1)
-			end
-			frame.borders[#frame.borders + 1] = line
-		end
-
-		local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		if type(text.SetFont) == "function" then
-			pcall(text.SetFont, text, font_path(), A.DURATION_FONT_SIZE, "OUTLINE")
-		end
-		if type(text.SetTextColor) == "function" then
-			pcall(text.SetTextColor, text, 1.0, 1.0, 1.0, 0.95)
-		end
-		text:SetPoint("BOTTOM", frame, "TOP", 0, 2)
-		if type(text.SetJustifyH) == "function" then
-			text:SetJustifyH("CENTER")
-		end
-		text:Hide()
-		frame.duration_text = text
-
-		local count = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		if type(count.SetFont) == "function" then
-			pcall(count.SetFont, count, font_path(), A.COUNT_FONT_SIZE, "OUTLINE")
-		end
-		if type(count.SetTextColor) == "function" then
-			pcall(count.SetTextColor, count, 1.0, 0.92, 0.25, 1.0)
-		end
-		count:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
-		if type(count.SetJustifyH) == "function" then
-			count:SetJustifyH("RIGHT")
-		end
-		count:Hide()
-		frame.count_text = count
-		frame:Hide()
-	end)
-	if not built then
-		pcall(frame.Hide, frame)
-		return nil
-	end
-	A.state.hawk_badge = frame
-	return frame
-end
-
-function A.update_hawk_badge(ST, now)
-	if A.available ~= true or A.state.inert == true or A.state.ready ~= true then
-		return false
-	end
-	ST = ST or A.state.addon
-	local cls = A.state.class or (type(ST) == "table" and plain_upper(ST.player_class) or nil)
-	if cls ~= "HUNTER" then
-		if A.state.hawk_badge ~= nil then
-			pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
-		end
-		return false
-	end
-	local db = class_db(ST)
-	local enabled = A.option_enabled(db)
-	local cth = st.class_tools_hud
-	local count, rem, start_t, dur = 0, 0, nil, 18
-	if type(cth) == "table" and type(cth.get_active_hawks) == "function" then
-		local t = now or now_seconds() or 0
-		count, rem, start_t, dur = cth.get_active_hawks(t)
-	end
-	local bar = A.state.last.bar
-	local buff_offset = A.state.last.buff_offset
-	if not enabled or type(count) ~= "number" or count <= 0 or bar == nil or type(buff_offset) ~= "number" then
-		if A.state.hawk_badge ~= nil then
-			pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
-		end
-		return false
-	end
-	local badge = ensure_hawk_badge()
-	if badge == nil then
-		return false
-	end
-	local width = A.option_size(db)
-	local height = A.option_height(db)
-	local grow = A.option_grow(db)
-	pcall(function()
-		badge:SetSize(width, height)
-		badge:ClearAllPoints()
-		if grow == "left" then
-			badge:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, buff_offset)
-		else
-			badge:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, buff_offset)
-		end
-	end)
-	set_hawk_badge_border(badge, count >= 2 and A.HAWK_MAX_BORDER_COLOR or A.BORDER_COLOR)
-	if badge.cooldown ~= nil then
-		if type(rem) == "number" and rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
-			pcall(badge.cooldown.SetCooldown, badge.cooldown, start_t, dur)
-			pcall(badge.cooldown.Show, badge.cooldown)
-		else
-			pcall(badge.cooldown.Hide, badge.cooldown)
-		end
-	end
-	if badge.duration_text ~= nil then
-		if type(rem) == "number" and rem > 0 then
-			local label = string.format("%d", math.ceil(rem))
-			pcall(badge.duration_text.SetText, badge.duration_text, label)
-			if type(badge.duration_text.SetTextColor) == "function" then
-				if rem < A.LOW_DURATION_THRESHOLD then
-					pcall(badge.duration_text.SetTextColor, badge.duration_text, 1.0, 0.25, 0.25, 1.0)
-				else
-					pcall(badge.duration_text.SetTextColor, badge.duration_text, 1.0, 1.0, 1.0, 0.95)
-				end
-			end
-			pcall(badge.duration_text.Show, badge.duration_text)
-		else
-			pcall(badge.duration_text.Hide, badge.duration_text)
-		end
-	end
-	if badge.count_text ~= nil then
-		pcall(badge.count_text.SetText, badge.count_text, tostring(count))
-		if type(badge.count_text.SetTextColor) == "function" then
-			if count >= 2 then
-				pcall(badge.count_text.SetTextColor, badge.count_text, 1.0, 0.90, 0.30, 1.0)
-			else
-				pcall(badge.count_text.SetTextColor, badge.count_text, 1.0, 1.0, 1.0, 1.0)
-			end
-		end
-		pcall(badge.count_text.Show, badge.count_text)
-	end
-	pcall(badge.Show, badge)
-	return true
+	return false
 end
 
 function A.on_target_changed()

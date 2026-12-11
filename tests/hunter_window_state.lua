@@ -327,26 +327,34 @@ do
 end
 
 --=========================================================================================
--- 8) range_state: melee > sweet_spot > ranged > out_of_range
+-- 8) range_state: melee > deadzone > sweet_spot > ranged > sniper_only > out_of_range
 --=========================================================================================
 do
     eq(call(hw.range_state, true, false, false), "melee",
         "melee in band -> melee")
-    eq(call(hw.range_state, true, true, true), "melee",
-        "melee wins over the sweet spot and ranged states")
+    eq(call(hw.range_state, true, true, true, true, true), "melee",
+        "melee wins over deadzone, sweet spot, ranged and sniper")
+    eq(call(hw.range_state, false, false, false, true, false), "deadzone",
+        "deadzone when melee and ranged are false -> deadzone")
+    eq(call(hw.range_state, false, true, false, true, false), "deadzone",
+        "deadzone blocks sweet spot when ranged is false")
     eq(call(hw.range_state, false, true, true), "sweet_spot",
-        "sweet spot wins over ranged")
-    eq(call(hw.range_state, false, true, false), "sweet_spot",
-        "sweet spot alone -> sweet_spot")
+        "sweet spot wins over ranged when ranged is true")
+    eq(call(hw.range_state, false, true, false), "out_of_range",
+        "sweet spot cannot win when ranged is explicitly false")
     eq(call(hw.range_state, false, false, true), "ranged",
         "ranged alone -> ranged")
+    eq(call(hw.range_state, false, false, false, false, true), "sniper_only",
+        "sniper shot alone -> sniper_only")
     eq(call(hw.range_state, false, false, false), "out_of_range",
         "no band -> out_of_range")
 
     -- The classic probes answer 1/0; both spellings must read the same as booleans.
     eq(call(hw.range_state, 1, 0, 0), "melee", "numeric 1 reads as in band")
-    eq(call(hw.range_state, 0, 1, 0), "sweet_spot", "numeric 1 works for the sweet spot")
+    eq(call(hw.range_state, 0, 1, 1), "sweet_spot", "numeric 1 works for the sweet spot")
     eq(call(hw.range_state, 0, 0, 1), "ranged", "numeric 1 works for the ranged probe")
+    eq(call(hw.range_state, 0, 0, 0, 1, 0), "deadzone", "numeric 1 works for deadzone")
+    eq(call(hw.range_state, 0, 0, 0, 0, 1), "sniper_only", "numeric 1 works for sniper_only")
     eq(call(hw.range_state, 0, 0, 0), "out_of_range", "numeric 0 reads as out of band")
 
     -- Unknown probes (nil) and junk read as out of band, never as crashes.

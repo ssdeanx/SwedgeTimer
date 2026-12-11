@@ -56,7 +56,7 @@ UH.DEFAULTS = {
     utility_hud_icon_size = 28,
     utility_hud_spacing = 3,
     utility_hud_orientation = "grid",
-    utility_hud_cols = 3,
+    utility_hud_cols = 6,
     utility_hud_show_text = true,
     utility_hud_font = "Expressway",
     utility_hud_text_size = 13,
@@ -70,17 +70,18 @@ UH.DEFAULTS = {
 --=========================================================================================
 UH.SLOTS = {
     HUNTER = {
-        { key = "rapid_fire",     title = "Rapid Fire",          spell = 3045,  ids = { 3045 },  spell_name = "Rapid Fire" },
-        { key = "feign_death",    title = "Feign Death",         spell = 5384,  ids = { 5384 },  spell_name = "Feign Death" },
-        { key = "deterrence",     title = "Deterrence",          spell = 19263, ids = { 19263 }, spell_name = "Deterrence" },
-        { key = "scatter_shot",   title = "Scatter Shot",        spell = 19503, ids = { 19503 }, spell_name = "Scatter Shot" },
-        { key = "tranq_shot",     title = "Tranquilizing Shot",  spell = 19801, ids = { 19801 }, spell_name = "Tranquilizing Shot" },
-        { key = "intimidation",   title = "Intimidation",        spell = 19577, ids = { 19577 }, spell_name = "Intimidation" },
-        { key = "bestial_wrath",  title = "Bestial Wrath",       spell = 19574, ids = { 19574 }, spell_name = "Bestial Wrath" },
-        { key = "readiness",      title = "Readiness",           spell = 23989, ids = { 23989 }, spell_name = "Readiness" },
-        { key = "deadly_aspects", title = "Deadly Aspects",      spell = 19552, ids = { 19552 }, spell_name = "Deadly Aspects" },
-        { key = "misdirection",   title = "Misdirection",        spell = 34477, ids = { 34477 }, spell_name = "Misdirection" },
-        { key = "flare",          title = "Flare",               spell = 1543,  ids = { 1543 },  spell_name = "Flare" },
+        { key = "summon_hawk",    title = "Summon Hawk",         spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk" },
+        { key = "rapid_fire",     title = "Rapid Fire",          spell = 3045,    ids = { 3045 },                                    spell_name = "Rapid Fire" },
+        { key = "feign_death",    title = "Feign Death",         spell = 5384,    ids = { 5384 },                                    spell_name = "Feign Death" },
+        { key = "deterrence",     title = "Deterrence",          spell = 19263,   ids = { 19263 },                                   spell_name = "Deterrence" },
+        { key = "scatter_shot",   title = "Scatter Shot",        spell = 19503,   ids = { 19503 },                                   spell_name = "Scatter Shot" },
+        { key = "tranq_shot",     title = "Tranquilizing Shot",  spell = 19801,   ids = { 19801 },                                   spell_name = "Tranquilizing Shot" },
+        { key = "intimidation",   title = "Intimidation",        spell = 19577,   ids = { 19577 },                                   spell_name = "Intimidation" },
+        { key = "bestial_wrath",  title = "Bestial Wrath",       spell = 19574,   ids = { 19574 },                                   spell_name = "Bestial Wrath" },
+        { key = "readiness",      title = "Readiness",           spell = 23989,   ids = { 23989 },                                   spell_name = "Readiness" },
+        { key = "deadly_aspects", title = "Deadly Aspects",      spell = 19552,   ids = { 19552 },                                   spell_name = "Deadly Aspects" },
+        { key = "misdirection",   title = "Misdirection",        spell = 34477,   ids = { 34477 },                                   spell_name = "Misdirection" },
+        { key = "flare",          title = "Flare",               spell = 1543,    ids = { 1543 },                                    spell_name = "Flare" },
     },
     WARRIOR = {
         { key = "shield_wall",       title = "Shield Wall",       spell = 871,   ids = { 871 },   spell_name = "Shield Wall" },
@@ -153,6 +154,25 @@ UH.SLOTS = {
         { key = "kidney_shot",      title = "Kidney Shot",      spell = 408,     ids = { 408, 8643 },              spell_name = "Kidney Shot" },
         { key = "gouge",            title = "Gouge",            spell = 1776,    ids = { 1776, 1777, 8629, 11285, 11286 }, spell_name = "Gouge" },
     },
+}
+
+UH.RACIAL_SLOTS = {
+    { key = "racial_blood_fury",        title = "Blood Fury",           spell = 20572,   ids = { 20572, 33697, 33702, 23234 }, spell_name = "Blood Fury" },
+    { key = "racial_berserking",        title = "Berserking",           spell = 20554,   ids = { 20554, 26297, 26635 },        spell_name = "Berserking" },
+    { key = "racial_war_stomp",         title = "War Stomp",            spell = 20549,   ids = { 20549 },                      spell_name = "War Stomp" },
+    { key = "racial_wotfs",             title = "Will of the Forsaken", spell = 7744,    ids = { 7744, 1259821 },              spell_name = "Will of the Forsaken" },
+    { key = "racial_stoneform",         title = "Stoneform",            spell = 20594,   ids = { 20594, 1259813 },             spell_name = "Stoneform" },
+    { key = "racial_escape_artist",     title = "Escape Artist",        spell = 20589,   ids = { 20589 },                      spell_name = "Escape Artist" },
+    { key = "racial_eureka",            title = "Eureka!",              spell = 1259823, ids = { 1259823, 1259812 },           spell_name = "Eureka!" },
+    { key = "racial_shadowmeld",        title = "Shadowmeld",           spell = 20580,   ids = { 20580, 58984 },               spell_name = "Shadowmeld" },
+    { key = "racial_elunes_light",      title = "Elune's Light",        spell = 1259799, ids = { 1259799 },                    spell_name = "Elune's Light" },
+    { key = "racial_will_to_survive",   title = "Will to Survive",      spell = 1259719, ids = { 1259719, 59752 },             spell_name = "Will to Survive" },
+    { key = "racial_perception",        title = "Perception",           spell = 20600,   ids = { 20600 },                      spell_name = "Perception" },
+    { key = "racial_gift_of_the_naaru", title = "Gift of the Naaru",    spell = 28880,   ids = { 28880 },                      spell_name = "Gift of the Naaru" },
+    { key = "racial_arcane_torrent",    title = "Arcane Torrent",       spell = 28730,   ids = { 28730 },                      spell_name = "Arcane Torrent" },
+    { key = "racial_read_leyline",      title = "Read Leyline",         spell = 1259705, ids = { 1259705 },                    spell_name = "Read Leyline" },
+    { key = "racial_skysight",          title = "Skysight",             spell = 1259686, ids = { 1259686 },                    spell_name = "Skysight" },
+    { key = "racial_walk_on_air",       title = "Walk on Air",          spell = 1259416, ids = { 1259416 },                    spell_name = "Walk on Air" },
 }
 
 --=========================================================================================
@@ -288,11 +308,23 @@ function UH.invalidate_known_cache()
     end
 end
 
+local merged_slots_cache = {}
 function UH.get_slots(class)
-    if type(class) ~= "string" then
+    if type(class) ~= "string" or not UH.SLOTS[class] then
         return nil
     end
-    return UH.SLOTS[class]
+    if not merged_slots_cache[class] then
+        local out = {}
+        local base = UH.SLOTS[class]
+        for i = 1, #base do
+            out[#out + 1] = base[i]
+        end
+        for i = 1, #UH.RACIAL_SLOTS do
+            out[#out + 1] = UH.RACIAL_SLOTS[i]
+        end
+        merged_slots_cache[class] = out
+    end
+    return merged_slots_cache[class]
 end
 
 function UH.options_visible(self)
@@ -485,6 +517,14 @@ local function create_icon(parent, slot, index, db)
     f.native_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], COLOR_TEXT[4])
     f.native_text:Hide()
 
+    f.count_text = f.text_overlay:CreateFontString(nil, "OVERLAY")
+    f.count_text:SetPoint("BOTTOMRIGHT", f.text_overlay, "BOTTOMRIGHT", -1, 1)
+    if type(f.count_text.SetFont) == "function" then
+        pcall(f.count_text.SetFont, f.count_text, "Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+    end
+    f.count_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], COLOR_TEXT[4])
+    f.count_text:Hide()
+
     apply_icon_font(f, db)
     f:Hide()
     return f
@@ -540,7 +580,7 @@ function UH.layout(self)
     local size = max(12, tonumber(cfg_val(db, "utility_hud_icon_size")) or 28)
     local spacing = max(0, tonumber(cfg_val(db, "utility_hud_spacing")) or 3)
     local orient = cfg_val(db, "utility_hud_orientation") or "grid"
-    local cols = max(1, floor(tonumber(cfg_val(db, "utility_hud_cols")) or 3))
+    local cols = max(1, floor(tonumber(cfg_val(db, "utility_hud_cols")) or 6))
     local border = max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1))
 
     local visible = {}
@@ -695,6 +735,23 @@ local function paint_preview(icon, index, now, db)
     end
 end
 
+local COLOR_HAWK_1 = { 0.25, 0.85, 0.35, 0.95 }
+local COLOR_HAWK_2 = { 1.00, 0.82, 0.18, 0.95 }
+
+local function set_border_color(icon, color)
+    local c = color or COLOR_BORDER
+    local prev = icon._border_color
+    if prev and prev[1] == c[1] and prev[2] == c[2] and prev[3] == c[3] and prev[4] == c[4] then
+        return
+    end
+    icon._border_color = c
+    if type(icon.borders) == "table" then
+        for _, b in pairs(icon.borders) do
+            b:SetColorTexture(c[1], c[2], c[3], c[4])
+        end
+    end
+end
+
 local function paint_live_slot(icon, now, db)
     local slot = icon.slot
     if not icon.default_texture then
@@ -704,6 +761,57 @@ local function paint_live_slot(icon, now, db)
             icon.texture:SetTexture(tex)
         end
     end
+
+    if slot.key == "summon_hawk" and st.class_tools_hud
+        and type(st.class_tools_hud.get_active_hawks) == "function" then
+        local count, rem, start_t, dur = st.class_tools_hud.get_active_hawks(now)
+        if type(count) == "number" and count > 0 then
+            release_text_binding(icon)
+            icon.texture:SetDesaturated(false)
+            layout_icon_borders(icon, 3)
+            set_border_color(icon, count >= 2 and COLOR_HAWK_2 or COLOR_HAWK_1)
+            if type(rem) == "number" and rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
+                if icon.cd_start ~= start_t or icon.cd_dur ~= dur then
+                    icon.cd_start, icon.cd_dur = start_t, dur
+                    icon.cooldown:SetCooldown(start_t, dur)
+                end
+                suppress_external_cd_text(icon)
+                icon.cooldown:Show()
+            else
+                icon.cooldown:Hide()
+            end
+            if cfg_val(db, "utility_hud_show_text") ~= false and type(rem) == "number" and rem > 0 then
+                local label = format_cd_text(rem)
+                if icon.text_value ~= label then
+                    icon.text_value = label
+                    icon.text:SetText(label)
+                end
+                if rem < WARN_SECONDS then
+                    icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+                else
+                    icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+                end
+                icon.text:Show()
+            else
+                icon.text:Hide()
+            end
+            if icon.count_text then
+                icon.count_text:SetText(tostring(count))
+                if count >= 2 then
+                    icon.count_text:SetTextColor(1.0, 0.90, 0.30, 1)
+                else
+                    icon.count_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+                end
+                icon.count_text:Show()
+            end
+            return
+        end
+    end
+    if icon.count_text then
+        icon.count_text:Hide()
+    end
+    layout_icon_borders(icon, max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1)))
+    set_border_color(icon, COLOR_BORDER)
 
     local query = slot_query(slot)
     local start, duration, restricted

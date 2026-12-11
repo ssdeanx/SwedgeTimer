@@ -39,6 +39,10 @@ local is_secret = issecretvalue or function()
 	return false
 end
 
+local can_access = canaccessvalue or function()
+	return true
+end
+
 -- Same callback mechanics as the library: LibClassicSwingTimerAPI embeds
 -- LibStub("CallbackHandler-1.0"):New(lib), and the registry fires a function callback
 -- as method(eventname, ...) - exactly the shape main.lua's callback_event_handler
@@ -187,6 +191,16 @@ local function fire_stop_if_current(hand, counter)
 	end
 end
 
+local function schedule_stop(hand, cycle, delay)
+	if type(delay) ~= "number" or delay < 0 then
+		delay = 0
+	end
+	local counter = cycle.counter
+	C_Timer.After(delay + STOP_GRACE_SECONDS, function()
+		fire_stop_if_current(hand, counter)
+	end)
+end
+
 --------------------------------------------------------------------------------
 -- Swing type -> hand
 --------------------------------------------------------------------------------
@@ -268,7 +282,7 @@ local function read_equipped_speed(hand)
 		end
 	end
 	end
-	if is_restricted(speed) or not canaccessvalue(speed) or type(speed) ~= "number" or speed <= 0 then
+	if is_restricted(speed) or not can_access(speed) or type(speed) ~= "number" or speed <= 0 then
 		if hand == "ranged" and type(UnitRangedDamage) == "function" then
 			local ok, damage = pcall(UnitRangedDamage, "player")
 			if ok then
@@ -314,9 +328,7 @@ local function on_player_swing(swing_duration, swing_type)
 	callbacks:Fire("SWING_TIMER_START", duration, cycle.expiration, hand)
 
 	-- A newer swing bumps the counter, so a superseded stop timer is a no-op.
-	C_Timer.After(duration + STOP_GRACE_SECONDS, function()
-		fire_stop_if_current(hand, cycle.counter)
-	end)
+	schedule_stop(hand, cycle, duration)
 end
 
 local function on_unit_attack_speed(unit)
@@ -353,7 +365,7 @@ local function on_unit_attack_speed(unit)
 		-- cycle to its scheduled stop.
 		local usable = type(new_speed) == "number"
 			and not is_secret(new_speed)
-			and canaccessvalue(new_speed)
+			and can_access(new_speed)
 			and new_speed > 0
 		if usable and new_speed ~= cycle.speed then
 			-- Match the library's attack-speed rescale: the REMAINING time scales by
@@ -364,9 +376,13 @@ local function on_unit_attack_speed(unit)
 			if remaining < 0 then
 				remaining = 0
 			end
+			local new_remaining = remaining * (new_speed / old_speed)
+			cycle_counters[hand] = (cycle_counters[hand] or 0) + 1
+			cycle.counter = cycle_counters[hand]
 			cycle.speed = new_speed
-			cycle.expiration = t + remaining * (new_speed / old_speed)
+			cycle.expiration = t + new_remaining
 			callbacks:Fire("SWING_TIMER_UPDATE", cycle.speed, cycle.expiration, hand)
+			schedule_stop(hand, cycle, new_remaining)
 		elseif not usable then
 			-- The read could not describe this hand (nil/zero/non-numeric): the cycle
 			-- keeps its schedule, and the keep is counted for /st diag (H5).
@@ -409,15 +425,18 @@ local function on_weapon_slot_changed()
 		local cycle = active_cycles[hand]
 		if cycle then
 			local new_speed = speeds[hand]
-			if not is_secret(new_speed) and canaccessvalue(new_speed)
+			if not is_secret(new_speed) and can_access(new_speed)
 				and type(new_speed) == "number" and new_speed > 0 then
 				-- Restart, not rescale: equipping a weapon resets the client's swing
 				-- cycle, so the bar must show a full cycle of the equipped speed.
 				local t = now()
+				cycle_counters[hand] = (cycle_counters[hand] or 0) + 1
+				cycle.counter = cycle_counters[hand]
 				cycle.start = t
 				cycle.speed = new_speed
 				cycle.expiration = t + new_speed
 				callbacks:Fire("SWING_TIMER_UPDATE", cycle.speed, cycle.expiration, hand)
+				schedule_stop(hand, cycle, new_speed)
 			else
 				-- No usable speed for this hand after the swap: the cycle is
 				-- invalid, so end it like a combat-exit clear. Its scheduled stop

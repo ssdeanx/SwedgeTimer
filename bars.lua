@@ -183,7 +183,8 @@ function ST:init_visuals_template(hand)
 
     -- Create the spark texture (visual brainstorm item 1)
     visuals_frame.spark = visuals_frame:CreateTexture(nil, "OVERLAY")
-    visuals_frame.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+    -- Operator order 2026-12-10: plain white slice, not the casting-bar glow.
+    visuals_frame.spark:SetTexture("Interface\\Buttons\\WHITE8X8")
     if visuals_frame.spark.SetBlendMode then
         visuals_frame.spark:SetBlendMode("ADD")
     end
@@ -1306,9 +1307,9 @@ function ST:onupdate_common(hand, elapsed)
     -- calls - on every shown frame.)
     if frame.spark then
         if db.show_spark ~= false and not d.is_full and progress > 0 and progress < 1 then
-            local spark_w = db.spark_width or (h * 0.7)
-            if spark_w < 4 then spark_w = 4 end
-            local spark_h = h * 2.2
+            local spark_w = db.spark_width or 2
+            if spark_w < 2 then spark_w = 2 end
+            local spark_h = h
             local sc = db.spark_color
             local cr, cg, cb, ca = 255, 255, 255, 1
             if type(sc) == "table" then

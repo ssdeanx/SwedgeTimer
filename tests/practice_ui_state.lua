@@ -3045,6 +3045,45 @@ do
     eq(ov.flash.hidden, true, "the flash fades out")
     eq(ov.flash.hidden, true, "the flash fades out")
 
+    -- Grade-tinted verdict flash (2026-12-10): S glows gold, F burns red, C is
+    -- grey; an unknown grade keeps the legacy white press flash. The fade keeps
+    -- the tint's hue while alpha decays over the grade's linger.
+    u.flash_overlay(T, "cs", "F")
+    eq(ov.flash.vertex_color[1], 1, "grade flash: F red channel")
+    eq(ov.flash.vertex_color[2], 0.15, "grade flash: F green channel (red miss)")
+    eq(ov.flash.vertex_color[4], 0.85, "grade flash: F alpha")
+    near(ov.flash_timer, 0.6, "grade flash: F lingers 0.6 s")
+    eq(ov.flash.hidden, false, "grade flash: F shows")
+    u.flash_overlay(T, "cs", "S")
+    eq(ov.flash.vertex_color[2], 0.9, "grade flash: S gold green channel (glow)")
+    eq(ov.flash.vertex_color[3], 0.3, "grade flash: S gold blue channel")
+    eq(ov.flash.vertex_color[4], 0.95, "grade flash: S alpha")
+    near(ov.flash_timer, 0.45, "grade flash: S lingers 0.45 s")
+    u.flash_overlay(T, "cs", "C")
+    eq(ov.flash.vertex_color[1], 0.45, "grade flash: C is grey (all channels down)")
+    eq(ov.flash.vertex_color[2], 0.45, "grade flash: C grey green channel")
+    near(ov.flash_timer, 0.4, "grade flash: C lingers 0.4 s")
+    u.flash_overlay(T, "cs", "Q")
+    eq(ov.flash.vertex_color[1], 1, "grade flash: an unknown grade keeps the legacy white flash")
+    eq(ov.flash.vertex_color[4], 0.6, "grade flash: legacy alpha")
+    near(ov.flash_timer, 0.15, "grade flash: an unknown grade keeps the legacy linger")
+    u.flash_overlay(T, nil, "F")
+    eq(ov.flash.hidden, false, "grade flash: a nil key is a safe no-op")
+
+    -- Wiring pins (source level, the M1 grep-pin pattern): every graded press
+    -- site must pass its grade into the flash, or the verdict tint never fires.
+    do
+        local f = assert(io.open(ROOT .. "practice_ui.lua", "r"))
+        local src = f:read("*a")
+        f:close()
+        check(src:find("ui.flash_overlay(self, key, grade)", 1, true) ~= nil,
+            "grade flash wiring: the class-drill cast path passes its grade")
+        check(src:find('ui.flash_overlay(self, decision.expected, "F")', 1, true) ~= nil,
+            "grade flash wiring: a scenario miss flashes the expected icon red")
+        check(src:find('ui.flash_overlay(self, decision.actual, "A")', 1, true) ~= nil,
+            "grade flash wiring: a scenario correct press glows")
+    end
+
     -- Detach removes the overlay; lockdown refuses new ones.
     u.detach_overlay(T, "cs")
     eq(u.overlays.cs, nil, "detach removes the overlay")

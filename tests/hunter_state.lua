@@ -2465,6 +2465,15 @@ do
         eq(ui.cast_frame.shown, true, "the hidden Auto Shot window shows the cast bar")
         eq(ui.cast_frame.text.text, "Auto Shot 0.4", "the window label counts the remaining seconds")
         eq(ui.cast_frame.tint.shown, false, "the Auto Shot window carries no no-clip tint")
+        -- 2026-12-10 sizing split: the window face is a 6 px strip anchored 2 px
+        -- above the ranged bar (the normal cast face sits above it - see below).
+        eq(ui.cast_frame.height, 8, "sizing: the Auto Shot window face is the 8 px strip")
+        do
+            local wp, _, _, _, wy = ui.cast_frame:GetPoint(1)
+            eq(wp, "BOTTOMLEFT", "sizing: the strip anchors off the ranged bar top")
+            near(wy, 2, "sizing: the strip bottom gap is CAST_BAR_GAP")
+        end
+        eq(ui.cast_frame.text.shown, false, "sizing: the 6 px strip face carries no label")
         local vertex = ui.cast_frame.bar.vertex
         check(vertex ~= nil and math.abs(vertex[1] - 0.35) < 1e-9
             and math.abs(vertex[2] - 0.65) < 1e-9 and math.abs(vertex[3] - 0.95) < 1e-9
@@ -2530,6 +2539,14 @@ do
         sb.live_cast = { name = "Steady Shot", spell_id = 34120, start_ms = -500, end_ms = 1500 }
         sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
         eq(ui.cast_frame.text.text, "Steady Shot 1.5", "a live cast hands over to its own label")
+        -- Normal cast face: 15 px, anchored above the strip (2 + 6 + 2 = 10 px).
+        eq(ui.cast_frame.height, 15, "sizing: the live cast face is the 15 px cast bar")
+        do
+            local cp, _, _, _, cy = ui.cast_frame:GetPoint(1)
+            eq(cp, "BOTTOMLEFT", "sizing: the cast face anchors off the ranged bar top")
+            near(cy, 12, "sizing: the cast face sits above the strip plus both gaps")
+        end
+        eq(ui.cast_frame.text.shown, true, "sizing: the cast face keeps its label")
         eq(ui.cast_frame.tint.shown, true, "an unsafe live cast carries the no-clip tint")
         local tint = ui.cast_frame.tint.color
         check(tint ~= nil and tint[1] == 1 and tint[2] == 0 and tint[3] == 0
@@ -2622,20 +2639,61 @@ do
         check(helper.tex.color ~= nil and math.abs(helper.tex.color[3] - 1.00) < 1e-9,
             "a ranged-only reading paints the ranged colour")
 
-        -- 7 yd = just outside melee, inside the reference's ~10 yd trade band.
+        -- 7 yd with Auto Shot out of range = 5-8 yd deadzone (Red, never Gold).
+        sb.in_range = { ["Wing Clip"] = 0, ["Auto Shot"] = 0 }
         sb.target_yards = 7
         sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
-        near(helper.tex.color[1], 0.98, "a 7 yd reading paints the sweet-spot colour")
+        eq(sb.st.hunter_ui.helper_state, "deadzone",
+            "a 7 yd reading outside melee and ranged paints deadzone")
+        near(helper.tex.color[1], 0.90, "deadzone paints red")
+
+        -- 8.5 yd with Auto Shot in range = Weave Sweet Spot (Gold).
+        sb.in_range = { ["Wing Clip"] = 0, ["Auto Shot"] = 1 }
+        sb.target_yards = 8.5
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(sb.st.hunter_ui.helper_state, "sweet_spot",
+            "an 8.5 yd reading with ranged in band paints sweet_spot")
+        near(helper.tex.color[1], 0.98, "sweet_spot paints gold")
 
         sb.in_range = { ["Wing Clip"] = 1 }
         sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
         near(helper.tex.color[2], 0.85, "melee range wins over the sweet spot")
 
-        -- 25 yd: known, but outside the 5 < yards <= 10 band.
+        -- 25 yd: known, but outside the 8 <= yards <= 10 band.
         sb.in_range = { ["Auto Shot"] = 0 }
         sb.target_yards = 25
         sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
         near(helper.tex.color[1], 0.50, "a known distance outside every band paints out of range")
+
+        -- Raid/instance (yards == nil) with Scatter Shot:
+        -- melee=false, ranged=false, scatter=1 -> deadzone (Red);
+        -- melee=false, ranged=true,  scatter=1 -> sweet_spot (Gold).
+        sb.target_yards = nil
+        sb.in_range = { ["Wing Clip"] = 0, ["Auto Shot"] = 0, [19503] = 1 }
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(sb.st.hunter_ui.helper_state, "deadzone",
+            "raid (nil yards): Scatter in range with melee/ranged false -> deadzone")
+        sb.in_range = { ["Wing Clip"] = 0, ["Auto Shot"] = 1, [19503] = 1 }
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(sb.st.hunter_ui.helper_state, "sweet_spot",
+            "raid (nil yards): Scatter + Auto Shot in range -> sweet_spot")
+
+        -- Forever 41-45 yd Sniper Shot band + native is_target_in_swing_range precedence.
+        local prev_family = sb.st.family
+        local prev_swing_range = sb.st.api.is_target_in_swing_range
+        sb.st.family = "FOREVER"
+        sb.st.api.is_target_in_swing_range = function() return false end
+        sb.in_range = { [1310687] = 1 }
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(sb.st.hunter_ui.helper_state, "sniper_only",
+            "forever: Sniper Shot in range outside Auto Shot -> sniper_only")
+        near(helper.tex.color[3], 0.90, "sniper_only paints purple")
+        sb.st.api.is_target_in_swing_range = function(h) return h == "mainhand" end
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(sb.st.hunter_ui.helper_state, "melee",
+            "forever: native is_target_in_swing_range(mainhand) wins over spell probes")
+        sb.st.family = prev_family
+        sb.st.api.is_target_in_swing_range = prev_swing_range
 
         -- Every probe answerless (nil) hides the strip instead of guessing.
         sb.in_range = nil
@@ -5513,21 +5571,37 @@ do
         "drill: the key accessor (the UI routing consumer)")
 
     check(type(H.PRACTICE_SHOTS) == "table", "drill: the shot table exists")
-    eq(#H.PRACTICE_SHOTS, 3, "drill: three simulated shots")
+    eq(#H.PRACTICE_SHOTS, 4, "drill: four simulated shots (steady/multi/aimed/sniper)")
     eq(H.PRACTICE_SHOT_ORDER[1], "steady", "drill: shot order starts with steady")
     eq(H.PRACTICE_SHOT_ORDER[2], "multi", "drill: shot order continues with multi")
     eq(H.PRACTICE_SHOT_ORDER[3], "aimed", "drill: shot order ends with aimed")
+    do
+        local saved_family = sb.st.family
+        sb.st.family = "ERA"
+        local era_order = H.practice_shot_order()
+        eq(#era_order, 3, "drill order: non-FOREVER keeps the shipped three-shot order")
+        eq(era_order[1], "steady", "drill order: non-FOREVER still starts with steady")
+        sb.st.family = "FOREVER"
+        local fv_order = H.practice_shot_order()
+        eq(#fv_order, 3, "drill order: FOREVER shows its three real cast shots")
+        eq(fv_order[1], "sniper", "drill order: FOREVER starts with sniper (no Steady Shot there)")
+        eq(fv_order[2], "aimed", "drill order: FOREVER aimed second")
+        eq(fv_order[3], "multi", "drill order: FOREVER multi third")
+        sb.st.family = saved_family
+    end
 
     eq(H.practice_cast_time("steady"), 1.5, "drill: steady sim cast 1.5 s")
     eq(H.practice_cast_time("multi"), 0.5, "drill: multi sim cast 0.5 s")
     eq(H.practice_cast_time("aimed"), 3.0, "drill: aimed sim cast 3.0 s")
-    eq(H.practice_cast_time("sniper"), nil,
+    eq(H.practice_cast_time("sniper"), 4.0, "drill: sniper sim cast 4.0 s (the guide frozen fallback)")
+    eq(H.practice_cast_time("bogus"), nil,
         "drill: unknown shot reads nil (never a guessed cast)")
     eq(H.practice_cast_time(nil), nil, "drill: nil shot reads nil")
 
     eq(H.practice_shot_label("steady"), "Steady Shot", "drill: steady label")
     eq(H.practice_shot_label("multi"), "Multi-Shot", "drill: multi label")
     eq(H.practice_shot_label("aimed"), "Aimed Shot", "drill: aimed label")
+    eq(H.practice_shot_label("sniper"), "Sniper Shot", "drill: sniper label")
     eq(H.practice_shot_label("bogus"), nil, "drill: unknown shot has no label")
 
     -- Cast times match the guide's frozen base casts exactly (loaded pure here so

@@ -21,7 +21,7 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 - **<span style="color:#C79C6E">Warrior</span>** (3 specs + leveling): Arms, Fury, Protection Tank
 - **<span style="color:#ABD473">Hunter</span>** (2 specs + leveling): Melee Survival, Ranged Weave & Turret
 - **<span style="color:#FFF569">Rogue</span>** (4 specs + leveling): Mutilate, Combat Daggers, Subtlety Hemorrhage, Combat Swords / Maces
-- **<span style="color:#FF7D0A">Druid</span>** (2 specs + leveling): Feral Bear Tank, Feral Cat DPS
+- **<span style="color:#FF7D0A">Druid</span>** (3 specs + leveling): Feral Bear Tank, Feral Cat DPS, Balance (Moonkin)
 - **<span style="color:#0070DE">Shaman</span>** (2 specs + leveling): 2H Enhancement DPS, Elemental Spell-Weaving
 
 > [!NOTE]
@@ -32,10 +32,15 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 ## 🚀 What's New in v2.2.6
 
 > [!IMPORTANT]
-> **<span style="color:#FFD700">WoW Forever Audit & Latest APL Refresh!</span>** SwedgeTimer v2.2.6 kicks off the Forever raid-readiness pass: a full audit of every class against the latest `wowsims/forever` APLs (2026-12-10), with **WoW Forever as the active development focus** (Era/TBC/Wrath maintained). December rotation changes are implemented per class — Warrior Rend/Sunder/Spearing gates, Paladin mana-only Exorcism/Consecration, Hunter Volley/Multi/Explosive-trap AoE, Rogue Death Mark/Garrote/Shank, Druid Shifting Power, Shaman Chain Lightning (`bench/audit_forever_2026-12-10.md`). A few arms are fail-closed skeletons pending in-game producers (enemy-count sensor, MCP item-swap state) — see the 2.2.6 changelog entry.
+> **<span style="color:#FFD700">WoW Forever Audit, Bar Accuracy & Latest APL Refresh!</span>** SwedgeTimer v2.2.6 focuses on **WoW Forever (Camelot 1.60.1)** raid readiness (Era/TBC/Wrath maintained):
+> - **Standalone `/st` Dashboard (`dashboard.lua`):** Typing `/st` now opens SwedgeTimer's **Neon Magenta & Electric Violet** dashboard (matching [Logo.png](file:///home/sam/SwedgeTimer/Logo.png)) with **7 tabs** (**Overview**, **Bars & Power**, **Theme & Colors**, **HUD & Auras**, **Class & Guide**, **Diagnostics**, **About**), hover tooltips on every control, full bar/text/GCD/deadzone/out-of-range settings, a **Live Swing Bar Preview** with RGBA color pickers and **Class Color** / **Deep Hunter Green (`#068F2F`)** quick-fill buttons, HUD frame locks, active-class-only **Class & Guide** settings, and one-click **All Settings** (`/st options`), **Design Mode**, and **Practice Gym** access.
+> - **Unified Bar Sizing & Hunter Cast Stack:** Warrior/Rogue secondary ranged bars ship `15 px` while Hunter's primary ranged bar stays `20 px` (`14 px` thin melee stack), split Hunter `8 px` Auto Shot strip (`+2 px` taller) + stacked cast bar, `25 px` aura icons (`2 px` gap) with **3 px progress bars** under both Buff/Proc and Debuff rows, `2 px` white swing spark matching bar height, and **Forever 1.60.1 racials** across both Buff/Proc auras and the Utility HUD.
+> - **Cleaner Class HUDs & 6-Column Utility Bar:** Right Utility HUD now displays **6 icons per row** before wrapping, Hunter's Trap bar holds traps only, `Summon Hawk` sits **leftmost** in the Hunter Utility HUD with a **3 px active glow** (`Hunter's Mark` removed), and `Explosive Trap` / `Innervate` / `Elemental Mastery` are de-bloated from Forever Core Main HUD presets.
+> - **Bar Accuracy & 6-Zone Hunter Range:** Fixes Forever `swing_source` stop-timer rescheduling on haste/slow/weapon swaps, wires `PLAYER_SWING_RANGE_UPDATE` for instant melee/ranged bar swaps, normalizes Druid form IDs for leveling Cat Druids, and upgrades the Hunter range helper to 6 zones (Melee Green, Deadzone Red, 8.5 yd Weave Gold, Ranged Blue, 45 yd Sniper Shot Purple, OOR Grey) with raid/instance Scatter Shot support.
+> - **Practice Timing & Forever APLs:** Grade-colored practice icon flashes (`S`/`A`/`B`/`C`/`D`/`F`) + Forever Sniper Shot drill, and December `wowsims/forever` rotation updates across all 6 classes — including **Elemental Shaman** and **Balance Druid** on Forever (`bench/audit_forever_2026-12-10.md`; target-count AoE & MCP-swap arms remain fail-closed skeletons pending in-game producers).
 
 > [!NOTE]
-> **In-client validation pending:** all v2.2.6 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED**. Offline verification: `bash tests/run.sh` **63 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 112 files**.
+> **In-client validation pending:** all v2.2.6 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED**. Offline verification: `bash tests/run.sh` **64 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 114 files**.
 
 ### 🧭 Previous Release Highlights (v2.2.5)
 

@@ -762,6 +762,94 @@ do
     env.UnitAttackSpeed = function() return 2.6, nil, nil end -- restore
 end
 
+-- 16) Stop-timer rescheduling on speed/weapon changes & nil canaccessvalue --------------
+do
+    fire("PLAYER_IN_COMBAT_CHANGED", false)
+    timers = {}
+
+    -- a) Mid-swing slowdown via UNIT_ATTACK_SPEED: 1.5s -> 3.0s at t+0.5s.
+    -- Remaining 1.0s rescales to 2.0s (expiration = t+2.5s, stop = t+2.6s).
+    -- The original stop timer at t+1.6s must NOT kill the cycle early.
+    env.UnitAttackSpeed = function() return 1.5, nil, nil end
+    fire("PLAYER_SWING", 1.5, 0)
+    local stops_before = count_event("SWING_TIMER_STOP")
+    advance(0.5)
+    env.UnitAttackSpeed = function() return 3.0, nil, nil end
+    fire("UNIT_ATTACK_SPEED", "player")
+    local s1, e1 = src:SwingTimerInfo("mainhand")
+    eq(s1, 3.0, "stop-resched speed: speed updated to 3.0")
+    check(math.abs(e1 - (clock + 2.0)) < 1e-9, "stop-resched speed: expiration rescaled to +2.0s")
+    advance(1.2) -- past original 1.5 + 0.1 = 1.6s stop timer
+    eq(count_event("SWING_TIMER_STOP"), stops_before,
+        "stop-resched speed: original shorter stop timer does not kill cycle early")
+    check(src:SwingTimerInfo("mainhand") ~= nil,
+        "stop-resched speed: cycle stays alive past original stop deadline")
+    advance(1.0) -- past rescheduled +2.0 + 0.1s grace
+    eq(count_event("SWING_TIMER_STOP"), stops_before + 1,
+        "stop-resched speed: rescheduled stop timer ends cycle after new expiration")
+    eq(src:SwingTimerInfo("mainhand"), nil, "stop-resched speed: cycle cleared after rescheduled stop")
+
+    -- b) Mid-swing weapon swap to slower weapon via WEAPON_SLOT_CHANGED: 1.5s -> 2.8s.
+    timers = {}
+    env.UnitAttackSpeed = function() return 1.5, nil, nil end
+    fire("PLAYER_SWING", 1.5, 0)
+    stops_before = count_event("SWING_TIMER_STOP")
+    advance(0.5)
+    env.UnitAttackSpeed = function() return 2.8, nil, nil end
+    fire("WEAPON_SLOT_CHANGED")
+    local s2, e2 = src:SwingTimerInfo("mainhand")
+    eq(s2, 2.8, "stop-resched swap: speed updated to 2.8")
+    check(math.abs(e2 - (clock + 2.8)) < 1e-9, "stop-resched swap: expiration restarted at +2.8s")
+    advance(1.2) -- past original 1.5 + 0.1 = 1.6s stop timer
+    eq(count_event("SWING_TIMER_STOP"), stops_before,
+        "stop-resched swap: original shorter stop timer does not kill swapped cycle")
+    check(src:SwingTimerInfo("mainhand") ~= nil,
+        "stop-resched swap: swapped cycle stays alive past original stop deadline")
+    advance(1.8) -- past rescheduled +2.8 + 0.1s grace
+    eq(count_event("SWING_TIMER_STOP"), stops_before + 1,
+        "stop-resched swap: rescheduled stop timer ends swapped cycle")
+    eq(src:SwingTimerInfo("mainhand"), nil, "stop-resched swap: swapped cycle cleared")
+
+    -- c) Sandbox with nil canaccessvalue does not throw on swing/speed/swap.
+    local envN = {}
+    for k, v in pairs(_G) do envN[k] = v end
+    envN.canaccessvalue = nil
+    envN.issecretvalue = nil
+    local n_events = {}
+    local n_frame = nil
+    envN.LibStub = function(major)
+        if major == "CallbackHandler-1.0" then
+            return { New = function()
+                return { RegisterCallback = function() end,
+                         UnregisterCallback = function() end,
+                         Fire = function() end }
+            end }
+        end
+        return {}
+    end
+    envN.CreateFrame = function() n_frame = make_frame(n_events, {}); return n_frame end
+    envN.C_Timer = { After = function() end }
+    envN.Enum = { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+    envN.UnitAttackSpeed = function() return 2.0, nil, nil end
+    envN.GetTime = function() return 100 end
+    envN.C_EventUtils = { IsEventValid = function() return true end }
+    local stN = { family = "FOREVER", api = { get_time = function() return 100 end } }
+    local modN = assert(loadfile(ROOT .. "swing_source.lua"))
+    setfenv(modN, envN)
+    local okN, errN = pcall(modN, "SwedgeTimer", stN)
+    check(okN, "nil canaccessvalue: swing_source.lua loads (" .. tostring(errN) .. ")")
+    local fireN = n_frame and n_frame.scripts and n_frame.scripts.OnEvent
+    check(pcall(fireN, n_frame, "PLAYER_SWING", 2.0, 0),
+        "nil canaccessvalue: PLAYER_SWING does not throw")
+    envN.UnitAttackSpeed = function() return 2.5, nil, nil end
+    check(pcall(fireN, n_frame, "UNIT_ATTACK_SPEED", "player"),
+        "nil canaccessvalue: UNIT_ATTACK_SPEED does not throw")
+    check(pcall(fireN, n_frame, "WEAPON_SLOT_CHANGED"),
+        "nil canaccessvalue: WEAPON_SLOT_CHANGED does not throw")
+
+    env.UnitAttackSpeed = function() return 2.6, nil, nil end -- restore
+end
+
 if failures == 0 then
     print("PASS  swing_source_state.lua (" .. tostring(checks) .. " checks)")
 else

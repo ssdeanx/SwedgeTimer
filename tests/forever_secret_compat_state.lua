@@ -1199,6 +1199,24 @@ do
     eq(control.action, "judge", "guide D3 control: a readable ready cooldown still cues")
 end
 
+--=========================================================================================
+-- 12. P2: api.GetSpellInfo is pcall-hardened on the Forever/Mainline C_Spell branch
+--=========================================================================================
+do
+    local env_m = {}
+    for k, v in pairs(_G) do env_m[k] = v end
+    env_m._G = env_m
+    env_m.GetSpellInfo = nil
+    env_m.C_Spell = { GetSpellInfo = function() error("restricted C_Spell throw") end }
+    local st_m = {}
+    local m_chunk = assert(loadfile(ROOT .. "compat.lua"))
+    setfenv(m_chunk, env_m)
+    m_chunk("SwedgeTimer", st_m)
+    local ok_m, res_m = pcall(st_m.api.GetSpellInfo, 12345)
+    check(ok_m, "P2 C_Spell.GetSpellInfo: throwing reader does not propagate")
+    eq(res_m, nil, "P2 C_Spell.GetSpellInfo: throwing reader returns nil")
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then
     os.exit(1)

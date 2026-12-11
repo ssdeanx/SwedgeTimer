@@ -2560,6 +2560,44 @@ do
     eq(#F.cb_errors, 0, "engine-clock: no callback-bus error was swallowed")
 end
 
+print("")
+do
+    -- Forever PLAYER_SWING_RANGE_UPDATE: registered when valid and immediately
+    -- refreshes bar visibility without waiting for the 50 ms range poll.
+    local b = build({ profile = "forever" })
+    assert(b ~= nil, "range-update-forever: the sandbox builds")
+    local T, F = b.ST, b.sb
+    T:OnInitialize()
+    report_login(b)
+    addon_loaded(b)
+    pew(b)
+    fire_lrc(b)
+    local vis_calls = 0
+    local orig_vis = T.set_bar_visibilities
+    T.set_bar_visibilities = function(self, ...)
+        vis_calls = vis_calls + 1
+        return orig_vis(self, ...)
+    end
+    T:PLAYER_SWING_RANGE_UPDATE()
+    eq(vis_calls, 1, "range-update-forever: PLAYER_SWING_RANGE_UPDATE refreshes bar visibility")
+
+    -- Forever spell-known fallback for Druid/Warrior spec flags.
+    local orig_known = b.st.api.is_spell_known
+    b.st.api.is_spell_known = function(id)
+        return id == 24858 or id == 23922 or id == 12294
+    end
+    T:get_druid_talent_info()
+    eq(T.has_moonkin, true, "forever-spec-flags: Moonkin Form 24858 sets has_moonkin")
+    eq(T.has_tree_of_life, false, "forever-spec-flags: unknown Tree of Life leaves has_tree_of_life false")
+    T:get_warrior_talent_info()
+    eq(T.has_imp_def_stance, true, "forever-spec-flags: Shield Slam 23922 sets has_imp_def_stance")
+    eq(T.has_bladestorm, true, "forever-spec-flags: Mortal Strike 12294 sets has_bladestorm")
+    eq(T.has_devastate, false, "forever-spec-flags: unknown Devastate leaves has_devastate false")
+    b.st.api.is_spell_known = orig_known
+
+    eq(#F.cb_errors, 0, "range-update-forever: no callback-bus error was swallowed")
+end
+
 print(string.format("%d checks, %d failures (%d expected-fail: 2 HU-29, 1 Wrath Auto Shot residual)",
     checks, failures, expected_failures))
 if failures > 0 then

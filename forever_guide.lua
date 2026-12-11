@@ -26,6 +26,21 @@ local restricted_seen = false
 -- name-first fallback captures it (6 pcall results: ok + 5 cooldown returns) instead of
 -- silently answering "ready". Classic-line callers pass plain numbers/nil and keep the
 -- exact historical answer (canaccessvalue is a no-op there; the fifth return is nil).
+local function resolve_known_id(sp_def)
+    local api = st and st.api
+    if type(sp_def) ~= "table" then
+        return nil
+    end
+    if api and type(api.is_spell_known) == "function" and type(sp_def.ids) == "table" then
+        for i = #sp_def.ids, 1, -1 do
+            if api.is_spell_known(sp_def.ids[i]) == true then
+                return sp_def.ids[i]
+            end
+        end
+    end
+    return sp_def.id
+end
+
 local function is_ready(cd, spell_name)
     if type(cd) == "number" then
         if not (canaccessvalue and canaccessvalue(cd)) then
@@ -38,7 +53,7 @@ local function is_ready(cd, spell_name)
         local api = st and st.api
         if api and api.GetSpellCooldown then
             local sp_def = FG.SPELLS_BY_NAME and FG.SPELLS_BY_NAME[spell_name]
-            local query = (sp_def and sp_def.id) or spell_name
+            local query = (sp_def and resolve_known_id(sp_def)) or spell_name
             local ok, start, duration, _, _, restricted = pcall(api.GetSpellCooldown, query)
             if restricted == true then
                 restricted_seen = true
@@ -84,6 +99,9 @@ local function is_known(inputs, name, flag)
                     end
                 end
             end
+            -- Verified ID table exists: never fall through to name-only matching
+            -- (1.60.1 retains unused SoD/NPC spells sharing the same English name).
+            return false
         end
         local ok, known = pcall(api.is_spell_known, name)
         if ok and known == true then
@@ -196,6 +214,14 @@ FG.SPELLS = {
     TIGERS_FURY     = { name = "Tiger's Fury",     id = 5217,    ids = { 5217 } },
     -- Dec 2026 adaptive APL (spell_data Talent 1322605; cat-only, energy ceiling).
     SHIFTING_POWER  = { name = "Shifting Power",   id = 1322605, ids = { 1322605 } },
+    -- Balance Druid (wowsims/forever druid/balance/defaults.siml)
+    MOONKIN_FORM    = { name = "Moonkin Form",     id = 24858,   ids = { 24858 } },
+    MOONFIRE        = { name = "Moonfire",         id = 8921,    ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 } },
+    INSECT_SWARM    = { name = "Insect Swarm",     id = 5570,    ids = { 5570, 24974, 24975, 24976, 24977 } },
+    STARFIRE        = { name = "Starfire",         id = 2912,    ids = { 2912, 8949, 8950, 8951, 9875, 9876, 25298 } },
+    WRATH           = { name = "Wrath",            id = 5176,    ids = { 5176, 5177, 5178, 5179, 5180, 6780, 8905, 9912 } },
+    HURRICANE       = { name = "Hurricane",        id = 16914,   ids = { 16914, 17401, 17402 } },
+    INNERVATE       = { name = "Innervate",        id = 29166,   ids = { 29166 } },
 
     -- Shaman
     FLAME_SHOCK     = { name = "Flame Shock",      id = 8050,    ids = { 8050, 8052, 8053, 10447, 10448, 29228 } },
@@ -209,6 +235,7 @@ FG.SPELLS = {
     STRENGTH_OF_EARTH = { name = "Strength of Earth Totem", id = 8075, ids = { 8075, 8160, 8161, 10442, 25361 } },
     -- Dec 2026 AoE rotation (spell_data Ranked ladder).
     CHAIN_LIGHTNING = { name = "Chain Lightning",  id = 10605,   ids = { 421, 930, 2860, 10605 } },
+    ELEMENTAL_MASTERY = { name = "Elemental Mastery", id = 16166, ids = { 16166 } },
 }
 
 -- Registry by Class for /st diag in-game auditing
@@ -248,12 +275,14 @@ FG.SPELLS_BY_CLASS = {
         FG.SPELLS.RIP, FG.SPELLS.FEROCIOUS_BITE, FG.SPELLS.LACERATE,
         FG.SPELLS.PRIMAL_BITE, FG.SPELLS.BARKSKIN, FG.SPELLS.FRENZIED_REGEN,
         FG.SPELLS.RAKE, FG.SPELLS.RAVAGE, FG.SPELLS.TIGERS_FURY, FG.SPELLS.SHIFTING_POWER,
+        FG.SPELLS.MOONFIRE, FG.SPELLS.INSECT_SWARM, FG.SPELLS.STARFIRE,
+        FG.SPELLS.WRATH, FG.SPELLS.HURRICANE, FG.SPELLS.INNERVATE,
     },
     SHAMAN = {
         FG.SPELLS.FLAME_SHOCK, FG.SPELLS.STORMSTRIKE, FG.SPELLS.EARTH_SHOCK,
         FG.SPELLS.FIRE_NOVA, FG.SPELLS.LIGHTNING_BOLT, FG.SPELLS.LIGHTNING_SHIELD,
         FG.SPELLS.WATER_SHIELD, FG.SPELLS.SEARING_TOTEM, FG.SPELLS.STRENGTH_OF_EARTH,
-        FG.SPELLS.CHAIN_LIGHTNING,
+        FG.SPELLS.CHAIN_LIGHTNING, FG.SPELLS.ELEMENTAL_MASTERY,
     },
 }
 
@@ -348,6 +377,12 @@ local SPELL_KEY_BY_NAME = {
     ["Ravage"] = "ravage",
     ["Tiger's Fury"] = "tigers_fury",
     ["Shifting Power"] = "shifting_power",
+    ["Moonfire"] = "moonfire",
+    ["Insect Swarm"] = "insect_swarm",
+    ["Starfire"] = "starfire",
+    ["Wrath"] = "wrath",
+    ["Hurricane"] = "hurricane",
+    ["Innervate"] = "innervate",
 
     -- Shaman
     ["Flame Shock"] = "flameshock",
@@ -360,6 +395,7 @@ local SPELL_KEY_BY_NAME = {
     ["Searing Totem"] = "searing",
     ["Strength of Earth Totem"] = "strength_of_earth",
     ["Chain Lightning"] = "chain_lightning",
+    ["Elemental Mastery"] = "elemental_mastery",
 }
 
 FG.SPELLS_BY_NAME = {}
@@ -757,6 +793,10 @@ function FG.resolve_druid_spec(inputs)
         return "bear"
     elseif inputs.form == "cat" or inputs.shapeshift_form == 3 or inputs.form_index == 3 then
         return "cat"
+    elseif inputs.form == "balance" or inputs.form == "moonkin"
+        or inputs.shapeshift_form == 5 or inputs.form_index == 5
+        or is_known(inputs, "Moonkin Form", "moonkin_known") then
+        return "balance"
     else
         return "caster"
     end
@@ -765,6 +805,8 @@ end
 function FG.resolve_shaman_spec(inputs)
     if is_known(inputs, "Stormstrike", "stormstrike_known") or is_known(inputs, "Maelstrom Weapon", "mw_known") then
         return "enhancement"
+    elseif is_known(inputs, "Elemental Mastery", "elemental_mastery_known") or inputs.elemental == true then
+        return "elemental"
     else
         return "general"
     end
@@ -1512,6 +1554,43 @@ function FG.evaluate_druid(spec, inputs, out)
         return out
     end
 
+    if spec == "balance" then
+        -- BALANCE DRUID - wowsims/forever druid/balance/defaults.siml
+        local mana_pct = type(inputs.mana_fraction) == "number" and (inputs.mana_fraction * 100) or 100
+        local ttd = type(inputs.ttd) == "number" and inputs.ttd or nil
+        local targets = type(inputs.target_count) == "number" and inputs.target_count or 1
+
+        if is_known(inputs, "Innervate", "innervate_known") and mana_pct < 40 and is_ready(inputs.innervate_remaining) then
+            out.action = "innervate"
+            out.spell_name = "Innervate"
+        elseif is_known(inputs, "Hurricane", "hurricane_known") and is_ready(inputs.hurricane_remaining)
+            and (targets >= 5 or (targets == 4 and inputs.moonfire_active == true and inputs.insect_swarm_active == true)) then
+            out.action = "hurricane"
+            out.spell_name = "Hurricane"
+        elseif is_known(inputs, "Moonfire", "moonfire_known")
+            and ((inputs.moonfire_active ~= true and (ttd == nil or ttd > 8)) or (ttd ~= nil and ttd <= 2.5)) then
+            out.action = "moonfire"
+            out.spell_name = "Moonfire"
+        elseif is_known(inputs, "Insect Swarm", "insect_swarm_known")
+            and inputs.insect_swarm_active ~= true and (ttd == nil or ttd > 8) then
+            out.action = "insect_swarm"
+            out.spell_name = "Insect Swarm"
+        elseif is_known(inputs, "Starfire", "starfire_known") and inputs.eclipse_active == true then
+            out.action = "starfire"
+            out.spell_name = "Starfire"
+        elseif is_known(inputs, "Wrath", "wrath_known") then
+            out.action = "wrath"
+            out.spell_name = "Wrath"
+        elseif is_known(inputs, "Starfire", "starfire_known") then
+            out.action = "starfire"
+            out.spell_name = "Starfire"
+        else
+            out.hold = true
+            out.hold_text = "WAIT"
+        end
+        return out
+    end
+
     -- CASTER / BASELINE DRUID
     -- D3 (audit 2026-11-05): caster DPS is unmodeled - hold instead of returning
     -- an empty out (blank guide).
@@ -1532,6 +1611,40 @@ function FG.evaluate_shaman(spec, inputs, out)
     local mana_pct = type(inputs.mana_fraction) == "number" and (inputs.mana_fraction * 100) or 100
 
     out.rotation_key = spec
+
+    if spec == "elemental" then
+        -- ELEMENTAL SHAMAN - wowsims/forever shaman/elemental/defaults.siml
+        local targets = type(inputs.target_count) == "number" and inputs.target_count or 1
+        local use_cds = (targets > 1) or (inputs.flameshock_active == true)
+
+        if is_known(inputs, "Elemental Mastery", "elemental_mastery_known") and use_cds and is_ready(inputs.elemental_mastery_remaining) then
+            out.action = "elemental_mastery"
+            out.spell_name = "Elemental Mastery"
+        elseif is_known(inputs, "Chain Lightning", "chain_lightning_known") and is_ready(inputs.chain_lightning_remaining)
+            and (targets > 1 or inputs.elemental_mastery_active ~= true) then
+            out.action = "chain_lightning"
+            out.spell_name = "Chain Lightning"
+        elseif is_known(inputs, "Fire Nova", "firenova_known") and is_ready(inputs.firenova_remaining) and targets > 1 then
+            out.action = "firenova"
+            out.spell_name = "Fire Nova"
+        elseif is_known(inputs, "Flame Shock", "flameshock_known") and inputs.flameshock_active ~= true and is_ready(inputs.shock_remaining) then
+            out.action = "flameshock"
+            out.spell_name = "Flame Shock"
+        elseif is_known(inputs, "Strength of Earth Totem", "soe_known") and inputs.soe_active ~= true then
+            out.action = "strength_of_earth"
+            out.spell_name = "Strength of Earth Totem"
+        elseif is_known(inputs, "Searing Totem", "searing_known") and inputs.searing_active ~= true and targets == 1 then
+            out.action = "searing"
+            out.spell_name = "Searing Totem"
+        elseif is_known(inputs, "Lightning Bolt", "lb_known") then
+            out.action = "weave"
+            out.spell_name = "Lightning Bolt"
+        else
+            out.hold = true
+            out.hold_text = "WAIT"
+        end
+        return out
+    end
 
     -- Enhancement Priority (from wowsims/forever testing.build.json)
     -- Flame Shock -> Stormstrike -> Lightning Bolt (MW5) -> Earth Shock -> Fire Nova
@@ -1611,9 +1724,11 @@ local CD_SPELL_BY_FIELD = {
     barkskin_remaining = "Barkskin", frenzied_regen_remaining = "Frenzied Regeneration",
     enrage_remaining = "Enrage", primal_bite_remaining = "Primal Bite",
     shifting_power_remaining = "Shifting Power",
+    hurricane_remaining = "Hurricane", innervate_remaining = "Innervate",
     -- Shaman
     stormstrike_remaining = "Stormstrike", firenova_remaining = "Fire Nova",
     chain_lightning_remaining = "Chain Lightning",
+    elemental_mastery_remaining = "Elemental Mastery",
     -- Rogue (Dec APL): lazy reads for the new finisher/builder arms.
     death_mark_remaining = "Death Mark", garrote_remaining = "Garrote", shank_remaining = "Shank",
     shock_remaining = "Flame Shock",
@@ -1629,7 +1744,9 @@ local function live_cooldown(spell_name)
         return nil
     end
     local sp_def = FG.SPELLS_BY_NAME and FG.SPELLS_BY_NAME[spell_name]
-    local ok, start, duration, _, _, restricted = pcall(api.GetSpellCooldown, spell_name, sp_def and sp_def.id)
+    local known_id = resolve_known_id(sp_def)
+    local query_primary = (st and st.family == "FOREVER" and known_id) or spell_name
+    local ok, start, duration, _, _, restricted = pcall(api.GetSpellCooldown, query_primary, known_id)
     -- Unknown, never 0 ("ready"): the flag makes this tick's advice unknown instead.
     if restricted == true then
         restricted_seen = true

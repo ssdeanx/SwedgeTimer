@@ -180,10 +180,12 @@ end
 -- Classic shape: name, rank, icon, castTime, minRange, maxRange, spellID
 -- Retail shape:  C_Spell.GetSpellInfo returns a SpellInfo table.
 
+local raw_get_spell_info
 if GetSpellInfo then
+	raw_get_spell_info = GetSpellInfo
 	api.GetSpellInfo = GetSpellInfo
 elseif C_Spell and C_Spell.GetSpellInfo then
-	api.GetSpellInfo = function(spell)
+	raw_get_spell_info = function(spell)
 		local info = C_Spell.GetSpellInfo(spell)
 		if not info then
 			return nil
@@ -191,11 +193,19 @@ elseif C_Spell and C_Spell.GetSpellInfo then
 		-- Retail has no "rank"; the remaining units match the classic returns.
 		return info.name, nil, info.originalIconID, info.castTime, info.minRange, info.maxRange, info.spellID
 	end
+	api.GetSpellInfo = function(spell)
+		local ok, info = pcall(C_Spell.GetSpellInfo, spell)
+		if not ok or type(info) ~= "table" then
+			return nil
+		end
+		return info.name, nil, info.originalIconID, info.castTime, info.minRange, info.maxRange, info.spellID
+	end
 else
 	-- Unknown client: report a 1.5s cast time so GCD estimation stays sane.
-	api.GetSpellInfo = function()
+	raw_get_spell_info = function()
 		return nil, nil, nil, 1500, 0, 0, nil
 	end
+	api.GetSpellInfo = raw_get_spell_info
 end
 
 -- Spell knowledge ------------------------------------------------------------------------
@@ -1555,12 +1565,62 @@ api.GetActiveTalentGroup = getActiveTalentGroup
 -- the branch above picks it up); every other client reports 0 (unknown form).
 local get_shapeshift_form = _G.GetShapeshiftForm
 
-if get_shapeshift_form then
-	api.GetShapeshiftForm = get_shapeshift_form
-else
-	api.GetShapeshiftForm = function()
-		return 0
+local DRUID_FORM_ID_TO_INDEX = {
+	[5] = 1,  -- Bear Form
+	[8] = 1,  -- Dire Bear Form
+	[4] = 2,  -- Aquatic Form
+	[1] = 3,  -- Cat Form
+	[3] = 4,  -- Travel Form
+	[31] = 5, -- Moonkin Form
+	[2] = 5,  -- Tree of Life
+	[29] = 6, -- Flight Form
+	[27] = 6, -- Swift Flight Form
+}
+
+local DRUID_FORM_SPELL_TO_INDEX = {
+	[5487] = 1,  -- Bear Form
+	[9634] = 1,  -- Dire Bear Form
+	[1066] = 2,  -- Aquatic Form
+	[768] = 3,   -- Cat Form
+	[783] = 4,   -- Travel Form
+	[24858] = 5, -- Moonkin Form
+	[33891] = 5, -- Tree of Life
+	[33943] = 6, -- Flight Form
+	[40120] = 6, -- Swift Flight Form
+}
+
+function api.GetShapeshiftForm()
+	local get_form_id = rawget(_G, "GetShapeshiftFormID")
+	if type(get_form_id) == "function" then
+		local ok, form_id = pcall(get_form_id)
+		if ok and type(form_id) == "number" then
+			local mapped = DRUID_FORM_ID_TO_INDEX[form_id]
+			if mapped ~= nil then
+				return mapped
+			end
+		end
 	end
+	local raw = 0
+	local get_form = get_shapeshift_form or rawget(_G, "GetShapeshiftForm")
+	if type(get_form) == "function" then
+		local ok, idx = pcall(get_form)
+		if ok and type(idx) == "number" then
+			raw = idx
+		end
+	end
+	if raw > 0 then
+		local get_info = rawget(_G, "GetShapeshiftFormInfo")
+		if type(get_info) == "function" then
+			local ok, _, _, _, spell_id = pcall(get_info, raw)
+			if ok and type(spell_id) == "number" then
+				local mapped = DRUID_FORM_SPELL_TO_INDEX[spell_id]
+				if mapped ~= nil then
+					return mapped
+				end
+			end
+		end
+	end
+	return raw
 end
 
 -- Weapon speeds --------------------------------------------------------------------------
@@ -2480,7 +2540,7 @@ end
 --   nil   - the client could not answer either way (cold or unreadable client)
 local function family_spell_exists(id)
 	if st.family == "ERA" then
-		local ok, info = pcall(api.GetSpellInfo, id)
+		local ok, info = pcall(raw_get_spell_info, id)
 		return spell_data_present(ok, info)
 	end
 	-- TBC Anniversary (classic_anniversary) and Wrath/Titanforge (classic_titan): the
@@ -2490,7 +2550,7 @@ local function family_spell_exists(id)
 	-- a client whose global answers ids still resolves here too.
 	local name = client_spell_name(id)
 	local query = api.get_spell_query(name, id) or id
-	local ok, info = pcall(api.GetSpellInfo, query)
+	local ok, info = pcall(raw_get_spell_info, query)
 	local present = spell_data_present(ok, info)
 	if present == true then
 		return true
@@ -2499,7 +2559,7 @@ local function family_spell_exists(id)
 		return nil
 	end
 	if query ~= id then
-		local id_ok, id_info = pcall(api.GetSpellInfo, id)
+		local id_ok, id_info = pcall(raw_get_spell_info, id)
 		local id_present = spell_data_present(id_ok, id_info)
 		if id_present == true then
 			return true

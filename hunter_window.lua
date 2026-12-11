@@ -302,21 +302,27 @@ local function probe_is_true(value)
     return value == true or value == 1
 end
 
--- The hunter range helper's state from the three probes, in reference priority order
--- (reference GetHunterRangeState, SuperSwingTimer_ClassMods.lua:5585-5610):
---   melee > sweet_spot > ranged > out_of_range
--- An unknown probe (nil) reads as out of band, so all-unknown reports "out_of_range";
--- the caller decides whether that is a real reading or whether every probe was unknown
--- and the strip should stay hidden (the reference returns nil there).
-function hunter_window.range_state(melee, sweet, ranged)
+-- The hunter range helper's state from the probes, in priority order:
+--   melee > deadzone > sweet_spot > ranged > sniper_only > out_of_range
+-- When ranged is explicitly false/0 (Auto Shot out of range), sweet_spot cannot win so
+-- the 5-8 yd deadzone never paints Gold. An unknown probe (nil) reads as out of band,
+-- so all-unknown reports "out_of_range"; the caller decides whether every probe was
+-- unknown and the strip should stay hidden.
+function hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
     if probe_is_true(melee) then
         return "melee"
     end
-    if probe_is_true(sweet) then
+    if probe_is_true(deadzone) and not probe_is_true(ranged) then
+        return "deadzone"
+    end
+    if probe_is_true(sweet) and (ranged == nil or probe_is_true(ranged)) then
         return "sweet_spot"
     end
     if probe_is_true(ranged) then
         return "ranged"
+    end
+    if probe_is_true(sniper) then
+        return "sniper_only"
     end
     return "out_of_range"
 end

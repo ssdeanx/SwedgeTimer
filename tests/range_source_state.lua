@@ -1196,13 +1196,19 @@ end
 -- 5) hunter_ui.update_range_helper: shows, hides, never calls the protected function
 --=========================================================================================
 do
-    local sb = build_ui({ has_target = true, in_range = { ["Auto Shot"] = 1 }, target_yards = 7 })
+    local sb = build_ui({ has_target = true, in_range = { ["Auto Shot"] = 1 }, target_yards = 8.5 })
     sb.ST.HUNTER.post_init(sb.ST)
     sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
     local helper = sb.st.hunter_ui.range_helper
     eq(helper.shown, true, "the strip SHOWS with a target and an answering probe")
-    near(helper.tex.color[1], 0.98, "7 yd paints the sweet-spot colour")
+    near(helper.tex.color[1], 0.98, "8.5 yd paints the sweet-spot colour")
 
+    sb.in_range = { ["Auto Shot"] = 0 }
+    sb.target_yards = 7
+    sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+    near(helper.tex.color[1], 0.90, "7 yd with Auto Shot out of range paints deadzone red")
+
+    sb.in_range = { ["Auto Shot"] = 1 }
     sb.target_yards = 12
     sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
     eq(helper.shown, true, "12 yd still shows the strip")

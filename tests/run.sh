@@ -93,6 +93,7 @@ run "lua5.1 tests/class_tools_hud_state.lua" lua5.1 tests/class_tools_hud_state.
 run "lua5.1 tests/rotationtext_state.lua" lua5.1 tests/rotationtext_state.lua
 run "lua5.1 tests/design_state.lua" lua5.1 tests/design_state.lua
 run "lua5.1 tests/designmode_state.lua" lua5.1 tests/designmode_state.lua
+run "lua5.1 tests/dashboard_state.lua" lua5.1 tests/dashboard_state.lua
 run "lua5.1 tests/diag_state.lua" lua5.1 tests/diag_state.lua
 run "lua5.1 tests/main_init_state.lua" lua5.1 tests/main_init_state.lua
 run "lua5.1 tests/real_wire_state.lua" lua5.1 tests/real_wire_state.lua

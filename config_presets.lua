@@ -150,9 +150,9 @@ ST.class_defaults = {
     -- pins the two sources against each other so they cannot drift.
     aura_icons_enabled = true, -- operator order 2026-11-08: the Forever row ships ON
     aura_icons_show_debuffs = true, -- own-caster target debuffs ("HARMFUL|PLAYER")
-    aura_icons_size = 27, -- icon WIDTH, px (operator +5 on 2026-11-09); height is separate
+    aura_icons_size = 25, -- icon WIDTH, px (operator order 2026-12-10: 25 px; height stays 20)
     aura_icons_height = 20, -- icon HEIGHT, px (operator order 2026-11-12: 20h x 27w)
-    aura_icons_spacing = 3, -- px between icons (reference elementSpacing = 3)
+    aura_icons_spacing = 2, -- px between icons (2026-12-10: 25 px icons + 2 px = ten fit the 275 px bar exactly; was the reference 3)
     aura_icons_grow = "right", -- "right" | "left": the row's internal growth direction
 
     -- Melee pair height (bars.lua: ST:melee_pair_height, hand_bar_size). Operator order
@@ -203,7 +203,7 @@ ST.class_defaults = {
     utility_hud_icon_size = 28,
     utility_hud_spacing = 3,
     utility_hud_orientation = "grid",
-    utility_hud_cols = 3,
+    utility_hud_cols = 6,
     utility_hud_show_text = true,
     utility_hud_font = "Expressway",
     utility_hud_text_size = 13,
@@ -341,9 +341,12 @@ ST.bar_defaults = {
     -- Show range
     show_range_finder = false,
 
-    -- Leading edge spark & completion flash (visual brainstorm items 1 & 2)
+    -- Leading edge spark & completion flash (visual brainstorm items 1 & 2).
+    -- Operator order 2026-12-10: a crisp 2 px white slice (WHITE8X8 texture in
+    -- bars.lua) at the same spark height (2.2x bar height) - reads cleaner than
+    -- the wide casting-bar glow spark.
     show_spark = true,
-    spark_width = 4,
+    spark_width = 2,
     spark_color = {255, 255, 255, 1.0},
 
     enable_flash = true,
@@ -524,6 +527,7 @@ ST.DRUID.defaults = {
     hud_forever_show_enrage = false,
     hud_forever_show_demo_roar = false,
     hud_forever_show_faerie_fire = false,
+    hud_forever_show_innervate = false,
     druid_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
@@ -627,6 +631,8 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
             claw = true, shred = true, rip = true, bite = true, lacerate = true,
             primal_bite = true, barkskin = false, frenzied_regen = false, rake = true, ravage = true,
             tigers_fury = false, trinket1 = false, trinket2 = false, shifting_power = true,
+            moonfire = true, insect_swarm = true, starfire = true, wrath = true,
+            hurricane = true, innervate = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -638,6 +644,8 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
             claw = true, shred = true, rip = true, bite = true, lacerate = true,
             primal_bite = true, barkskin = true, frenzied_regen = true, rake = true, ravage = true,
             tigers_fury = true, trinket1 = true, trinket2 = true, shifting_power = true,
+            moonfire = true, insect_swarm = true, starfire = true, wrath = true,
+            hurricane = true, innervate = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -649,6 +657,8 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
             claw = true, shred = true, rip = true, bite = false, lacerate = false,
             primal_bite = false, barkskin = false, frenzied_regen = false, rake = false,
             ravage = false, tigers_fury = false, trinket1 = false, trinket2 = false, shifting_power = false,
+            moonfire = false, insect_swarm = false, starfire = false, wrath = false,
+            hurricane = false, innervate = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -744,6 +754,7 @@ ST.HUNTER.defaults = {
     -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / aspect icon / debuff row.
     hud_forever_show_serpent = false,
     hud_forever_show_immolation_trap = false,
+    hud_forever_show_explosive_trap = false,
     hud_forever_show_hawk = false,
     hud_forever_show_aspect_hawk = false,
     hud_forever_show_hunters_mark = false,
@@ -805,6 +816,9 @@ ST.HUNTER.defaults = {
         enable_deadzone = true,
         require_in_range = false,
         force_show_in_combat = false,
+        -- Hunter's ranged bar is the primary bar (20 px); thin melee stack stays 14 px.
+        -- Secondary ranged hands on Warrior/Rogue keep 15 px.
+        bar_height = 20,
 		bar_color_default = get_default_class_color("HUNTER", 1),
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -871,7 +885,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             hunters_mark = false, arcane = true, multi = true, wing_clip = true,
             immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
-            trinket1 = false, trinket2 = false, explosive_trap = true, volley = true,
+            trinket1 = false, trinket2 = false, explosive_trap = false, volley = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1572,6 +1586,7 @@ ST.SHAMAN.defaults = {
     -- (searing & lightningshield stay omitted from defaults per forever_hud_gate_state).
     hud_forever_show_strength_of_earth = false,
     hud_forever_show_watershield = false,
+    hud_forever_show_elemental_mastery = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.SHAMAN.HUD_TEMPLATES below; the options select applies one on
@@ -1665,6 +1680,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = false, watershield = false, searing = false,
             strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = true,
+            elemental_mastery = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1675,6 +1691,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = true, watershield = true, searing = true,
             strength_of_earth = true, trinket1 = true, trinket2 = true, chain_lightning = true,
+            elemental_mastery = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1685,6 +1702,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = false, watershield = false, searing = false,
             strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = false,
+            elemental_mastery = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,

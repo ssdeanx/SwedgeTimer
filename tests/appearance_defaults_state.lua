@@ -516,6 +516,64 @@ do
 end
 
 --=========================================================================================
+-- 5c) 2.2.6 sizing: ranged hands 20 -> 15 px, aura width 27 -> 25 px (exact only)
+--=========================================================================================
+do
+    check(type(ST.migrate_sizing_defaults_226) == "function",
+        "config.lua defines ST.migrate_sizing_defaults_226")
+    local profile = {
+        HUNTER = { ranged = { bar_height = 20, spark_width = 4 }, mainhand = { bar_height = 20, spark_width = 4 }, offhand = { bar_height = 14 }, aura_icons_size = 27, aura_icons_spacing = 3 },
+        WARRIOR = { ranged = { bar_height = 15, spark_width = 7 }, aura_icons_size = 25 },
+        ROGUE = { ranged = { bar_height = 18 }, aura_icons_size = 30 },
+    }
+    eq(ST.migrate_sizing_defaults_226(profile), 4,
+        "sizing migration rewrites only the exact shipped values (spark 4 x2, aura 27 + spacing 3)")
+    eq(profile.HUNTER.ranged.bar_height, 20, "sizing: hunter ranged 20 stays 20")
+    eq(profile.HUNTER.aura_icons_size, 25, "sizing: aura width 27 becomes 25")
+    eq(profile.HUNTER.ranged.spark_width, 2, "sizing: ranged spark 4 becomes 2")
+    eq(profile.HUNTER.mainhand.spark_width, 2, "sizing: mainhand spark 4 becomes 2")
+    eq(profile.HUNTER.aura_icons_spacing, 2, "sizing: aura spacing 3 becomes 2")
+    eq(profile.WARRIOR.ranged.spark_width, 7, "sizing: a player-picked spark width is preserved")
+    eq(profile.HUNTER.mainhand.bar_height, 20, "sizing: melee heights are never touched")
+    eq(profile.HUNTER.offhand.bar_height, 14, "sizing: the hunter thin-stack 14 is never touched")
+    eq(profile.WARRIOR.ranged.bar_height, 15, "sizing: an already-15 ranged row is untouched")
+    eq(profile.ROGUE.ranged.bar_height, 18, "sizing: a player-picked ranged height is preserved")
+    eq(profile.ROGUE.aura_icons_size, 30, "sizing: a player-picked aura width is preserved")
+    eq(profile.sizing_226, true, "sizing: the one-time flag is latched")
+    eq(ST.migrate_sizing_defaults_226(profile), 0, "sizing: a second run changes nothing")
+    local ok_bad, count_bad = pcall(ST.migrate_sizing_defaults_226, false)
+    check(ok_bad, "sizing: a non-table profile does not throw")
+    eq(count_bad, 0, "sizing: a non-table profile migrates nothing")
+    local corrupt = { HUNTER = { ranged = 7 } }
+    check(pcall(ST.migrate_sizing_defaults_226, corrupt), "sizing: corrupt rows do not throw")
+    -- Fresh-profile defaults: hunter ranged ships 20; shared melee stays 20.
+    eq(rawget(ST.HUNTER.defaults.ranged, "bar_height"), 20,
+        "sizing: the hunter ranged default ships 20 px")
+    eq(ST.bar_defaults.bar_height, 20,
+        "sizing: the shared melee default stays 20 px (roles keep their sizes)")
+    -- Already-migrated profile whose hunter ranged was set to 15 bounces back to 20 once.
+    local prior = { sizing_226 = true, HUNTER = { ranged = { bar_height = 15 } } }
+    eq(ST.migrate_sizing_defaults_226(prior), 1,
+        "sizing: prior sizing_226 profile restores hunter ranged 15 -> 20")
+    eq(prior.HUNTER.ranged.bar_height, 20, "sizing: restored hunter ranged is 20")
+    eq(prior.hunter_ranged_height_226, true, "sizing: hunter ranged restore flag latched")
+    eq(ST.migrate_sizing_defaults_226(prior), 0, "sizing: restore is idempotent")
+
+    -- utility_hud_cols 3 -> 6 migration (preserves custom column counts).
+    local uprof = {
+        sizing_226 = true,
+        hunter_ranged_height_226 = true,
+        HUNTER = { utility_hud_cols = 3 },
+        WARRIOR = { utility_hud_cols = 4 },
+    }
+    eq(ST.migrate_sizing_defaults_226(uprof), 1, "sizing: utility_hud_cols 3 -> 6 migrates once")
+    eq(uprof.HUNTER.utility_hud_cols, 6, "sizing: hunter utility_hud_cols 3 becomes 6")
+    eq(uprof.WARRIOR.utility_hud_cols, 4, "sizing: custom utility_hud_cols 4 preserved")
+    eq(uprof.utility_cols_226, true, "sizing: utility_cols_226 flag latched")
+    eq(ST.migrate_sizing_defaults_226(uprof), 0, "sizing: utility_cols_226 is idempotent")
+end
+
+--=========================================================================================
 -- 6) Ranged distance bar: hunter ON, every other class opt-in
 --=========================================================================================
 do

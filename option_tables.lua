@@ -57,6 +57,7 @@ local addon_name, st = ...
 ---@field migrate_appearance_defaults fun(profile: table): number
 ---@field migrate_class_color_defaults fun(profile: table): number
 ---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
+---@field migrate_sizing_defaults_226 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
@@ -8564,6 +8565,11 @@ function ST:set_opts()
             -- purple default is first resolved to its class colour and then raised.
             if type(self.migrate_bar_color_alpha1_defaults) == "function" then
                 pcall(self.migrate_bar_color_alpha1_defaults, profile)
+            end
+            -- 2.2.6 sizing: ranged hands 20 -> 15 px, aura width 27 -> 25 px. Exact
+            -- shipped values only; player-picked sizes are never rewritten.
+            if type(self.migrate_sizing_defaults_226) == "function" then
+                pcall(self.migrate_sizing_defaults_226, profile)
             end
         end
     end

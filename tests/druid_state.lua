@@ -5039,6 +5039,54 @@ do
         "aura-only H4: the hidden Rip/Rake rows are the druid tick's unknown source")
 end
 
+--=========================================================================================
+-- 34) Druid form-ID / spell-ID normalization in compat.api.GetShapeshiftForm
+--=========================================================================================
+do
+    local prev_form = rawget(_G, "GetShapeshiftForm")
+    local prev_form_id = rawget(_G, "GetShapeshiftFormID")
+    local prev_form_info = rawget(_G, "GetShapeshiftFormInfo")
+
+    local function load_compat_for_form()
+        local st_c = {}
+        local chunk = assert(loadfile(ROOT .. "compat.lua"))
+        setfenv(chunk, setmetatable({}, { __index = _G }))
+        chunk("SwedgeTimer", st_c)
+        return st_c
+    end
+
+    -- Case A: Leveling Druid missing Aquatic Form -> Cat is slot 2, GetShapeshiftFormID() == 1.
+    _G.GetShapeshiftForm = function() return 2 end
+    _G.GetShapeshiftFormID = function() return 1 end
+    _G.GetShapeshiftFormInfo = nil
+    local stA = load_compat_for_form()
+    eq(stA.api.GetShapeshiftForm(), 3,
+        "form-norm: GetShapeshiftFormID(1) maps slot-2 Cat to canonical 3")
+
+    -- Case B: GetShapeshiftFormID absent, GetShapeshiftFormInfo(2) returns Cat spell 768.
+    _G.GetShapeshiftForm = function() return 2 end
+    _G.GetShapeshiftFormID = nil
+    _G.GetShapeshiftFormInfo = function(slot)
+        if slot == 2 then return "Interface\\Icons\\Ability_Druid_CatForm", true, true, 768 end
+        return nil
+    end
+    local stB = load_compat_for_form()
+    eq(stB.api.GetShapeshiftForm(), 3,
+        "form-norm: GetShapeshiftFormInfo(2) spell 768 maps slot-2 Cat to canonical 3")
+
+    -- Case C: Non-druid stance (Warrior Battle Stance 2457 at slot 2) stays raw 2.
+    _G.GetShapeshiftForm = function() return 2 end
+    _G.GetShapeshiftFormID = function() return 17 end
+    _G.GetShapeshiftFormInfo = function() return "icon", true, true, 71 end
+    local stC = load_compat_for_form()
+    eq(stC.api.GetShapeshiftForm(), 2,
+        "form-norm: non-Druid stance keeps its raw slot index")
+
+    _G.GetShapeshiftForm = prev_form
+    _G.GetShapeshiftFormID = prev_form_id
+    _G.GetShapeshiftFormInfo = prev_form_info
+end
+
 if failures == 0 then
     print("PASS  druid_state.lua (" .. tostring(checks) .. " checks)")
 else

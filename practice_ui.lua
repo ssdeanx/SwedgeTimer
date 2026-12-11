@@ -4888,20 +4888,41 @@ function ui.detach_all_overlays(self)
     ui.overlays = {}
 end
 
--- Press flash (archive flash_bar_button 3973-3980).
-function ui.flash_overlay(self, ability_key)
-    if not ui.overlays then
+-- Press flash (archive flash_bar_button 3973-3980). An optional grade tints it
+-- (operator order 2026-12-10: glow when the timing was right, grey when sloppy,
+-- red when it was a miss) and stretches the linger so the verdict is readable:
+-- S gold glow, A bright glow, B the legacy white press flash, C/D grey, F red.
+-- No grade (the twist-sim press confirmation) keeps the legacy white flash.
+local FLASH_GRADE_STYLE = {
+    S = { r = 1.0, g = 0.9, b = 0.3, a = 0.95, dur = 0.45 },
+    A = { r = 1.0, g = 1.0, b = 1.0, a = 0.9, dur = 0.35 },
+    B = { r = 1.0, g = 1.0, b = 1.0, a = 0.6, dur = 0.15 },
+    C = { r = 0.45, g = 0.45, b = 0.45, a = 0.65, dur = 0.4 },
+    D = { r = 0.55, g = 0.4, b = 0.3, a = 0.7, dur = 0.45 },
+    F = { r = 1.0, g = 0.15, b = 0.15, a = 0.85, dur = 0.6 },
+}
+ui.FLASH_GRADE_STYLE = FLASH_GRADE_STYLE
+
+function ui.flash_overlay(self, ability_key, grade)
+    if not ui.overlays or ability_key == nil then
         return
     end
     local overlay = ui.overlays[ability_key]
     if not overlay or not overlay.flash then
         return
     end
+    local style = FLASH_GRADE_STYLE[grade]
+    local r = style and style.r or 1
+    local g = style and style.g or 1
+    local b = style and style.b or 1
+    local a = style and style.a or 0.6
     if overlay.flash.SetVertexColor then
-        overlay.flash:SetVertexColor(1, 1, 1, 0.6)
+        overlay.flash:SetVertexColor(r, g, b, a)
     end
     overlay.flash:Show()
-    overlay.flash_timer = 0.15
+    overlay.flash_timer = style and style.dur or 0.15
+    overlay.flash_total = overlay.flash_timer
+    overlay.flash_r, overlay.flash_g, overlay.flash_b, overlay.flash_a = r, g, b, a
 end
 
 -- Per-tick overlay drive (archive update_icon_states 3594-3647, set-once variant):
@@ -4969,7 +4990,10 @@ function ui.update_overlays(self, now)
                     overlay.flash:SetVertexColor(1, 1, 1, 0)
                 end
             elseif overlay.flash.SetVertexColor then
-                overlay.flash:SetVertexColor(1, 1, 1, 0.6 * (overlay.flash_timer / 0.15))
+                local total = overlay.flash_total or 0.15
+                if total <= 0 then total = 0.15 end
+                overlay.flash:SetVertexColor(overlay.flash_r or 1, overlay.flash_g or 1,
+                    overlay.flash_b or 1, (overlay.flash_a or 0.6) * (overlay.flash_timer / total))
             end
         end
     end
@@ -5641,6 +5665,19 @@ local function scenario_close_step(self, expected, actual, hold, reason)
         ui.record_graded_attempt(self, grade, nil)
     end
     ui.update_score(self)
+    -- Verdict flash on the icon itself (glow/grey/red by outcome; a miss flashes
+    -- the EXPECTED icon - the one that was not pressed).
+    if decision.outcome == "correct" then
+        ui.flash_overlay(self, decision.actual, "A")
+    elseif decision.outcome == "neutral" then
+        ui.flash_overlay(self, decision.actual, "B")
+    elseif decision.outcome == "out_of_order" then
+        ui.flash_overlay(self, decision.actual, "C")
+    elseif decision.outcome == "illegal_cast" then
+        ui.flash_overlay(self, decision.actual, "F")
+    elseif decision.outcome == "miss" then
+        ui.flash_overlay(self, decision.expected, "F")
+    end
     if decision.outcome == "correct" then
         ui.show_result(self, "CORRECT")
         practice_row_status(self, "correct: " .. tostring(decision.actual))
@@ -6014,6 +6051,7 @@ local function drill_list_grade(self, drill_key, pick)
     ui.record_graded_attempt(self, grade, nil)
     ui.update_score(self)
     ui.show_result(self, grade)
+    ui.flash_overlay(self, pick, grade) -- pick is already canonicalised above
     practice_row_status(self, tostring(drill_key) .. ": " .. grade)
 end
 
@@ -7090,7 +7128,7 @@ function ui.cast_key(self, key)
             ui.record_graded_attempt(self, grade, margin)
             ui.update_score(self)
             ui.show_result(self, grade)
-            ui.flash_overlay(self, key)
+            ui.flash_overlay(self, key, grade)
         end
         return
     end

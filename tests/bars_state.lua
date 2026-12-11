@@ -1665,8 +1665,9 @@ do
         sb.clock = 11 -- progress 0.25
         tick(b, "mainhand")
         eq(spark.shown, true, "spark: shown mid-swing")
-        near(spark:GetWidth(), 4, 1e-9, "spark: width from spark_width (shipped default 4)")
-        near(spark:GetHeight(), vf.height * 2.2, 1e-9, "spark: height from the bar height")
+        near(spark:GetWidth(), 2, 1e-9, "spark: width from spark_width (shipped default 2)")
+        eq(spark.texture, "Interface\\Buttons\\WHITE8X8", "spark: the plain white 8x8 slice, not the casting-bar glow")
+        near(spark:GetHeight(), vf.height, 1e-9, "spark: height from the bar height")
         eq(spark.point[1], "CENTER", "spark: anchored CENTER")
         eq(spark.point[3], "RIGHT", "spark: on the fill's leading edge")
         eq(spark.point[4], 0, "spark: x offset 0")
@@ -1694,7 +1695,7 @@ do
         -- Bar height is part of the key: a resize re-applies the spark geometry.
         ST:configure_bar_size_and_positions("mainhand", nil, 40)
         tick(b, "mainhand")
-        near(spark:GetHeight(), vf.height * 2.2, 1e-9,
+        near(spark:GetHeight(), vf.height, 1e-9,
             "spark: a bar-height change re-applies the spark geometry")
         -- Visibility is the per-tick part; hiding never rebuilds the decoration.
         applied = deco_calls()
@@ -2616,6 +2617,13 @@ do
         return false
     end
     sb.target_yards = 7
+    tick(b, "ranged")
+    vertex_eq(ui.range_helper.tex.color_texture, { 0.90, 0.18, 0.18, 1 },
+        "hunter range: deadzone state colour")
+    sb.target_yards = 8.5
+    sb.is_spell_in_range = function(spell)
+        return spell == ui.auto_shot_token
+    end
     tick(b, "ranged")
     vertex_eq(ui.range_helper.tex.color_texture, { 0.98, 0.82, 0.18, 1 },
         "hunter range: sweet-spot state colour")
@@ -4484,6 +4492,12 @@ do
     eq(vf.cd_object_calls or 0, calls_before,
         "gcd-object: a numeric expiry keeps the legacy path and does not call the object sink")
     check(vf.gcd_bar.shown, true, "gcd-object: the numeric gcd_bar underlay still paints")
+
+    -- Spark height matches the bar height (h) instead of sticking out 2.2x.
+    b.sb.clock = b.sb.clock + 0.5
+    tick(b, "ranged")
+    local _, bar_h = ST:get_bar_visuals_width_and_height("ranged")
+    eq(ST.ranged.spark_deco_h, bar_h, "spark: height matches bar height")
 end
 
 if failures == 0 then

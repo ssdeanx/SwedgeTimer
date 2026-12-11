@@ -2476,8 +2476,23 @@ ST.HUNTER.PRACTICE_SHOTS = {
     { key = "steady", label = "Steady Shot", cast_time = 1.5 },
     { key = "multi", label = "Multi-Shot", cast_time = 0.5 },
     { key = "aimed", label = "Aimed Shot", cast_time = 3.0 },
+    -- Sniper Shot (4.0 s MM cast; the guide gather's frozen fallback is 4.0 s -
+    -- hunter.lua sniper_cast_seconds). Added 2026-12-10: on FOREVER this is a
+    -- real main-rotation cast beside Aimed/Multi, while Steady Shot does not
+    -- exist there (its icon resolved nil and the slot rendered blank).
+    { key = "sniper", label = "Sniper Shot", cast_time = 4.0 },
 }
 ST.HUNTER.PRACTICE_SHOT_ORDER = { "steady", "multi", "aimed" }
+
+-- The drill's cast-shot order for the running family: FOREVER's real cast shots
+-- are Sniper/Aimed/Multi (Steady Shot is not a Forever spell); every other
+-- family keeps the shipped steady-first order untouched.
+function ST.HUNTER.practice_shot_order()
+    if st.family == "FOREVER" then
+        return { "sniper", "aimed", "multi" }
+    end
+    return ST.HUNTER.PRACTICE_SHOT_ORDER
+end
 
 -- Shot lookup helpers (all nil-safe; unknown keys answer nil, never a guess).
 function ST.HUNTER.practice_cast_time(key)
@@ -2513,6 +2528,8 @@ function ST.HUNTER.practice_shot_spell_id(key)
         ids = multi_shot_ids
     elseif key == "aimed" then
         ids = aimed_shot_ids
+    elseif key == "sniper" then
+        ids = sniper_shot_ids
     else
         return nil
     end
@@ -6396,7 +6413,7 @@ ST.HUNTER.practice_panel = {
         drills = { "hunter_forced_move" },
     },
     scenario_key = function() return ST.HUNTER.get_practice_scenario_key() end,
-    order = function() return ST.HUNTER.PRACTICE_SHOT_ORDER end,
+    order = function() return ST.HUNTER.practice_shot_order() end,
     label = function(key) return ST.HUNTER.practice_shot_label(key) end,
     spell_id = function(key) return ST.HUNTER.practice_shot_spell_id(key) end,
     status = function(ui, now)

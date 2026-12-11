@@ -96,8 +96,6 @@ CTH.SLOTS = {
         { key = "frost_trap",      title = "Frost Trap",      kind = "trap", spell = 13809,   ids = { 13809 },                                   spell_name = "Frost Trap",      trap_duration = 60 },
         { key = "immolation_trap", title = "Immolation Trap", kind = "trap", spell = 13795,   ids = { 13795, 14302, 14303, 14304, 14305 },       spell_name = "Immolation Trap", trap_duration = 60 },
         { key = "explosive_trap",  title = "Explosive Trap",  kind = "trap", spell = 13813,   ids = { 13813, 14316, 14317 },                     spell_name = "Explosive Trap",  trap_duration = 60 },
-        { key = "summon_hawk",     title = "Summon Hawk",     kind = "guardian", spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk",     guardian_duration = 18, max_active = 2, show_cd = true, show_stacks = true },
-        { key = "hunters_mark",    title = "Hunter's Mark",   kind = "debuff", spell = 1130,  ids = { 1130, 14323, 14324, 14325 },               spell_name = "Hunter's Mark" },
     },
     WARRIOR = {
         { key = "battle_shout", title = "Battle Shout",       kind = "buff",   spell = 6673, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, spell_name = "Battle Shout" },

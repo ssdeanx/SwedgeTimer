@@ -2,20 +2,27 @@
 
 ## [2.2.6]
 
-**Verification status:** offline gate only — `bash tests/run.sh` **63 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 112 files**; `wowlua_ls check .` **0 errors / 0 warnings** (all re-run 2026-12-10). **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.6. Full audit: `bench/audit_forever_2026-12-10.md`.
-
-### Changed
-
-- **Version 2.2.6:** `SwedgeTimer.toc` and `main.lua` report `2.2.6` (single TOC and Interface line `11509, 20506, 38002, 40402, 50500, 120107, 120105, 16001` unchanged).
-- **WoW Forever is the active development focus.** Era/TBC/Wrath support is maintained, but rotation work now targets the Forever (Camelot 1.60.1) client first; see `bench/audit_forever_2026-12-10.md` §4 for the per-class lane order.
+**Verification status:** offline gate only — `bash tests/run.sh` **64 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors**; `wowlua_ls check .` **0 errors / 0 warnings**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — no in-client pass is recorded for 2.2.6.
 
 ### Added
 
-- **Refreshed upstream APL snapshots (local reference, gitignored):** latest `wowsims/forever` (`0bc8bf0`, 2026-12-10) and `wowsims/tbc-new` (`24606be`, 2026-11-01) `ui/specs/` trees at `docs/apls_forever_2026-12-10/` and `docs/apls_tbc_2026-12-10/`, with pinned-commit `_MANIFEST.tsv` + `_README.md` provenance (those two files per snapshot stay tracked; the APL payloads are ignored — re-fetch from the manifest URLs). November snapshots (`docs/apls_2026-11-03/`, `docs/apls_tbc_2026-11-03/`) are superseded and kept untouched.
-- **Forever audit (`bench/audit_forever_2026-12-10.md`):** Nov→Dec APL drift mapped per class. Headlines: druid APLs migrated json→siml; hunter APL now extracts `weave_common.apl.siml` and adds AoE arms; paladin adds an Unsealed Wrath + Manual Crowd Pummeler twist rotation (`uw_sor_sof.apl.siml`); warrior changes Rend/Overpower gating and Battle Shout rank; rogue reworks finishers/openers; shaman's cited `testing.build.json` was removed upstream.
+- **Standalone `/st` Brand-Themed Dashboard (`dashboard.lua`, `SwedgeTimer.toc`, `main.lua`):** Typing `/st` opens the 7-tab enterprise control center (**Overview**, **Bars & Power**, **Theme & Colors**, **HUD & Auras**, **Class & Guide**, **Diagnostics**, **About**) styled in SwedgeTimer's [Logo.png](file:///home/sam/SwedgeTimer/Logo.png) **Neon Magenta (`#E836FF`) & Electric Violet (`#8F34EA`) / Obsidian** palette. Includes hover tooltips on every control, full bar/text/GCD/deadzone/out-of-range toggles & sliders, a **Live Swing Bar Preview** with RGBA `ColorPickerFrame` swatches and 1-click **Class Color** / **Deep Hunter Green (`#068F2F`)** quick-fill buttons, HUD frame lock buttons, per-class **Class & Guide** settings (rendering only the active class's toggles & thresholds alongside Next-Action Guide controls), and footer shortcuts for **Design Mode**, **Practice Gym**, **Lock/Unlock**, and **All Settings** (`/st options`).
+- **Active Racial Cooldowns in Utility HUD (`utility_hud.lua`) & WoW Forever 1.60.1 Racials (`aura_icons.lua`):** Added `UH.RACIAL_SLOTS` across all 6 classes (auto-hiding unlearned racials so only your character's learned racial cooldowns appear) and expanded `A.RACIAL` with Forever 1.60.1 racials: `Skyborne` (`1259705` *Read Leyline*, `1259686` *Skysight*, `1259416` *Walk on Air*, plus `HighOrderSkyborne` / `WindshaperSkyborne`), `NightElf` (`1259799` *Elune's Light*), `Gnome` (`1259812` / `1259823` *Eureka!*), `Human` (`1259719` *Will to Survive*), `Dwarf` (`1259813`), `Undead`/`Scourge` (`1259821`), and `Tauren` (`20549` *War Stomp*).
+- **Buff/Proc Progress Bars (`aura_icons.lua`):** Enabled `A.ROWS.buffs.with_bar = true` so Buff/Proc icons render the same 3 px remaining-duration progress bar underneath as Debuffs.
+- **Forever Elemental Shaman & Balance Druid Rotation Evaluators (`forever_guide.lua`, `config_presets.lua`):** Added ID-keyed (`resolve_known_id`) evaluators and 98 tracked Forever spells; never matches spells by name alone when `sp_def` exists.
+- **6-Zone Hunter Range Helper (`hunter_window.lua`, `hunter_ui.lua`):** Models `melee`, `deadzone`, `sweet_spot`, `ranged`, `sniper_only`, and `out_of_range` with Forever `IsTargetWithinSwingRange` + raid Scatter Shot.
 
-- **December Forever rotations implemented (`forever_guide.lua`, `config_presets.lua`):** Warrior Fury Rend rage≤40 gate + Sunder suppression while Expose Armor is up (secret-aware lazy target scan; unknown never suppresses) + Spearing Strike arm gated on a creature-type read; Paladin Ret Exorcism/Consecration loosened to the Dec mana-only gates; Hunter Volley (≥5 targets), Multi-Shot priority (≥2), Explosive Trap weave arm (≥2 melee); Rogue Death Mark finisher (CP≥4), Garrote upkeep (dot/ready/cost from the existing gather), Shank builder fallback; Druid Cat Shifting Power at energy ≤53; Shaman Chain Lightning AoE arm. Nine new tracked spells (90 total, ladder-pinned in `tests/forever_guide_state.lua` §12) with Forever HUD slots + `core/full/minimal` preset entries. All evaluator behaviour is direct-input pinned; six mutations (Rend gate, Death Mark, Shifting Power ceiling, Exorcism threshold, Sunder/Expose gate, Volley count) killed on isolated `/tmp` copies.
-- **Filed residuals (honest skeletons, fail-closed):** target-count arms (Volley/Multi/Explosive/Chain Lightning) have no in-game enemy-count producer yet (D4 precedent); paladin MCP/Unsealed-Wrath swap arms ride explicit inputs (no item-swap/Echo-stack producer); Spearing Strike creature-type strings (`Dragonkin`/`Dragon`/`Giant`) are UNCONFIRMED in-client; Reckless Swings (`1329555`) is HUD-tracked with no guide arm (Dec gate unverified); hunter Serpent multidot, druid Howling 48-energy variant and Blood-Frenzy Bite table, shaman Chain Lightning talent/Stormstrike-debuff producers remain open. Standing in-client unknowns unchanged: U1 protected duration-object sink, U2 native swing-range band, P2 `compat.api.GetSpellInfo` hardening, and matrix V-1…V-10 (`bench/inclient_validation_matrix_v222_2026-11-16.md`).
+### Changed
+
+- **Utility HUD & Hunter Trap Bar Polish (`utility_hud.lua`, `class_tools_hud.lua`, `config_presets.lua`):**
+  - Utility HUD defaults to **6 icons per row** (`utility_hud_cols = 6`) before wrapping to a second row.
+  - Hunter's `Summon Hawk` is pinned as the **leftmost** icon (`UH.SLOTS.HUNTER[1]`) with a **3 px active glow border** while hawks are active (restoring `utility_hud_border_size` at `0`), and `Hunter's Mark` is removed from Hunter Utility HUD slots.
+  - Hunter's Left Class Tools HUD holds traps only; `Explosive Trap`, `Innervate`, and `Elemental Mastery` are de-bloated from Forever Core Main HUD presets.
+- **Bar Sizing, Auto Shot Strip & Spark Polish (`bars.lua`, `hunter_ui.lua`, `config.lua`):** Matched spark height to the bar height (`h`), increased Hunter's Auto Shot strip height by `2 px` (`6 px → 8 px`), restored Hunter ranged bar default height to `20 px`, and kept `RAID_CLASS_COLORS.HUNTER` (`#ABD473`) as the class-color baseline while offering 1-click **Deep Hunter Green (`#068F2F`)** in `/st`.
+
+### Fixed
+
+- **Forever Swing Source & Spec Fallbacks (`swing_source.lua`, `main.lua`, `compat.lua`):** Rescheduled `C_Timer.After` stop timers on `UNIT_ATTACK_SPEED` / `WEAPON_SLOT_CHANGED` with nil-safe `canaccessvalue` guards; wired `PLAYER_SWING_RANGE_UPDATE`; added `any_spell_known` Forever fallbacks in `ST:get_druid_talent_info()` and `ST:get_warrior_talent_info()`; normalized Druid forms via `GetShapeshiftFormID` / `GetShapeshiftFormInfo`; `pcall`-hardened `compat.api.GetSpellInfo` on both Classic and `C_Spell` branches.
 
 ## [2.2.5]
 
@@ -110,8 +117,6 @@
 - `tests/practice_ui_state.lua` +§33: action-bar key detection (main bar, multi-bar binding-name fallback, macro/item rejection, merge semantics, empty layout, absent probes).
 - `tests/forever_hud_gate_state.lua` +§4d: the secret-safe Execute/Hammer of Wrath cues.
 - `tests/druid_state.lua`: the restricted Frenzied Regeneration fixture now restricts the name query as well as the id query (a restricted client restricts the spell, not one query form).
-
-# Changelog
 
 ## [2.2.2]
 

@@ -660,6 +660,13 @@ local VERIFIED_IDS = {
     RAVAGE = { id = 6785, ids = { 6785, 6787, 9866, 9867 } },
     TIGERS_FURY = { id = 5217, ids = { 5217 } },
     SHIFTING_POWER = { id = 1322605, ids = { 1322605 } },
+    MOONKIN_FORM = { id = 24858, ids = { 24858 } },
+    MOONFIRE = { id = 8921, ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 } },
+    INSECT_SWARM = { id = 5570, ids = { 5570, 24974, 24975, 24976, 24977 } },
+    STARFIRE = { id = 2912, ids = { 2912, 8949, 8950, 8951, 9875, 9876, 25298 } },
+    WRATH = { id = 5176, ids = { 5176, 5177, 5178, 5179, 5180, 6780, 8905, 9912 } },
+    HURRICANE = { id = 16914, ids = { 16914, 17401, 17402 } },
+    INNERVATE = { id = 29166, ids = { 29166 } },
     -- Shaman
     FLAME_SHOCK = { id = 8050, ids = { 8050, 8052, 8053, 10447, 10448, 29228 } },
     STORMSTRIKE = { id = 17364, ids = { 17364 } },
@@ -671,6 +678,7 @@ local VERIFIED_IDS = {
     SEARING_TOTEM = { id = 3599, ids = { 3599, 6363, 6364, 6365, 10437, 10438 } },
     STRENGTH_OF_EARTH = { id = 8075, ids = { 8075, 8160, 8161, 10442, 25361 } },
     CHAIN_LIGHTNING = { id = 10605, ids = { 421, 930, 2860, 10605 } },
+    ELEMENTAL_MASTERY = { id = 16166, ids = { 16166 } },
 }
 
 local function contains_id(sp, id)
@@ -696,7 +704,7 @@ for key, want in pairs(VERIFIED_IDS) do
         end
     end
 end
-eq(verified_keys, 90, "the verified table pins every tracked spell")
+eq(verified_keys, 98, "the verified table pins every tracked spell")
 
 -- The operator order (2026-11-05): the Feral Faerie Fire ladder carries ALL candidate
 -- ids for now - the classic fallback (16857/17390-17392) plus the unverified Forever
@@ -720,7 +728,7 @@ for key in pairs(FG.SPELLS) do
     declared_count = declared_count + 1
     check(VERIFIED_IDS[key] ~= nil, key .. " is pinned by the verified ladder table")
 end
-eq(declared_count, 90, "FG.SPELLS still declares ninety tracked spells")
+eq(declared_count, 98, "FG.SPELLS still declares ninety-eight tracked spells")
 
 -- Structural invariants: non-empty ids, primary id inside ids, no repeated rank inside
 -- one spell, and no id claimed by two different spell names. The documented alternates
@@ -1050,6 +1058,105 @@ out = FG.evaluate("SHAMAN", "enhancement", { ["Flame Shock"] = true, flameshock_
 eq(out.action, "chain_lightning", "dec shaman: chain lightning in AoE with SS debuff up")
 out = FG.evaluate("SHAMAN", "enhancement", { ["Chain Lightning"] = true, ["Earth Shock"] = true, shock_remaining = 0, target_count = 3, stormstrike_debuff_active = false, mw_stacks = 0 })
 check(out.action ~= "chain_lightning", "dec shaman: no chain lightning without the SS debuff")
+
+-- Elemental Shaman (shaman/elemental/defaults.siml)
+eq(FG.resolve_shaman_spec({ ["Elemental Mastery"] = true }), "elemental",
+    "elemental shaman: Elemental Mastery resolves elemental spec")
+out = FG.evaluate("SHAMAN", nil, {
+    ["Elemental Mastery"] = true, elemental_mastery_remaining = 0,
+    ["Flame Shock"] = true, flameshock_active = true,
+    ["Chain Lightning"] = true, ["Lightning Bolt"] = true,
+})
+eq(out.rotation_key, "elemental", "elemental shaman: rotation_key is elemental")
+eq(out.action, "elemental_mastery", "elemental shaman: Elemental Mastery fires when Flame Shock active")
+out = FG.evaluate("SHAMAN", "elemental", {
+    ["Elemental Mastery"] = true, elemental_mastery_remaining = 120,
+    ["Chain Lightning"] = true, chain_lightning_remaining = 0,
+    ["Flame Shock"] = true, flameshock_active = false,
+    ["Lightning Bolt"] = true,
+})
+eq(out.action, "chain_lightning", "elemental shaman: Chain Lightning when ready and EM inactive")
+out = FG.evaluate("SHAMAN", "elemental", {
+    ["Chain Lightning"] = true, chain_lightning_remaining = 4,
+    ["Flame Shock"] = true, flameshock_active = false, shock_remaining = 0,
+    ["Lightning Bolt"] = true,
+})
+eq(out.action, "flameshock", "elemental shaman: Flame Shock when missing")
+out = FG.evaluate("SHAMAN", "elemental", {
+    ["Chain Lightning"] = true, chain_lightning_remaining = 4,
+    ["Flame Shock"] = true, flameshock_active = true,
+    ["Strength of Earth Totem"] = true, soe_active = true,
+    ["Searing Totem"] = true, searing_active = true,
+    ["Lightning Bolt"] = true,
+})
+eq(out.action, "weave", "elemental shaman: Lightning Bolt filler")
+
+-- Balance Druid (druid/balance/defaults.siml)
+eq(FG.resolve_druid_spec({ form_index = 5 }), "balance",
+    "balance druid: form_index 5 resolves balance spec")
+eq(FG.resolve_druid_spec({ ["Moonkin Form"] = true }), "balance",
+    "balance druid: Moonkin Form resolves balance spec")
+out = FG.evaluate("DRUID", "balance", {
+    ["Innervate"] = true, innervate_remaining = 0, mana_fraction = 0.35,
+    ["Wrath"] = true,
+})
+eq(out.action, "innervate", "balance druid: Innervate below 40% mana")
+out = FG.evaluate("DRUID", "balance", {
+    ["Hurricane"] = true, hurricane_remaining = 0, target_count = 5,
+    ["Moonfire"] = true, ["Wrath"] = true,
+})
+eq(out.action, "hurricane", "balance druid: Hurricane at 5+ targets")
+out = FG.evaluate("DRUID", "balance", {
+    ["Moonfire"] = true, moonfire_active = false,
+    ["Insect Swarm"] = true, insect_swarm_active = false,
+    ["Wrath"] = true,
+})
+eq(out.action, "moonfire", "balance druid: Moonfire when missing")
+out = FG.evaluate("DRUID", "balance", {
+    ["Moonfire"] = true, moonfire_active = true,
+    ["Insect Swarm"] = true, insect_swarm_active = true,
+    ["Starfire"] = true, ["Wrath"] = true,
+    eclipse_active = true,
+})
+eq(out.action, "starfire", "balance druid: Starfire during Eclipse")
+out = FG.evaluate("DRUID", "balance", {
+    ["Moonfire"] = true, moonfire_active = true,
+    ["Insect Swarm"] = true, insect_swarm_active = true,
+    ["Starfire"] = true, ["Wrath"] = true,
+    eclipse_active = false,
+})
+eq(out.action, "wrath", "balance druid: Wrath filler outside Eclipse")
+
+-- Never Match Spells by Name Alone & dynamic rank resolution
+do
+    local prev_api = st.api
+    local prev_family = st.family
+    local cd_queried = nil
+    st.family = "FOREVER"
+    st.api = {
+        is_spell_known = function(tok)
+            -- Simulate an unused SoD/NPC spell sharing the name "Sniper Shot"
+            return tok == "Sniper Shot"
+        end,
+        GetSpellCooldown = function(tok)
+            cd_queried = tok
+            return 0, 0, 1, 1, false
+        end,
+        get_time = function() return 100 end,
+    }
+    local name_only = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true })
+    check(name_only.action ~= "sniper",
+        "id-only: Sniper Shot name-only match is rejected when verified IDs are unknown")
+
+    st.api.is_spell_known = function(tok)
+        return tok == 1310786 -- Sniper Shot rank 2
+    end
+    local cd_out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true })
+    eq(cd_out.action, "sniper", "id-only: known rank 2 Sniper Shot 1310786 cues sniper")
+    eq(cd_queried, 1310786, "id-only: GetSpellCooldown resolves learned rank 2 id 1310786")
+    st.api = prev_api
+    st.family = prev_family
+end
 
 if failures == 0 then
     print(string.format("PASS  forever_guide_state.lua (%d checks)", checks))

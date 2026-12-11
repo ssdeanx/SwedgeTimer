@@ -57,7 +57,7 @@ local EXPECTED_CORE = {
     HUNTER = {
         "raptor", "strider_kick", "mongoose_bite", "arcane",
         "multi", "wing_clip", "aimed", "sniper",
-        "explosive_trap", "volley",
+        "volley",
     },
     WARRIOR = {
         "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam",
@@ -75,6 +75,7 @@ local EXPECTED_CORE = {
     DRUID = {
         "maul", "swipe", "claw", "shred", "rip",
         "bite", "lacerate", "primal_bite", "rake", "ravage", "shifting_power",
+        "moonfire", "insect_swarm", "starfire", "wrath", "hurricane",
     },
     SHAMAN = {
         "flameshock", "stormstrike", "earthshock", "firenova", "weave",
@@ -84,12 +85,12 @@ local EXPECTED_CORE = {
 
 -- Keys intentionally offloaded from Forever core to the Side HUDs / stance-aspect icons.
 local DEBLOATED_KEYS = {
-    HUNTER  = { "serpent", "immolation_trap", "hawk", "aspect_hawk", "hunters_mark" },
+    HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hawk", "aspect_hawk", "hunters_mark" },
     WARRIOR = { "sunder", "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout" },
     PALADIN = { "divine_favor", "sor", "soc", "sof", "rf" },
     ROGUE   = { "expose", "snd" },
-    DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire" },
-    SHAMAN  = { "searing", "strength_of_earth", "lightningshield", "watershield" },
+    DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire", "innervate" },
+    SHAMAN  = { "searing", "strength_of_earth", "lightningshield", "watershield", "elemental_mastery" },
 }
 
 -- Actions intentionally covered by the class's dedicated stance/aspect icon rather

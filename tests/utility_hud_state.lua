@@ -69,8 +69,8 @@ local function make_sandbox(opts)
             SetDesaturated = function(self, d) self.desaturated = d == true end,
             ClearAllPoints = function() end,
             SetPoint = function() end,
-            SetHeight = function() end,
-            SetWidth = function() end,
+            SetHeight = function(self, h) self.h = h end,
+            SetWidth = function(self, w) self.w = w end,
             Show = function(self) self.shown = true end,
             Hide = function(self) self.shown = false end,
         }
@@ -305,11 +305,13 @@ do
     })
     b.UH.init(b.ST)
     local icons = b.UH.icons
-    eq(icons[1]:IsShown(), true, "known Rapid Fire shown")
-    eq(icons[2]:IsShown(), true, "known Feign Death shown")
-    eq(icons[3]:IsShown(), true, "unknown Deterrence fail-visible")
-    eq(icons[4]:IsShown(), false, "unlearned Scatter Shot hidden")
-    eq(icons[8]:IsShown(), false, "unlearned Readiness hidden")
+    local by_key = {}
+    for i = 1, #icons do by_key[icons[i].slot.key] = icons[i] end
+    eq(by_key.rapid_fire:IsShown(), true, "known Rapid Fire shown")
+    eq(by_key.feign_death:IsShown(), true, "known Feign Death shown")
+    eq(by_key.deterrence:IsShown(), true, "unknown Deterrence fail-visible")
+    eq(by_key.scatter_shot:IsShown(), false, "unlearned Scatter Shot hidden")
+    eq(by_key.readiness:IsShown(), false, "unlearned Readiness hidden")
 
     -- Design mode / unlocked shows up to 6 preview slots even when unlearned
     b.sb.class_db.utility_hud_locked = false
@@ -343,12 +345,12 @@ do
     eq(ls.cooldown.shown, false, "GCD read (<=1.51s) does not arm CD swipe")
     eq(ls.texture.desaturated, false, "GCD read does not desaturate")
 
-    -- Grid 3-col geometry: icon 1 at (0,0), icon 4 at (0, -(28+3))
+    -- Grid 6-col geometry: icon 1 at (0,0), icon 5 at (4*31, 0), icon 7 wraps to (0, -31)
     eq(sw.last_point[4], 0, "grid slot 1 x = 0")
     eq(sw.last_point[5], 0, "grid slot 1 y = 0")
-    local pummel = b.UH.icons[5] -- col 1, row 1 -> (31, -31)
-    eq(pummel.last_point[4], 31, "grid slot 5 x = 31")
-    eq(pummel.last_point[5], -31, "grid slot 5 y = -31")
+    local pummel = b.UH.icons[5] -- col 4, row 0 -> (124, 0)
+    eq(pummel.last_point[4], 124, "grid slot 5 x = 124")
+    eq(pummel.last_point[5], 0, "grid slot 5 y = 0")
 end
 
 -- 5. Forever secret-safe native DurationObject sink (ignore_gcd = true)
@@ -364,7 +366,10 @@ do
         dur_objs = { [3045] = fake_obj },
     })
     b.UH.init(b.ST)
-    local rf = b.UH.icons[1]
+    local rf
+    for i = 1, #b.UH.icons do
+        if b.UH.icons[i].slot.key == "rapid_fire" then rf = b.UH.icons[i] break end
+    end
     check(#b.sb.dur_obj_calls >= 1, "Forever restricted: calls get_spell_cooldown_duration")
     eq(b.sb.dur_obj_calls[1].spell, 3045, "Forever restricted: queried Rapid Fire spell id")
     eq(b.sb.dur_obj_calls[1].ignore_gcd, true, "Forever restricted: passes ignore_gcd = true")
@@ -448,6 +453,7 @@ do
         { class = "SHAMAN",  known = { [36936] = true, [2484] = true }, want = { "totemic_recall", "earthbind_totem" } },
         { class = "DRUID",   known = { [6795] = true }, want = { "growl" } },
         { class = "ROGUE",   known = { [408] = true, [1776] = true }, want = { "kidney_shot", "gouge" } },
+        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "summon_hawk", "racial_elunes_light" } },
     }
     for _, spec in ipairs(v225_checks) do
         local m = make_sandbox({ class = spec.class, family = "FOREVER", default_known = false, known = spec.known })
@@ -460,6 +466,60 @@ do
             eq(keys[k], true, spec.class .. " utility slot " .. k .. " present and shown when learned")
         end
     end
+
+    -- 6 icons per row before wrapping to 2nd row
+    local g = make_sandbox({ class = "HUNTER", family = "FOREVER", default_known = true })
+    g.UH.init(g.ST)
+    eq(g.UH.DEFAULTS.utility_hud_cols, 6, "utility_hud: default cols is 6")
+    local row1_y, row2_y
+    local visible_idx = 0
+    for i = 1, #g.UH.icons do
+        local ic = g.UH.icons[i]
+        if ic:IsShown() then
+            visible_idx = visible_idx + 1
+            if visible_idx <= 6 then
+                if row1_y == nil then row1_y = ic.last_point[5] end
+                eq(ic.last_point[5], row1_y, "utility_hud: icon " .. visible_idx .. " stays on row 1")
+            elseif visible_idx == 7 then
+                row2_y = ic.last_point[5]
+                check(row2_y < row1_y, "utility_hud: icon 7 wraps to row 2")
+            end
+        end
+    end
+    check(visible_idx >= 7, "utility_hud: Hunter has at least 7 visible icons to verify 2nd row wrap")
+
+    -- Summon Hawk live 2-slot guardian tracker renders directly on the Utility HUD icon
+    local hawk_count, hawk_rem, hawk_start = 1, 15, 985
+    g.st.class_tools_hud = {
+        get_active_hawks = function()
+            return hawk_count, hawk_rem, hawk_start, 18
+        end,
+    }
+    local hawk_icon
+    local has_hunters_mark = false
+    for i = 1, #g.UH.icons do
+        if g.UH.icons[i].slot.key == "summon_hawk" then
+            hawk_icon = g.UH.icons[i]
+        elseif g.UH.icons[i].slot.key == "hunters_mark" then
+            has_hunters_mark = true
+        end
+    end
+    check(hawk_icon ~= nil, "utility_hud: Hunter has summon_hawk icon")
+    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "summon_hawk", "utility_hud: summon_hawk is always leftmost (index 1)")
+    eq(has_hunters_mark, false, "utility_hud: hunters_mark removed from Hunter utility slots")
+    g.UH.update(g.ST, 1000)
+    eq(hawk_icon.count_text.text, "1", "utility_hud summon_hawk: shows count 1")
+    eq(hawk_icon.text.text, "15", "utility_hud summon_hawk: shows remaining 15s")
+    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border is 3px")
+    hawk_count, hawk_rem, hawk_start = 2, 3, 985
+    g.UH.update(g.ST, 1000)
+    eq(hawk_icon.count_text.text, "2", "utility_hud summon_hawk: shows count 2")
+    eq(hawk_icon.text.text, "3", "utility_hud summon_hawk: shows soonest remaining 3s")
+    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border stays 3px at 2 stacks")
+    hawk_count, hawk_rem = 0, 0
+    g.UH.update(g.ST, 1000)
+    eq(hawk_icon.count_text.shown, false, "utility_hud summon_hawk: hides count_text when 0 active")
+    eq(hawk_icon.borders.TOP.h, 1, "utility_hud summon_hawk: restores 1px border when 0 active")
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

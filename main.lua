@@ -807,6 +807,9 @@ function ST:OnInitialize()
 	if target_attacking_valid then
 		self:RegisterEvent("PLAYER_TARGET_SET_ATTACKING")
 	end
+	if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYER_SWING_RANGE_UPDATE") then
+		self:RegisterEvent("PLAYER_SWING_RANGE_UPDATE")
+	end
 	self:RegisterEvent("PLAYER_REGEN_DISABLED")
 	self:RegisterEvent("PLAYER_ENTER_COMBAT")
 	self:RegisterEvent("PLAYER_LEAVE_COMBAT")
@@ -3051,13 +3054,25 @@ local talent_positions = {
 	},
 }
 
+local function any_spell_known(ids)
+	if not (api and type(api.is_spell_known) == "function") then
+		return false
+	end
+	for i = 1, #ids do
+		if api.is_spell_known(ids[i]) == true then
+			return true
+		end
+	end
+	return false
+end
+
 function ST:get_druid_talent_info()
 	-- function to get the druid talent info and determine
 	-- if the player has moonkin or tree
 	local positions = talent_positions[st.family]
 	if not positions then
-		self.has_moonkin = false
-		self.has_tree_of_life = false
+		self.has_moonkin = any_spell_known({ 24858 })
+		self.has_tree_of_life = any_spell_known({ 33891 })
 		return
 	end
 	self.has_moonkin = select(5, api.GetTalentInfo(positions.moonkin[1], positions.moonkin[2])) == 1
@@ -3069,9 +3084,9 @@ function ST:get_warrior_talent_info()
 	-- the swing timer in.
 	local positions = talent_positions[st.family]
 	if not positions then
-		self.has_devastate = false
-		self.has_imp_def_stance = false
-		self.has_bladestorm = false
+		self.has_devastate = any_spell_known({ 20243 })
+		self.has_imp_def_stance = any_spell_known({ 23922, 23923, 23924, 23925 })
+		self.has_bladestorm = any_spell_known({ 12294, 21551, 21552, 21553 })
 		return
 	end
 	self.has_devastate = select(5, api.GetTalentInfo(positions.devastate[1], positions.devastate[2])) == 1
@@ -3210,6 +3225,20 @@ function ST:ensure_swing_range_checks()
 		end
 		if self:has_hand("ranged") then
 			api.enable_swing_range_check("ranged", true)
+		end
+	end
+end
+
+function ST:PLAYER_SWING_RANGE_UPDATE()
+	if not self.interfaces_are_initialised then
+		return
+	end
+	self:set_bar_visibilities()
+	if self.player_class == "HUNTER" and st.hunter_ui
+		and type(st.hunter_ui.update_range_helper) == "function" then
+		local db = self:get_class_table()
+		if type(db) == "table" then
+			st.guard.run(self, "hunter_ui:range_helper", st.hunter_ui.update_range_helper, self, db)
 		end
 	end
 end
@@ -3809,12 +3838,19 @@ function ST:test1()
 end
 
 function ST:open_menu(input)
-	-- AceConsole passes the raw input: no argument opens the options menu,
-	-- "practice" toggles the Twist Practice session, "design" toggles design mode,
-	-- "diag" prints the verbose diagnostic report, anything else prints usage.
+	-- AceConsole passes the raw input: no argument (or "dashboard"/"ui") toggles
+	-- the standalone Dashboard, "options"/"config" opens AceConfig, "practice"
+	-- toggles Practice Gym, "design" toggles Design Mode, "diag" prints diagnostics.
 	local arg = input and input:match("^%s*(.-)%s*$") or ""
 	arg = arg:lower()
-	if arg == "" then
+	if arg == "" or arg == "dashboard" or arg == "ui" then
+		if st.dashboard and type(st.dashboard.toggle) == "function" then
+			st.dashboard.toggle(self)
+		else
+			local ACD = LibStub("AceConfigDialog-3.0")
+			ACD:Open(addon_name .. "_Options")
+		end
+	elseif arg == "options" or arg == "config" then
 		local ACD = LibStub("AceConfigDialog-3.0")
 		ACD:Open(addon_name .. "_Options")
 	elseif arg == "practice" then
@@ -3841,7 +3877,7 @@ function ST:open_menu(input)
 	else
 		self:Print("Unknown argument '" ..
 		arg ..
-		"'. Usage: /st practice to toggle practice mode, /st design to toggle design mode, /st diag for a diagnostic report, /st to open options.")
+		"'. Usage: /st (dashboard), /st options (full settings), /st design, /st practice, /st diag.")
 	end
 end
 

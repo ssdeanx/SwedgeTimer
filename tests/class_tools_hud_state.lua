@@ -35,10 +35,6 @@ local function eq(got, want, label)
 end
 
 local SECRETS = {}
-local function secret(v)
-    SECRETS[v] = true
-    return v
-end
 
 local function make_sandbox(opts)
     opts = opts or {}
@@ -314,36 +310,18 @@ do
     eq(fe.cooldown.cd_obj, nil, "SHAMAN Forever: IsZero()==true totem slot stays empty (no active sink)")
     eq(fe:GetAlpha(), 0.45, "SHAMAN Forever: IsZero()==true totem slot dims to 0.45 alpha")
     eq(fe.texture.desaturated, true, "SHAMAN Forever: IsZero()==true totem slot desaturated")
-
-    local sec_start, sec_dur = secret(990), secret(18)
-    local fake_hawk_obj = { opaque = "forever_hawk_obj" }
-    local fh = make_sandbox({
-        class = "HUNTER",
-        family = "FOREVER",
-        cooldowns = { [1293241] = { start = sec_start, duration = sec_dur, restricted = true } },
-        dur_objs = { [1293241] = fake_hawk_obj },
-    })
-    fh.CTH.init(fh.ST)
-    eq(fh.CTH.icons[5].cooldown.cd_obj, fake_hawk_obj,
-        "HUNTER Forever: restricted Summon Hawk uses native DurationObject sink")
 end
 
--- 3. Hunter Traps (60s placed tracking + replacement + expiry) + Summon Hawk + Mark
+-- 3. Hunter Traps (4 traps only, 60s placed tracking + replacement + expiry) + 2-Hawk FIFO queue
 do
     local b = make_sandbox({
         class = "HUNTER",
         family = "FOREVER",
         clock = 200,
-        player_auras = {
-            [1] = { name = "Summon Hawk", spell_id = 1293527, count = 2, duration = 18, expires = 212 },
-        },
-        target_auras = {
-            [1] = { name = "Hunter's Mark", spell_id = 14325, duration = 120, expires = 300 },
-        },
     })
     b.CTH.init(b.ST)
-    eq(#b.CTH.icons, 6, "HUNTER: 6 left-side tool slots (4 traps + Hawk + Mark)")
-    local immo, explo, hawk, mark = b.CTH.icons[3], b.CTH.icons[4], b.CTH.icons[5], b.CTH.icons[6]
+    eq(#b.CTH.icons, 4, "HUNTER: 4 left-side trap slots only (Freezing/Frost/Immolation/Explosive)")
+    local immo, explo = b.CTH.icons[3], b.CTH.icons[4]
     local driver = b.CTH.driver
     driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast1", 13795)
     b.CTH.update(b.ST, 210)
@@ -360,56 +338,43 @@ do
     eq(explo.text.text, "55", "HUNTER trap: Explosive Trap reads 55s remaining")
 
     -- Summon Hawk active-guardian FIFO tracker (2-slot 18s queue via UNIT_SPELLCAST_SUCCEEDED)
-    -- When 0 hawks are recorded, the legacy/optional aura or CD path runs; once summoned,
-    -- each cast queues an 18s hawk capped at 2 with gold border and stack badge 1 / 2.
     b.sb.now = 200
     driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h1", 1293241)
-    b.CTH.update(b.ST, 200)
-    eq(hawk.count_text.shown, true, "HUNTER Summon Hawk: stack badge shown at 1 hawk")
-    eq(hawk.count_text.text, "1", "HUNTER Summon Hawk: stack count reads 1")
-    eq(hawk.text.text, "18", "HUNTER Summon Hawk: 1st hawk timer reads 18s")
-    check(hawk._border_color ~= nil and hawk._border_color[2] >= 0.85,
-        "HUNTER Summon Hawk: 1 active hawk uses green border")
+    local h_cnt, h_rem = b.CTH.get_active_hawks(200)
+    eq(h_cnt, 1, "HUNTER Summon Hawk: 1 active hawk recorded")
+    eq(h_rem, 18, "HUNTER Summon Hawk: 1st hawk timer reads 18s")
 
     b.sb.now = 206
     driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h2", 1293527)
-    b.CTH.update(b.ST, 206)
-    eq(hawk.count_text.text, "2", "HUNTER Summon Hawk: 2nd hawk raises stack count to 2")
-    eq(hawk.text.text, "12", "HUNTER Summon Hawk: shows soonest-expiring hawk (12s)")
-    check(hawk._border_color ~= nil and hawk._border_color[1] == 1.0,
-        "HUNTER Summon Hawk: 2/2 hawks uses gold cap border")
+    h_cnt, h_rem = b.CTH.get_active_hawks(206)
+    eq(h_cnt, 2, "HUNTER Summon Hawk: 2nd hawk raises active count to 2")
+    eq(h_rem, 12, "HUNTER Summon Hawk: shows soonest-expiring hawk (12s)")
 
     -- Casting a 3rd hawk caps active count at 2 and evicts the oldest (exp=218)
     b.sb.now = 212
     driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "h3", 1293527)
-    b.CTH.update(b.ST, 212)
-    eq(hawk.count_text.text, "2", "HUNTER Summon Hawk: 3rd cast remains capped at 2")
-    eq(hawk.text.text, "12", "HUNTER Summon Hawk: oldest evicted, new soonest expires at 224 (12s rem)")
+    h_cnt, h_rem = b.CTH.get_active_hawks(212)
+    eq(h_cnt, 2, "HUNTER Summon Hawk: 3rd cast remains capped at 2")
+    eq(h_rem, 12, "HUNTER Summon Hawk: oldest evicted, new soonest expires at 224 (12s rem)")
 
     -- At t=225, the 2nd cast (exp=224) expires, leaving 1 hawk (exp=230, rem=5)
-    b.sb.now = 225
-    b.CTH.update(b.ST, 225)
-    eq(hawk.count_text.text, "1", "HUNTER Summon Hawk: expiry drops stack count from 2 to 1")
-    eq(hawk.text.text, "5", "HUNTER Summon Hawk: surviving hawk reads 5s remaining")
-    check(hawk._border_color ~= nil and hawk._border_color[2] >= 0.85,
-        "HUNTER Summon Hawk: 1 remaining hawk reverts border to green")
+    h_cnt, h_rem = b.CTH.get_active_hawks(225)
+    eq(h_cnt, 1, "HUNTER Summon Hawk: expiry drops count from 2 to 1")
+    eq(h_rem, 5, "HUNTER Summon Hawk: surviving hawk reads 5s remaining")
 
-    -- At t=231, all hawks expired (reverts to empty / fallback aura or CD)
-    b.sb.player_auras = {}
-    b.sb.now = 231
-    b.CTH.update(b.ST, 231)
-    eq(hawk.count_text.shown, false, "HUNTER Summon Hawk: stack badge hides after all hawks expire")
-    eq(mark:GetAlpha(), 1, "HUNTER Hunter's Mark: active target debuff alpha 1")
+    -- At t=231, all hawks expired
+    h_cnt = b.CTH.get_active_hawks(231)
+    eq(h_cnt, 0, "HUNTER Summon Hawk: count returns 0 after all hawks expire")
 
-    -- Era skips Summon Hawk cleanly when unlearned
+    -- Era skips unlearned traps cleanly
     local era = make_sandbox({
         class = "HUNTER",
         family = "ERA",
         default_known = false,
-        known = { [1499] = true, [13795] = true, [1130] = true },
+        known = { [1499] = true, [13795] = true },
     })
     era.CTH.init(era.ST)
-    eq(era.CTH.icons[5]:IsShown(), false, "HUNTER Era: unlearned Summon Hawk auto-hides")
+    eq(era.CTH.icons[4]:IsShown(), false, "HUNTER Era: unlearned Explosive Trap auto-hides")
 end
 
 -- 4. Warrior, Paladin, Druid, Rogue left-side slots + Design Mode

@@ -71,6 +71,7 @@ aura_icons.lua
 diag.lua
 rotationtext.lua
 designmode.lua
+dashboard.lua
 config_presets.lua
 option_table_presets.lua
 option_tables.lua

@@ -709,12 +709,12 @@ local function assert_happy_path(h, label)
     check(type(buff_options.candidateFilters.includeSpellIDs) == "table", label .. ": buff includeSpellIDs is a set")
     check(buff_options.candidateFilters.includeSpellIDs[7384] == true, label .. ": buff includeSpellIDs is keyed by id")
     eq(buff_options.candidateFilters.includeSpellIDs[1], nil, label .. ": includeSpellIDs is a map, not an array")
-    eq(buff_options.layout.elementWidth, 27, label .. ": buff element width is the default 27")
+    eq(buff_options.layout.elementWidth, 25, label .. ": buff element width is the default 25")
     eq(buff_options.layout.elementHeight, 20, label .. ": buff element height is the default 20")
-    eq(buff_options.layout.elementSpacing, 3, label .. ": buff element spacing is the default 3")
-    eq(debuff_options.layout.elementWidth, 27, label .. ": debuff element width is 27")
+    eq(buff_options.layout.elementSpacing, 2, label .. ": buff element spacing is the default 2")
+    eq(debuff_options.layout.elementWidth, 25, label .. ": debuff element width is 25")
     eq(debuff_options.layout.elementHeight, 20, label .. ": debuff element height is 20")
-    eq(debuff_options.layout.elementSpacing, 3, label .. ": debuff element spacing is 3")
+    eq(debuff_options.layout.elementSpacing, 2, label .. ": debuff element spacing is 2")
     eq(buff_options.sortMethod, h.env.AuraContainerSortMethod.Expiration, label .. ": buffs sort by expiration")
     eq(buff_options.sortDirection, h.env.AuraContainerSortDirection.Normal, label .. ": buffs sort normal")
     eq(debuff_options.sortMethod, h.env.AuraContainerSortMethod.Expiration, label .. ": debuffs sort by expiration")
@@ -799,7 +799,7 @@ do
     same_set(h.A.SHARED, EXPECTED_SHARED, "lists: A.SHARED is the five documented ids")
     local racial_keys = 0
     for _ in pairs(h.A.RACIAL or {}) do racial_keys = racial_keys + 1 end
-    eq(racial_keys, 10, "lists: A.RACIAL has the ten documented race keys")
+    eq(racial_keys, 18, "lists: A.RACIAL has the eighteen documented race keys")
     for _, class in ipairs(CLASSES) do
         eq(#(h.A.BUFFS[class] or {}), EXPECTED_COUNTS.buffs[class],
             "lists: " .. class .. " buff count matches the reference")
@@ -872,7 +872,9 @@ do
         else
             local want_buffs = deep_copy(EXPECTED_BUFFS[class])
             for _, id in ipairs(EXPECTED_SHARED) do want_buffs[#want_buffs + 1] = id end
-            want_buffs[#want_buffs + 1] = racial_id
+            want_buffs[#want_buffs + 1] = 20600
+            want_buffs[#want_buffs + 1] = 1259719
+            want_buffs[#want_buffs + 1] = 59752
             same_set(buffs.groups.buffs.options.candidateFilters.includeSpellIDs and
                 (function()
                     local list = {}
@@ -921,14 +923,18 @@ do
     local h = new_harness({})
     same_set(h.A.racial_ids("Orc"), { 20572, 33697, 33702, 23234 }, "racial: Orc -> Blood Fury")
     same_set(h.A.racial_ids("Troll"), { 26297, 20554, 26635, 20555, 20557, 20558 }, "racial: Troll -> Berserking")
-    same_set(h.A.racial_ids("Human"), { 20600 }, "racial: Human -> Perception")
-    same_set(h.A.racial_ids("Dwarf"), { 20594 }, "racial: Dwarf -> Stoneform")
-    same_set(h.A.racial_ids("Gnome"), { 20589 }, "racial: Gnome -> Escape Artist")
-    same_set(h.A.racial_ids("NightElf"), { 58984, 20580 }, "racial: NightElf -> Shadowmeld")
+    same_set(h.A.racial_ids("Human"), { 20600, 1259719, 59752 }, "racial: Human -> Perception + Will to Survive")
+    same_set(h.A.racial_ids("Dwarf"), { 20594, 1259813 }, "racial: Dwarf -> Stoneform + Forever")
+    same_set(h.A.racial_ids("Gnome"), { 20589, 1259812, 1259823 }, "racial: Gnome -> Escape Artist + Eureka!")
+    same_set(h.A.racial_ids("Tauren"), { 20549 }, "racial: Tauren -> War Stomp")
+    same_set(h.A.racial_ids("NightElf"), { 58984, 20580, 1259799 }, "racial: NightElf -> Shadowmeld + Elune's Light")
     same_set(h.A.racial_ids("Draenei"), { 28880 }, "racial: Draenei -> Gift of the Naaru")
     same_set(h.A.racial_ids("BloodElf"), { 28730 }, "racial: BloodElf -> Arcane Torrent")
-    same_set(h.A.racial_ids("Undead"), { 7744 }, "racial: Undead -> Will of the Forsaken")
-    same_set(h.A.racial_ids("Scourge"), { 7744 }, "racial: Scourge (file token) -> Will of the Forsaken")
+    same_set(h.A.racial_ids("Undead"), { 7744, 1259821 }, "racial: Undead -> Will of the Forsaken + Forever")
+    same_set(h.A.racial_ids("Scourge"), { 7744, 1259821 }, "racial: Scourge (file token) -> Will of the Forsaken + Forever")
+    same_set(h.A.racial_ids("Skyborne"), { 1259705, 1259686, 1259416 }, "racial: Skyborne -> Read Leyline / Skysight / Walk on Air")
+    same_set(h.A.racial_ids("HighOrderSkyborne"), { 1259705, 1259416 }, "racial: HighOrderSkyborne -> Read Leyline / Walk on Air")
+    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259416 }, "racial: WindshaperSkyborne -> Skysight / Walk on Air")
     same_set(h.A.racial_ids("Worgen"), {}, "racial: an unknown race adds nothing")
     same_set(h.A.racial_ids(nil), {}, "racial: nil is harmless")
     same_set(h.A.racial_ids(42), {}, "racial: a non-string token is harmless")
@@ -942,6 +948,8 @@ do
         "purity: build_debuff_list is the class list only")
     local want_unknown = deep_copy(EXPECTED_SHARED)
     want_unknown[#want_unknown + 1] = 20600
+    want_unknown[#want_unknown + 1] = 1259719
+    want_unknown[#want_unknown + 1] = 59752
     same_set(h.A.build_buff_list("MAGE", "Human", "Human"), want_unknown,
         "purity: an unknown class gets shared + racial, never another class's list")
     same_set(h.A.build_debuff_list("MAGE"), {}, "purity: an unknown class has an empty debuff list")
@@ -951,7 +959,7 @@ end
 do
     local h = new_harness({})
     h.race_file, h.race_localized = "Scourge", "Undead"
-    same_set(h.A.player_racial_ids(), { 7744 }, "player racial: Scourge/Undead resolves")
+    same_set(h.A.player_racial_ids(), { 7744, 1259821 }, "player racial: Scourge/Undead resolves")
     h.race_file, h.race_localized = "Unknown", "Troll"
     same_set(h.A.player_racial_ids(), { 26297, 20554, 26635, 20555, 20557, 20558 },
         "player racial: unknown file token falls back to the localized name")
@@ -1057,9 +1065,9 @@ do
     eq(debuff_point.relative, h.bars.ranged, "anchor: the debuff row anchors to the topmost visible bar (ranged)")
     eq(debuff_point.relative_point, "TOP", "anchor: ... at that bar's TOP")
     eq(debuff_point.x, 0, "anchor: no horizontal nudge")
-    eq(debuff_point.y, 29, "anchor: no visible cast bar means 29 px above the ranged bar (clears Auto Shot cast bar)")
+    eq(debuff_point.y, 37, "anchor: no visible cast bar means 37 px above the ranged bar (clears the cast stack)")
     eq(buff_point.relative, h.bars.ranged, "anchor: the buff row uses the same topmost bar")
-    eq(buff_point.y, 65, "anchor: the buff row reserves the debuff band above the 29 px gap")
+    eq(buff_point.y, 73, "anchor: the buff row reserves the debuff band above the 37 px gap")
     eq(h.container_geometry_reads, 0, "anchor: the containers are NEVER measured")
     eq(h.enumeration_reads, 0, "anchor: no aura-frame enumeration on a plain pass")
 
@@ -1084,19 +1092,19 @@ do
         "anchor: the buff row stacks above the debuff band")
     eq(h.container_geometry_reads, 0,
         "anchor: anchoring to the hunter widget never measures an aura container")
-    -- A hidden cast bar falls back to 29 px above the ranged bar (matching 17 px cast bar + 12 px clearance).
+    -- A hidden cast bar falls back to 37 px above the ranged bar (2+6+2+15 cast stack + 12 px clearance).
     h.st.hunter_ui.cast_frame.IsShown = function() return false end
     h.st.hunter_ui.rapid_fire_bar.IsShown = function() return false end
     h.st.hunter_ui.target_warning.IsShown = function() return false end
     h.A.anchor(h.ST, true)
     eq(point_of(debuffs_row).relative, h.bars.ranged,
         "anchor: a hidden cast bar falls back to the ranged bar")
-    eq(point_of(debuffs_row).y, 29, "anchor: the fallback is the explicit 29 px gap")
+    eq(point_of(debuffs_row).y, 37, "anchor: the fallback is the explicit 37 px gap")
     h.st.hunter_ui = nil
     h.A.anchor(h.ST, true)
     eq(point_of(debuffs_row).relative, h.bars.ranged,
         "anchor: removing the hunter widgets restores the swing-bar anchor")
-    eq(point_of(debuffs_row).y, 29, "anchor: the hunter fallback gap stays 29 px")
+    eq(point_of(debuffs_row).y, 37, "anchor: the hunter fallback gap stays 37 px")
     clear_calls(h)
 
     -- Ranged hidden -> mainhand becomes the topmost visible bar.
@@ -1136,7 +1144,7 @@ do
     eq(debuffs_row.shown, true, "anchor: with every bar hidden the debuff row STAYS up")
     eq(point_of(debuffs_row).relative, h.anchors.ranged,
         "anchor: the hunter falls back to the always-shown ranged anchor frame")
-    eq(point_of(debuffs_row).y, 29, "anchor: the fallback keeps the hunter ranged gap")
+    eq(point_of(debuffs_row).y, 37, "anchor: the fallback keeps the hunter ranged gap")
     eq(point_of(buffs_row).relative, h.anchors.ranged,
         "anchor: the buff row rides the same anchor frame")
     eq(buffs_row.calls.SetPoint, 1, "anchor: the fallback re-anchors once (buff)")
@@ -1249,7 +1257,7 @@ do
     eq(h.A.option_enabled(nil), true, "options: nil enabled follows the shipped default (on)")
     eq(h.A.option_enabled({ aura_icons_enabled = false }), false, "options: explicit false disables")
     eq(h.A.option_debuffs(nil), true, "options: nil show_debuffs follows the shipped default (on)")
-    eq(h.A.option_size(nil), 27, "options: nil width is the shipped 27")
+    eq(h.A.option_size(nil), 25, "options: nil width is the shipped 25")
     eq(h.A.option_size({ aura_icons_size = 30 }), 30, "options: a stored width is honoured")
     eq(h.A.option_size({ aura_icons_size = 1 }), 12, "options: a too-small width clamps to 12")
     eq(h.A.option_size({ aura_icons_size = 500 }), 48, "options: a too-large width clamps to 48")
@@ -1257,7 +1265,7 @@ do
     eq(h.A.option_height({ aura_icons_height = 28 }), 28, "options: a stored height is honoured")
     eq(h.A.option_height({ aura_icons_height = 1 }), 12, "options: a too-small height clamps to 12")
     eq(h.A.option_height({ aura_icons_height = 500 }), 48, "options: a too-large height clamps to 48")
-    eq(h.A.option_spacing(nil), 3, "options: nil spacing is the shipped 3")
+    eq(h.A.option_spacing(nil), 2, "options: nil spacing is the shipped 2")
     eq(h.A.option_spacing({ aura_icons_spacing = -4 }), 0, "options: negative spacing clamps to 0")
     eq(h.A.option_grow({ aura_icons_grow = "left" }), "left", "options: grow left is honoured")
     eq(h.A.option_grow({ aura_icons_grow = "up" }), "right", "options: an unknown grow direction falls back to right")
@@ -1301,7 +1309,7 @@ do
     eq(#debuffs_row.layout_calls, 1, "options: a size change pushes the debuff layout once")
     eq(buffs_row.layout_calls[1].options.elementWidth, 30, "options: the pushed element width is 30")
     eq(buffs_row.layout_calls[1].options.elementHeight, 20, "options: a width change keeps the height")
-    eq(buffs_row.layout_calls[1].options.elementSpacing, 3, "options: the pushed spacing is unchanged")
+    eq(buffs_row.layout_calls[1].options.elementSpacing, 2, "options: the pushed spacing is unchanged")
     eq(buffs_row.children.buffs[1].calls.SetSize or 0, 2,
         "options: existing buff buttons are resized (init + resize)")
     eq(debuffs_row.children.debuffs[1].calls.SetSize or 0, 2,
@@ -1471,21 +1479,24 @@ do
     local button = new_button()
     buff_style(button)
     eq(button.calls.SetSize or 0, 1, "style: the buff button is sized once")
-    eq(button.width, 27, "style: the buff button uses the configured icon width")
+    eq(button.width, 25, "style: the buff button uses the configured icon width")
     eq(button.height, 20, "style: the buff button uses the configured icon height")
     eq(button.calls.SetIcon or 0, 1, "style: the buff button hands the client an icon texture")
     check(button.icon ~= nil, "style: the icon texture was registered")
     check(#button.textures >= 2, "style: the button carries the icon and its border")
     eq(button.calls.SetDurationText or 0, 1, "style: the buff button carries the client-owned duration text")
     eq(button.calls.SetApplicationCount or 0, 1, "style: the buff button carries the client-owned stack count")
-    eq(button.calls.SetDurationBar, nil, "style: the buff row has NO duration bar in v1")
+    eq(h.A.ROWS.buffs.with_bar, true, "style: A.ROWS.buffs.with_bar is enabled")
+    eq(button.calls.SetDurationBar or 0, 1, "style: the buff row carries the duration bar")
+    eq(button.duration_bar_options and button.duration_bar_options.direction, 3,
+        "style: the buff duration bar counts remaining time")
 
     local dbutton = new_button()
     debuff_style(dbutton)
     eq(dbutton.calls.SetDurationBar or 0, 1, "style: the debuff button carries the duration bar")
     eq(dbutton.duration_bar_options and dbutton.duration_bar_options.direction, 3,
         "style: the debuff duration bar counts remaining time")
-    eq(dbutton.width, 27, "style: the debuff button is the same width")
+    eq(dbutton.width, 25, "style: the debuff button is the same width")
     eq(dbutton.height, 20, "style: the debuff button is the same height")
 
     -- The callback reads the CURRENT size, so buttons the client creates after a
@@ -1528,9 +1539,9 @@ do
     eq(d.debuff_shown, true, "diagnostics: debuff row shown")
     eq(d.attempts, 1, "diagnostics: one attempt")
     eq(d.aura_secret, true, "diagnostics: the aura secrecy state is reported")
-    eq(d.size, 27, "diagnostics: the effective icon width is reported")
+    eq(d.size, 25, "diagnostics: the effective icon width is reported")
     eq(d.height, 20, "diagnostics: the effective icon height is reported")
-    eq(d.spacing, 3, "diagnostics: the effective spacing is reported")
+    eq(d.spacing, 2, "diagnostics: the effective spacing is reported")
     eq(d.grow, "right", "diagnostics: the effective grow direction is reported")
     eq(d.bar, true, "diagnostics: the top bar was resolved")
     eq(d.error, nil, "diagnostics: no error")
@@ -1627,9 +1638,9 @@ do
     -- Getters answer the shipped defaults through a nil class row.
     eq(args.aura_icons_enabled.get(), true, "options: enabled defaults on")
     eq(args.aura_icons_show_debuffs.get(), true, "options: show_debuffs defaults on")
-    eq(args.aura_icons_size.get(), 27, "options: width defaults to 27")
+    eq(args.aura_icons_size.get(), 25, "options: width defaults to 25")
     eq(args.aura_icons_height.get(), 20, "options: height defaults to 20")
-    eq(args.aura_icons_spacing.get(), 3, "options: spacing defaults to 3")
+    eq(args.aura_icons_spacing.get(), 2, "options: spacing defaults to 2")
     eq(args.aura_icons_grow.get(), "right", "options: grow defaults to right")
 
     -- Setters write the class row and apply immediately.
@@ -1704,9 +1715,9 @@ do
     check(type(defaults) == "table", "defaults: ST.class_defaults exists")
     eq(defaults.aura_icons_enabled, true, "defaults: the aura row ships ON for Forever")
     eq(defaults.aura_icons_show_debuffs, true, "defaults: the debuff row ships ON")
-    eq(defaults.aura_icons_size, 27, "defaults: the icon width ships at 27 px")
+    eq(defaults.aura_icons_size, 25, "defaults: the icon width ships at 25 px")
     eq(defaults.aura_icons_height, 20, "defaults: the icon height ships at 20 px")
-    eq(defaults.aura_icons_spacing, 3, "defaults: the icon spacing ships at 3 px")
+    eq(defaults.aura_icons_spacing, 2, "defaults: the icon spacing ships at 2 px")
     eq(defaults.aura_icons_grow, "right", "defaults: the row grows right")
 
     local h = new_harness({})
@@ -1873,49 +1884,19 @@ do
     check(set_of(hu.A.DEBUFFS.HUNTER)[1310536] == 1, "v2.2.5 hunter debuff includes Lacerating Strikes triggered 1310536")
     check(set_of(hu.A.DEBUFFS.HUNTER)[1310726] == 1, "v2.2.5 hunter debuff includes Expose Prey 1310726")
 
-    -- Hunter active-hawk proc icon in the buff row
-    local active_count, active_rem, active_start = 0, 0, nil
+    -- Hunter Summon Hawk never overlays a separate frame on top of the buff AuraContainer.
+    local active_count, active_rem, active_start = 1, 15, 97
     local h = boot({ class = "HUNTER", race = "Orc" })
     h.st.class_tools_hud = {
         get_active_hawks = function()
             return active_count, active_rem, active_start, 18, active_rem
         end,
     }
-    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: hidden & uncreated when 0 hawks active")
-    eq(h.A.state.hawk_badge, nil, "hawk badge: lazy creation skips 0 active hawks")
-
-    active_count, active_rem, active_start = 1, 15, 97
-    eq(h.A.update_hawk_badge(h.ST, 100), true, "hawk badge: shows when 1 hawk active")
-    local badge = h.A.state.hawk_badge
-    check(badge ~= nil and badge:IsShown(), "hawk badge: created and visible")
-    eq(badge.points[1].point, "BOTTOMLEFT", "hawk badge: grows-right anchors BOTTOMLEFT to bar TOPLEFT")
-    eq(badge.points[1].relative, h.A.state.last.bar, "hawk badge: anchors directly to plain swing/ranged bar")
-    eq(badge.points[1].relative_point, "TOPLEFT", "hawk badge: anchors at TOPLEFT")
-    eq(badge.points[1].y, h.A.state.last.buff_offset, "hawk badge: matches buff row vertical offset")
-    eq(badge.count_text.text, "1", "hawk badge: shows count 1")
-    eq(badge.duration_text.text, "15", "hawk badge: shows remaining 15s")
-    eq(h.container_geometry_reads, 0, "hawk badge: NEVER reads AuraContainer geometry")
-
+    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: does not overlay buff AuraContainer at 1 hawk")
+    eq(h.A.state.hawk_badge, nil, "hawk badge: no overlay frame created")
     active_count, active_rem, active_start = 2, 3, 85
-    eq(h.A.update_hawk_badge(h.ST, 100), true, "hawk badge: shows when 2 hawks active")
-    eq(badge.count_text.text, "2", "hawk badge: shows capped count 2")
-    eq(badge.duration_text.text, "3", "hawk badge: shows soonest remaining 3s")
-    eq(badge._border_color, h.A.HAWK_MAX_BORDER_COLOR, "hawk badge: 2/2 cap gets gold border")
-
-    h.ST.db.profile.HUNTER.aura_icons_grow = "left"
-    h.A.apply_settings(h.ST)
-    eq(badge.points[1].point, "BOTTOMRIGHT", "hawk badge: grow=left anchors BOTTOMRIGHT")
-    eq(badge.points[1].relative_point, "TOPRIGHT", "hawk badge: grow=left anchors to TOPRIGHT")
-
-    active_count, active_rem, active_start = 0, 0, nil
-    eq(h.A.update_hawk_badge(h.ST, 101), false, "hawk badge: hides cleanly when all hawks expire")
-    eq(badge:IsShown(), false, "hawk badge: frame hidden on expiry")
-
-    -- Non-Hunter class never creates or shows the hawk badge
-    local nw = boot({ class = "WARRIOR", race = "Human" })
-    nw.st.class_tools_hud = { get_active_hawks = function() return 2, 15, 97, 18, 15 end }
-    eq(nw.A.update_hawk_badge(nw.ST, 100), false, "hawk badge: stays inert for non-Hunter class")
-    eq(nw.A.state.hawk_badge, nil, "hawk badge: non-Hunter never creates hawk badge")
+    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: does not overlay buff AuraContainer at 2 hawks")
+    eq(h.A.state.hawk_badge, nil, "hawk badge: remains uncreated")
 end
 
 --=========================================================================================

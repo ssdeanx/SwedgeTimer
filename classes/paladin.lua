@@ -2664,8 +2664,10 @@ local function get_guide_how_cast_seconds(now)
         return how_cast_seconds
     end
     local name, _, _, cast_ms = api.GetSpellInfo(known_id)
-    if name == nil or type(cast_ms) ~= "number"
-        or cast_ms ~= cast_ms or cast_ms < 0 then
+    if name == nil or type(cast_ms) ~= "number" then
+        return nil
+    end
+    if cast_ms ~= cast_ms or cast_ms < 0 then
         return nil
     end
     how_cast_id, how_cast_seconds, how_cast_ready = known_id, cast_ms / 1000, true

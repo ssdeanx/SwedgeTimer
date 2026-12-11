@@ -54,6 +54,12 @@ st.guard.label("hunter_ui", "Hunter UI")
 -- Constants (reference values in the comments)
 --=========================================================================================
 local CAST_BAR_GAP = 2                     -- HUNTER_CAST_BAR_GAP, Constants:162
+-- Operator sizing 2026-12-10: the Auto Shot hidden-window face renders as a thin
+-- 6 px strip directly above the ranged bar; the normal cast bar (15 px default)
+-- sits right above the strip. The two faces never share space, so they cannot
+-- overlap or jump when the mode flips.
+local AUTO_STRIP_HEIGHT = 8
+local CAST_STACK_GAP = 2
 local MELEE_STACK_GAP = 2                  -- gap between the ranged bar and the thin melee stack
 local RANGE_HELPER_GAP = 3                 -- HUNTER_RANGE_HELPER_GAP, ClassMods.lua:5533
 local RANGE_HELPER_WIDTH = 7               -- HUNTER_RANGE_HELPER_WIDTH, Constants:163
@@ -67,7 +73,11 @@ local RANGE_HELPER_WIDTH = 7               -- HUNTER_RANGE_HELPER_WIDTH, Constan
 -- classic_anniversary); the addon block is the 2026-10-21 in-client
 -- ADDON_ACTION_BLOCKED log, not a documented restriction.
 local RANGE_HELPER_MELEE_RANGE = 5
+local RANGE_HELPER_DEADZONE_MAX = 8
 local RANGE_HELPER_SWEET_SPOT = 10
+local SCATTER_SHOT_ID = 19503
+local SNIPER_SHOT_ID = 1310687
+local SNIPER_SHOT_FALLBACK_ID = 1310786
 local RAPID_FIRE_SPELL_ID = 3045           -- RAPID_FIRE_SPELL_ID, ClassMods.lua:5880
 local RAPID_FIRE_FALLBACK_DURATION = 15    -- RAPID_FIRE_DURATION, ClassMods.lua:5882
 local RAPID_FIRE_BAR_HEIGHT = 4            -- HUNTER_RAPID_FIRE_BAR_HEIGHT, Constants:167
@@ -94,8 +104,10 @@ local RAPID_FIRE_BAR_COLOR = {0.15, 0.85, 0.45, 0.85}     -- rapidFireBar, Const
 local LATENCY_SLICE_COLOR = {1, 0, 0, 0.4}
 local RANGE_STATE_COLORS = {               -- hunterRange*, Constants:971-974
     melee = {0.20, 0.85, 0.25, 1},
+    deadzone = {0.90, 0.18, 0.18, 1},
     sweet_spot = {0.98, 0.82, 0.18, 1},
     ranged = {0.20, 0.55, 1.00, 1},
+    sniper_only = {0.62, 0.32, 0.90, 1},
     out_of_range = {0.50, 0.50, 0.50, 1},
 }
 local CLIP_TINT_COLORS = {                 -- clipSafe / clipZone, Constants:975-976
@@ -542,6 +554,7 @@ local function create_cast_bar(parent, ranged_frame, texture, font_path, db_hand
         frame:SetWidth(CAST_BAR_FALLBACK_WIDTH)
     end
     frame:SetFrameLevel(ranged_frame and ranged_frame:GetFrameLevel() + 2 or 1)
+    frame.ranged_frame = ranged_frame
     frame:EnableMouse(false)
 
     frame.bg = frame:CreateTexture(nil, "BACKGROUND")
@@ -985,6 +998,28 @@ local function get_hidden_window(self, now)
     return window_start, window_end - window_start
 end
 
+-- Mode geometry for the shared cast frame (operator sizing 2026-12-10): the
+-- Auto Shot window face is a thin strip anchored at the ranged bar; the normal
+-- cast face is anchored one strip-height + stack gap higher. Re-anchoring only
+-- on a face/height change keeps per-frame ticks free of SetPoint churn.
+local function apply_cast_face(frame, is_window, cast_height)
+    local strip_h = AUTO_STRIP_HEIGHT
+    local height = is_window and strip_h or cast_height
+    local bottom = CAST_BAR_GAP + (is_window and 0 or strip_h + CAST_STACK_GAP)
+    local key = (is_window and "window" or "cast") .. "|" .. tostring(height) .. "|" .. tostring(bottom)
+    if ui.cast_face_key ~= key then
+        ui.cast_face_key = key
+        frame:ClearAllPoints()
+        if frame.ranged_frame then
+            frame:SetPoint("BOTTOMLEFT", frame.ranged_frame, "TOPLEFT", 0, bottom)
+            frame:SetPoint("BOTTOMRIGHT", frame.ranged_frame, "TOPRIGHT", 0, bottom)
+        else
+            frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
+        frame:SetHeight(height)
+    end
+end
+
 local function hide_cast_bar()
     local frame = ui.cast_frame
     if not frame then
@@ -998,6 +1033,7 @@ local function hide_cast_bar()
     end
     frame.tint:Hide()
     frame.latency:Hide()
+    ui.cast_face_key = nil
     ui.tint_key = nil
     -- The cast is gone: drop the fill anchor so the next cast re-anchors on its own
     -- first tick instead of inheriting the previous cast's elapsed time.
@@ -1032,12 +1068,9 @@ function ui.update_cast_bar(self, db, now)
         return
     end
 
-    -- Height and colour are read live so the options apply without a reload.
+    -- Height is read live (options apply without reload) and applied per face by
+    -- apply_cast_face below: window face = 6 px strip, cast face = this height.
     local height = db.hunter_cast_bar_height or CAST_BAR_FALLBACK_HEIGHT
-    if ui.cast_height ~= height then
-        ui.cast_height = height
-        frame:SetHeight(height)
-    end
     local color = db.hunter_cast_bar_color or CAST_BAR_FALLBACK_COLOR
     local r = color[1] or color.r or CAST_BAR_FALLBACK_COLOR[1]
     local g = color[2] or color.g or CAST_BAR_FALLBACK_COLOR[2]
@@ -1082,6 +1115,8 @@ function ui.update_cast_bar(self, db, now)
                     if not sb:IsShown() then
                         sb:Show()
                     end
+                    -- Secret casts are normal casts: cast-face geometry (above the strip).
+                    apply_cast_face(frame, false, height)
                     if not frame:IsShown() then
                         frame:Show()
                     end
@@ -1107,6 +1142,7 @@ function ui.update_cast_bar(self, db, now)
         hide_cast_bar()
         return
     end
+    apply_cast_face(frame, mode ~= "cast", height)
 
     -- Progress through the active face, clamped like the reference before it is drawn.
     local duration, elapsed
@@ -1211,6 +1247,10 @@ function ui.update_cast_bar(self, db, now)
     end
 
     update_cast_text(mode, cast_name, remaining, cast_spell_id)
+    -- The 6 px strip face carries no legible text; the cast face keeps its label.
+    if mode ~= "cast" and frame.text:IsShown() then
+        frame.text:Hide()
+    end
 
     if not frame:IsShown() then
         frame:Show()
@@ -1406,7 +1446,7 @@ function ui.range_band()
     if state == "sweet_spot" or state == "ranged" then
         return "in_range"
     end
-    if state == "out_of_range" then
+    if state == "out_of_range" or state == "deadzone" or state == "sniper_only" then
         return "out"
     end
     return nil
@@ -1470,20 +1510,36 @@ function ui.update_range_helper(self, db)
         end
         return
     end
-    local melee = probe_in_range(ui.wing_clip_token, WING_CLIP_ID)
+    local melee = api.is_target_in_swing_range and api.is_target_in_swing_range("mainhand")
+    if melee == nil then
+        melee = probe_in_range(ui.wing_clip_token, WING_CLIP_ID)
+    end
     if melee == nil then
         melee = probe_in_range(ui.raptor_token, RAPTOR_STRIKE_ID)
     end
-    -- Sweet spot from exact yards, one probe per update. nil = the client cannot answer
-    -- (unknown, so it must not count as "a probe answered"); false = known to be outside
-    -- the band (the old CheckInteractDistance probe answered false there too).
-    local yards = api.UnitDistance("target")
-    local sweet = nil
-    if yards ~= nil then
-        sweet = yards > RANGE_HELPER_MELEE_RANGE and yards <= RANGE_HELPER_SWEET_SPOT
+    local ranged = api.is_target_in_swing_range and api.is_target_in_swing_range("ranged")
+    if ranged == nil then
+        ranged = probe_in_range(ui.auto_shot_token, AUTO_SHOT_ID)
     end
-    local ranged = probe_in_range(ui.auto_shot_token, AUTO_SHOT_ID)
-    if melee == nil and sweet == nil and ranged == nil then
+    local yards = api.UnitDistance("target")
+    local scatter = nil
+    if not probe_is_true(melee) then
+        scatter = probe_in_range(nil, SCATTER_SHOT_ID)
+    end
+    local sniper = nil
+    if st.family == "FOREVER" and not probe_is_true(melee) and not probe_is_true(ranged) then
+        sniper = probe_in_range(SNIPER_SHOT_ID, SNIPER_SHOT_FALLBACK_ID)
+    end
+    local deadzone, sweet
+    if yards ~= nil then
+        deadzone = (yards > RANGE_HELPER_MELEE_RANGE and yards < RANGE_HELPER_DEADZONE_MAX)
+            or (probe_is_false(melee) and probe_is_false(ranged) and yards < 8.5)
+        sweet = yards >= RANGE_HELPER_DEADZONE_MAX and yards <= RANGE_HELPER_SWEET_SPOT
+    else
+        deadzone = probe_is_false(melee) and probe_is_false(ranged) and probe_is_true(scatter)
+        sweet = probe_is_false(melee) and probe_is_true(ranged) and probe_is_true(scatter)
+    end
+    if melee == nil and ranged == nil and yards == nil and scatter == nil and sniper == nil then
         ui.helper_state = nil
         if helper:IsShown() then
             helper:Hide()
@@ -1491,7 +1547,7 @@ function ui.update_range_helper(self, db)
         return
     end
 
-    local state = st.hunter_window.range_state(melee, sweet, ranged)
+    local state = st.hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
     if ui.helper_state ~= state then
         ui.helper_state = state
         local c = RANGE_STATE_COLORS[state] or RANGE_STATE_COLORS.out_of_range
