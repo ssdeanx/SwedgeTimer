@@ -2679,7 +2679,28 @@ progress-bar sliders, animation set). (5) First-login What's New popup per relea
 | aura-anim-build | Native AddAuraAssignedAnimation entry fade in style_button (probe-gated, animate_ui nil-safe, ≤0.3s, icon child only); exit fade NOT built (proven impossible) | done (uncommitted): 0.25s smoothing-OUT alpha on icon texture via native group after SetIcon; animate_ui unified key (rawget profile read, no junk keys); pandemic deferred (study P2); aura suite 1323 re-verified by orchestrator | ses_d8e45113bffejG68Z3Z5n0Vbzd |
 | left-group-build | Warrior EA CTH slot (any_source), paladin Retribution Aura identity slot, hunter pet-low badge, guardian painter removal | done: EA any_source bypass (spell-known trap found+fixed); Retribution identity slot; pet badge gate FLIPPED to ~=false default-on (follow-up, same lane, mutation-killed; threshold key hunter_pet_low_threshold nil→0.5); guardian painter fully removed (grep-zero); hunter 2313 re-verified | ses_d8e49c45cffexY8NeMeENRYcHl |
 | dash-styling-build | Headers/descriptions deltas, slider deltas, exit fade, animate_ui gate, What's New popup | done: shared create_section_header (band+pill+rule+desc) all bare sites converted; sliders StatusBar fill + numeric EditBox + wheel + reset-where-wired; exit fadeOutDown + tab crossfade alpha-only; animate_ui gate in ST:animate_frame (+sanctioned Stop door); What's New popup (whats_new.lua embedded data, version-gated, combat-deferred trigger, /st whatsnew force); steers landed: pet-low preset true + toggle + threshold slider, costseg preset true + toggle (existing ==true gate); deviation accepted: animate_ui/show_whats_new defaults in config.lua profile root (study iii3) — dashboard 620, smoke 251, toc 377 (lane), full harness 65/0 orchestrator | ses_d8e49c42effeIR6ju998Vvqp0w |
-| castcost-build | Power-bar cost segment phases i+ii-a (PRD reverse-fill, raw feeds) | landed (uncommitted): reverse-fill overlay anchored to fill texture right edge, raw MinMax/Value pass-throughs, type-matched cost selection secret-guarded, tint via IsSpellUsable bool only; cast latch on bar events frame + UnitCastingSpell backstop; ii-a warrior HS/Cleave + druid Maul previews via st.power_bar_preview latch; ii-b deferred; toggle shipped ==true-gated with NO surface (unreachable) — preset default true + dashboard toggle steered to dash-styling lane (works with existing gate, no power_bar edit); power_bar 440 re-verified by orchestrator | ses_d8e489d60ffeMcV2OoHx2rrOmd |
+| castcost-build | Power-bar cost segment phases i+ii-a (PRD reverse-fill, raw feeds) | done — committed 61fdbcf; preset+toggle landed via dash-styling lane (37561b8) with existing ==true gate unchanged; ii-b (next-action/guide preview) deferred | ses_d8e489d60ffeMcV2OoHx2rrOmd |
+
+## v2.2.8 wave-2 close (2026-12-13, orchestrator)
+
+Commits: 43acfd2 (family probe corroboration) · 62d032f (DB2 Forever ids +
+consumable auras) · 6905c3e (P6 verdict) · a4f1462 (top-end auras + left group +
+pet badge + aura entry animations) · 61fdbcf (power-bar cost segment) ·
+37561b8 (dashboard styling + What's New + pet/costseg surfaces). Gates on settled
+tree: **65/0, luacheck 0/0 in 116 files** (whats_new.lua added). Version still 2.2.7.
+
+Notable corrections this wave: audit "180s cap hides Battle Shout" wrong at equality
+(strict > filter); consumable aura chain = ItemEffect→APPLY_AURA direct (Effect-24
+wrappers have zero producers); pet badge + cost segment both shipped unreachable
+first — caught at reconcile, surfaced default-on via dashboard lane before commit.
+
+Open (operator/in-client, none build-blocking): Forever sea trial (HU-39/41/42 +
+study probes P-geo/P-cast cast-cost geometry, B1/B2/B5 aura anim in-client, C1/C2/C4/C5
+dashboard spacing/popup strata/timer); Skyborne UnitRace tokens (fail-open kept);
+positional x/y dashboard ruling (26 rows, Design-Mode drag today); castcost phase
+ii-b (next-action cost preview) if wanted; version bump to 2.2.8 at release +
+What's New entry flip from pending→released; copy list = HEAD minus
+tests/bench/desks/docs.
 | left-group-build | Warrior EA CTH slot, paladin Retribution Aura identity slot, hunter pet-low badge, dead guardian painter removal | running | ses_d8e49c45cffexY8NeMeENRYcHl |
 | dash-styling-build | Dashboard header/description deltas, slider deltas, exit fade + reduced-motion gate, What's New popup (whats_new.lua + version gate) | running | ses_d8e49c42effeIR6ju998Vvqp0w |
 | libanimate-taco-study | READ-ONLY: LibAnimate capability/census, AuraContainer button-lifecycle feasibility (origin/forever), TacoTip patterns (headers, sliders, pills, What's New anatomy), ranked build plan | done — entry animation FEASIBLE-SAFE via client-native AddAuraAssignedAnimation (origin/forever CustomAuraButton; trusted-side play, zero aura reads — orchestrator verified cites); exit fade proven NOT-FEASIBLE (release hides same tick); only 1 animate_frame site today (dashboard fadeIn); TacoTip deltas narrow (sliders already filled; headers bare; adoptable: sanctioned Stop door, numeric slider boxes) + What's New anatomy mapped (embedded data module + profile version key + entering-world trigger) — bench/audit228_libanimate_taco_2026-12-13.md | ses_d8e504a47ffe6D6nYjJ59LJVLd |
