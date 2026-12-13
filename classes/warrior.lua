@@ -1213,12 +1213,21 @@ st.class_loaders["WARRIOR"] = function()
     function ST.WARRIOR.on_rage_update(self)
         if self.hs_queued then
             hs_current_id = resolve_rank(hs_ids, hs_current_id)
+            -- Power-bar cost-segment preview (phase ii-a, audit228_castcost):
+            -- publish the rank-correct queued query for power_bar.lua to render;
+            -- written (set or cleared) on EVERY tick here so it can never go
+            -- stale. Read-only state exposure only - no engine behaviour change.
+            st.power_bar_preview = hs_current_id ~= nil
+                and { query = spell_query(hs_current_id), class = "WARRIOR" } or nil
             return update_rage_state(self, hs_current_id or nil)
         end
         if self.cleave_queued then
             cleave_current_id = resolve_rank(cleave_ids, cleave_current_id)
+            st.power_bar_preview = cleave_current_id ~= nil
+                and { query = spell_query(cleave_current_id), class = "WARRIOR" } or nil
             return update_rage_state(self, cleave_current_id or nil)
         end
+        st.power_bar_preview = nil
         -- Nothing queued: clear a stale "insufficient rage" colour left by the last fight.
         if self.insufficient_rage then
             self.insufficient_rage = false

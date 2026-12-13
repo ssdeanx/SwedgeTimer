@@ -598,9 +598,16 @@ function ST.DRUID.on_rage_update(self)
     sample_maul_badge(self, api.get_time())
     if self.maul_queued then
         maul_current_id = resolve_rank(maul_ids, maul_current_id)
+        -- Power-bar cost-segment preview (phase ii-a, audit228_castcost):
+        -- publish the rank-correct queued Maul query for power_bar.lua to
+        -- render; set-or-cleared on EVERY tick here so it can never go stale.
+        -- Read-only state exposure only - no engine behaviour change.
         -- Name-vs-id: TBC costs by NAME, Era by id.
+        st.power_bar_preview = maul_current_id ~= nil
+            and { query = spell_query(maul_current_id, MAUL_NAME), class = "DRUID" } or nil
         return update_rage_state(self, spell_query(maul_current_id or nil, MAUL_NAME))
     end
+    st.power_bar_preview = nil
     -- Nothing queued: clear a stale "insufficient rage" colour left by the last fight.
     if self.insufficient_rage then
         self.insufficient_rage = false

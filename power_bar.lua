@@ -52,6 +52,25 @@
 -- change; an explicit false hides it (class table key power_bar_enabled), and the
 -- profile/class master switches also gate it.
 --
+-- COST SEGMENT (v2.2.8, bench/audit228_castcost_2026-12-13.md): a reverse-fill
+-- StatusBar overlay shows the part of the CURRENT fill the casting (or queued)
+-- spell will consume - Blizzard PRD's ManaCostPredictionBar geometry
+-- (SetupPowerBar anchors TOPRIGHT/BOTTOMRIGHT to the fill texture's right edge,
+-- track width), so the widget paints [current - cost, current] with NO Lua
+-- arithmetic on any value. The cost is the type-matched api.GetSpellPowerCost
+-- entry's full `cost`, handed RAW to SetMinMaxValues/SetValue; every
+-- possibly-secret field sits behind is_secret fail-closed guards (secret type,
+-- aura fields or cast id => that entry / the whole segment hides, never a guess,
+-- never a throw). Percent-cost spells (plain cost 0, costPercent > 0) paint
+-- MinMax(0,100)/Value(costPercent). Toggle power_bar_costseg_enabled ships
+-- nil-safe OFF (only == true shows) until the in-client geometry probe P-geo
+-- passes; the preset key + options widget are the later presets-pass follow-up.
+-- Triggers, cast first: the player UNIT_SPELLCAST_START/CHANNEL_START spellID
+-- latch, the api.UnitCastingSpell poll backstop, then the shared
+-- st.power_bar_preview latch the warrior/druid queued hooks publish (phase
+-- ii-a: Heroic Strike/Cleave, Maul). The segment hangs off the bar itself: it
+-- paints only when the power bar paints, and its toggle hides the segment only.
+--
 -- EVENTS: UNIT_POWER_FREQUENT / UNIT_POWER_UPDATE / UNIT_DISPLAYPOWER /
 -- UPDATE_SHAPESHIFT_FORM / PLAYER_ENTERING_WORLD / PLAYER_EQUIPMENT_CHANGED. The
 -- 0.25 s driver is the layout/failsafe paint (it also picks up a hand being enabled/
@@ -115,6 +134,11 @@ pb.COLOR_RUNIC = { 0.20, 0.80, 1.00, 0.90 }
 pb.COLOR_OTHER = { 0.60, 0.60, 0.60, 0.90 }
 pb.BG_COLOR = { 0.0, 0.0, 0.0, 1.0 }
 pb.TEXT_COLOR = { 1.0, 1.0, 1.0, 1.0 }
+-- Cost-segment colours: the affordability warning (dark red, shown when
+-- api.IsSpellUsable reports insufficientPower) - the ghost "about to be
+-- consumed" tint is a lightened variant of the power colour, computed and
+-- cached per power type in pb.costseg_color_for below.
+pb.COSTSEG_WARN_COLOR = { 0.50, 0.08, 0.08, 0.95 }
 
 --=========================================================================================
 -- Pure helpers (WoW-free; unit-tested by tests/power_bar_state.lua)
@@ -224,6 +248,90 @@ function pb.fill_dimensions(width, height)
     return track_width, track_height
 end
 
+-- Cost-segment toggle: nil-safe OFF (only an explicit true shows). The shipped
+-- default stays off until the in-client P-geo probe proves the reverse-fill
+-- texture-anchored geometry under Forever restrictions; the preset key and the
+-- options widget land in the presets pass (bench/audit228_castcost §7 phase i).
+function pb.costseg_enabled_for(class_db)
+    return type(class_db) == "table" and class_db.power_bar_costseg_enabled == true
+end
+
+-- Segment colour for one power type: the warning colour when the spell is
+-- unaffordable, otherwise a ghost tint (the power colour lightened halfway to
+-- white, cached per type so the paint latch can compare table identity).
+-- Arithmetic here touches only the module's own plain colour constants.
+function pb.costseg_color_for(power_type, insufficient)
+    if insufficient == true then
+        return pb.COSTSEG_WARN_COLOR
+    end
+    pb._costseg_ghost_colors = pb._costseg_ghost_colors or {}
+    local cached = pb._costseg_ghost_colors[power_type]
+    if cached ~= nil then
+        return cached
+    end
+    local base = pb.color_for(power_type)
+    local ghost = {
+        base[1] + (1 - base[1]) * 0.5,
+        base[2] + (1 - base[2]) * 0.5,
+        base[3] + (1 - base[3]) * 0.5,
+        base[4],
+    }
+    pb._costseg_ghost_colors[power_type] = ghost
+    return ghost
+end
+
+-- Pick the segment's cost entry from one api.GetSpellPowerCost result: the
+-- first entry whose `type` matches the bar's primary power type and whose
+-- aura precondition holds (WeakAuras' type-match shape, audit §1.3/§5.3).
+-- Returns { mode = "flat", cost = <RAW full cost> } (full `cost`, not
+-- `minCost`), { mode = "percent", cost = <costPercent> } for a provably
+-- plain-zero flat cost with a positive plain percent, or nil (hide).
+-- SECRET DISCIPLINE: `secret_fn` is consulted BEFORE any comparison on
+-- type/requiredAuraID/hasRequiredAura/cost/costPercent; a secret guard skips
+-- the entry (fail-closed). The returned flat cost is the entry's value
+-- untouched - the caller hands it raw to the StatusBar sink, never compares,
+-- divides or formats it. A type match with no numeric (or secret-opaque) cost
+-- hides rather than falling through to a later entry: one spell, one primary
+-- cost.
+function pb.select_cost_entry(costs, power_type, secret_fn)
+    if type(costs) ~= "table" then
+        return nil
+    end
+    local secret = type(secret_fn) == "function" and secret_fn or function()
+        return false
+    end
+    for i = 1, #costs do
+        local info = costs[i]
+        if type(info) == "table" then
+            local skip = false
+            if secret(info.type) then
+                skip = true
+            elseif info.type ~= power_type then
+                skip = true
+            end
+            if not skip and (secret(info.requiredAuraID) or secret(info.hasRequiredAura)) then
+                skip = true
+            end
+            if not skip and info.requiredAuraID ~= nil and info.hasRequiredAura == false then
+                skip = true
+            end
+            if not skip then
+                local cost = info.cost
+                local pct = info.costPercent
+                if not secret(cost) and type(cost) == "number" and cost == 0
+                    and not secret(pct) and type(pct) == "number" and pct > 0 then
+                    return { mode = "percent", cost = pct }
+                end
+                if type(cost) == "number" or secret(cost) then
+                    return { mode = "flat", cost = cost }
+                end
+                return nil
+            end
+        end
+    end
+    return nil
+end
+
 --=========================================================================================
 -- Frame driver
 --=========================================================================================
@@ -271,11 +379,34 @@ local function choose_anchor(ST)
     return nil, nil
 end
 
+-- Fail-closed secret probe for every value the cost segment touches: compat's
+-- api.is_secret already refuses-to-answer => secret; a missing probe (classic
+-- clients, sandboxes) is the documented no-secret no-op. type()/== nil only.
+local function is_secret_value(value)
+    local api = st.api
+    if type(api) == "table" and type(api.is_secret) == "function" then
+        local ok, answer = pcall(api.is_secret, value)
+        if not ok then
+            return true
+        end
+        return answer == true
+    end
+    return false
+end
+
+local function hide_costseg()
+    local frame = pb.frame
+    if frame ~= nil and frame.costseg ~= nil and frame.costseg:IsShown() then
+        frame.costseg:Hide()
+    end
+end
+
 local function hide()
     local frame = pb.frame
     if frame ~= nil and frame:IsShown() then
         frame:Hide()
     end
+    hide_costseg()
     pb.last_anchor = nil
     pb.last_width = nil
     pb.last_height = nil
@@ -285,6 +416,7 @@ local function hide()
     pb.last_max_value = nil
     pb.last_text = nil
     pb.last_color = nil
+    pb.last_costseg_color = nil
 end
 
 -- Layout only when an input changed: width follows the owning row's anchor, height the
@@ -323,6 +455,11 @@ local function layout(ST, anchor)
         if frame.fill and type(frame.fill.SetSize) == "function" then
             frame.fill:SetSize(fill_width, fill_height)
         end
+        -- The cost segment shares the track size: its right edge stays pinned to
+        -- the fill texture's right edge, so only the width follows a resize.
+        if frame.costseg and type(frame.costseg.SetSize) == "function" then
+            frame.costseg:SetSize(fill_width, fill_height)
+        end
     end
     if pb.last_anchor ~= anchor then
         pb.last_anchor = anchor
@@ -344,6 +481,72 @@ local function layout(ST, anchor)
             pb.last_level = level
             frame:SetFrameLevel(level)
         end
+    end
+end
+
+-- Paint the cost segment for one resolved state. Flat mode repeats the raw
+-- pass-through EVERY paint (the values may be opaque, so there is nothing safe
+-- to latch-compare - the same discipline as the restricted fill above):
+-- SetMinMaxValues(0, state.max_value) + SetValue(raw cost). Percent mode never
+-- touches the max at all. Affordability comes ONLY from the api.IsSpellUsable
+-- insufficientPower bool (compat degrades a secret answer to nil = default
+-- ghost tint); current power is never read here. Any missing piece hides the
+-- segment and leaves the base bar untouched.
+local function paint_costseg(state)
+    local frame = pb.frame
+    if frame == nil or frame.costseg == nil then
+        return
+    end
+    if not pb.costseg_enabled_for(state.class_db) then
+        hide_costseg()
+        return
+    end
+    local query = state.cost_query
+    if query == nil then
+        hide_costseg()
+        return
+    end
+    local api = st.api
+    if type(api) ~= "table" or type(api.GetSpellPowerCost) ~= "function" then
+        hide_costseg()
+        return
+    end
+    local ok, costs = pcall(api.GetSpellPowerCost, query)
+    if not ok or type(costs) ~= "table" then
+        hide_costseg()
+        return
+    end
+    local selected = pb.select_cost_entry(costs, state.power_type, is_secret_value)
+    if selected == nil then
+        hide_costseg()
+        return
+    end
+    local insufficient = nil
+    local usable = nil
+    if type(api.IsSpellUsable) == "function" then
+        local usable_ok, usable_answer, insufficient_power = pcall(api.IsSpellUsable, query)
+        if usable_ok then
+            usable = usable_answer
+            insufficient = insufficient_power
+        end
+    end
+    state.costseg_mode = selected.mode
+    state.costseg_usable = usable
+    state.costseg_insufficient = insufficient
+    local color = pb.costseg_color_for(state.power_type, insufficient == true)
+    if pb.last_costseg_color ~= color then
+        pb.last_costseg_color = color
+        frame.costseg:SetStatusBarColor(color[1], color[2], color[3], color[4])
+    end
+    if selected.mode == "percent" then
+        frame.costseg:SetMinMaxValues(0, 100)
+        frame.costseg:SetValue(selected.cost, "Immediate")
+    else
+        frame.costseg:SetMinMaxValues(0, state.max_value)
+        frame.costseg:SetValue(selected.cost, "Immediate")
+    end
+    if not frame.costseg:IsShown() then
+        frame.costseg:Show()
     end
 end
 
@@ -419,7 +622,45 @@ local function paint(state)
     if not frame:IsShown() then
         frame:Show()
     end
+    paint_costseg(state)
     return true
+end
+
+-- Resolve the cost segment's spell query for this tick, cast first: the event
+-- latch (pb.cast_query, already secret-validated when latched and re-validated
+-- here), then the api.UnitCastingSpell poll backstop (a missed event self-heals
+-- within one tick; compat degrades a secret cast payload to nil), then the
+-- shared st.power_bar_preview latch the warrior/druid queued hooks publish
+-- (phase ii-a). A preview stamped for another class is ignored, so a stale
+-- latch can never paint for a class that did not queue it. Read-only.
+local function resolve_cost_query(state, api, ST)
+    local latch = pb.cast_query
+    if type(latch) == "number" and not is_secret_value(latch) then
+        state.cost_query = latch
+        state.cost_query_source = "cast"
+        return
+    end
+    if type(api) == "table" and type(api.UnitCastingSpell) == "function" then
+        local ok, cast_name, spell_id = pcall(api.UnitCastingSpell, "player")
+        if ok and type(spell_id) == "number" and not is_secret_value(spell_id) then
+            state.cost_query = spell_id
+            state.cost_query_source = "backstop"
+            state.cast_name = type(cast_name) == "string" and cast_name or nil
+            return
+        end
+    end
+    local preview = st.power_bar_preview
+    if type(preview) == "table" then
+        if preview.class ~= nil and type(ST) == "table" and type(ST.player_class) == "string"
+            and preview.class ~= ST.player_class then
+            return
+        end
+        local query = preview.query
+        if (type(query) == "number" or type(query) == "string") and not is_secret_value(query) then
+            state.cost_query = query
+            state.cost_query_source = "preview"
+        end
+    end
 end
 
 -- Resolve what one refresh would render from. READ-ONLY: it reads frames and the power
@@ -479,6 +720,7 @@ function pb.resolve(ST)
         state.restricted = true
         state.value = value
         state.max_value = max_value
+        resolve_cost_query(state, api, ST)
         return state
     end
     state.restricted = false
@@ -494,6 +736,7 @@ function pb.resolve(ST)
         return state
     end
     state.fraction = fraction
+    resolve_cost_query(state, api, ST)
     return state
 end
 
@@ -527,6 +770,7 @@ function pb.refresh(ST)
     pb.last_value = nil
     pb.last_max_value = nil
     pb.last_height = nil
+    pb.last_costseg_color = nil
     pb.update(ST)
     return true
 end
@@ -562,9 +806,24 @@ local POWER_EVENTS = {
     "PLAYER_EQUIPMENT_CHANGED",
 }
 
+-- Player cast lifecycle for the cost segment's latch (phase i). Registered on
+-- this frame, not via main.lua's dispatch: the power bar owns its driver the
+-- same way the stance icon owns its events. Payload shape (main.lua:3011):
+-- (event, unit, castGUID, spellID). A secret or absent spellID latches NOTHING
+-- (fail-closed: the segment hides, the poll backstop and queued previews still
+-- carry the feature - probe P-cast).
+local CAST_EVENTS = {
+    "UNIT_SPELLCAST_START",
+    "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_STOP",
+    "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_STOP",
+}
+
 local function register_events(frame, ST)
-    for i = 1, #POWER_EVENTS do
-        local event = POWER_EVENTS[i]
+    local function register_one(event)
         local valid = true
         if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
             valid = C_EventUtils.IsEventValid(event) and true or false
@@ -573,11 +832,33 @@ local function register_events(frame, ST)
             frame:RegisterEvent(event)
         end
     end
-    frame:SetScript("OnEvent", function(_, event, unit)
+    for i = 1, #POWER_EVENTS do
+        register_one(POWER_EVENTS[i])
+    end
+    for i = 1, #CAST_EVENTS do
+        register_one(CAST_EVENTS[i])
+    end
+    frame:SetScript("OnEvent", function(_, event, unit, cast_guid, spell_id)
+        if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
+            if unit ~= "player" then
+                return
+            end
+            if type(spell_id) == "number" and not is_secret_value(spell_id) then
+                pb.cast_query = spell_id
+            else
+                pb.cast_query = nil
+            end
+        elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_SUCCEEDED"
+            or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED"
+            or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+            if unit ~= "player" then
+                return
+            end
+            pb.cast_query = nil
         -- Only the unit events carry a unit token in argument 2. PLAYER_ENTERING_WORLD
         -- passes isInitialLogin and PLAYER_EQUIPMENT_CHANGED passes a GUID there, so a
         -- generic "unit ~= player" filter would silently drop those refreshes.
-        if event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE"
+        elseif event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE"
             or event == "UNIT_DISPLAYPOWER" then
             if unit ~= "player" then
                 return
@@ -621,6 +902,62 @@ function pb.init(ST)
     frame.fill:SetMinMaxValues(0, 1)
     frame.fill:SetValue(0)
     frame.fill:EnableMouse(false)
+    -- Cost-segment overlay (v2.2.8): a reverse-fill StatusBar sibling of the
+    -- fill, anchored TOPRIGHT/BOTTOMRIGHT to the FILL TEXTURE's right edge at
+    -- track width (Blizzard PRD SetupPowerBar geometry), so the widget paints
+    -- the rightmost cost/max share ending exactly at the end of the current
+    -- fill - no Lua value ever computes that interval. The container clips
+    -- children, so an unaffordable preview (cost > current) clips at the track
+    -- edge instead of overflowing. Hidden until a paint with an active query.
+    frame.costseg = CreateFrame("StatusBar", addon_name .. "PowerBarCostSeg", frame)
+    frame.costseg:SetSize(fill_width, fill_height)
+    frame.costseg:SetStatusBarTexture(pb.STATUS_BAR_TEXTURE)
+    local seed_color = pb.costseg_color_for(pb.POWER_MANA, false)
+    frame.costseg:SetStatusBarColor(seed_color[1], seed_color[2], seed_color[3], seed_color[4])
+    frame.costseg:SetMinMaxValues(0, 1)
+    frame.costseg:SetValue(0)
+    if type(frame.costseg.SetReverseFill) == "function" then
+        frame.costseg:SetReverseFill(true)
+    end
+    local fill_texture = nil
+    if type(frame.fill.GetStatusBarTexture) == "function" then
+        local tex_ok, tex = pcall(frame.fill.GetStatusBarTexture, frame.fill)
+        if tex_ok then
+            fill_texture = tex
+        end
+    end
+    if fill_texture ~= nil then
+        frame.costseg:SetPoint("TOPRIGHT", fill_texture, "TOPRIGHT", 0, 0)
+        frame.costseg:SetPoint("BOTTOMRIGHT", fill_texture, "BOTTOMRIGHT", 0, 0)
+    else
+        -- Fallback geometry R2 (audit §5.2): no fill texture to anchor to, so
+        -- pin the track's right edge instead - same width, positioned at
+        -- max-end. Zero anchor-secret risk; strictly worse semantics.
+        frame.costseg:SetPoint("TOPRIGHT", frame.fill, "TOPRIGHT", 0, 0)
+        frame.costseg:SetPoint("BOTTOMRIGHT", frame.fill, "BOTTOMRIGHT", 0, 0)
+    end
+    frame.costseg:EnableMouse(false)
+    frame.costseg:Hide()
+    -- Draw one sublevel above the fill texture (StatusBarOverlaySegment pattern),
+    -- so the segment paints over the fill, under the value text (a child frame).
+    local seg_texture = nil
+    if type(frame.costseg.GetStatusBarTexture) == "function" then
+        local tex_ok, tex = pcall(frame.costseg.GetStatusBarTexture, frame.costseg)
+        if tex_ok then
+            seg_texture = tex
+        end
+    end
+    if fill_texture ~= nil and seg_texture ~= nil
+        and type(fill_texture.GetDrawLayer) == "function"
+        and type(seg_texture.SetDrawLayer) == "function" then
+        local layer_ok, layer, sublevel = pcall(fill_texture.GetDrawLayer, fill_texture)
+        if layer_ok and type(layer) == "string" and type(sublevel) == "number" then
+            seg_texture:SetDrawLayer(layer, sublevel + 1)
+        end
+    end
+    if type(frame.SetClipsChildren) == "function" then
+        frame:SetClipsChildren(true)
+    end
     -- The text is parented to the StatusBar: a child FRAME always draws above its
     -- parent's own regions, so a font string on the container would sit behind the track.
     frame.text = frame.fill:CreateFontString(nil, "OVERLAY")

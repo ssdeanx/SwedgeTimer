@@ -641,6 +641,13 @@ do
     -- RE-CUT (2026-10-25, operator ruling): the Wrath/Titanforge cost read carries the
     -- localized NAME, never the bare id the old fixture expected.
     eq(sb.last_cost_id, "Spell 47450", "the queued Heroic Strike cost is queried by NAME")
+    -- Power-bar cost segment (phase ii-a): the queued tick publishes the
+    -- rank-correct preview latch power_bar.lua renders (bench/audit228_castcost).
+    check(type(sb.st.power_bar_preview) == "table", "queued HS publishes the power-bar preview latch")
+    eq(sb.st.power_bar_preview and sb.st.power_bar_preview.query, "Spell 47450",
+        "the preview latch carries the rank-correct HS query")
+    eq(sb.st.power_bar_preview and sb.st.power_bar_preview.class, "WARRIOR",
+        "the preview latch is stamped for the warrior class")
     eq(ST.insufficient_rage, true, "5 rage < 10 cost -> insufficient")
     eq(sb.bar_color_calls, 1, "going insufficient recolours the bar")
     eq(sb.last_hand, "mainhand", "the recolour targets the mainhand bar")
@@ -661,6 +668,7 @@ do
     sb.bar_color_calls = 0
     ST.WARRIOR.on_rage_update(ST)
     eq(ST.insufficient_rage, false, "no queued ability clears a stale insufficient flag")
+    eq(sb.st.power_bar_preview, nil, "nothing queued clears the power-bar preview latch")
     eq(sb.bar_color_calls, 1, "clearing the stale flag recolours once")
 
     sb.power = 0

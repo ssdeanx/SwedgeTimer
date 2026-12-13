@@ -72,8 +72,10 @@ local function new_region(kind, name, parent)
     function r:GetBottom() return self.bottom end
     function r:SetPoint(point, relative, relative_point, x, y)
         self.setpoint_count = self.setpoint_count + 1
-        self.points = { { point = point, relative = relative, relative_point = relative_point,
-            x = x, y = y } }
+        -- Append (client semantics): a frame carries several points; index 1 stays
+        -- the first point the bar tests read after a ClearAllPoints re-point.
+        self.points[#self.points + 1] = { point = point, relative = relative,
+            relative_point = relative_point, x = x, y = y }
     end
     function r:GetPoint(index)
         local p = self.points[index or 1]
@@ -120,12 +122,26 @@ local function new_region(kind, name, parent)
         self.min_value, self.max_value = min_value, max_value
         record_statusbar(self, "SetMinMaxValues", { min = min_value, max = max_value })
     end
-    function r:SetValue(value)
+    function r:SetValue(value, interpolation)
         self.value = value
-        record_statusbar(self, "SetValue", { value = value })
+        record_statusbar(self, "SetValue", { value = value, interpolation = interpolation })
     end
     function r:GetValue() return self.value end
     function r:GetMinMaxValues() return self.min_value, self.max_value end
+    -- Cost-segment surface (v2.2.8): reverse fill, child clipping, the fill
+    -- texture region and draw-layer stacking- all recorded for the pins below.
+    function r:SetReverseFill(reverse) self.reverse_fill = reverse end
+    function r:SetClipsChildren(clips) self.clips_children = clips end
+    function r:GetStatusBarTexture()
+        if self._sb_texture == nil then
+            self._sb_texture = new_region("Texture", nil, self)
+        end
+        return self._sb_texture
+    end
+    function r:GetDrawLayer() return self._draw_layer or "BACKGROUND", self._draw_sub or 0 end
+    function r:SetDrawLayer(layer, sublevel)
+        self._draw_layer, self._draw_sub = layer, sublevel
+    end
     if kind == "Frame" then
         created[#created + 1] = r
     end
@@ -710,6 +726,314 @@ eq(pb.resolve(ST).why, "no-anchor", "ranged fallback: reports no-anchor when all
 hand_enabled.mainhand = true
 ST.ranged = nil
 pb.update(ST)
+
+--=========================================================================================
+-- 13. Cost segment (v2.2.8, bench/audit228_castcost_2026-12-13.md): reverse-fill
+-- overlay anchored to the fill texture, RAW pass-through feeds, type-matched
+-- selection, cast latch + poll backstop, queued previews (phase ii-a), tint.
+--=========================================================================================
+-- Secret fakes: opaque tables whose arithmetic/comparison metamethods RAISE, the
+-- sandbox stand-in for a real secret value (a Lua number cannot raise). Any Lua
+-- arithmetic or comparison reintroduced on the cost path fails these pins loudly.
+local SECRET = {}
+local function secret_sentinel()
+    local v = setmetatable({}, {
+        __add = function() error("arithmetic on a secret sentinel") end,
+        __sub = function() error("arithmetic on a secret sentinel") end,
+        __mul = function() error("arithmetic on a secret sentinel") end,
+        __div = function() error("arithmetic on a secret sentinel") end,
+        __mod = function() error("arithmetic on a secret sentinel") end,
+        __pow = function() error("arithmetic on a secret sentinel") end,
+        __unm = function() error("arithmetic on a secret sentinel") end,
+        __lt = function() error("comparison on a secret sentinel") end,
+        __le = function() error("comparison on a secret sentinel") end,
+    })
+    SECRET[v] = true
+    return v
+end
+local SECRET_COST = secret_sentinel()
+local SECRET_TYPE = secret_sentinel()
+local SECRET_AURA = secret_sentinel()
+local SECRET_CASTID_NUM = 888001
+SECRET[SECRET_CASTID_NUM] = true
+local SECRET_QUERY_NUM = 888002
+SECRET[SECRET_QUERY_NUM] = true
+local function secret_fn(value) return SECRET[value] == true end
+local function no_secret_fn() return false end
+
+local cost_by_query = {}
+local usable_by_query = {}
+local backstop_spell_id = nil
+st.api.is_secret = secret_fn
+st.api.GetSpellPowerCost = function(query) return cost_by_query[query] end
+st.api.IsSpellUsable = function(query)
+    local answer = usable_by_query[query]
+    if answer == nil then return true, false end
+    return answer[1], answer[2]
+end
+st.api.UnitCastingSpell = function(unit)
+    if backstop_spell_id == nil then return nil end
+    return "Backstop Spell", backstop_spell_id
+end
+
+power.type, power.token, power.value, power.max, power.restricted =
+    pb.POWER_MANA, "MANA", 1500, 3000, false
+pb.cast_query = nil
+st.power_bar_preview = nil
+pb.update(ST)
+local costseg = bar.costseg
+local function seg_last(method) return statusbar_last(costseg, method) end
+
+-- 13a. Geometry: PRD texture-edge anchoring, reverse fill, clipping, draw order.
+check(costseg ~= nil and costseg.kind == "StatusBar",
+    "costseg: the overlay is a real StatusBar sibling of the fill")
+eq(costseg and costseg.statusbar_texture, pb.STATUS_BAR_TEXTURE,
+    "costseg: uses the same flat StatusBar texture as the fill")
+eq(costseg.reverse_fill, true, "costseg: reverse fill is set at init")
+eq(bar.clips_children, true, "costseg: the container clips children at the track edge")
+local seg_fill_texture = fill:GetStatusBarTexture()
+local cpt, crel, crelp, cx_off, cy_off = costseg:GetPoint(1)
+eq(cpt, "TOPRIGHT", "costseg: first point is TOPRIGHT")
+eq(crel, seg_fill_texture,
+    "costseg: TOPRIGHT anchors to the FILL TEXTURE (PRD pattern), never the bar frame")
+eq(crelp, "TOPRIGHT", "costseg: the anchor pins the texture's own top-right")
+near(cx_off, 0, 1e-9, "costseg: zero x offset from the texture edge")
+near(cy_off, 0, 1e-9, "costseg: zero y offset from the texture edge")
+local cpt2, crel2, crelp2 = costseg:GetPoint(2)
+eq(cpt2, "BOTTOMRIGHT", "costseg: second point is BOTTOMRIGHT")
+eq(crel2, seg_fill_texture, "costseg: BOTTOMRIGHT anchors to the fill texture too")
+eq(crelp2, "BOTTOMRIGHT", "costseg: the anchor pins the texture's own bottom-right")
+local fill_layer, fill_sub = seg_fill_texture:GetDrawLayer()
+local seg_layer, seg_sub = costseg:GetStatusBarTexture():GetDrawLayer()
+eq(seg_sub, fill_sub + 1, "costseg: texture draws one sublevel above the fill texture")
+eq(seg_layer, fill_layer, "costseg: segment texture stays on the fill texture's draw layer")
+eq(costseg.shown, false, "costseg: hidden until a paint with an active query")
+near(costseg.width, fill.width, 1e-9, "costseg: shares the track width at layout")
+mh_anchor.width = 320
+pb.update(ST)
+near(costseg.width, 318, 1e-9, "costseg: follows a track resize in the same layout pass")
+mh_anchor.width = 275
+pb.update(ST)
+for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_STOP",
+    "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+    eq(events.events[ev], true, "costseg: the events frame registers " .. ev)
+end
+
+-- 13b. Pure entry selection (type match, aura gate, full cost, percent, secrecy).
+check(pb.costseg_enabled_for(nil) == false, "toggle: no class table reads off")
+check(pb.costseg_enabled_for({}) == false, "toggle: nil reads OFF (ships off until P-geo)")
+check(pb.costseg_enabled_for({ power_bar_costseg_enabled = true }) == true, "toggle: explicit true shows")
+check(pb.costseg_enabled_for({ power_bar_costseg_enabled = false }) == false, "toggle: explicit false hides")
+local rip_shape = { { type = pb.POWER_ENERGY, cost = 30, minCost = 30 },
+    { type = 8, cost = 5, minCost = 1 } }
+eq(pb.select_cost_entry(rip_shape, pb.POWER_ENERGY, no_secret_fn).cost, 30,
+    "select: energy primary picks the energy entry, not the combo entry")
+eq(pb.select_cost_entry({ rip_shape[2], rip_shape[1] }, pb.POWER_ENERGY, no_secret_fn).cost, 30,
+    "select: entry order does not matter (combo listed first still picks energy)")
+eq(pb.select_cost_entry(rip_shape, pb.POWER_MANA, no_secret_fn), nil,
+    "select: no entry for the primary type hides")
+eq(pb.select_cost_entry({ { type = 0, cost = 50, minCost = 10 } }, 0, no_secret_fn).cost, 50,
+    "select: full cost paints, not minCost")
+eq(pb.select_cost_entry({ { type = SECRET_TYPE, cost = 99 } }, 0, secret_fn), nil,
+    "select: a secret type skips the entry (fail-closed, no throw)")
+eq(pb.select_cost_entry({ { type = SECRET_TYPE, cost = 99 }, { type = 0, cost = 40 } }, 0, secret_fn).cost, 40,
+    "select: a secret-typed entry is skipped for the next readable match")
+eq(pb.select_cost_entry({ { type = 0, cost = 40, requiredAuraID = 99, hasRequiredAura = false } }, 0, no_secret_fn), nil,
+    "select: aura precondition unmet hides")
+eq(pb.select_cost_entry({ { type = 0, cost = 40, requiredAuraID = 99, hasRequiredAura = true } }, 0, no_secret_fn).cost, 40,
+    "select: aura precondition met paints")
+eq(pb.select_cost_entry({ { type = 0, cost = 40, requiredAuraID = SECRET_AURA, hasRequiredAura = true } }, 0, secret_fn), nil,
+    "select: secret requiredAuraID skips the entry")
+eq(pb.select_cost_entry({ { type = 0, cost = 40, requiredAuraID = 99, hasRequiredAura = SECRET_AURA } }, 0, secret_fn), nil,
+    "select: secret hasRequiredAura skips the entry")
+local pct_sel = pb.select_cost_entry({ { type = 0, cost = 0, costPercent = 60 } }, 0, no_secret_fn)
+eq(pct_sel and pct_sel.mode, "percent", "select: plain-zero cost + positive percent is percent mode")
+eq(pct_sel and pct_sel.cost, 60, "select: percent mode carries costPercent")
+local secret_cost_sel = pb.select_cost_entry({ { type = 0, cost = SECRET_COST, costPercent = 60 } }, 0, secret_fn)
+eq(secret_cost_sel and secret_cost_sel.mode, "flat", "select: secret cost forces flat mode (no percent compare)")
+check(secret_cost_sel ~= nil and secret_cost_sel.cost == SECRET_COST,
+    "select: secret cost returned untouched (identity)")
+eq(pb.select_cost_entry({ { type = 0, cost = 50, costPercent = 60 } }, 0, no_secret_fn).mode, "flat",
+    "select: mixed flat+percent paints flat only in v1")
+eq(pb.select_cost_entry({ { type = 0, cost = 0, costPercent = 0, costPerSec = 5 } }, 0, no_secret_fn).cost, 0,
+    "select: channel-only entry paints flat 0 (nothing) in v1")
+eq(pb.select_cost_entry(nil, 0, no_secret_fn), nil, "select: nil cost table hides")
+eq(pb.select_cost_entry("nope", 0, no_secret_fn), nil, "select: non-table cost result hides")
+eq(pb.select_cost_entry({ { type = 0, cost = "lots" } }, 0, no_secret_fn), nil,
+    "select: a non-numeric plain cost hides")
+eq(pb.select_cost_entry({ { type = 0 } }, 0, no_secret_fn), nil, "select: a missing cost hides")
+eq(pb.select_cost_entry({ 42, { type = 0, cost = 7 } }, 0, no_secret_fn).cost, 7,
+    "select: non-table entries are skipped")
+eq(pb.costseg_color_for(0, true), pb.COSTSEG_WARN_COLOR, "colour: unaffordable is the warning colour")
+check(pb.costseg_color_for(0, false) == pb.costseg_color_for(0, false),
+    "colour: ghost tint is cached per type (identity latch works)")
+check(pb.costseg_color_for(pb.POWER_MANA, false)[1] > pb.COLOR_MANA[1],
+    "colour: ghost tint is lightened relative to the fill colour")
+
+-- 13c. Paint: toggle semantics, raw feeds (flat/percent/secret), tint, lifetimes.
+cost_by_query[403] = { { type = 0, cost = 300, minCost = 300 } }
+usable_by_query[403] = { true, false }
+pb.cast_query = 403
+ST.class_db.power_bar_costseg_enabled = nil
+pb.update(ST)
+eq(costseg.shown, false, "paint: nil toggle reads OFF (segment hidden while casting)")
+eq(bar.shown, true, "paint: base bar unaffected while the segment is off")
+eq(fill:GetValue(), 1500, "paint: fill value untouched while the segment is off")
+ST.class_db.power_bar_costseg_enabled = false
+pb.update(ST)
+eq(costseg.shown, false, "paint: explicit false hides the segment only")
+ST.class_db.power_bar_costseg_enabled = true
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(costseg.shown, true, "paint: latched cast + enabled toggle shows the segment")
+eq(seg_last("SetMinMaxValues").min, 0, "paint: flat MinMax minimum is 0")
+eq(seg_last("SetMinMaxValues").max, 3000, "paint: flat MinMax max is the RAW power max")
+eq(seg_last("SetValue").value, 300, "paint: flat value is the RAW spell cost")
+eq(seg_last("SetValue").interpolation, "Immediate", "paint: segment uses Immediate interpolation")
+near(painted_width(costseg), 27.3, 1e-9, "paint: segment paints cost/max of the track width")
+eq(costseg.statusbar_color[1], pb.costseg_color_for(0, false)[1],
+    "paint: an affordable cast paints the ghost tint")
+eq(pb.last_state.cost_query, 403, "receipt: cost_query carries the cast latch")
+eq(pb.last_state.cost_query_source, "cast", "receipt: the cast source is named")
+eq(pb.last_state.costseg_mode, "flat", "receipt: the segment mode is recorded")
+cost_by_query[403] = { { type = 3, cost = 30 } }
+pb.update(ST)
+eq(costseg.shown, false, "paint: no entry for the primary type hides the segment only")
+eq(bar.shown, true, "paint: base bar still paints on a type mismatch")
+cost_by_query[403] = { { type = 0, cost = SECRET_COST } }
+costseg.statusbar_log = nil
+local ok_secret_cost, err_secret_cost = pcall(pb.update, ST)
+check(ok_secret_cost, "paint: a secret cost never throws (" .. tostring(err_secret_cost) .. ")")
+eq(costseg.shown, true, "paint: a secret cost still paints (widget-side render)")
+check(seg_last("SetValue") ~= nil and seg_last("SetValue").value == SECRET_COST,
+    "paint: the RAW secret cost reaches SetValue untouched (identity, no arithmetic)")
+power.restricted, power.value, power.max = true, 777001, 777002
+cost_by_query[403] = { { type = 0, cost = 300 } }
+costseg.statusbar_log = nil
+local ok_secret_max, err_secret_max = pcall(pb.update, ST)
+check(ok_secret_max, "paint: a restricted max never throws (" .. tostring(err_secret_max) .. ")")
+eq(seg_last("SetMinMaxValues").max, 777002, "paint: the RAW restricted max reaches MinMax untouched")
+eq(seg_last("SetValue").value, 300, "paint: the plain cost reaches SetValue on a restricted read")
+power.restricted, power.value, power.max = false, 1500, 3000
+cost_by_query[403] = { { type = 0, cost = 0, costPercent = 20 } }
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(seg_last("SetMinMaxValues").max, 100, "paint: percent mode MinMax is (0,100) - the max is not touched")
+eq(seg_last("SetValue").value, 20, "paint: percent mode value is costPercent")
+near(painted_width(costseg), 54.6, 1e-9, "paint: percent segment paints 20% of the track")
+eq(pb.last_state.costseg_mode, "percent", "receipt: percent mode is recorded")
+cost_by_query[403] = { { type = 0, cost = 300 } }
+usable_by_query[403] = { false, true }
+pb.update(ST)
+eq(costseg.statusbar_color[1], pb.COSTSEG_WARN_COLOR[1],
+    "tint: insufficientPower true paints the warning colour (wrapper bool only)")
+usable_by_query[403] = { true, false }
+pb.update(ST)
+eq(costseg.statusbar_color[1], pb.costseg_color_for(0, false)[1], "tint: usable paints the ghost tint")
+usable_by_query[403] = { nil, nil }
+pb.update(ST)
+eq(costseg.statusbar_color[1], pb.costseg_color_for(0, false)[1],
+    "tint: an unknown (nil,nil) answer degrades to the default tint, never a claim")
+usable_by_query[403] = { true, false }
+ST.class_db.power_bar_enabled = false
+pb.update(ST)
+eq(bar.shown, false, "paint: a disabled bar hides")
+eq(costseg.shown, false, "paint: a hidden bar hides the segment with it")
+ST.class_db.power_bar_enabled = nil
+pb.update(ST)
+eq(costseg.shown, true, "paint: the segment returns with the bar")
+
+-- 13d. Cast lifecycle through the events frame (player-only latch, fail-closed).
+cost_by_query[403] = { { type = 0, cost = 300 } }
+usable_by_query[403] = { true, false }
+pb.cast_query = nil
+handler(events, "UNIT_SPELLCAST_START", "player", "cast-guid-1", 403)
+eq(pb.cast_query, 403, "lifecycle: a player START latches the spellID")
+eq(costseg.shown, true, "lifecycle: the segment paints on START")
+handler(events, "UNIT_SPELLCAST_START", "target", "cast-guid-2", 999)
+eq(pb.cast_query, 403, "lifecycle: another unit's START leaves the latch untouched")
+handler(events, "UNIT_SPELLCAST_STOP", "player", "cast-guid-1", 403)
+eq(pb.cast_query, nil, "lifecycle: a player STOP clears the latch")
+eq(costseg.shown, false, "lifecycle: the segment hides on STOP")
+for _, ev in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_SUCCEEDED" }) do
+    handler(events, "UNIT_SPELLCAST_START", "player", "g", 403)
+    handler(events, ev, "player", "g", 403)
+    eq(pb.cast_query, nil, "lifecycle: " .. ev .. " clears the latch")
+end
+handler(events, "UNIT_SPELLCAST_CHANNEL_START", "player", "g", 403)
+eq(pb.cast_query, 403, "lifecycle: CHANNEL_START latches")
+handler(events, "UNIT_SPELLCAST_CHANNEL_STOP", "player", "g", 403)
+eq(pb.cast_query, nil, "lifecycle: CHANNEL_STOP clears")
+handler(events, "UNIT_SPELLCAST_START", "player", "g", SECRET_CASTID_NUM)
+eq(pb.cast_query, nil, "lifecycle: a secret spellID latches nothing (P-cast fail-closed)")
+eq(costseg.shown, false, "lifecycle: the segment stays hidden on a secret cast id")
+
+-- 13e. Poll backstop: api.UnitCastingSpell carries the latch when no event did.
+pb.cast_query = nil
+backstop_spell_id = 403
+pb.update(ST)
+eq(pb.last_state.cost_query, 403, "backstop: the poll resolves the casting spell")
+eq(pb.last_state.cost_query_source, "backstop", "backstop: the source is named")
+eq(costseg.shown, true, "backstop: the segment paints from the poll read")
+backstop_spell_id = SECRET_CASTID_NUM
+pb.update(ST)
+eq(pb.last_state.cost_query, nil, "backstop: a secret poll id hides (fail-closed)")
+eq(costseg.shown, false, "backstop: segment hidden on a secret poll id")
+backstop_spell_id = 403
+cost_by_query[999] = { { type = 0, cost = 111 } }
+pb.cast_query = 999
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(pb.last_state.cost_query, 999, "backstop: the event latch wins when present")
+eq(seg_last("SetValue").value, 111, "backstop: the latched spell's cost paints")
+pb.cast_query = nil
+backstop_spell_id = nil
+
+-- 13f. Queued previews (phase ii-a): warrior HS, druid Maul by name, cast wins.
+power.type, power.value, power.max = pb.POWER_RAGE, 55, 100
+ST.player_class = "WARRIOR"
+cost_by_query[78] = { { type = 1, cost = 15 } }
+usable_by_query[78] = { true, false }
+st.power_bar_preview = { query = 78, class = "WARRIOR" }
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(costseg.shown, true, "preview: a queued Heroic Strike paints the segment")
+eq(seg_last("SetValue").value, 15, "preview: the segment carries the queued spell's cost")
+eq(pb.last_state.cost_query_source, "preview", "preview: the source is named")
+st.power_bar_preview = { query = 78, class = "DRUID" }
+pb.update(ST)
+eq(costseg.shown, false, "preview: another class's stale latch is ignored")
+st.power_bar_preview = { query = 78 }
+pb.update(ST)
+eq(costseg.shown, true, "preview: an unstamped latch still paints")
+st.power_bar_preview = { query = SECRET_QUERY_NUM, class = "WARRIOR" }
+pb.update(ST)
+eq(costseg.shown, false, "preview: a secret query hides (fail-closed)")
+ST.player_class = "DRUID"
+cost_by_query["Maul"] = { { type = 1, cost = 18 } }
+usable_by_query["Maul"] = { true, false }
+st.power_bar_preview = { query = "Maul", class = "DRUID" }
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(costseg.shown, true, "preview: a queued Maul (name query) paints the segment")
+eq(seg_last("SetValue").value, 18, "preview: the segment carries Maul's cost")
+ST.player_class = "WARRIOR"
+st.power_bar_preview = { query = 78, class = "WARRIOR" }
+cost_by_query[403] = { { type = 1, cost = 30 } }
+usable_by_query[403] = { true, false }
+pb.cast_query = 403
+costseg.statusbar_log = nil
+pb.update(ST)
+eq(pb.last_state.cost_query, 403, "preview: an active cast wins over the queued preview")
+eq(seg_last("SetValue").value, 30, "preview: the cast's cost paints while casting")
+pb.cast_query = nil
+st.power_bar_preview = nil
+pb.update(ST)
+eq(costseg.shown, false, "preview: a cleared latch hides the segment")
+ST.player_class = "HUNTER"
+power.type, power.value, power.max = pb.POWER_MANA, 1500, 3000
 
 print(string.format("PASS  power_bar_state.lua (%d checks)", checks))
 if failures > 0 then

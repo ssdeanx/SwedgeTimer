@@ -1,0 +1,22 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T23:29:39Z",
+  "run_id": "castcost-build-2026-12-13",
+  "agent_name": "castcost",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "Study §5-§7 was build-ready: PRD reverse-fill geometry + raw StatusBar pass-through needed zero new compat reads; reusing the shipped restricted-fill discipline (raw sinks, repeat-every-tick, fail-closed is_secret guards) made the secret path provable offline with arithmetic-raising sentinels. Self-registering cast events on the bar's own events frame avoided main.lua entirely while a parallel lane owned its trigger lines.",
+    "what_was_hard": "Toggle default: the generic nil-safe-on pattern conflicts with study §8 (P-geo gates default-on, geometry unproven under restriction, and this lane cannot ship the preset key/widget to turn it off). Resolved to ==true-shows (nil off) per study + the AGENTS nil=off rule, filed as presets-pass follow-up. Queued previews needed a stale-proof latch: set-or-cleared unconditionally on every on_rage_update tick plus a class stamp the consumer verifies."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator validation (diff + full harness + checkpoint commit), then operator in-client probes P-geo/P-cast; presets pass files power_bar_costseg_enabled key+widget and flips the shipped default only after P-geo passes. Phase ii-b remains deferred per brief."
+  }
+}
