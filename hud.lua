@@ -694,7 +694,17 @@ function HUD.create(self)
     local slots
     local has_provider
     if is_forever and st.forever_guide and st.forever_guide.get_hud_slots then
-        slots = st.forever_guide.get_hud_slots(self.player_class)
+        -- Spec-resolved at creation (the Forever rows used to be the spec-blind
+        -- union): the guide's own resolvers answer from spell-known probes at
+        -- this point, and get_hud_slots falls back to the union when the spec
+        -- is unresolvable, so the row is never empty. Like the classic sets,
+        -- the slots freeze here; a mid-session spec change picks its row up on
+        -- the next creation (reload).
+        local hud_spec
+        if type(st.forever_guide.resolve_hud_spec) == "function" then
+            hud_spec = st.forever_guide.resolve_hud_spec(self.player_class)
+        end
+        slots = st.forever_guide.get_hud_slots(self.player_class, hud_spec)
         has_provider = type(st.forever_guide.get_hud_state) == "function"
     else
         slots = class_module and class_module.HUD_SLOTS

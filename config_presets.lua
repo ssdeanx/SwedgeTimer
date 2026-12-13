@@ -547,13 +547,37 @@ ST.DRUID.defaults = {
     hud_show_frenzied_regen = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
-    -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    -- Forever Main HUD defaults = the Forever core template's slot values
+    -- (v2.2.8): a profile that never picks a template shows the core set, not
+    -- the full union nil used to imply (hud.lua hides only on == false).
+    -- AceDB fills only ABSENT keys, so a saved deliberate pick (a template
+    -- pick writes every key, a manual toggle writes its own) is never
+    -- overridden; the classic hud_show_* keys above are untouched.
+    hud_forever_show_maul = true,
+    hud_forever_show_swipe = true,
+    hud_forever_show_claw = true,
+    hud_forever_show_shred = true,
+    hud_forever_show_rip = true,
+    hud_forever_show_bite = true,
+    hud_forever_show_lacerate = true,
+    hud_forever_show_primal_bite = true,
+    hud_forever_show_rake = true,
+    hud_forever_show_ravage = true,
+    hud_forever_show_shifting_power = true,
+    hud_forever_show_moonfire = true,
+    hud_forever_show_insect_swarm = true,
+    hud_forever_show_starfire = true,
+    hud_forever_show_wrath = true,
+    hud_forever_show_hurricane = true,
     hud_forever_show_barkskin = false,
     hud_forever_show_frenzied_regen = false,
     hud_forever_show_enrage = false,
     hud_forever_show_demo_roar = false,
     hud_forever_show_faerie_fire = false,
     hud_forever_show_innervate = false,
+    hud_forever_show_tigers_fury = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     druid_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
@@ -782,13 +806,27 @@ ST.HUNTER.defaults = {
     hud_show_aimed = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
-    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / aspect icon / debuff row.
+    -- Forever Main HUD defaults = the Forever core template's slot values
+    -- (v2.2.8, core-true keys ship true so the panel reads the effective
+    -- default; AceDB fills only absent keys, deliberate picks preserved).
+    hud_forever_show_raptor = true,
+    hud_forever_show_strider_kick = true,
+    hud_forever_show_mongoose_bite = true,
+    hud_forever_show_arcane = true,
+    hud_forever_show_multi = true,
+    hud_forever_show_wing_clip = true,
+    hud_forever_show_aimed = true,
+    hud_forever_show_sniper = true,
+    hud_forever_show_volley = true,
+    hud_forever_show_rapid_fire = true,
     hud_forever_show_serpent = false,
     hud_forever_show_immolation_trap = false,
     hud_forever_show_explosive_trap = false,
     hud_forever_show_hawk = false,
     hud_forever_show_aspect_hawk = false,
     hud_forever_show_hunters_mark = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.HUNTER.HUD_TEMPLATES below; the options select applies one on
@@ -1142,12 +1180,30 @@ ST.PALADIN.defaults = {
     hud_show_how_wrath = false,
     hud_show_holy_shield = false,
     hud_show_holy_strike = false,
-    -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    -- Classic prot-only slots (ST.PALADIN.HUD_SLOTS_PROT) ship ON like the ret
+    -- set: the keys were nil before (nil reads shown), so true preserves the
+    -- visible row exactly and makes the panel toggles read the effective
+    -- default. hud_show_holy_shield above keeps its shipped false.
+    hud_show_as = true,
+    hud_show_rf = true,
+    hud_show_sor = true,
+    -- Forever Main HUD defaults = the Forever core template's slot values
+    -- (v2.2.8; AceDB fills only absent keys, deliberate picks preserved).
+    hud_forever_show_holy_strike = true,
+    hud_forever_show_judge = true,
+    hud_forever_show_consecration = true,
+    hud_forever_show_exorcism = true,
+    hud_forever_show_how = true,
+    hud_forever_show_holy_shock = true,
+    hud_forever_show_holy_shield = true,
     hud_forever_show_divine_favor = false,
     hud_forever_show_sor = false,
     hud_forever_show_soc = false,
+    hud_forever_show_sotc = false,
     hud_forever_show_sof = false,
     hud_forever_show_rf = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     -- Paladin Specialization (auto = detect from shield/talents, retribution, protection)
     paladin_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
@@ -1413,9 +1469,25 @@ ST.ROGUE.defaults = {
     hud_show_coldblood = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
-    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD.
+    -- Forever Main HUD defaults = the Forever core template's slot values
+    -- (v2.2.8; envenom ships false with the core - the Dec-2026 evaluator
+    -- never emits it. AceDB fills only absent keys, deliberate picks kept).
+    hud_forever_show_ss = true,
+    hud_forever_show_eviscerate = true,
+    hud_forever_show_rupture = true,
+    hud_forever_show_mutilate = true,
+    hud_forever_show_hemo = true,
+    hud_forever_show_backstab = true,
+    hud_forever_show_riposte = true,
+    hud_forever_show_death_mark = true,
+    hud_forever_show_garrote = true,
+    hud_forever_show_shank = true,
+    hud_forever_show_vanish = true,
     hud_forever_show_expose = false,
     hud_forever_show_snd = false,
+    hud_forever_show_envenom = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.ROGUE.HUD_TEMPLATES below; the options select applies one on
@@ -1524,7 +1596,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true, hemo = true,
-            backstab = true, riposte = true, envenom = true, expose = false, trinket1 = false,
+            backstab = true, riposte = true, envenom = false, expose = false, trinket1 = false,
             trinket2 = false, death_mark = true, garrote = true, shank = true, vanish = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1638,11 +1710,24 @@ ST.SHAMAN.defaults = {
     hud_show_coe = false,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
-    -- Forever Main HUD de-bloat: offloaded to Class Tools HUD / stance icon
-    -- (searing & lightningshield stay omitted from defaults per forever_hud_gate_state).
+    -- Forever Main HUD defaults = the Forever core template's slot values
+    -- (v2.2.8; searing & lightningshield now ship false with the core -
+    -- Class Tools / stance icon own them. AceDB fills only absent keys).
+    hud_forever_show_flameshock = true,
+    hud_forever_show_stormstrike = true,
+    hud_forever_show_earthshock = true,
+    hud_forever_show_firenova = true,
+    hud_forever_show_weave = true,
+    hud_forever_show_chain_lightning = true,
+    hud_forever_show_windfury_totem = true,
     hud_forever_show_strength_of_earth = false,
     hud_forever_show_watershield = false,
     hud_forever_show_elemental_mastery = false,
+    hud_forever_show_lightningshield = false,
+    hud_forever_show_searing = false,
+    hud_forever_show_mana_spring_totem = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.SHAMAN.HUD_TEMPLATES below; the options select applies one on
@@ -1912,6 +1997,19 @@ ST.WARRIOR.defaults = {
     -- and the queued state already rides the mainhand bar colour + the guide.
     -- Existing profiles never saved this key, so the new default fills false;
     -- a profile that toggled the icon on keeps its explicit choice.
+    hud_forever_show_rend = true,
+    hud_forever_show_op = true,
+    hud_forever_show_ms = true,
+    hud_forever_show_bt = true,
+    hud_forever_show_ww = true,
+    hud_forever_show_execute = true,
+    hud_forever_show_slam = true,
+    hud_forever_show_revenge = true,
+    hud_forever_show_shield_slam = true,
+    hud_forever_show_shield_block = true,
+    hud_forever_show_hamstring = true,
+    hud_forever_show_cleave = true,
+    hud_forever_show_spearing_strike = true,
     hud_forever_show_hs = false,
     hud_forever_show_sunder = false,
     hud_forever_show_shield_wall = false,
@@ -1919,6 +2017,10 @@ ST.WARRIOR.defaults = {
     hud_forever_show_demo_shout = false,
     hud_forever_show_thunder_clap = false,
     hud_forever_show_battle_shout = false,
+    hud_forever_show_bloodthrill = false,
+    hud_forever_show_reckless_swings = false,
+    hud_forever_show_trinket1 = false,
+    hud_forever_show_trinket2 = false,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.WARRIOR.HUD_TEMPLATES below; the options select applies one on

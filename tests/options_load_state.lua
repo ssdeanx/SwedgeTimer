@@ -4976,6 +4976,113 @@ do
     end
 end
 
+--=========================================================================================
+-- 28) Classic HUD widget gaps closed (v2.2.8): the paladin Protection-only slots
+-- (holy_shield/as/rf/sor - ST.PALADIN.HUD_SLOTS_PROT) and the druid bear-only
+-- slots (lacerate/swipe/faerie_fire/demo_roar/frenzied_regen -
+-- ST.DRUID.hud_slots_bear) shipped defaults/descriptors with NO classic
+-- AceConfig widget. Each toggle must exist on the classic panel, sit at a
+-- collision-free order, and round-trip through its get/set pair. On Forever
+-- the paladin classic list is replaced by the guide-derived set (D1 above):
+-- the prot widgets go away with it, guide keys (holy_shield/rf/sor) return
+-- generated, and `as` (no Forever slot) stays absent.
+--=========================================================================================
+do
+    local function resolve28(handler, name)
+        return type(name) == "function" and name
+            or (type(name) == "string" and type(handler) == "table" and handler[name])
+            or nil
+    end
+    local function stub_tail28(ST)
+        for _, fn in ipairs({
+            "determine_form_visibility_flag", "configure_texts",
+            "configure_bar_size_and_positions", "configure_bar_appearances",
+            "configure_bar_outline", "configure_gcd_markers",
+            "set_gcd_marker_positions", "handle_bar_visibility",
+        }) do
+            ST[fn] = ST[fn] or function() end
+        end
+    end
+
+    -- Paladin classic: prot toggles at 8.55-8.58, round-trip on hud_show_<key>.
+    local psb28 = build("Paladin")
+    check(psb28 ~= nil, "D28: the classic paladin options tree builds")
+    if psb28 then
+        local args = psb28.ST.opts_table.args.class.args or {}
+        local handler = psb28.ST.opts_table.args.class.handler
+        stub_tail28(psb28.ST)
+        local prot_widgets = {
+            hud_show_holy_shield = 8.55, hud_show_as = 8.56,
+            hud_show_rf = 8.57, hud_show_sor = 8.58,
+        }
+        for key, order in pairs(prot_widgets) do
+            local w = args[key]
+            check(type(w) == "table" and w.type == "toggle",
+                "D28: classic paladin offers the prot toggle " .. key)
+            if type(w) == "table" then
+                eq(w.order, order, "D28: " .. key .. " sits at " .. tostring(order))
+                local getter = resolve28(handler, w.get)
+                local setter = resolve28(handler, w.set)
+                check(type(getter) == "function" and type(setter) == "function",
+                    "D28: " .. key .. " resolves a get/set pair")
+                if type(getter) == "function" and type(setter) == "function" then
+                    setter(nil, { "class", key }, false)
+                    eq(psb28.class_db[key], false, "D28: " .. key .. " setter writes false")
+                    eq(getter(nil, { "class", key }), false, "D28: " .. key .. " getter reads false")
+                    setter(nil, { "class", key }, true)
+                    eq(psb28.class_db[key], true, "D28: " .. key .. " setter writes true")
+                    eq(getter(nil, { "class", key }), true, "D28: " .. key .. " getter reads true")
+                end
+            end
+        end
+    end
+
+    -- Druid classic: bear toggles in the fallback list, round-trip via the
+    -- hud_slot get/set pair on the classic hud_show_<key> namespace.
+    local dsb28 = build("Druid")
+    check(dsb28 ~= nil, "D28: the classic druid options tree builds")
+    if dsb28 then
+        local args = dsb28.ST.opts_table.args.class.args or {}
+        local handler = dsb28.ST.opts_table.args.class.handler
+        stub_tail28(dsb28.ST)
+        for _, key in ipairs({ "hud_show_lacerate", "hud_show_swipe", "hud_show_faerie_fire",
+            "hud_show_demo_roar", "hud_show_frenzied_regen" }) do
+            local w = args[key]
+            check(type(w) == "table" and w.type == "toggle",
+                "D28: classic druid offers the bear toggle " .. key)
+            if type(w) == "table" then
+                local getter = resolve28(handler, w.get)
+                local setter = resolve28(handler, w.set)
+                check(type(getter) == "function" and type(setter) == "function",
+                    "D28: " .. key .. " resolves a get/set pair")
+                if type(getter) == "function" and type(setter) == "function" then
+                    setter(nil, { "class", key }, false)
+                    eq(dsb28.class_db[key], false, "D28: " .. key .. " setter writes the classic key")
+                    eq(getter(nil, { "class", key }), false, "D28: " .. key .. " getter reads the classic key")
+                    setter(nil, { "class", key }, true)
+                    eq(dsb28.class_db[key], true, "D28: " .. key .. " setter restores true")
+                end
+            end
+        end
+    end
+
+    -- Paladin Forever: classic prot widgets are replaced by the guide-derived
+    -- set - `as` has no Forever slot and stays absent; holy_shield returns
+    -- as a generated guide toggle.
+    local fsb28 = build("Paladin", true)
+    check(fsb28 ~= nil, "D28: the Forever paladin options tree builds")
+    if fsb28 then
+        local args = fsb28.ST.opts_table.args.class.args or {}
+        check(args.hud_show_as == nil,
+            "D28: Forever offers no Avenger's Shield toggle (no Forever slot)")
+        -- The D1 fixture's guide slot list is judge/cs/trinkets, so the
+        -- replacement-widget evidence is judge (generated, hud_slot_getter
+        -- shape); the real guide list adds holy_shield/rf/sor the same way.
+        check(type(args.hud_show_judge) == "table" and args.hud_show_judge.type == "toggle",
+            "D28: Forever replaces the classic list with the guide-derived set (judge)")
+    end
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 os.exit(0)

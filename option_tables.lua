@@ -4444,6 +4444,45 @@ function ST.class_opts_funcs.PALADIN(self)
             get = "getter",
             set = "setter",
         },
+        -- Protection-only slots (ST.PALADIN.HUD_SLOTS_PROT, classes/paladin.lua):
+        -- the prot row is built instead of the ret row at post_init, so these
+        -- toggles only bite there. Holy Shield ships false (the mirror shape
+        -- above); Avenger's Shield / Righteous Fury / Seal of Righteousness
+        -- ship true (their keys were nil = shown, so the visible row is
+        -- unchanged). On Forever this whole classic list is replaced below by
+        -- the guide-derived set, whose keys overlap (holy_shield, rf, sor).
+        hud_show_holy_shield = {
+            type = "toggle",
+            order = 8.55,
+            name = "Holy Shield",
+            desc = "Show the Holy Shield icon (Protection set only).",
+            get = "getter",
+            set = "setter",
+        },
+        hud_show_as = {
+            type = "toggle",
+            order = 8.56,
+            name = "Avenger's Shield",
+            desc = "Show the Avenger's Shield icon (Protection set only).",
+            get = "getter",
+            set = "setter",
+        },
+        hud_show_rf = {
+            type = "toggle",
+            order = 8.57,
+            name = "Righteous Fury",
+            desc = "Show the Righteous Fury icon (Protection set only).",
+            get = "getter",
+            set = "setter",
+        },
+        hud_show_sor = {
+            type = "toggle",
+            order = 8.58,
+            name = "Seal of Righteousness",
+            desc = "Show the Seal of Righteousness icon (Protection set only).",
+            get = "getter",
+            set = "setter",
+        },
 
         -- Rotation label (rotationtext.lua). The shared rotation_label_* keys live in
         -- ST.class_defaults; the label reads them through the class getter/setter and
@@ -6744,6 +6783,15 @@ function ST.class_opts_funcs.DRUID(self)
         { key = "hud_show_claw", name = "Claw", desc = "Show the Claw icon (with its GCD swipe)." },
         { key = "hud_show_tf", name = "Tiger's Fury", desc = "Show the Tiger's Fury icon (glows in combat once it is ready)." },
         { key = "hud_show_berserk", name = "Berserk", desc = "Show the Berserk icon (glows in combat once it is ready)." },
+        -- Bear-only slots (ST.DRUID.hud_slots_bear, classes/druid.lua): the
+        -- cat list above is the fallback on every non-Forever family, so the
+        -- bear row needs its own toggles here (defaults ship true in
+        -- ST.DRUID.defaults). Forever never reads this fallback.
+        { key = "hud_show_lacerate", name = "Lacerate", desc = "Show the Lacerate icon (bear set only)." },
+        { key = "hud_show_swipe", name = "Swipe", desc = "Show the Swipe icon (bear set only)." },
+        { key = "hud_show_faerie_fire", name = "Faerie Fire (Feral)", desc = "Show the Faerie Fire icon (bear set only)." },
+        { key = "hud_show_demo_roar", name = "Demoralizing Roar", desc = "Show the Demoralizing Roar icon (bear set only)." },
+        { key = "hud_show_frenzied_regen", name = "Frenzied Regeneration", desc = "Show the Frenzied Regeneration icon (bear set only)." },
         { key = "hud_show_trinket1", name = "Trinket 1", desc = "Show the top trinket slot (hidden while the slot is empty)." },
         { key = "hud_show_trinket2", name = "Trinket 2", desc = "Show the bottom trinket slot (hidden while the slot is empty)." },
     }),

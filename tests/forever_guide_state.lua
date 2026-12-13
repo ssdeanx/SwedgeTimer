@@ -1409,6 +1409,118 @@ do
     check(out.action ~= "aimed", "dec hunter: Aimed stays quiet without the turret var")
 end
 
+--=========================================================================================
+-- 17) Spec-resolved Forever HUD slots (v2.2.8): get_hud_slots(class, spec)
+-- filters spell slots to the spec arm's emitted actions (FG.HUD_SPEC_ACTIONS);
+-- nil/unknown/caster specs fall back to the full union (never empty), trinkets
+-- always ride along. resolve_hud_spec runs the evaluators' own resolvers.
+--=========================================================================================
+do
+    local function hud_key_set(class, spec)
+        local set, n = {}, 0
+        for _, slot in ipairs(FG.get_hud_slots(class, spec) or {}) do
+            set[slot.key] = true
+            n = n + 1
+        end
+        return set, n
+    end
+    local function inter(a, b)
+        local both = {}
+        for k in pairs(a) do if b[k] and k ~= "trinket1" and k ~= "trinket2" then both[#both + 1] = k end end
+        table.sort(both)
+        return both
+    end
+    -- Druid: cat/bear/balance are near-disjoint per the evaluator arms.
+    local cat, ncat = hud_key_set("DRUID", "cat")
+    local bear, nbear = hud_key_set("DRUID", "bear")
+    local bal, nbal = hud_key_set("DRUID", "balance")
+    eq(ncat, 10, "spec druid cat: 8 spells + 2 trinkets")
+    eq(nbear, 10, "spec druid bear: 8 spells + 2 trinkets")
+    eq(nbal, 8, "spec druid balance: 6 spells + 2 trinkets")
+    eq(table.concat(inter(cat, bal), ","), "", "spec druid: cat and balance spell sets are disjoint")
+    eq(table.concat(inter(bear, bal), ","), "", "spec druid: bear and balance spell sets are disjoint")
+    eq(table.concat(inter(bear, cat), ","), "faerie_fire", "spec druid: bear/cat share only Faerie Fire")
+    check(cat.claw and cat.shred and cat.rip and not cat.lacerate and not cat.moonfire,
+        "spec druid cat: builder/bleed keys in, bear/balance keys out")
+    check(bear.lacerate and bear.primal_bite and not bear.shred and not bear.wrath,
+        "spec druid bear: tank keys in, cat/balance keys out")
+    check(bal.moonfire and bal.wrath and not bal.claw and not bal.maul,
+        "spec druid balance: caster keys in, feral keys out")
+    check(cat.trinket1 and cat.trinket2 and bear.trinket1 and bal.trinket2,
+        "spec druid: trinkets ride along in every spec")
+    -- Fallbacks: caster (hold-only arm), unknown spec, nil spec -> full union.
+    local union, nunion = hud_key_set("DRUID")
+    eq(nunion, 25, "spec druid: nil spec is the 23-spell union + trinkets")
+    check(union.maul and union.moonfire and union.claw, "spec druid: nil-spec union spans bear, balance and cat keys")
+    local caster, ncaster = hud_key_set("DRUID", "caster")
+    eq(ncaster, nunion, "spec druid: caster spec falls back to the union (never empty)")
+    check(caster.maul and caster.moonfire, "spec druid: union fallback keeps bear and balance keys")
+    local bogus, nbogus = hud_key_set("DRUID", "bogus_spec")
+    eq(nbogus, nunion, "spec druid: unknown spec falls back to the union")
+    check(bogus.maul and bogus.moonfire, "spec druid: unknown-spec fallback keeps bear and balance keys")
+
+    -- Warrior arms are spec-distinct where the evaluators are.
+    local prot = hud_key_set("WARRIOR", "prot")
+    local arms = hud_key_set("WARRIOR", "arms")
+    local fury = hud_key_set("WARRIOR", "fury")
+    check(prot.shield_slam and prot.revenge and prot.shield_block and not prot.spearing_strike and not prot.slam,
+        "spec warrior prot: tank keys in, arms keys out")
+    check(arms.spearing_strike and arms.slam and arms.ms and not arms.shield_slam and not arms.bt,
+        "spec warrior arms: arms keys in, prot/fury keys out")
+    check(fury.bt and fury.ww and not fury.slam and not fury.ms,
+        "spec warrior fury: fury keys in, arms-only slam/ms out")
+
+    -- Paladin / hunter / shaman spot membership.
+    local pret = hud_key_set("PALADIN", "ret")
+    local pprot = hud_key_set("PALADIN", "prot")
+    local pshock = hud_key_set("PALADIN", "shockadin")
+    check(pret.how and not pret.holy_shield and not pret.rf, "spec paladin ret: how in, prot keys out")
+    check(pprot.holy_shield and pprot.rf and not pprot.how, "spec paladin prot: holy shield/rf in, how out")
+    check(pshock.divine_favor and pshock.holy_shock, "spec paladin shockadin: favor/shock in")
+    local hmelee = hud_key_set("HUNTER", "melee")
+    local hranged = hud_key_set("HUNTER", "ranged")
+    check(hmelee.wing_clip and not hmelee.arcane and not hmelee.volley, "spec hunter melee: no ranged-only keys")
+    check(hranged.arcane and hranged.rapid_fire and hranged.volley, "spec hunter ranged: shot keys in")
+    local selem = hud_key_set("SHAMAN", "elemental")
+    local senh = hud_key_set("SHAMAN", "enhancement")
+    local sgen = hud_key_set("SHAMAN", "general")
+    check(sgen.stormstrike and sgen.watershield and not sgen.elemental_mastery,
+        "spec shaman general: enhancement fallthrough membership")
+    check(selem.elemental_mastery and selem.searing and not selem.stormstrike, "spec shaman elemental membership")
+    check(senh.stormstrike and not senh.elemental_mastery and not senh.searing, "spec shaman enhancement membership")
+    local _, nsenh = hud_key_set("SHAMAN", "enhancement")
+    local _, nsgen = hud_key_set("SHAMAN", "general")
+    eq(nsgen, nsenh, "spec shaman: general is the enhancement fallthrough arm")
+
+    -- Rogue: shared rows + per-spec builder; envenom is in NO spec (the slot
+    -- stays in the union for `full`, but no arm emits it).
+    for _, spec in ipairs({ "combat_ss", "combat_bs", "sub_bs", "mutilate", "hemo" }) do
+        local rs = hud_key_set("ROGUE", spec)
+        check(rs.garrote and rs.death_mark and rs.eviscerate, "spec rogue " .. spec .. ": shared rows in")
+        check(not rs.envenom, "spec rogue " .. spec .. ": envenom never emitted")
+    end
+    check(hud_key_set("ROGUE", "combat_ss").ss, "spec rogue combat_ss: Sinister Strike builder")
+    check(hud_key_set("ROGUE", "combat_bs").backstab, "spec rogue combat_bs: Backstab builder")
+    check(hud_key_set("ROGUE", "mutilate").mutilate, "spec rogue mutilate: Mutilate builder")
+    check(hud_key_set("ROGUE", "hemo").hemo, "spec rogue hemo: Hemorrhage builder")
+    check(hud_key_set("ROGUE").envenom, "spec rogue: envenom slot still exists in the union (full template)")
+
+    -- resolve_hud_spec: the evaluators' own resolvers over creation inputs.
+    eq(FG.resolve_hud_spec("DRUID", { form_index = 3 }), "cat", "resolve_hud_spec druid cat form")
+    eq(FG.resolve_hud_spec("DRUID", { form_index = 1 }), "bear", "resolve_hud_spec druid bear form")
+    eq(FG.resolve_hud_spec("DRUID", { ["Moonkin Form"] = true }), "balance", "resolve_hud_spec druid moonkin known")
+    eq(FG.resolve_hud_spec("DRUID", {}), "caster", "resolve_hud_spec druid unresolvable is caster (union fallback)")
+    eq(FG.resolve_hud_spec("ROGUE", { ["Mutilate"] = true }), "mutilate", "resolve_hud_spec rogue mutilate known")
+    eq(FG.resolve_hud_spec("WARRIOR", { is_shield_equipped = true }), "prot", "resolve_hud_spec warrior shield")
+    eq(FG.resolve_hud_spec("PALADIN", { ["Holy Shield"] = true }), "prot", "resolve_hud_spec paladin holy shield known")
+    eq(FG.resolve_hud_spec("HUNTER", { ["Strider Kick"] = true }), "melee", "resolve_hud_spec hunter strider known")
+    eq(FG.resolve_hud_spec("SHAMAN", { ["Stormstrike"] = true }), "enhancement", "resolve_hud_spec shaman stormstrike known")
+    eq(FG.resolve_hud_spec("MAGE", {}), nil, "resolve_hud_spec: class with no resolver is nil")
+    -- End to end: resolved spec -> slots, for a cat druid.
+    local _, ncat2 = hud_key_set("DRUID", FG.resolve_hud_spec("DRUID", { form_index = 3 }))
+    eq(ncat2, 10, "spec end-to-end: a cat-form druid resolves to the 10-slot cat row")
+end
+
 if failures == 0 then
     print(string.format("PASS  forever_guide_state.lua (%d checks)", checks))
 else

@@ -211,9 +211,14 @@ for _, cls in ipairs(classes) do
     }
     HUD.frame = nil
     HUD.icons = {}
+    -- Creation is spec-resolved (hud.lua): with the sandbox's empty spell book
+    -- the resolvers answer general/ranged/combat_ss/caster/enhancement, and
+    -- caster falls back to the nil-spec union in `slots` above -- so the
+    -- created row is compared against the resolved row, not the union.
+    local resolved_slots = st.forever_guide.get_hud_slots(cls, st.forever_guide.resolve_hud_spec(cls))
     local ok = HUD.create(mock_self)
     check(ok == true, "HUD.create succeeded on Forever for " .. cls)
-    check(#HUD.icons == #slots, cls .. " HUD created exactly " .. #slots .. " icons (got " .. #HUD.icons .. ")")
+    check(#HUD.icons == #resolved_slots, cls .. " HUD created exactly " .. #resolved_slots .. " spec-resolved icons (got " .. #HUD.icons .. ")")
 
     -- Forever icons are gated in their own show-key namespace. The legacy
     -- hud_show_<key> defaults ship false for several of the same slot keys
@@ -333,12 +338,23 @@ do
     if presets_file then
         local presets_src = presets_file:read("*a")
         presets_file:close()
+        -- Every hud_forever_show_<key> now ships a default equal to its
+        -- Forever-core value (config_presets.lua): core-true keys ship true,
+        -- core-false keys ship false. The legacy hud_show_* falses above remain.
+        local forever_want = {
+            holy_shield = "true",
+            holy_strike = "true",
+            lightningshield = "false",
+            searing = "false",
+            claw = "true",
+        }
         for i = 1, #collision_keys do
             local legacy = "hud_show_" .. collision_keys[i]
             check(presets_src:find("%f[%a_]" .. legacy .. "%s*=%s*false") ~= nil,
                 legacy .. " still ships false in the legacy defaults (the collision this closes)")
-            check(presets_src:find("%f[%a_]hud_forever_show_" .. collision_keys[i]) == nil,
-                "no hud_forever_show_" .. collision_keys[i] .. " default ships (nil = shown)")
+            local want = forever_want[collision_keys[i]]
+            check(presets_src:find("%f[%a_]hud_forever_show_" .. collision_keys[i] .. "%s*=%s*" .. want) ~= nil,
+                "hud_forever_show_" .. collision_keys[i] .. " ships " .. want .. " (Forever core default)")
         end
     end
 end

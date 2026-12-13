@@ -417,26 +417,138 @@ for _, sp in pairs(FG.SPELLS) do
     end
 end
 
-function FG.get_hud_slots(class)
+-- Spec membership for the Forever Main HUD, derived from the evaluators below:
+-- each list is the HUD keys (SPELL_KEY_BY_NAME) of every out.action the matching
+-- evaluate_<class> arm can emit, guide-action names mapped through the same
+-- overrides get_guide_slots uses (raptor_strike -> raptor, ea -> expose,
+-- demoralizing_roar -> demo_roar, ferocious_bite -> bite). Rogue's shared rows
+-- (riposte..eviscerate, spec-independent) repeat per spec with that spec's
+-- builder; shaman "general" is evaluate_shaman's enhancement fallthrough;
+-- druid "caster" emits no action (hold-only arm), so its empty list resolves
+-- to the full union in get_hud_slots instead of an empty HUD. Pinned against
+-- the evaluator source by tests/forever_hud_templates_state.lua.
+FG.HUD_SPEC_ACTIONS = {
+    WARRIOR = {
+        prot = { "last_stand", "shield_wall", "shield_block", "shield_slam", "bt", "ms",
+            "revenge", "sunder", "thunder_clap", "demo_shout", "rend", "cleave", "hs" },
+        arms = { "op", "spearing_strike", "sunder", "ms", "ww", "slam", "rend",
+            "execute", "cleave", "hs", "hamstring" },
+        fury = { "op", "spearing_strike", "execute", "sunder", "bt", "ww", "cleave",
+            "hs", "rend", "hamstring" },
+        general = { "op", "execute", "rend", "sunder", "hs" },
+    },
+    PALADIN = {
+        prot = { "rf", "judge", "sof", "sor", "consecration", "holy_shock",
+            "holy_shield", "holy_strike", "exorcism" },
+        shockadin = { "judge", "consecration", "soc", "sor", "holy_strike",
+            "divine_favor", "holy_shock", "how", "exorcism" },
+        ret = { "judge", "how", "holy_strike", "sof", "sor", "soc",
+            "consecration", "exorcism" },
+        general = { "sor", "judge", "holy_strike", "how", "consecration", "exorcism" },
+    },
+    HUNTER = {
+        melee = { "explosive_trap", "raptor", "hunters_mark", "immolation_trap",
+            "mongoose_bite", "strider_kick", "hawk", "wing_clip" },
+        ranged = { "rapid_fire", "hunters_mark", "explosive_trap", "raptor",
+            "strider_kick", "mongoose_bite", "immolation_trap", "wing_clip",
+            "volley", "multi", "serpent", "hawk", "arcane", "aimed", "sniper" },
+    },
+    ROGUE = {
+        combat_ss = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
+            "rupture", "snd", "eviscerate", "ss" },
+        combat_bs = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
+            "rupture", "snd", "eviscerate", "backstab" },
+        sub_bs = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
+            "rupture", "snd", "eviscerate", "backstab" },
+        mutilate = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
+            "rupture", "snd", "eviscerate", "mutilate" },
+        hemo = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
+            "rupture", "snd", "eviscerate", "hemo" },
+    },
+    DRUID = {
+        bear = { "barkskin", "frenzied_regen", "faerie_fire", "demo_roar",
+            "primal_bite", "lacerate", "swipe", "maul" },
+        cat = { "ravage", "faerie_fire", "rip", "bite", "shifting_power", "shred",
+            "rake", "claw" },
+        balance = { "innervate", "hurricane", "moonfire", "insect_swarm", "starfire",
+            "wrath" },
+        caster = {},
+    },
+    SHAMAN = {
+        elemental = { "strength_of_earth", "searing", "mana_spring_totem",
+            "windfury_totem", "elemental_mastery", "chain_lightning", "firenova",
+            "flameshock", "weave" },
+        enhancement = { "watershield", "windfury_totem", "strength_of_earth",
+            "mana_spring_totem", "chain_lightning", "firenova", "flameshock",
+            "stormstrike", "earthshock", "weave" },
+        general = { "watershield", "windfury_totem", "strength_of_earth",
+            "mana_spring_totem", "chain_lightning", "firenova", "flameshock",
+            "stormstrike", "earthshock", "weave" },
+    },
+}
+
+-- Forever Main HUD slots for a class. With a resolved spec the spell slots are
+-- filtered to that spec's evaluator-emitted actions (HUD_SPEC_ACTIONS above);
+-- the trinkets always ride along (visibility is the toggle's job, not the
+-- slot list's). A nil spec, an unknown spec, or a spec whose arm emits nothing
+-- (druid caster) returns the full spec-blind union, so the HUD can never come
+-- up empty from an unresolvable spec. Callers that curate toggles (the options
+-- panel, the dashboard) call with no spec and keep the union.
+function FG.get_hud_slots(class, spec)
     class = class or "WARRIOR"
     local list = FG.SPELLS_BY_CLASS[class]
     if not list then return nil end
+    local allow = nil
+    if type(spec) == "string" then
+        local by_spec = FG.HUD_SPEC_ACTIONS[class]
+        local actions = by_spec and by_spec[spec]
+        if type(actions) == "table" and #actions > 0 then
+            allow = {}
+            for i = 1, #actions do
+                allow[actions[i]] = true
+            end
+        end
+    end
     local slots = {}
     for i = 1, #list do
         local sp = list[i]
         local key = SPELL_KEY_BY_NAME[sp.name] or string.lower(sp.name:gsub("%s+", "_"))
-        slots[#slots + 1] = {
-            key = key,
-            title = sp.name,
-            kind = "spell",
-            spell = sp.id,
-            spell_name = sp.name,
-            ids = sp.ids,
-        }
+        if allow == nil or allow[key] == true then
+            slots[#slots + 1] = {
+                key = key,
+                title = sp.name,
+                kind = "spell",
+                spell = sp.id,
+                spell_name = sp.name,
+                ids = sp.ids,
+            }
+        end
     end
     slots[#slots + 1] = { key = "trinket1", title = "Trinket 1", kind = "trinket", inv_slot = 13 }
     slots[#slots + 1] = { key = "trinket2", title = "Trinket 2", kind = "trinket", inv_slot = 14 }
     return slots
+end
+
+-- The spec the Forever HUD rows are built for at creation time: the same
+-- per-class resolvers the evaluators fall back to, run over the given inputs
+-- (empty when the caller has no gather inputs yet, so the answers ride the
+-- resolvers' spell-known probes). Nil for a class with no resolver.
+function FG.resolve_hud_spec(class, inputs)
+    inputs = inputs or {}
+    if class == "WARRIOR" then
+        return FG.resolve_warrior_spec(inputs)
+    elseif class == "PALADIN" then
+        return FG.resolve_paladin_spec(inputs)
+    elseif class == "HUNTER" then
+        return FG.resolve_hunter_spec(inputs)
+    elseif class == "ROGUE" then
+        return FG.resolve_rogue_spec(inputs)
+    elseif class == "DRUID" then
+        return FG.resolve_druid_spec(inputs)
+    elseif class == "SHAMAN" then
+        return FG.resolve_shaman_spec(inputs)
+    end
+    return nil
 end
 
 -- The guide's slot keys are the evaluator's action names; a few differ from the

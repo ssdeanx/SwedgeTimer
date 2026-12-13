@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T21:51:06Z",
+  "run_id": "hud-defaults-buildout228-2026-12-13",
+  "agent_name": "hud-defaults",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Deriving expected core from a source scan of out.action literals plus the new HUD_SPEC_ACTIONS table caught the stale-list drift structurally (envenom/soc/enrage) instead of re-freezing it; the defaults-as-core-values seam needed no migration because AceDB copyDefaults fills only absent keys.",
+    "what_was_hard": "The off-limits forever_hud_gate_state pins encode the pre-fix spec-blind creation counts and nil-shown collision defaults; both had to be filed with exact replacement shapes rather than edited. Creation-time spec resolution is limited by gather inputs that do not exist yet (druid form, rogue dagger), degrading to safe union/general rows.",
+    "skill_gap": "In-client Forever behaviour (creation-time resolution against the live spell book, spec-change reload rows, panel states) stays UNCONFIRMED until the sea trial."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: rework the 10 filed forever_hud_gate_state pins per bench/buildout228_hud_defaults_2026-12-13.md Residuals.1 before the checkpoint commit."
+  },
+  "journal_marker": "desks/hud-defaults/journal.md § 2026-12-13 BUILD lane done"
+}

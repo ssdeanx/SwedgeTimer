@@ -3973,6 +3973,22 @@ do
     eq(lib_fire_count("GCD_STARTED"), 0, "LGC restricted: no numeric GCD_STARTED is invented")
 end
 
+-- Spec-resolved Forever creation (v2.2.8): HUD.create on FOREVER resolves the
+-- player's spec through the guide's resolvers and passes it to get_hud_slots,
+-- so the built row is that spec's evaluator vocabulary (trinkets included),
+-- not the spec-blind union. This sandbox never loads forever_guide.lua (the
+-- hunter-Forever census above pins the classic path), so the wiring is pinned
+-- at the source; the filtering itself is pinned in forever_guide_state §17.
+do
+    local f = assert(io.open(ROOT .. "hud.lua", "r"))
+    local hud_src = f:read("*a")
+    f:close()
+    check(hud_src:find("resolve_hud_spec(self.player_class)", 1, true) ~= nil,
+        "hud create: Forever spec resolves at creation via the guide resolvers")
+    check(hud_src:find("get_hud_slots(self.player_class, hud_spec)", 1, true) ~= nil,
+        "hud create: the resolved spec is passed to get_hud_slots")
+end
+
 if failures == 0 then
     print("PASS  hud_state.lua (" .. tostring(checks) .. " checks)")
 else
