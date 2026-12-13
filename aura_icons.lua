@@ -461,9 +461,11 @@ A.SHARED = {
 	24427, -- Diamond Flask
 	21153, -- Bonereaver's Edge
 	24388, -- Brain Hacker / Fury of Forgewright
-	17528, -- Mighty Rage Potion
+	17528, -- Mighty Rage Potion (aura half of the item spell; Rage/Great Rage are instant energizes with no aura)
 	6615, -- Free Action Potion
 	24364, -- Living Action Potion
+	1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Potion auras, Minor..Major (30 s; DB2 item->aura chain, see bench/buildout228_forever_ids)
+	1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Potion auras, Minor..Major (30 s)
 }
 
 -- The player's OWN race only; `UnitRace`'s file token is probed first, then the
@@ -481,27 +483,26 @@ A.RACIAL = {
 		or { 20554, 26297, 26635, 20555, 20557, 20558 },
 	Draenei = { 28880 },
 	BloodElf = { 28730 },
-	Human = { 20600, 1259719, 59752 }, -- 1259719/59752 UNCONFIRMED (audit G4): aura candidates only
-	Dwarf = { 20594, 1259813 },
-	Gnome = { 20589, 1259812, 1259823 }, -- 1259823 UNCONFIRMED (audit G1): aura candidate; UH primary is 1259812 on Forever
-	Undead = { 7744, 1259821 }, -- 1259821 name<->id UNCONFIRMED (audit G3): aura candidate
-	Scourge = { 7744, 1259821 },
+	Human = { 20600, 1259718 }, -- Perception + DB2-verified Forever Will to Survive; the former candidates are disproven and carried nowhere
+	Dwarf = { 20594 }, -- Stoneform (DB2-verified Forever id, same as classic); the former Forever entry is Eureka! (Warrior), not a Dwarf spell
+	Gnome = { 20589, 1259812, 1259823 }, -- Escape Artist + Eureka! aura candidates (1259823 is the Priest variant; UH resolves per-class primaries)
+	Undead = { 7744 }, -- Will of the Forsaken (DB2-verified Forever id); the former candidate was disproven (a Eureka! variant) and is carried nowhere
+	Scourge = { 7744 },
 	Tauren = { 20549 },
 	NightElf = { 58984, 20580, 1259799 }, -- Shadowmeld + Forever Elune's Light (1259799)
 	["Night Elf"] = { 58984, 20580, 1259799 },
-	-- Skyborne ids are aura-row CANDIDATES (house convention above: a set
-	-- member the client paints only if such an aura actually applies, so an
-	-- UNCONFIRMED id here can never fake-ready the way a UH primary could).
-	-- Read Leyline 1259705: name corpus-confirmed, name<->id UNCONFIRMED
-	-- (audit G5). Skysight 1259686 / Walk on Air 1259416: ids + kind
-	-- UNCONFIRMED, zero corpus hits (audit G6) - omitted from the Utility
-	-- group until probes P2/P3 answer; kept here as candidates only.
-	Skyborne = { 1259705, 1259686, 1259416 }, -- Forever Read Leyline, Skysight, Walk on Air
-	HighOrderSkyborne = { 1259705, 1259416 },
-	["High Order Skyborne"] = { 1259705, 1259416 },
-	WindshaperSkyborne = { 1259686, 1259416 },
-	["Windshaper Skyborne"] = { 1259686, 1259416 },
-	Windshaper = { 1259686, 1259416 },
+	-- Skyborne ids are DB2-verified Forever racials (audit228 BUILD-READY):
+	-- Read Leyline 1259705 (High Order active), Skysight 1259686 (Windshaper
+	-- active; buff Elemental Blessing 1259688, Windshaper lists only), Walk
+	-- on Air 1259416 (both variants), passives Elemental Insight 1259707 +
+	-- Wind Blessed 1259710 (both variants). Aura rows are client-timed: the
+	-- container paints only if such an aura actually applies.
+	Skyborne = { 1259705, 1259686, 1259416, 1259707, 1259710 },
+	HighOrderSkyborne = { 1259705, 1259416, 1259707, 1259710 },
+	["High Order Skyborne"] = { 1259705, 1259416, 1259707, 1259710 },
+	WindshaperSkyborne = { 1259686, 1259688, 1259416, 1259707, 1259710 },
+	["Windshaper Skyborne"] = { 1259686, 1259688, 1259416, 1259707, 1259710 },
+	Windshaper = { 1259686, 1259688, 1259416, 1259707, 1259710 },
 }
 
 --=========================================================================================

@@ -1,0 +1,14 @@
+{
+  "agent_name": "forever-ids",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T22:52:54Z",
+  "run_id": "forever-ids-2026-12-13",
+  "journal_marker": "desks/forever-ids/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs + full harness + checkpoint commit. Residuals carried: Skyborne UnitRace tokens UNCONFIRMED (DB2 ClientFileString Skyborne for both; fail-open-to-legacy kept) and Forever item-cooldown secrecy P6."
+  },
+  "summary": "DB2-verified Forever ids landed (wowf 1.60.1.71346): healing ladder (13446) + rogue/hunter Frenzy ladder (250943) resolved; Stoneform FOREVER 20594; WOTF 1259821 removed; Eureka! per-class (WARRIOR 1259813/ROGUE 1259812, others+CLASSIC skeleton); WTS 1259718 primary (1259719/59752 nowhere); Read Leyline 1259705; NEW Skysight 1259686 + Walk on Air 1259416 gated slots; aura Skyborne passives + Elemental Blessing buff; 12 potion-buff aura ids (30s) added to A.SHARED with DB2 chain proof (healing/healthstone/Rage/Great Rage = no aura, proven). Classic/TBC buckets unchanged per pins. Focused green: utility 847/0, aura 1163/0, secret_guard 529, dashboard 483/0, templates 595/0, luacheck 0/0; 5/5 mutations killed. Full run.sh not run (orchestrator-owned)."
+}

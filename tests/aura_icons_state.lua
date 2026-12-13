@@ -589,6 +589,10 @@ local EXPECTED_SHARED = {
     2825, 32182, 35476, 35477, 28507,
     20007, 28093, 25891, 26480, 26481, 28866, 28777, 29602, 29604,
     24352, 24658, 24659, 24662, 24427, 21153, 24388, 17528, 6615, 24364,
+    -- Forever potion-buff auras (wago wowf DB2 1.60.1.71346 chain:
+    -- item -> ItemEffect.SpellID is itself the APPLY_AURA spell, 30 s):
+    1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Minor..Major
+    1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Minor..Major
 }
 
 -- The 18 FOREVER_NEW_ABILITY_CANDIDATES the reference merges into BOTH lists.
@@ -792,12 +796,23 @@ end
 --=========================================================================================
 -- 4. Per-class includeSpellIDs: exact sets, shared/racial merge, no leak, purity
 --=========================================================================================
-eq(#EXPECTED_SHARED, 24, "reference: shared buff ids (5 raid haste + 19 weapon/trinket/potion procs)")
+eq(#EXPECTED_SHARED, 36, "reference: shared buff ids (5 raid haste + 19 weapon/trinket/potion procs + 12 Forever potion auras)")
 do
     local h = new_harness({})
     check(type(h.A.BUFFS) == "table" and type(h.A.DEBUFFS) == "table",
         "lists: the module publishes BUFFS and DEBUFFS")
-    same_set(h.A.SHARED, EXPECTED_SHARED, "lists: A.SHARED is the five documented ids")
+    same_set(h.A.SHARED, EXPECTED_SHARED, "lists: A.SHARED equals the documented shared set")
+    -- Consumable aura ids (steer 2026-12-13): the DB2-verified Forever potion
+    -- BUFF spells ride the shared row so the buff duration shows; the item
+    -- use/energize spells are never aura ids (healing/healthstone grant no
+    -- aura; Rage/Great Rage are instant - only Mighty Rage 17528 applies one).
+    local shared_set = set_of(h.A.SHARED)
+    for _, id in ipairs({ 1251919, 1251922, 1251923, 1251924, 1251931, 1251932,
+                          1251933, 1251935, 1251936, 1251937, 1251938, 1251940, 17528 }) do
+        eq(shared_set[id], 1, "potion aura: shared buff list carries aura spell " .. id)
+    end
+    eq(shared_set[6612], nil, "potion aura: Rage energize spell is not an aura id")
+    eq(shared_set[6613], nil, "potion aura: Great Rage energize spell is not an aura id")
     local racial_keys = 0
     for _ in pairs(h.A.RACIAL or {}) do racial_keys = racial_keys + 1 end
     eq(racial_keys, 18, "lists: A.RACIAL has the eighteen documented race keys")
@@ -900,8 +915,7 @@ do
             local want_buffs = deep_copy(EXPECTED_BUFFS[class])
             for _, id in ipairs(EXPECTED_SHARED) do want_buffs[#want_buffs + 1] = id end
             want_buffs[#want_buffs + 1] = 20600
-            want_buffs[#want_buffs + 1] = 1259719
-            want_buffs[#want_buffs + 1] = 59752
+            want_buffs[#want_buffs + 1] = 1259718
             same_set(buffs.groups.buffs.options.candidateFilters.includeSpellIDs and
                 (function()
                     local list = {}
@@ -950,18 +964,28 @@ do
     local h = new_harness({})
     same_set(h.A.racial_ids("Orc"), { 20572, 33697, 33702, 23234 }, "racial: Orc -> Blood Fury")
     same_set(h.A.racial_ids("Troll"), { 26297, 20554, 26635, 20555, 20557, 20558 }, "racial: Troll -> Berserking")
-    same_set(h.A.racial_ids("Human"), { 20600, 1259719, 59752 }, "racial: Human -> Perception + Will to Survive")
-    same_set(h.A.racial_ids("Dwarf"), { 20594, 1259813 }, "racial: Dwarf -> Stoneform + Forever")
+    same_set(h.A.racial_ids("Human"), { 20600, 1259718 }, "racial: Human -> Perception + DB2 Will to Survive")
+    same_set(h.A.racial_ids("Dwarf"), { 20594 }, "racial: Dwarf -> Stoneform only (Eureka-Warrior id removed)")
     same_set(h.A.racial_ids("Gnome"), { 20589, 1259812, 1259823 }, "racial: Gnome -> Escape Artist + Eureka!")
     same_set(h.A.racial_ids("Tauren"), { 20549 }, "racial: Tauren -> War Stomp")
     same_set(h.A.racial_ids("NightElf"), { 58984, 20580, 1259799 }, "racial: NightElf -> Shadowmeld + Elune's Light")
     same_set(h.A.racial_ids("Draenei"), { 28880 }, "racial: Draenei -> Gift of the Naaru")
     same_set(h.A.racial_ids("BloodElf"), { 28730 }, "racial: BloodElf -> Arcane Torrent")
-    same_set(h.A.racial_ids("Undead"), { 7744, 1259821 }, "racial: Undead -> Will of the Forsaken + Forever")
-    same_set(h.A.racial_ids("Scourge"), { 7744, 1259821 }, "racial: Scourge (file token) -> Will of the Forsaken + Forever")
-    same_set(h.A.racial_ids("Skyborne"), { 1259705, 1259686, 1259416 }, "racial: Skyborne -> Read Leyline / Skysight / Walk on Air")
-    same_set(h.A.racial_ids("HighOrderSkyborne"), { 1259705, 1259416 }, "racial: HighOrderSkyborne -> Read Leyline / Walk on Air")
-    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259416 }, "racial: WindshaperSkyborne -> Skysight / Walk on Air")
+    same_set(h.A.racial_ids("Undead"), { 7744 }, "racial: Undead -> Will of the Forsaken only (disproven candidate removed)")
+    same_set(h.A.racial_ids("Scourge"), { 7744 }, "racial: Scourge (file token) -> Will of the Forsaken only")
+    same_set(h.A.racial_ids("Skyborne"), { 1259705, 1259686, 1259416, 1259707, 1259710 }, "racial: Skyborne -> all actives + both passives")
+    same_set(h.A.racial_ids("HighOrderSkyborne"), { 1259705, 1259416, 1259707, 1259710 }, "racial: HighOrderSkyborne -> Read Leyline / Walk on Air / passives")
+    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259688, 1259416, 1259707, 1259710 }, "racial: WindshaperSkyborne -> Skysight + buff / Walk on Air / passives")
+    same_set(h.A.racial_ids("Windshaper"), { 1259686, 1259688, 1259416, 1259707, 1259710 }, "racial: Windshaper (bare token) -> Skysight + buff / Walk on Air / passives")
+    -- Disproven ids are carried in NO aura racial list (DB2 verdicts).
+    for token, list in pairs(h.A.RACIAL) do
+        local present = {}
+        for _, id in ipairs(list) do present[id] = true end
+        check(present[59752] == nil and present[1259821] == nil and present[1259719] == nil,
+            "racial hygiene: aura list " .. tostring(token) .. " carries no disproven id")
+        check(not (token == "Dwarf" and present[1259813]),
+            "racial hygiene: Dwarf aura list carries no Eureka-Warrior id")
+    end
     same_set(h.A.racial_ids("Worgen"), {}, "racial: an unknown race adds nothing")
     same_set(h.A.racial_ids(nil), {}, "racial: nil is harmless")
     same_set(h.A.racial_ids(42), {}, "racial: a non-string token is harmless")
@@ -975,8 +999,7 @@ do
         "purity: build_debuff_list is the class list only")
     local want_unknown = deep_copy(EXPECTED_SHARED)
     want_unknown[#want_unknown + 1] = 20600
-    want_unknown[#want_unknown + 1] = 1259719
-    want_unknown[#want_unknown + 1] = 59752
+    want_unknown[#want_unknown + 1] = 1259718
     same_set(h.A.build_buff_list("MAGE", "Human", "Human"), want_unknown,
         "purity: an unknown class gets shared + racial, never another class's list")
     same_set(h.A.build_debuff_list("MAGE"), {}, "purity: an unknown class has an empty debuff list")
@@ -986,7 +1009,7 @@ end
 do
     local h = new_harness({})
     h.race_file, h.race_localized = "Scourge", "Undead"
-    same_set(h.A.player_racial_ids(), { 7744, 1259821 }, "player racial: Scourge/Undead resolves")
+    same_set(h.A.player_racial_ids(), { 7744 }, "player racial: Scourge/Undead resolves")
     h.race_file, h.race_localized = "Unknown", "Troll"
     same_set(h.A.player_racial_ids(), { 26297, 20554, 26635, 20555, 20557, 20558 },
         "player racial: unknown file token falls back to the localized name")
@@ -1059,8 +1082,8 @@ do
     -- in-game this table IS utility_hud's UH.BERSERKING_IDS - pinned there).
     same_set(h.A.racial_ids("Troll"), { 20554, 26297, 26635, 20555, 20557, 20558 },
         "berserking: aura Troll ladder equals the canonical union set")
-    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259416 },
-        "skyborne: aura Windshaper candidates retained (client-timed rows cannot fake-ready)")
+    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259688, 1259416, 1259707, 1259710 },
+        "skyborne: aura Windshaper set = Skysight + Elemental Blessing buff / Walk on Air / both passives")
 end
 
 -- Fail closed: a class with no list creates NOTHING (not even the driver), and never

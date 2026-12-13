@@ -2639,6 +2639,21 @@ Open for operator (none blocking the build; all in bench reports):
   corroboration fix specified, not yet built — pending that probe).
 - Copy list: everything under HEAD c6cd92f except tests/bench/desks/docs;
   Lato .ttf files must reach the client folder for fonts to register.
+
+## Operator addendum: close id/probe items online (2026-12-13)
+
+Operator: ids are searchable online; Retail does not have C_SwingTimer. Two
+read-only lanes dispatched to close with fetched evidence (no more probe-deferral
+where web/branch sources answer): ids-web (consumable skeletons/inferred +
+racial unconfirmed ids; warcraftdb/wowsims-forever/wiki, quoted page names) and
+retail-swing (live vs origin/forever branch docs + wiki API page verdict).
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| ids-web | Verify consumable (healing/DPS/healthstone per family) + racial candidate ids by fetched pages | done — Firecrawl tool-side failure (lane+orchestrator, logged); wago DB2 wowf 1.60.1.71346 ground truth (orchestrator re-pulled 1.60.1.71091, concordant): healing 13446, Major Frenzy 250943, Stoneform=20594 (1259813 is Eureka!-Warrior), WOTF 7744 minus 1259821, Eureka per-class variants, WTS 1259718, Skyborne actives 1259705/1259686/1259416 verified; TBC/classic scope dropped per operator (Forever-only steer) — bench/audit228_ids_web_2026-12-13.md | ses_d8e6d9f25ffe6kKLqv16vQXKv8 |
+| retail-swing | C_SwingTimer on Retail: live-branch docs census + wiki verdict | done — CONFIRMED-ABSENT on shipped Retail (origin/live doc stripped 25-line enum-only vs Forever 89-line; wiki Game Types forever-only); hardening built anyway | ses_d8e6d9f24ffexV76vNAv9D6HXH |
+| family-probe-build | Corroborate compat.lua C_SwingTimer probe (Camelot project or 1.60.x interface bucket) + family-gate companions + smoke pins | done — committed 43acfd2; follow-up tightened bucket to [16000,20000) after lane flagged bare >=16000 matches Retail 120107; smoke Retail pin now realistic 120107; mutations killed both shapes | ses_d8e6af205ffejqQZLjMe66squq |
+| forever-ids-build | Ship DB2-verified Forever ids: healing 13446 + rogue/hunter DPS 250943 resolve skeletons; Stoneform/Eureka/WOTF/WTS primaries; Skysight/Walk-on-Air slots; FOREVER buckets only | done — healing ladder {118..13446} + Frenzy ladder {250938..250943} resolved all skeletons (FOREVER only); Stoneform FOREVER primary 20594; Eureka per-class (Warrior 1259813/Rogue 1259812, others skeleton); WTS 1259718 (1259719+59752 removed); Read Leyline 1259705 resolved; Skysight/Walk-on-Air slots + Skyborne aura passives; consumable AURA chain proven via ItemXItemEffect→ItemEffect→APPLY_AURA spell (Effect-24 wrappers have zero producers, not in chain): Spellblasting+Frenzy aura ids shipped to aura SHARED (30s), healing/healthstone/rage proven no-aura; residuals: Skyborne UnitRace tokens unconfirmed (fail-open kept), item-cooldown secrecy P6. Full harness 65/0 orchestrator-verified — bench/buildout228_forever_ids_2026-12-13.md | ses_d8e68941affeOXsD5AYr9Igfah |
 | dashboard-diag | dashboard settings completeness + live diag pane; diag hardening (after builds) | queued | — |
 
 Sequencing rule: one writer at a time on config_presets.lua / classes/druid.lua —

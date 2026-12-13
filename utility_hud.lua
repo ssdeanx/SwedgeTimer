@@ -165,9 +165,12 @@ UH.SLOTS = {
 -- a resolved slot contains ONLY its family's ids, so an id valid on another
 -- family can never paint fake-ready here. An empty bucket is a fail-closed
 -- skeleton (enumerates, known gate hides it, paint shows the unknown face).
--- `candidates` holds UNCONFIRMED ids (audit section 4 G1-G6): carried on the
--- template for the probe trail, NEVER copied into a resolved slot's
--- spell/ids, so they can never be primary-resolved-ready on any family.
+-- `candidates` holds ids never resolved for a shipped class (currently only
+-- the Priest Eureka! variant): carried on the template for the probe trail,
+-- NEVER copied into a resolved slot's spell/ids, so they can never be
+-- primary-resolved-ready on any family. Forever ids were DB2-verified
+-- 2026-12-13 (bench/audit228_ids_web_2026-12-13.md BUILD-READY table);
+-- disproven ids were removed entirely, CLASSIC buckets unchanged.
 -- `races` gates the merge in UH.get_slots (UnitRace file token or localized
 -- name, mirroring A.RACIAL keys in aura_icons.lua); an unreadable/secret
 -- token falls back to the legacy ungated merge (see get_slots).
@@ -189,44 +192,59 @@ UH.RACIAL_SLOTS = {
         ids_by_family = { FOREVER = UH.BERSERKING_IDS, CLASSIC = UH.BERSERKING_IDS } },
     { key = "racial_war_stomp",         title = "War Stomp",            spell_name = "War Stomp",            races = { "Tauren" },
         ids_by_family = { FOREVER = { 20549 }, CLASSIC = { 20549 } } },
-    -- Forever id 1259821: cast unnamed in a warlock Orc build (audit section 2) -
-    -- name<->id UNCONFIRMED, so candidate-only; primary stays the classic 7744.
+    -- Forever primary stays the classic 7744 (DB2-verified Forever id, wowf
+    -- SpellName); the former Forever candidate was disproven (a Gnome
+    -- Eureka! variant) and is carried nowhere.
     { key = "racial_wotfs",             title = "Will of the Forsaken", spell_name = "Will of the Forsaken", races = { "Undead", "Scourge" },
-        ids_by_family = { FOREVER = { 7744 }, CLASSIC = { 7744 } }, candidates = { 1259821 } },
-    -- Forever cast 1259813 in CD: Racials (audit section 2); classic primary 20594.
+        ids_by_family = { FOREVER = { 7744 }, CLASSIC = { 7744 } } },
+    -- DB2-verified Forever Stoneform is 20594 (same id as classic); the former
+    -- Forever primary belongs to Eureka! (Warrior) - see the Eureka! slot below.
     { key = "racial_stoneform",         title = "Stoneform",            spell_name = "Stoneform",            races = { "Dwarf" },
-        ids_by_family = { FOREVER = { 1259813 }, CLASSIC = { 20594 } } },
+        ids_by_family = { FOREVER = { 20594 }, CLASSIC = { 20594 } } },
     { key = "racial_escape_artist",     title = "Escape Artist",        spell_name = "Escape Artist",        races = { "Gnome" },
         ids_by_family = { FOREVER = { 20589 }, CLASSIC = { 20589 } } },
-    -- Forever cast 1259812 (rogue/default.apl.json, priest cast eureka); 1259823
-    -- has zero corpus hits (may be the buff id) - candidate-only, never primary.
-    -- No classic Eureka: the classic Gnome racial is Escape Artist above.
+    -- DB2-verified Forever Eureka! variants are class-locked (SkillLine 753):
+    -- Warrior 1259813, Rogue 1259812 (per-class primaries below). No variant
+    -- exists for hunter/paladin/shaman/druid in wowf SpellName - those classes
+    -- resolve skeleton on FOREVER, as on CLASSIC (no classic Eureka: the
+    -- classic Gnome racial is Escape Artist above). 1259823 is the Priest
+    -- variant - candidate-only, never resolved for a shipped class.
     { key = "racial_eureka",            title = "Eureka!",              spell_name = "Eureka!",              races = { "Gnome" },
-        ids_by_family = { FOREVER = { 1259812 }, CLASSIC = {} }, candidates = { 1259823 } },
+        ids_by_class_family = {
+            WARRIOR = { FOREVER = { 1259813 }, CLASSIC = {} },
+            ROGUE   = { FOREVER = { 1259812 }, CLASSIC = {} },
+        }, candidates = { 1259823 } },
     { key = "racial_shadowmeld",        title = "Shadowmeld",           spell_name = "Shadowmeld",           races = { "NightElf", "Night Elf" },
         ids_by_family = { FOREVER = { 20580, 58984 }, CLASSIC = { 20580, 58984 } } },
     { key = "racial_elunes_light",      title = "Elune's Light",        spell_name = "Elune's Light",        races = { "NightElf", "Night Elf" },
         ids_by_family = { FOREVER = { 1259799 }, CLASSIC = {} } },
-    -- Both ids tree-only with zero corpus hits (audit G4) - skeleton on every
-    -- family until probe P2 names one; candidates keep the probe trail.
+    -- DB2-verified Forever Will to Survive 1259718 (SkillLine 754) is primary;
+    -- the former candidates are disproven (one is a Dwarf passive, the other
+    -- is absent from the Forever SpellName/SkillLineAbility) and are carried
+    -- nowhere. CLASSIC stays skeleton, exactly as shipped.
     { key = "racial_will_to_survive",   title = "Will to Survive",      spell_name = "Will to Survive",      races = { "Human" },
-        ids_by_family = { FOREVER = {}, CLASSIC = {} }, candidates = { 1259719, 59752 } },
+        ids_by_family = { FOREVER = { 1259718 }, CLASSIC = {} } },
     { key = "racial_perception",        title = "Perception",           spell_name = "Perception",           races = { "Human" },
         ids_by_family = { FOREVER = { 20600 }, CLASSIC = { 20600 } } },
     { key = "racial_gift_of_the_naaru", title = "Gift of the Naaru",    spell_name = "Gift of the Naaru",    races = { "Draenei" },
         ids_by_family = { FOREVER = { 28880 }, CLASSIC = { 28880 } } },
     { key = "racial_arcane_torrent",    title = "Arcane Torrent",       spell_name = "Arcane Torrent",       races = { "BloodElf" },
         ids_by_family = { FOREVER = { 28730 }, CLASSIC = { 28730 } } },
-    -- Read Leyline: active CD, name corpus-confirmed (cast read_leyline,
-    -- druid/balance/defaults.siml), but 1259705's name<->id link is
-    -- UNCONFIRMED (mage Evocation-group cast, unnamed; audit G5) - skeleton
-    -- until probe P2. High Order Skyborne only (corpus gate).
+    -- Read Leyline: DB2-verified High Order Skyborne active 1259705 promoted
+    -- from candidate to the resolved FOREVER id. High Order Skyborne only.
     { key = "racial_read_leyline",      title = "Read Leyline",         spell_name = "Read Leyline",         races = { "HighOrderSkyborne", "High Order Skyborne" },
-        ids_by_family = { FOREVER = {}, CLASSIC = {} }, candidates = { 1259705 } },
-    -- Skysight (1259686) and Walk on Air (1259416) deliberately OMITTED from the
-    -- Utility group: kind UNCONFIRMED and zero corpus hits (audit G6) - not
-    -- corpus-cited actives, so no slot until probe P2/P3. They remain aura-row
-    -- candidates in aura_icons.lua (client-timed rows cannot fake-ready).
+        ids_by_family = { FOREVER = { 1259705 }, CLASSIC = {} } },
+    -- Skysight: DB2-verified Windshaper Skyborne active 1259686 (its buff is
+    -- Elemental Blessing, aura-side). Windshaper-gated; tokens as shipped in
+    -- aura_icons.lua. Skyborne variant tokens remain UNCONFIRMED (DB2
+    -- ClientFileString is "Skyborne" for both variants) - an unmatched token
+    -- falls back to the legacy ungated merge in get_slots, never to a guess.
+    { key = "racial_skysight",          title = "Skysight",             spell_name = "Skysight",             races = { "WindshaperSkyborne", "Windshaper Skyborne", "Windshaper" },
+        ids_by_family = { FOREVER = { 1259686 }, CLASSIC = {} } },
+    -- Walk on Air: DB2-verified Skyborne active 1259416, BOTH variants gated
+    -- (tokens as shipped in aura_icons.lua; same UNCONFIRMED-token residual).
+    { key = "racial_walk_on_air",       title = "Walk on Air",          spell_name = "Walk on Air",          races = { "HighOrderSkyborne", "High Order Skyborne", "WindshaperSkyborne", "Windshaper Skyborne", "Windshaper" },
+        ids_by_family = { FOREVER = { 1259416 }, CLASSIC = {} } },
 }
 
 --=========================================================================================
@@ -251,24 +269,28 @@ UH.RACIAL_SLOTS = {
 -- bench/buildout228_consumables_2026-12-13.md).
 --=========================================================================================
 UH.CONSUMABLE_SLOTS = {
-    -- Healing (health-restoring) potion. FOREVER/CLASSIC: no numeric name->item
-    -- cite in the Forever or classic corpora (the sim potions list in
-    -- warlock/dps/builds/*.build.json carries ids without names) - skeleton.
-    -- TBC 22797: cast at <=30% health immediately after the cited healthstone
-    -- 22105 in docs/apls_tbc_2026-12-10 warrior/protection/default.apl.json:20-21
+    -- Healing (health-restoring) potion. FOREVER resolved from wowf DB2
+    -- ItemSparse (bench/audit228_ids_web_2026-12-13.md A1): Major Healing
+    -- Potion 13446 with the lower ladder 3928/1710/929/858/118, ascending
+    -- weakest-first exactly like the warrior rage DPS ladder below (paint
+    -- shows the first carried item). CLASSIC: no numeric name->item cite in
+    -- the classic corpora - skeleton. TBC 22797: cast at <=30% health
+    -- immediately after the cited healthstone 22105 in
+    -- docs/apls_tbc_2026-12-10 warrior/protection/default.apl.json:20-21
     -- and druid/feralbear/default.apl.json:16-17 (corpus-role inference,
     -- INFERRED not name-confirmed; probe GetItemInfo(22797) in report).
     { key = "consumable_healing_potion", title = "Healing Potion", kind = "item",
-        items = { FOREVER = {}, TBC = { 22797 }, CLASSIC = {} } },
+        items = { FOREVER = { 118, 858, 929, 1710, 3928, 13446 }, TBC = { 22797 }, CLASSIC = {} } },
     -- DPS (offensive) potion: the item differs by class/role in every corpus.
     -- FOREVER: warrior/druid rage ladder 5631/5633/13442 (selectedPotion
     -- "Offensive Potion: Rage", warrior/dps/arms.apl.json:69-70; druid presets
     -- name MightyRagePotion feralbear/presets.ts:48, feralcat/presets.ts:41);
     -- spellblasting 250937 (warlock/dps/builds offensivePotId numeric +
     -- warlock/dps/presets.ts:82 offensivePotId = MajorSpellblastingPotion).
-    -- Rogue/hunter Forever offensive is Major Frenzy by NAME only
-    -- (rogue/dps/presets.ts:175, hunter/dps/defaults.siml:27) - no numeric
-    -- cite, skeleton. TBC: potId numerics with name comments in presets.ts
+    -- Rogue/hunter Forever offensive is the Frenzy ladder, DB2-verified in
+    -- wowf ItemSparse (audit A2): Major Frenzy Potion 250943 with lower tiers
+    -- 250938-250942, ascending weakest-first like the rage ladder above.
+    -- TBC: potId numerics with name comments in presets.ts
     -- (22838 Haste Potion hunter/dps/presets.ts:270 + shaman/enhancement:146;
     -- 22839 Destruction Potion shaman/elemental:126; 22849 Ironshield
     -- druid/feralbear:114 + paladin/protection:127; warrior shared/presets.ts:42,
@@ -276,8 +298,8 @@ UH.CONSUMABLE_SLOTS = {
     { key = "consumable_dps_potion", title = "DPS Potion", kind = "item",
         items_by_class = {
             WARRIOR = { FOREVER = { 5631, 5633, 13442 },       TBC = { 22838, 22849 }, CLASSIC = {} },
-            ROGUE   = { FOREVER = {},                          TBC = { 22838 },        CLASSIC = {} },
-            HUNTER  = { FOREVER = {},                          TBC = { 22838 },        CLASSIC = {} },
+            ROGUE   = { FOREVER = { 250938, 250939, 250940, 250941, 250942, 250943 }, TBC = { 22838 },        CLASSIC = {} },
+            HUNTER  = { FOREVER = { 250938, 250939, 250940, 250941, 250942, 250943 }, TBC = { 22838 },        CLASSIC = {} },
             PALADIN = { FOREVER = { 250937 },                  TBC = { 22838, 22849 }, CLASSIC = {} },
             SHAMAN  = { FOREVER = { 250937 },                  TBC = { 22838, 22839 }, CLASSIC = {} },
             DRUID   = { FOREVER = { 5631, 5633, 13442, 250937 }, TBC = { 22838, 22849 }, CLASSIC = {} },
@@ -352,11 +374,18 @@ end
 -- a skeleton (spell=nil, ids={}, skeleton=true) that enumerates but can
 -- never be known/ready. candidates are copied for inspection only - no
 -- consumer reads them as spell/ids. The template is never mutated.
+-- A template carrying ids_by_class_family (Eureka!-style class-locked
+-- variants) resolves from the class entry instead; a class with no entry
+-- (or no class given) resolves skeleton - fail-closed, never another
+-- class's variant.
 -- family defaults to the running client's st.family; tests pass it explicitly.
-function UH.resolve_racial_slot(template, family)
+function UH.resolve_racial_slot(template, family, class)
     local bucket = racial_bucket(family or st.family)
     local src = nil
-    if type(template) == "table" and type(template.ids_by_family) == "table" then
+    if type(template) == "table" and type(template.ids_by_class_family) == "table" then
+        local per = type(class) == "string" and template.ids_by_class_family[class] or nil
+        src = type(per) == "table" and per[bucket] or nil
+    elseif type(template) == "table" and type(template.ids_by_family) == "table" then
         src = template.ids_by_family[bucket]
     end
     local out = {
@@ -389,11 +418,13 @@ function UH.resolve_racial_slot(template, family)
 end
 
 -- Resolved racial slot for a key (test/inspection seam; nil = unknown key).
-function UH.racial_slot_for(key, family)
+-- class matters only for ids_by_class_family templates (Eureka!); omit it
+-- there and the slot resolves skeleton for every class.
+function UH.racial_slot_for(key, family, class)
     for i = 1, #UH.RACIAL_SLOTS do
         local t = UH.RACIAL_SLOTS[i]
         if t.key == key then
-            return UH.resolve_racial_slot(t, family)
+            return UH.resolve_racial_slot(t, family, class)
         end
     end
     return nil
@@ -703,7 +734,7 @@ function UH.get_slots(class, family)
         for i = 1, #UH.RACIAL_SLOTS do
             local template = UH.RACIAL_SLOTS[i]
             if not readable or slot_matches_race(template, file_token, localized) then
-                out[#out + 1] = UH.resolve_racial_slot(template, family or st.family)
+                out[#out + 1] = UH.resolve_racial_slot(template, family or st.family, class)
             end
         end
         for i = 1, #UH.CONSUMABLE_SLOTS do

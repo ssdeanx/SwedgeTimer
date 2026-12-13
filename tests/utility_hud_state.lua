@@ -585,7 +585,9 @@ do
     -- 8a. Presence + exact family resolution for all six classes.
     local forever_dps = {
         WARRIOR = { 5631, 5633, 13442 }, DRUID = { 5631, 5633, 13442, 250937 },
-        PALADIN = { 250937 }, SHAMAN = { 250937 }, ROGUE = {}, HUNTER = {},
+        PALADIN = { 250937 }, SHAMAN = { 250937 },
+        ROGUE = { 250938, 250939, 250940, 250941, 250942, 250943 },
+        HUNTER = { 250938, 250939, 250940, 250941, 250942, 250943 },
     }
     local tbc_dps = {
         WARRIOR = { 22838, 22849 }, DRUID = { 22838, 22849 },
@@ -609,7 +611,10 @@ do
         ids_eq(b.UH.consumable_items_for("consumable_healthstone", cls, "FOREVER"),
             { 9421 }, cls .. " FOREVER healthstone ids")
         ids_eq(b.UH.consumable_items_for("consumable_healing_potion", cls, "FOREVER"),
-            {}, cls .. " FOREVER healing potion is a skeleton (no numeric cite)")
+            { 118, 858, 929, 1710, 3928, 13446 },
+            cls .. " FOREVER healing potion DB2 ladder (Major 13446, ascending like the rage ladder)")
+        ids_eq(b.UH.consumable_items_for("consumable_healing_potion", cls, "CLASSIC"),
+            {}, cls .. " CLASSIC healing potion stays a skeleton (bucket unchanged)")
         ids_eq(b.UH.consumable_items_for("consumable_dps_potion", cls, "FOREVER"),
             forever_dps[cls], cls .. " FOREVER DPS potion ids")
         ids_eq(b.UH.consumable_items_for("consumable_healthstone", cls, "TBC"),
@@ -676,13 +681,16 @@ do
         eq(hs.text.shown, false, "consumable: restricted cooldown shows no text")
     end
 
-    -- 8e. Skeleton bucket: hidden by layout; if displayed, unknown face forever.
+    -- 8e. Skeleton bucket (CLASSIC DPS potion, still unresolved): hidden by
+    -- layout; if displayed, unknown face forever. (Rogue FOREVER DPS resolved
+    -- to the Frenzy ladder in 8a/8j - the skeleton face is pinned here on a
+    -- bucket that is genuinely still empty.)
     do
-        local b = make_sandbox({ class = "ROGUE", family = "FOREVER", clock = 1000,
+        local b = make_sandbox({ class = "ROGUE", family = "ERA", clock = 1000,
             item_counts = { [9421] = 1 } })
         b.UH.init(b.ST)
         local dps = find_icon(b.UH.icons, "consumable_dps_potion")
-        check(dps ~= nil, "consumable: rogue Forever DPS skeleton slot exists")
+        check(dps ~= nil, "consumable: rogue CLASSIC DPS skeleton slot exists")
         eq(dps:IsShown(), false, "consumable: skeleton slot hidden by layout (no items)")
         dps:Show()
         b.UH.update(b.ST, 1000)
@@ -755,6 +763,32 @@ do
         b.UH.driver.scripts.OnEvent(b.UH.driver, "BAG_UPDATE_DELAYED")
         eq(hs:IsShown(), true, "consumable bag: pickup event shows the slot")
     end
+
+    -- 8j. DB2-resolved Forever ladders paint live when carried (rogue Frenzy,
+    -- hunter healing) - the resolved buckets are not skeleton faces.
+    do
+        local b = make_sandbox({
+            class = "ROGUE", family = "FOREVER", clock = 1000,
+            item_counts = { [250943] = 1 },
+            item_cooldowns = { [250943] = { start = 995, duration = 12 } },
+        })
+        b.UH.init(b.ST)
+        local dps = find_icon(b.UH.icons, "consumable_dps_potion")
+        eq(dps:IsShown(), true, "consumable: carried Major Frenzy (250943) shows")
+        eq(dps.texture.texture, "itemicon_250943",
+            "consumable: Frenzy texture is the carried item's icon")
+    end
+    do
+        local b = make_sandbox({
+            class = "HUNTER", family = "FOREVER", clock = 1000,
+            item_counts = { [13446] = 2 },
+        })
+        b.UH.init(b.ST)
+        local heal = find_icon(b.UH.icons, "consumable_healing_potion")
+        eq(heal:IsShown(), true, "consumable: carried Major Healing (13446) shows")
+        eq(heal.texture.texture, "itemicon_13446",
+            "consumable: healing texture is the carried item's icon")
+    end
 end
 
 -- 9. Racial slots (2026-12-13 Forever racials): per-family primaries, race-token
@@ -787,21 +821,42 @@ do
         return false
     end
 
-    -- 9a. Per-family primaries: FOREVER corpus-cast ids primary on Forever,
-    --     classic primaries unchanged; other-family ids never leak across.
+    -- 9a. Per-family primaries (DB2-verified Forever ids, 2026-12-13): FOREVER
+    --     primaries on Forever, classic primaries unchanged; other-family ids
+    --     never leak across. Eureka! resolves per class (Warrior/Rogue only).
     do
         local b = make_sandbox({ class = "HUNTER" })
         local sf_f = b.UH.racial_slot_for("racial_stoneform", "FOREVER")
-        eq(sf_f.spell, 1259813, "racials: Stoneform FOREVER primary is 1259813")
-        set_eq(sf_f.ids, { 1259813 }, "racials: Stoneform FOREVER ids are family-only")
+        eq(sf_f.spell, 20594, "racials: Stoneform FOREVER primary is DB2-verified 20594")
+        set_eq(sf_f.ids, { 20594 }, "racials: Stoneform FOREVER ids are family-only {20594}")
+        check(sf_f.spell ~= 1259813 and not id_in(sf_f.ids, 1259813),
+            "racials: Eureka-Warrior id absent from Stoneform ids entirely")
         local sf_c = b.UH.racial_slot_for("racial_stoneform", "CLASSIC")
         eq(sf_c.spell, 20594, "racials: Stoneform CLASSIC primary stays 20594")
-        local eu_f = b.UH.racial_slot_for("racial_eureka", "FOREVER")
-        eq(eu_f.spell, 1259812, "racials: Eureka FOREVER primary is 1259812 (not 1259823)")
-        set_eq(eu_f.ids, { 1259812 }, "racials: Eureka FOREVER ids exclude unconfirmed 1259823")
-        local eu_c = b.UH.racial_slot_for("racial_eureka", "CLASSIC")
+        -- Eureka!: class-locked Forever variants (SkillLine 753).
+        local eu_w = b.UH.racial_slot_for("racial_eureka", "FOREVER", "WARRIOR")
+        eq(eu_w.spell, 1259813, "racials: Eureka FOREVER WARRIOR primary is 1259813")
+        set_eq(eu_w.ids, { 1259813 }, "racials: Eureka WARRIOR ids are the warrior variant only")
+        local eu_r = b.UH.racial_slot_for("racial_eureka", "FOREVER", "ROGUE")
+        eq(eu_r.spell, 1259812, "racials: Eureka FOREVER ROGUE primary is 1259812")
+        set_eq(eu_r.ids, { 1259812 }, "racials: Eureka ROGUE ids exclude 1259823 and the warrior variant")
+        for _, cls in ipairs({ "HUNTER", "PALADIN", "SHAMAN", "DRUID" }) do
+            local eu_o = b.UH.racial_slot_for("racial_eureka", "FOREVER", cls)
+            eq(eu_o.skeleton, true, "racials: Eureka FOREVER " .. cls .. " is a skeleton (no variant exists)")
+            eq(eu_o.spell, nil, "racials: Eureka FOREVER " .. cls .. " has no primary spell")
+        end
+        eq(b.UH.racial_slot_for("racial_eureka", "FOREVER").skeleton, true,
+            "racials: Eureka with no class given resolves skeleton (fail-closed)")
+        local eu_c = b.UH.racial_slot_for("racial_eureka", "CLASSIC", "WARRIOR")
         eq(eu_c.skeleton, true, "racials: Eureka CLASSIC is a skeleton (no classic Eureka)")
         eq(eu_c.spell, nil, "racials: Eureka CLASSIC skeleton has no primary spell")
+        eq(b.UH.racial_slot_for("racial_eureka", "CLASSIC", "ROGUE").skeleton, true,
+            "racials: Eureka CLASSIC ROGUE stays skeleton (bucket unchanged)")
+        -- Escape Artist keeps its own UH slot on both buckets (20589).
+        eq(b.UH.racial_slot_for("racial_escape_artist", "FOREVER").spell, 20589,
+            "racials: Escape Artist FOREVER own slot primary 20589")
+        set_eq(b.UH.racial_slot_for("racial_escape_artist", "CLASSIC").ids, { 20589 },
+            "racials: Escape Artist CLASSIC ids {20589} (unchanged)")
         local el_f = b.UH.racial_slot_for("racial_elunes_light", "FOREVER")
         eq(el_f.spell, 1259799, "racials: Elune's Light FOREVER primary 1259799")
         eq(b.UH.racial_slot_for("racial_elunes_light", "CLASSIC").skeleton, true,
@@ -811,39 +866,54 @@ do
             "racials: TBC bucket resolves to CLASSIC primary")
     end
 
-    -- 9b. UNCONFIRMED ids never primary-resolved-ready on any family; they
-    --     survive only as template candidates (probe trail).
+    -- 9b. Hygiene after DB2 verification (2026-12-13): disproven ids are
+    --     carried NOWHERE (no resolved spell/ids, no candidates); the Priest
+    --     Eureka! variant is never resolved for a shipped class; promoted ids
+    --     resolve primary on FOREVER only, CLASSIC buckets byte-unchanged.
     do
         local b = make_sandbox({ class = "HUNTER" })
-        local unconfirmed = { 1259823, 1259821, 1259719, 59752, 1259705, 1259686, 1259416 }
+        local removed = { 1259821, 1259719, 59752 }
         for i = 1, #b.UH.RACIAL_SLOTS do
             local t = b.UH.RACIAL_SLOTS[i]
             for _, fam in ipairs({ "FOREVER", "CLASSIC" }) do
-                local r = b.UH.resolve_racial_slot(t, fam)
-                for j = 1, #unconfirmed do
-                    local id = unconfirmed[j]
-                    check(r.spell ~= id and not id_in(r.ids, id),
-                        "racials hygiene: " .. t.key .. " " .. fam .. " never resolves unconfirmed " .. id)
+                for _, cls in ipairs({ "WARRIOR", "ROGUE", "HUNTER" }) do
+                    local r = b.UH.resolve_racial_slot(t, fam, cls)
+                    check(r.spell ~= 1259823 and not id_in(r.ids, 1259823),
+                        "racials hygiene: " .. t.key .. " " .. fam .. "/" .. cls .. " never resolves Priest Eureka! 1259823")
+                    for j = 1, #removed do
+                        local id = removed[j]
+                        check(r.spell ~= id and not id_in(r.ids, id) and not id_in(r.candidates, id),
+                            "racials hygiene: " .. t.key .. " " .. fam .. "/" .. cls .. " carries disproven id " .. id .. " nowhere")
+                    end
                 end
             end
         end
-        set_eq(b.UH.racial_slot_for("racial_eureka", "FOREVER").candidates, { 1259823 },
-            "racials: Eureka candidate 1259823 retained for probe P2")
-        set_eq(b.UH.racial_slot_for("racial_wotfs", "FOREVER").candidates, { 1259821 },
-            "racials: WOTF candidate 1259821 retained (primary stays 7744)")
-        eq(b.UH.racial_slot_for("racial_wotfs", "FOREVER").spell, 7744,
-            "racials: WOTF FOREVER primary is classic 7744")
+        set_eq(b.UH.racial_slot_for("racial_eureka", "FOREVER", "WARRIOR").candidates, { 1259823 },
+            "racials: Eureka candidate 1259823 (Priest variant) retained, never resolved")
+        local wotfs_f = b.UH.racial_slot_for("racial_wotfs", "FOREVER")
+        eq(wotfs_f.spell, 7744, "racials: WOTF FOREVER primary is 7744 (DB2-verified)")
+        check(wotfs_f.candidates == nil or #wotfs_f.candidates == 0,
+            "racials: WOTF candidates empty (disproven id removed)")
+        eq(b.UH.racial_slot_for("racial_wotfs", "CLASSIC").spell, 7744,
+            "racials: WOTF CLASSIC primary stays 7744")
         local wts = b.UH.racial_slot_for("racial_will_to_survive", "FOREVER")
-        eq(wts.skeleton, true, "racials: Will to Survive FOREVER skeleton (both ids unconfirmed)")
+        eq(wts.spell, 1259718, "racials: Will to Survive FOREVER primary promoted to 1259718")
+        set_eq(wts.ids, { 1259718 }, "racials: Will to Survive FOREVER ids are {1259718} only")
+        eq(wts.skeleton, nil, "racials: Will to Survive FOREVER is no longer a skeleton")
+        check(wts.candidates == nil or #wts.candidates == 0,
+            "racials: WTS candidates empty (both former ids disproven)")
         eq(b.UH.racial_slot_for("racial_will_to_survive", "CLASSIC").skeleton, true,
-            "racials: Will to Survive CLASSIC skeleton")
-        set_eq(wts.candidates, { 1259719, 59752 }, "racials: WTS candidates retained for probe P2")
-        eq(b.UH.racial_slot_for("racial_read_leyline", "FOREVER").skeleton, true,
-            "racials: Read Leyline FOREVER skeleton (1259705 name<->id unconfirmed)")
+            "racials: Will to Survive CLASSIC stays skeleton (bucket unchanged)")
+        local rl_f = b.UH.racial_slot_for("racial_read_leyline", "FOREVER")
+        eq(rl_f.spell, 1259705, "racials: Read Leyline FOREVER resolves 1259705 (promoted)")
+        set_eq(rl_f.ids, { 1259705 }, "racials: Read Leyline FOREVER ids are {1259705}")
+        eq(b.UH.racial_slot_for("racial_read_leyline", "CLASSIC").skeleton, true,
+            "racials: Read Leyline CLASSIC stays skeleton (bucket unchanged)")
     end
 
-    -- 9c. Skyborne: Read Leyline slot exists (High Order gated skeleton);
-    --     Skysight/Walk on Air omitted from Utility (kind unconfirmed, G6).
+    -- 9c. Skyborne slots (DB2-verified actives, 2026-12-13): Read Leyline,
+    --     Skysight (Windshaper), Walk on Air (both variants) all ship as
+    --     FOREVER-resolved slots; CLASSIC buckets skeleton.
     do
         local b = make_sandbox({ class = "HUNTER" })
         local found = {}
@@ -851,9 +921,19 @@ do
             found[b.UH.RACIAL_SLOTS[i].key] = true
         end
         eq(found.racial_read_leyline, true, "skyborne: Read Leyline utility slot exists")
-        eq(found.racial_skysight, nil, "skyborne: Skysight omitted from Utility (kind UNCONFIRMED)")
-        eq(found.racial_walk_on_air, nil, "skyborne: Walk on Air omitted from Utility (kind UNCONFIRMED)")
-        eq(#b.UH.RACIAL_SLOTS, 14, "skyborne: 14 racial templates after omission")
+        eq(found.racial_skysight, true, "skyborne: Skysight utility slot exists (DB2-verified active)")
+        eq(found.racial_walk_on_air, true, "skyborne: Walk on Air utility slot exists (DB2-verified active)")
+        eq(#b.UH.RACIAL_SLOTS, 16, "skyborne: 16 racial templates after Skysight/Walk on Air added")
+        local sk = b.UH.racial_slot_for("racial_skysight", "FOREVER")
+        eq(sk.spell, 1259686, "skyborne: Skysight FOREVER primary is 1259686")
+        set_eq(sk.ids, { 1259686 }, "skyborne: Skysight FOREVER ids are {1259686}")
+        eq(b.UH.racial_slot_for("racial_skysight", "CLASSIC").skeleton, true,
+            "skyborne: Skysight CLASSIC is a skeleton")
+        local wa = b.UH.racial_slot_for("racial_walk_on_air", "FOREVER")
+        eq(wa.spell, 1259416, "skyborne: Walk on Air FOREVER primary is 1259416")
+        set_eq(wa.ids, { 1259416 }, "skyborne: Walk on Air FOREVER ids are {1259416}")
+        eq(b.UH.racial_slot_for("racial_walk_on_air", "CLASSIC").skeleton, true,
+            "skyborne: Walk on Air CLASSIC is a skeleton")
     end
 
     -- 9d. Canonical Berserking ladder: single source, both families equal.
@@ -907,8 +987,14 @@ do
         eq(racial_keys(ho2.UH.get_slots("DRUID")).racial_read_leyline, true,
             "gating: High Order Skyborne merges Read Leyline")
         local ws = make_sandbox({ class = "DRUID", race_file = "WindshaperSkyborne", race_localized = "Windshaper Skyborne" })
-        eq(racial_keys(ws.UH.get_slots("DRUID")).racial_read_leyline, nil,
+        local wsk = racial_keys(ws.UH.get_slots("DRUID"))
+        eq(wsk.racial_read_leyline, nil,
             "gating: Windshaper Skyborne does NOT merge Read Leyline")
+        eq(wsk.racial_skysight, true, "gating: Windshaper Skyborne merges Skysight")
+        eq(wsk.racial_walk_on_air, true, "gating: Windshaper Skyborne merges Walk on Air")
+        local hok = racial_keys(ho2.UH.get_slots("DRUID"))
+        eq(hok.racial_walk_on_air, true, "gating: High Order Skyborne merges Walk on Air (both variants)")
+        eq(hok.racial_skysight, nil, "gating: High Order Skyborne does NOT merge Skysight")
     end
 
     -- 9f. Secret/unreadable token: legacy ungated fallback (never empty).
@@ -956,14 +1042,16 @@ do
             end
             return nil
         end
-        local wts = find(b.UH.icons, "racial_will_to_survive")
-        check(wts ~= nil, "skeleton: WTS icon built (enumerates)")
-        eq(wts.slot.skeleton, true, "skeleton: WTS slot is a skeleton on FOREVER")
-        eq(wts:IsShown(), false, "skeleton: known gate hides skeleton despite default_known")
-        wts:Show()
+        -- Eureka! for a HUNTER on FOREVER is the live skeleton case now (no
+        -- hunter variant exists; WTS promoted to 1259718 in 9b).
+        local eu = find(b.UH.icons, "racial_eureka")
+        check(eu ~= nil, "skeleton: Eureka icon built (enumerates)")
+        eq(eu.slot.skeleton, true, "skeleton: Eureka slot is a skeleton for HUNTER on FOREVER")
+        eq(eu:IsShown(), false, "skeleton: known gate hides skeleton despite default_known")
+        eu:Show()
         b.UH.update(b.ST, 1000)
-        eq(wts.texture.desaturated, true, "skeleton: forced paint is desaturated unknown face")
-        eq(wts.cooldown.shown, false, "skeleton: forced paint shows no cooldown swipe (never ready)")
+        eq(eu.texture.desaturated, true, "skeleton: forced paint is desaturated unknown face")
+        eq(eu.cooldown.shown, false, "skeleton: forced paint shows no cooldown swipe (never ready)")
     end
 
     -- 9i. Icon rebuild on race transition (absent at init -> readable):
