@@ -3,9 +3,9 @@
 ## Notes: General purpose swing timer addon for all WoW clients. Originally authored by Swedge; maintained by AcidBomb; MIT licensed (see LICENSE). Credit: Paladin seal-twisting research by forktale (SwedgeTimer TBC Anniversary Update); simulation models powered by wowsims.
 ## IconTexture: Interface\Addons\SwedgeTimer\Logo.tga
 ## Author: AcidBomb
-## Version: "2.2.6"
+## Version: "2.2.7"
 ## DefaultState: enabled
-## OptDeps: Ace3, LibSharedMedia-3.0, LibStub
+## OptDeps: Ace3, LibSharedMedia-3.0, LibStub, RGX-Framework
 ## SavedVariables: SwedgeTimerDB
 ## X-Wago-ID: aNerkM62
 ## X-WoWI-ID: 26295
@@ -15,6 +15,7 @@ Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
 Libs\LibWindow-1.1\LibWindow-1.1\LibWindow-1.1.lua
 Libs\LibSharedMedia-3.0\lib.xml
+Libs\LibAnimate\lib.xml
 swing_lib_gate.lua
 Libs\LibClassicSwingTimerAPI\LibClassicSwingTimerAPI.lua
 swing_lib_gate_release.lua

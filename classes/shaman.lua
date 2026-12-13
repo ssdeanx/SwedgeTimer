@@ -780,7 +780,7 @@ end
 -- walk per aura change. The result is handed back in a reused module-local table (no
 -- per-frame allocation); read it before the next call.
 local weave_aura_scan = {
-	stacks = 0, buff_multiplier = 1, windfury = false,
+	stacks = 0, mw_unknown = false, buff_multiplier = 1, windfury = false,
 	sr_expires = nil, rockbiter = false, rockbiter_expires = nil,
 	flurry = nil, shield_type = nil, shield_charges = nil,
 	clearcasting = false, scanned = false,
@@ -869,6 +869,34 @@ local function scan_weave_auras()
 		end
 		i = i + 1
 	end
+	-- Maelstrom raw-identity leg (2026-12-12 D7): the sanitized walk degrades a
+	-- row with ANY secret field (count included) to absent, so on the Forever
+	-- restricted regime a present Maelstrom row read as zero stacks and the
+	-- weave marker used the unreduced cast time. When the sanitized walk found
+	-- nothing, re-walk identity through UnitAuraRaw (secret-checked before any
+	-- comparison/key, timing/count never touched - the warrior-shout pattern):
+	-- a proven Maelstrom row with an unreadable count is UNKNOWN stacks, which
+	-- the consumers render as no marker/cue, never as a guessed zero.
+	local mw_unknown = false
+	if not mw_found and type(api.UnitAuraRaw) == "function"
+		and type(api.is_secret) == "function"
+		and type(api.auras_may_be_secret) == "function"
+		and api.auras_may_be_secret() == true then
+		local j = 1
+		while j <= 40 do
+			local raw_name, _, _, _, _, _, _, _, _, raw_id =
+				api.UnitAuraRaw("player", j, "HELPFUL")
+			if (raw_name ~= nil or raw_id ~= nil)
+				and not api.is_secret(raw_name) and not api.is_secret(raw_id) then
+				if (raw_id ~= nil and WEAVE_MW_SPELL_IDS[raw_id])
+					or raw_name == WEAVE_MW_NAME then
+					mw_unknown = true
+					break
+				end
+			end
+			j = j + 1
+		end
+	end
 	local mult = 1
 	-- UNCONFIRMED on Forever: the Farseer leg above borrows Bloodlust's 30%
 	-- (no haste value published for Rage of the Farseer - the beta guides name
@@ -878,6 +906,7 @@ local function scan_weave_auras()
 	if bloodlust then mult = mult * 1.30 end
 	if berserking then mult = mult * 1.10 end
 	weave_aura_scan.stacks = stacks
+	weave_aura_scan.mw_unknown = mw_unknown
 	weave_aura_scan.buff_multiplier = mult
 	weave_aura_scan.windfury = windfury
 	weave_aura_scan.sr_expires = sr_expires
@@ -920,7 +949,15 @@ end
 -- dropped aura means zero stacks, not a client without Maelstrom.
 function ST.SHAMAN.refresh_weave_mw_stacks(self, stacks)
 	if stacks == nil then
-		stacks = scan_weave_auras().stacks
+		local scan = scan_weave_auras()
+		if scan.mw_unknown then
+			-- Identity proven, count restricted: unknown stacks (nil), never a
+			-- guessed zero; the observed latch still arms (the aura exists).
+			self.weave_mw_stacks = nil
+			self.weave_mw_observed = true
+			return
+		end
+		stacks = scan.stacks
 	end
 	self.weave_mw_stacks = stacks
 	if type(stacks) == "number" and stacks > 0 then
@@ -1408,7 +1445,12 @@ function ST.SHAMAN.on_aura_change(self)
 	-- runs from UNIT_AURA.
 	local scan = scan_weave_auras()
 	self.SHAMAN.refresh_weave_haste(self, scan.buff_multiplier)
-	self.SHAMAN.refresh_weave_mw_stacks(self, scan.stacks)
+	if scan.mw_unknown then
+		self.weave_mw_stacks = nil
+		self.weave_mw_observed = true
+	else
+		self.SHAMAN.refresh_weave_mw_stacks(self, scan.stacks)
+	end
 	self.weave_windfury_active = scan.windfury
 	self.weave_sr_expires = scan.sr_expires
 	self.weave_rockbiter_active = scan.rockbiter
@@ -3566,6 +3608,21 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 		inputs.mana_spring_remaining = inputs.water_remaining
 		inputs.mana_spring_known = is_shaman_spell_known(
 			ST.SHAMAN.APL_UTILITY.mana_spring.ids.TBC or 5675,
+			ST.SHAMAN.APL_UTILITY.mana_spring.name)
+	end
+	-- Forever enhancement/elemental totem upkeep (2026-12-12 Dec APL rebuild):
+	-- the air-slot clock feeds the Windfury Totem <=2s row and the water clock
+	-- (already read above on every family) feeds Mana Spring. Forever-gated:
+	-- classic families keep their own twist/utility feeds exactly as before.
+	inputs.windfury_totem_remaining = nil
+	inputs.wf_totem_known = nil
+	if st.family == "FOREVER" then
+		inputs.windfury_totem_remaining =
+			ST.SHAMAN.get_totem_slot_clock(self, WEAVE_TOTEM_SLOTS.AIR, now)
+		inputs.wf_totem_known = is_shaman_spell_known(8512, "Windfury Totem")
+		inputs.mana_spring_remaining = inputs.water_remaining
+		inputs.mana_spring_known = is_shaman_spell_known(
+			ST.SHAMAN.APL_UTILITY.mana_spring.ids.FOREVER or 10497,
 			ST.SHAMAN.APL_UTILITY.mana_spring.name)
 	end
 	-- The Bloodlust cooldown (Wrath only): the client cooldown behind the known

@@ -708,7 +708,12 @@ function CTH.layout(self)
     local visible = {}
     for i = 1, #CTH.icons do
         local icon = CTH.icons[i]
-        local want = designing or is_slot_known(icon.slot)
+        -- Per-ability dashboard switch (2026-12-12): class_tools_hud_show_<key>
+        -- nil-safe (absent = shown, == false hides); design preview unaffected.
+        -- rawget only (AceDB '**' trap).
+        local want = designing
+            or (is_slot_known(icon.slot)
+                and rawget(db, "class_tools_hud_show_" .. tostring(icon.slot.key)) ~= false)
         if want then
             visible[#visible + 1] = icon
         else
@@ -883,6 +888,52 @@ local function scan_slot_aura(unit, slot, filter, now)
                 end
                 local stacks = (type(count) == "number" and count > 1) and count or nil
                 return true, rem, dur_n, stacks
+            end
+        end
+    end
+    -- Restricted-row identity fallback (Forever, the hunter aspect pattern):
+    -- the sanitized read above reports a row carrying any secret field as
+    -- absent, so every buff/debuff slot read down whenever the client hid
+    -- aura timing. The raw reader passes the row through; identity is matched
+    -- secret-safely (api.is_secret FIRST - a comparison or table key on a
+    -- secret raises) and reported found with no timing, so the slot shows
+    -- active and hides its countdown instead of fabricating one. Gated on
+    -- compat's may-be-secret probe: an exact no-op on the classic families.
+    local raw_reader = api.UnitAuraRaw
+    local raw_is_secret = api.is_secret
+    local may_be_secret = api.auras_may_be_secret
+    if type(raw_reader) == "function" and type(raw_is_secret) == "function"
+        and type(may_be_secret) == "function" and may_be_secret() == true then
+        for index = 1, AURA_SCAN_LIMIT do
+            local raw_name, raw_icon, raw_count, raw_dispel, raw_duration,
+                raw_expiration, raw_source, raw_stealable, raw_nameplate,
+                raw_spell_id, raw_restricted =
+                raw_reader(unit, index, filter)
+            local row_restricted = raw_restricted == true
+                or raw_is_secret(raw_name) or raw_is_secret(raw_spell_id)
+            if not row_restricted and raw_name == nil and raw_icon == nil
+                and raw_count == nil and raw_dispel == nil
+                and raw_duration == nil and raw_expiration == nil
+                and raw_source == nil and raw_stealable == nil
+                and raw_nameplate == nil and raw_spell_id == nil then
+                break
+            end
+            if not raw_is_secret(raw_name) and not raw_is_secret(raw_spell_id) then
+                local sid = type(raw_spell_id) == "number" and raw_spell_id or nil
+                local hit = (sid ~= nil and match_ids and match_ids[sid] == true)
+                    or (type(match_name) == "string" and raw_name == match_name)
+                if not hit and type(slot.alt_names) == "table"
+                    and type(raw_name) == "string" then
+                    for i = 1, #slot.alt_names do
+                        if raw_name == slot.alt_names[i] then
+                            hit = true
+                            break
+                        end
+                    end
+                end
+                if hit then
+                    return true, nil, nil, nil
+                end
             end
         end
     end

@@ -56,8 +56,12 @@ eq(out.action, "shield_wall", "warrior prot: shield wall defensive")
 out = FG.evaluate("WARRIOR", "prot", { ["Last Stand"] = true, player_health_pct = 38, rage = 10 })
 eq(out.action, "last_stand", "warrior prot: last stand defensive")
 
-out = FG.evaluate("WARRIOR", "prot", { ["Shield Block"] = true, shield_block_active = false, rage = 15 })
-eq(out.action, "shield_block", "warrior prot: shield block active")
+out = FG.evaluate("WARRIOR", "prot", { ["Shield Block"] = true, shield_block_active = false, rage = 40 })
+eq(out.action, "shield_block", "warrior prot: shield block at the Dec rage>=40 leg")
+out = FG.evaluate("WARRIOR", "prot", { ["Shield Block"] = true, shield_block_active = false, rage = 39, shield_slam_remaining = 1.0 })
+eq(out.action, "shield_block", "warrior prot: shield block on the Shield Slam soon leg")
+out = FG.evaluate("WARRIOR", "prot", { ["Shield Block"] = true, shield_block_active = false, rage = 39, shield_slam_remaining = 2.0 })
+check(out.action ~= "shield_block", "warrior prot: shield block withheld at rage39/SS2s (Dec legs)")
 
 out = FG.evaluate("WARRIOR", "prot", { ["Revenge"] = true, revenge_usable = true, rage = 10, shield_slam_remaining = 5 })
 eq(out.action, "revenge", "warrior prot: revenge proc ready")
@@ -201,12 +205,12 @@ out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_acti
 eq(out.action, "multi", "hunter ranged: multi-shot ready")
 eq(out.spell_name, "Multi-Shot", "hunter ranged: spell name is Multi-Shot")
 
-out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Aimed Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4 })
-eq(out.action, "aimed", "hunter ranged: aimed shot ready")
+out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Aimed Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4, use_aimed_shot = true })
+eq(out.action, "aimed", "hunter ranged: aimed shot ready (turret var on)")
 eq(out.spell_name, "Aimed Shot", "hunter ranged: spell name is Aimed Shot")
 
-out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Sniper Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4, aimed_remaining_cd = 4 })
-eq(out.action, "sniper", "hunter ranged: sniper shot ready")
+out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Sniper Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4, aimed_remaining_cd = 4, use_sniper_shot = true })
+eq(out.action, "sniper", "hunter ranged: sniper shot ready (turret var on)")
 eq(out.spell_name, "Sniper Shot", "hunter ranged: spell name is Sniper Shot")
 
 -- Weave in melee range
@@ -246,14 +250,16 @@ out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 5, ["Eviscerate"] = tru
 eq(out.action, "eviscerate", "rogue: eviscerate finisher at 5 cp")
 eq(out.spell_name, "Eviscerate", "rogue: spell name is Eviscerate")
 
+-- Dec-2026 APL retired the Venom finisher: the APL casts no 1310703 anywhere
+-- (Eviscerate row 23 is the finisher). A Venom-ready state must cue NOTHING.
 out = FG.evaluate("ROGUE", "mutilate", { combo_points = 4, ["Venom"] = true, envenom_usable = true, energy = 40, snd_remaining = 10 })
-eq(out.action, "envenom", "rogue: envenom finisher by name")
-eq(out.spell_name, "Venom", "rogue: spell name is Venom (the Forever client name)")
+check(out.action ~= "envenom", "rogue: the Venom finisher is retired (Dec APL casts no Venom)")
+check(out.spell_name ~= "Venom", "rogue: no Venom cue name under the Dec APL")
 
 -- Forever producer mapping (classes/rogue.lua:1241,1245): the class gather sets
--- venom_ready and venom_buff_active and NEVER sets envenom_usable. The cited APL row
--- (classes/rogue.lua:2754) is "the buff is down AND cp >= 3"; the ALIAS must map the
--- class fields onto the engine key so the row is reachable at all.
+-- venom_ready and venom_buff_active. Under the Dec APL neither feeds a finisher
+-- arm (Venom retired above); the bridge mapping stays for the slot's own state,
+-- and these pins now assert the retired cue stays quiet in every Venom state.
 local venom_inputs = {
     cp = 4, energy_now = 40,
     ["Venom"] = true,          -- known, by the client name
@@ -261,8 +267,8 @@ local venom_inputs = {
     venom_buff_active = false, -- the aura walk completed without the Venom buff
 }
 out = FG.evaluate("ROGUE", "mutilate", venom_inputs, {})
-eq(out.action, "envenom", "forever venom: ready + buff down + cp >= 3 fires the finisher")
-eq(out.spell_name, "Venom", "forever venom: the mapped producer carries the client name")
+check(out.action ~= "envenom", "forever venom: ready + buff down cues no finisher (retired)")
+check(out.spell_name ~= "Venom", "forever venom: no Venom cue name (retired)")
 
 -- The cp >= 3 boundary: at exactly 3 cp the engine's finisher entry gate is open only
 -- through its SnD-expiry arm (cp >= 3 and snd_rem <= 2); with SnD not tracked the
@@ -273,7 +279,7 @@ local venom_cp3 = {
     snd_remains = 2,
 }
 out = FG.evaluate("ROGUE", "mutilate", venom_cp3, {})
-eq(out.action, "envenom", "forever venom: the APL's cp >= 3 arm fires at exactly 3 cp")
+check(out.action ~= "envenom", "forever venom: cp3 Venom state cues no finisher (retired)")
 
 -- The buff is up: the APL condition is false, so the row must stay quiet.
 local venom_buff_up = {
@@ -310,13 +316,17 @@ out = FG.evaluate("DRUID", "bear", { ["Barkskin"] = true, player_health_pct = 35
 eq(out.action, "barkskin", "druid bear: barkskin defensive")
 eq(out.spell_name, "Barkskin", "druid bear: spell name is Barkskin")
 
-out = FG.evaluate("DRUID", "bear", { ["Frenzied Regeneration"] = true, player_health_pct = 30, rage = 15 })
-eq(out.action, "frenzied_regen", "druid bear: frenzied regen defensive")
+-- Dec APL: Frenzied Regeneration at <=28% health, no rage gate (was hp<=35 + rage>=10).
+out = FG.evaluate("DRUID", "bear", { ["Frenzied Regeneration"] = true, player_health_pct = 28, rage = 0 })
+eq(out.action, "frenzied_regen", "druid bear: frenzied regen defensive at 28% with no rage")
 eq(out.spell_name, "Frenzied Regeneration", "druid bear: spell name is Frenzied Regeneration")
+out = FG.evaluate("DRUID", "bear", { ["Frenzied Regeneration"] = true, player_health_pct = 29 })
+check(out.action ~= "frenzied_regen", "druid bear: frenzied regen stays quiet at 29% (Dec threshold)")
 
+-- Dec APL carries Enrage as prepull-only; the rotation cue is retired.
 out = FG.evaluate("DRUID", "bear", { ["Enrage"] = true, rage = 5 })
-eq(out.action, "enrage", "druid bear: enrage ready by name")
-eq(out.spell_name, "Enrage", "druid bear: spell name is Enrage")
+check(out.action ~= "enrage", "druid bear: no Enrage rotation cue (Dec APL prepull-only)")
+check(out.spell_name ~= "Enrage", "druid bear: no Enrage cue name in rotation")
 
 out = FG.evaluate("DRUID", "bear", { enrage_remaining = 30, ["Faerie Fire (Feral)"] = true, faerie_fire_active = false })
 eq(out.action, "faerie_fire", "druid bear: faerie fire upkeep")
@@ -376,8 +386,9 @@ eq(out.spell_name, "Fire Nova", "shaman: spell name is Fire Nova")
 
 out = FG.evaluate("SHAMAN", nil, { ["Lightning Shield"] = true, lightningshield_active = false, shock_remaining = 5 })
 eq(out.rotation_key, "general", "shaman leveling: spec resolves to general")
-eq(out.action, "lightningshield", "shaman leveling: lightning shield upkeep")
-eq(out.spell_name, "Lightning Shield", "shaman leveling: spell name is Lightning Shield")
+-- Dec APL enh shield is Water Shield (prepull + upkeep row); Lightning Shield
+-- has no enh row and its cue is retired with the Searing arm.
+check(out.action ~= "lightningshield", "shaman leveling: no Lightning Shield cue under the Dec APL")
 
 
 -- 7. LIVE GATHER BRIDGE: the class gather_guide_inputs key names (what the game
@@ -453,12 +464,13 @@ out = FG.evaluate("SHAMAN", "enhancement", { ["Flame Shock"] = true, ["Stormstri
     flameshock_allowed = true, flameshock_remaining = 8, stormstrike_remaining = 0, shock_remaining = 0 })
 eq(out.action, "stormstrike", "live: flame shock up (tracker remaining) moves on to stormstrike")
 
--- Hunter: Aspect of the Hawk is its own action key.
+-- Hunter: Aspect of the Hawk has no Dec APL rotation row (prepull only); the
+-- rotation cue is retired in both specs (the slot/HUD icon remains).
 out = FG.evaluate("HUNTER", "ranged", { ["Aspect of the Hawk"] = true, hawk_remaining_cd = 0 })
-eq(out.action, "aspect_hawk", "aspect of the hawk emits aspect_hawk (not Summon Hawk's key)")
+check(out.action ~= "aspect_hawk", "aspect of the hawk: no rotation cue under the Dec APL (ranged)")
 
 out = FG.evaluate("HUNTER", "melee", { ["Aspect of the Hawk"] = true, hawk_remaining_cd = 0 })
-eq(out.action, "aspect_hawk", "melee: aspect of the hawk emits aspect_hawk")
+check(out.action ~= "aspect_hawk", "aspect of the hawk: no rotation cue under the Dec APL (melee)")
 out = FG.evaluate("ROGUE", "combat_ss", { ["Sinister Strike"] = true, energy_now = 60, cp = 2, snd_remains = 10 })
 eq(out.action, "ss", "live: rogue builder fires on energy_now (not pooled at 0)")
 
@@ -586,6 +598,7 @@ local VERIFIED_IDS = {
     WING_CLIP = { id = 2974, ids = { 2974, 14267, 14268 } },
     IMMOLATION_TRAP = { id = 13795, ids = { 13795, 14302, 14303, 14304, 14305 } },
     AIMED_SHOT = { id = 19434, ids = { 19434, 20900, 20901, 20902, 20903, 20904 } },
+    RAPID_FIRE = { id = 3045, ids = { 3045 } },
     SNIPER_SHOT = { id = 1310687, ids = { 1310687, 1310786 } },
     SUMMON_HAWK = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK = { id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
@@ -623,7 +636,7 @@ local VERIFIED_IDS = {
     CONSECRATION = { id = 26573, ids = { 26573, 20116, 20922, 20923, 20924 } },
     EXORCISM = { id = 879, ids = { 879, 5614, 5615, 10312, 10313, 10314, 415068, 415069, 415070, 415071, 415072, 415073 } },
     HAMMER_OF_WRATH = { id = 24275, ids = { 24275, 24274, 24239 } },
-    HOLY_SHOCK = { id = 20473, ids = { 20473, 20929, 20930 } },
+    HOLY_SHOCK = { id = 20473, ids = { 20473, 20929, 20930, 25903 } },
     DIVINE_FAVOR = { id = 20216, ids = { 20216 } },
     HOLY_SHIELD = { id = 20925, ids = { 20925 } },
     RIGHTEOUS_FURY = { id = 25780, ids = { 25780, 407627 } },
@@ -638,6 +651,7 @@ local VERIFIED_IDS = {
     BACKSTAB = { id = 53, ids = { 53, 2589, 2590, 2591, 8721, 11279, 11280, 11281, 25300 } },
     RIPOSTE = { id = 14251, ids = { 14251 } },
     ENVENOM = { id = 1310703, ids = { 1310703 } },
+    VANISH = { id = 1857, ids = { 1856, 1857 } },
     EXPOSE_ARMOR = { id = 8647, ids = { 8647, 8649, 8650, 11197, 11198 } },
     DEATH_MARK = { id = 1325758, ids = { 1316709, 1325756, 1325757, 1325758 } },
     GARROTE = { id = 11290, ids = { 703, 8631, 8632, 8633, 11289, 11290 } },
@@ -669,6 +683,8 @@ local VERIFIED_IDS = {
     INNERVATE = { id = 29166, ids = { 29166 } },
     -- Shaman
     FLAME_SHOCK = { id = 8050, ids = { 8050, 8052, 8053, 10447, 10448, 29228 } },
+    WINDFURY_TOTEM = { id = 8512, ids = { 8512, 10613, 10614 } },
+    MANA_SPRING_TOTEM = { id = 10497, ids = { 5675, 10495, 10496, 10497 } },
     STORMSTRIKE = { id = 17364, ids = { 17364 } },
     EARTH_SHOCK = { id = 8042, ids = { 8042, 8044, 8045, 8046, 10412, 10413, 10414 } },
     FIRE_NOVA = { id = 408345, ids = { 408341, 408342, 408343, 408344, 408345 } },
@@ -704,7 +720,7 @@ for key, want in pairs(VERIFIED_IDS) do
         end
     end
 end
-eq(verified_keys, 98, "the verified table pins every tracked spell")
+eq(verified_keys, 102, "the verified table pins every tracked spell")
 
 -- The operator order (2026-11-05): the Feral Faerie Fire ladder carries ALL candidate
 -- ids for now - the classic fallback (16857/17390-17392) plus the unverified Forever
@@ -728,7 +744,7 @@ for key in pairs(FG.SPELLS) do
     declared_count = declared_count + 1
     check(VERIFIED_IDS[key] ~= nil, key .. " is pinned by the verified ladder table")
 end
-eq(declared_count, 98, "FG.SPELLS still declares ninety-eight tracked spells")
+eq(declared_count, 102, "FG.SPELLS still declares one-hundred-two tracked spells")
 
 -- Structural invariants: non-empty ids, primary id inside ids, no repeated rank inside
 -- one spell, and no id claimed by two different spell names. The documented alternates
@@ -1151,11 +1167,246 @@ do
     st.api.is_spell_known = function(tok)
         return tok == 1310786 -- Sniper Shot rank 2
     end
-    local cd_out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true })
+    local cd_out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, use_sniper_shot = true })
     eq(cd_out.action, "sniper", "id-only: known rank 2 Sniper Shot 1310786 cues sniper")
     eq(cd_queried, 1310786, "id-only: GetSpellCooldown resolves learned rank 2 id 1310786")
     st.api = prev_api
     st.family = prev_family
+end
+
+--=========================================================================================
+-- 14) Dec-2026 APL rebuild pins (rogue first: docs/apls_forever_2026-12-10 rogue
+-- rows 1-29). Each pin is a boundary pair for one rebuilt gate/order leg.
+--=========================================================================================
+do
+    -- EA maintain outranks Death Mark at CP5 (APL row 1 group); EA-prevent then
+    -- suppresses the SnD finisher below CP5 (row 21 leg).
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 5, energy = 40, snd_remaining = 10,
+        ["Expose Armor"] = true, use_ea = true, ea_remains = 10,
+        ["Death Mark"] = true, death_mark_remaining = 0 })
+    eq(out.action, "ea", "dec rogue: EA recast at CP5/rem16 order beats Death Mark")
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 4, energy = 40, snd_remaining = 0,
+        ["Expose Armor"] = true, use_ea = true, ea_remains = 10, ["Slice and Dice"] = true })
+    check(out.action ~= "snd", "dec rogue: EA-prevent suppresses SnD while EA is low")
+
+    -- Garrote (row 3) outranks finishers; Vanish-for-Garrote (row 4) cues when
+    -- Garrote itself is not ready but the energy it buys is covered.
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 4, energy = 50, snd_remaining = 10,
+        ["Garrote"] = true, garrote_active = false, garrote_ready = true, garrote_energy_cost = 50,
+        ["Death Mark"] = true, death_mark_remaining = 0 })
+    eq(out.action, "garrote", "dec rogue: Garrote at CP<5 beats the Death Mark finisher")
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 2, energy = 55, snd_remaining = 10,
+        ["Garrote"] = true, garrote_active = false, garrote_ready = false, garrote_energy_cost = 50,
+        ["Vanish"] = true, vanish_ready = true })
+    eq(out.action, "vanish", "dec rogue: Vanish cues when Garrote is down and energy covers it")
+
+    -- Shank row 10: CP<=3 and energy<=80 band, before builders.
+    out = FG.evaluate("ROGUE", "mutilate", { combo_points = 2, energy = 50, snd_remaining = 10,
+        ["Shank"] = true, shank_remaining = 0, shank_cost = 40, ["Mutilate"] = true, mutilate_cost = 60 })
+    eq(out.action, "shank", "dec rogue: Shank fires inside the CP<=3 / energy<=80 band")
+    out = FG.evaluate("ROGUE", "mutilate", { combo_points = 2, energy = 90, snd_remaining = 10,
+        ["Shank"] = true, shank_remaining = 0, shank_cost = 40, ["Mutilate"] = true, mutilate_cost = 60 })
+    eq(out.action, "mutilate", "dec rogue: over the 80 energy cap Shank stays quiet, builder cues")
+
+    -- Rupture TTD boundary (APL var: fight ending at TTD<=6s).
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 5, energy = 40, snd_remaining = 10, ttd = 6,
+        ["Rupture"] = true, ["Eviscerate"] = true })
+    eq(out.action, "eviscerate", "dec rogue: at TTD 6 Rupture is skipped for Eviscerate")
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 5, energy = 40, snd_remaining = 10, ttd = 7,
+        ["Rupture"] = true, ["Eviscerate"] = true })
+    eq(out.action, "rupture", "dec rogue: at TTD 7 Rupture cues")
+
+    -- SnD row 21: rem<=0 only, fight-not-ending leg.
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 2, energy = 10, snd_remaining = 0, ttd = 6,
+        ["Slice and Dice"] = true, ["Sinister Strike"] = true, ss_cost = 45 })
+    check(out.action ~= "snd", "dec rogue: SnD stays quiet when the fight is ending (TTD 6)")
+
+    -- Eviscerate CP3 leg needs Mutilate spec or fight end (row 23).
+    out = FG.evaluate("ROGUE", "mutilate", { combo_points = 3, energy = 40, snd_remaining = 10, ttd = 30,
+        ["Eviscerate"] = true, ["Mutilate"] = true, mutilate_cost = 60 })
+    eq(out.action, "eviscerate", "dec rogue: CP3 Mutilate-spec cues Eviscerate")
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 3, energy = 45, snd_remaining = 10, ttd = 30,
+        ["Eviscerate"] = true, ["Sinister Strike"] = true, ss_cost = 45 })
+    eq(out.action, "ss", "dec rogue: CP3 non-Mutilate cues the builder, not Eviscerate")
+
+    -- Builders gate CP<5 (APL rows 24-29): CP5 with no finisher known stays blank.
+    out = FG.evaluate("ROGUE", "combat_ss", { combo_points = 5, energy = 45, snd_remaining = 10,
+        ["Sinister Strike"] = true, ss_cost = 45 })
+    eq(out.action, nil, "dec rogue: no builder cue at CP5 (APL silence, never overcap)")
+end
+
+--=========================================================================================
+-- 15) Dec-2026 APL rebuild pins (paladin: retribution/default, holy_shock,
+-- protection/default siml priority blocks)
+--=========================================================================================
+do
+    -- Ret Judgement is gated on Seal of Fury inactive (APL $wf_guard leg): with
+    -- SoF known and up, the cue falls through to Consecration, never Judgement.
+    out = FG.evaluate("PALADIN", "ret", { ["Judgement"] = true, judge_remaining = 0,
+        seal_fury_known = true, seal_inactive = false,
+        ["Consecration"] = true, cons_remaining = 0 })
+    eq(out.action, "consecration", "dec paladin: Judgement suppressed while Seal of Fury is up")
+    out = FG.evaluate("PALADIN", "ret", { ["Judgement"] = true, judge_remaining = 0 })
+    eq(out.action, "judge", "dec paladin: Judgement cues when SoF state is unknown")
+
+    -- Ret HoW legs are instant-only: a known nonzero cast time kills the cue
+    -- even at execute health; an unknown cast time keeps the hp<20 fallback.
+    out = FG.evaluate("PALADIN", "ret", { ["Hammer of Wrath"] = true, how_remaining = 0,
+        how_cast_seconds = 1.5, target_health_pct = 10, ["Consecration"] = true, cons_remaining = 0 })
+    eq(out.action, "consecration", "dec paladin: HoW at a known cast time never cues on hp alone")
+    out = FG.evaluate("PALADIN", "ret", { ["Hammer of Wrath"] = true, how_remaining = 0,
+        target_health_pct = 10 })
+    eq(out.action, "how", "dec paladin: HoW cues at execute health when cast time is unknown")
+
+    -- Prot: no HoW row exists in the APL; Exorcism is unconditional (no mana gate).
+    out = FG.evaluate("PALADIN", "prot", { has_rf = true, ["Judgement"] = true, judge_remaining = 5,
+        ["Hammer of Wrath"] = true, how_remaining = 0, target_health_pct = 10,
+        ["Exorcism"] = true, exo_remaining = 0, mana_pct = 0 })
+    eq(out.action, "exorcism", "dec paladin: prot Exorcism cues unconditionally, HoW never does")
+
+    -- Prot SoF gate: expiring (rem < auto-to-next) cues even while active.
+    out = FG.evaluate("PALADIN", "prot", { has_rf = true, ["Judgement"] = true, judge_remaining = 5,
+        seal_fury_known = true, seal_inactive = false, seal_expiring = true, ["Seal of Fury"] = true })
+    eq(out.action, "sof", "dec paladin: prot Seal of Fury cues on the expiring leg")
+
+    -- Shockadin HoW: instant leg cues at full health ( APL cast_time==0 row).
+    out = FG.evaluate("PALADIN", "shockadin", { ["Hammer of Wrath"] = true, how_remaining = 0,
+        how_cast_seconds = 0, target_health_pct = 50 })
+    eq(out.action, "how", "dec paladin: shockadin HoW cues on the instant leg at full health")
+end
+
+--=========================================================================================
+-- 16) Dec-2026 APL rebuild pins (druid: feralbear/feralcat adaptive + balance)
+--=========================================================================================
+do
+    out = FG.evaluate("DRUID", "bear", { ["Barkskin"] = true, player_health_pct = 60 })
+    eq(out.action, "barkskin", "dec druid: Barkskin cues at the 60% APL threshold")
+    out = FG.evaluate("DRUID", "bear", { ["Barkskin"] = true, player_health_pct = 61 })
+    check(out.action ~= "barkskin", "dec druid: Barkskin stays quiet at 61%")
+
+    -- Cat: Bite/Rip eligibility outranks the Clearcasting Shred (Dec APL order).
+    out = FG.evaluate("DRUID", "cat", { combo_points = 5, energy = 40, clearcasting_active = true,
+        ["Rip"] = true, rip_active = false, ["Shred"] = true, ["Ferocious Bite"] = true })
+    eq(out.action, "rip", "dec druid: Rip eligibility beats the Clearcasting Shred at CP5")
+    out = FG.evaluate("DRUID", "cat", { combo_points = 5, energy = 40, clearcasting_active = true,
+        ["Rip"] = true, rip_active = true, ["Shred"] = true, ["Ferocious Bite"] = true })
+    eq(out.action, "ferocious_bite", "dec druid: Bite beats the Clearcasting Shred at CP5")
+    out = FG.evaluate("DRUID", "cat", { combo_points = 4, energy = 40, clearcasting_active = true,
+        ["Shred"] = true })
+    eq(out.action, "shred", "dec druid: Clearcasting Shred cues below CP5")
+
+    -- Rake TTD leg is >3s (Dec APL), not >=6s.
+    out = FG.evaluate("DRUID", "cat", { combo_points = 1, energy = 40, ttd = 3,
+        ["Rake"] = true, rake_active = false })
+    check(out.action ~= "rake", "dec druid: Rake stays quiet at TTD 3")
+    out = FG.evaluate("DRUID", "cat", { combo_points = 1, energy = 40, ttd = 4,
+        ["Rake"] = true, rake_active = false })
+    eq(out.action, "rake", "dec druid: Rake cues at TTD 4")
+
+    -- Balance: Starfire cues only through the eclipse leg; Wrath is the default.
+    out = FG.evaluate("DRUID", "balance", { ["Starfire"] = true, ["Wrath"] = true })
+    eq(out.action, "wrath", "dec druid: non-eclipse Starfire fallback retired, Wrath cues")
+end
+
+--=========================================================================================
+-- 17) Dec-2026 APL rebuild pins (shaman enhancement/elemental defaults.siml)
+--=========================================================================================
+do
+    -- Totem upkeep leads the enh priority (APL rows: Water Shield, WF/SoE/MS <=2s).
+    out = FG.evaluate("SHAMAN", "enhancement", { ["Water Shield"] = true, watershield_active = false,
+        ["Flame Shock"] = true, flameshock_active = false, shock_remaining = 0 })
+    eq(out.action, "watershield", "dec shaman: Water Shield upkeep beats Flame Shock")
+    out = FG.evaluate("SHAMAN", "enhancement", { ["Water Shield"] = true, watershield_active = true,
+        ["Windfury Totem"] = true, windfury_totem_remaining = 2,
+        ["Flame Shock"] = true, flameshock_active = false, shock_remaining = 0 })
+    eq(out.action, "windfury_totem", "dec shaman: Windfury Totem cues at the <=2s leg")
+    out = FG.evaluate("SHAMAN", "enhancement", { ["Water Shield"] = true, watershield_active = true,
+        ["Windfury Totem"] = true, windfury_totem_remaining = 3,
+        ["Flame Shock"] = true, flameshock_active = false, shock_remaining = 0 })
+    eq(out.action, "flameshock", "dec shaman: Windfury Totem stays quiet at 3s remaining")
+
+    -- AoE order CL -> FN -> FS (APL AOE Rotation); CL needs the SS debuff input.
+    out = FG.evaluate("SHAMAN", "enhancement", { target_count = 3, ["Chain Lightning"] = true,
+        chain_lightning_remaining = 0, stormstrike_debuff_active = true,
+        ["Fire Nova"] = true, firenova_remaining = 0 })
+    eq(out.action, "chain_lightning", "dec shaman: Chain Lightning leads the AoE rotation")
+    out = FG.evaluate("SHAMAN", "enhancement", { target_count = 3, ["Chain Lightning"] = true,
+        chain_lightning_remaining = 0, ["Fire Nova"] = true, firenova_remaining = 0 })
+    eq(out.action, "firenova", "dec shaman: Fire Nova cues when the CL debuff leg is unproven")
+
+    -- ST Fire Nova is unconditional (no mana/clearcast gate in the Dec APL).
+    out = FG.evaluate("SHAMAN", "enhancement", { ["Flame Shock"] = true, flameshock_active = true,
+        ["Stormstrike"] = true, stormstrike_remaining = 5, shock_remaining = 5,
+        ["Fire Nova"] = true, firenova_remaining = 0, mana_fraction = 0.05 })
+    eq(out.action, "firenova", "dec shaman: ST Fire Nova cues at 5% mana (gate retired)")
+
+    -- Elemental: Recast Totems group leads; Searing is single-target only.
+    out = FG.evaluate("SHAMAN", "elemental", { ["Strength of Earth Totem"] = true,
+        strength_of_earth_remaining = 0, ["Elemental Mastery"] = true, elemental_mastery_remaining = 0,
+        flameshock_active = true })
+    eq(out.action, "strength_of_earth", "dec shaman: elemental totem recast beats Elemental Mastery")
+    out = FG.evaluate("SHAMAN", "elemental", { target_count = 3, ["Searing Totem"] = true,
+        searing_active = false, ["Lightning Bolt"] = true })
+    check(out.action ~= "searing", "dec shaman: no Searing cue multi-target (magma leg skeleton)")
+end
+
+--=========================================================================================
+-- 18) Dec-2026 APL rebuild pins (warrior arms/fury/prot + hunter default/melee)
+--=========================================================================================
+do
+    -- Prot defensives: Last Stand (<=40) outranks Shield Wall (<=35) (APL rows 5/8).
+    out = FG.evaluate("WARRIOR", "prot", { ["Last Stand"] = true, ["Shield Wall"] = true,
+        player_health_pct = 35, rage = 10 })
+    eq(out.action, "last_stand", "dec warrior: Last Stand outranks Shield Wall at 35%")
+    -- Prot Heroic Strike floor is rage 20 (Dec APL row 34).
+    out = FG.evaluate("WARRIOR", "prot", { ["Heroic Strike"] = true, rage = 25 })
+    eq(out.action, "hs", "dec warrior: prot Heroic Strike cues at the rage-20 floor")
+
+    -- Arms Whirlwind is weave-only (explicit targets>1; D4 skeleton pattern).
+    out = FG.evaluate("WARRIOR", "arms", { ["Whirlwind"] = true, ["Slam"] = true, rage = 30 })
+    eq(out.action, "slam", "dec warrior: arms Whirlwind withheld without a targets reading")
+    out = FG.evaluate("WARRIOR", "arms", { ["Whirlwind"] = true, ["Slam"] = true, rage = 30, target_count = 2 })
+    eq(out.action, "ww", "dec warrior: arms Whirlwind cues at explicit 2 targets")
+
+    -- Arms Rend only at dotRem <= GCD (1.5s leg; unknown remaining passes).
+    out = FG.evaluate("WARRIOR", "arms", { ["Rend"] = true, rend_active = false, rend_remaining = 10, rage = 20,
+        ["Sunder Armor"] = true, sunder_stacks = 5 })
+    check(out.action ~= "rend", "dec warrior: arms Rend withheld while 10s remain on the dot")
+    out = FG.evaluate("WARRIOR", "arms", { ["Rend"] = true, rend_active = false, rend_remaining = 1.0, rage = 20 })
+    eq(out.action, "rend", "dec warrior: arms Rend cues inside the GCD window")
+
+    -- Early Sunder leads only on an explicit single-target reading (APL rows 6-7).
+    out = FG.evaluate("WARRIOR", "arms", { ["Sunder Armor"] = true, sunder_stacks = 0,
+        ["Mortal Strike"] = true, rage = 35, target_count = 1 })
+    eq(out.action, "sunder", "dec warrior: explicit single-target Sunder outranks Mortal Strike")
+    out = FG.evaluate("WARRIOR", "arms", { ["Sunder Armor"] = true, sunder_stacks = 0,
+        ["Mortal Strike"] = true, rage = 35 })
+    eq(out.action, "ms", "dec warrior: without a targets reading Mortal Strike leads")
+
+    -- Hunter: Rapid Fire leads at range; Mark precedes melee casts; Explosive
+    -- Trap precedes Raptor in the melee leg (Dec APL rows 1-4).
+    out = FG.evaluate("HUNTER", "ranged", { ["Rapid Fire"] = true, ["Hunter's Mark"] = true,
+        hunters_mark_active = false, unit_distance = 20 })
+    eq(out.action, "rapid_fire", "dec hunter: Rapid Fire leads at range")
+    out = FG.evaluate("HUNTER", "ranged", { ["Hunter's Mark"] = true, hunters_mark_active = false,
+        ["Raptor Strike"] = true, unit_distance = 4 })
+    eq(out.action, "hunters_mark", "dec hunter: Mark precedes melee casts in the weave leg")
+    out = FG.evaluate("HUNTER", "ranged", { unit_distance = 4, target_count = 2,
+        ["Explosive Trap"] = true, ["Raptor Strike"] = true })
+    eq(out.action, "explosive_trap", "dec hunter: Explosive Trap leads the melee leg at 2 targets")
+
+    -- Melee spec order is Immolation -> Mongoose -> Strider (melee APL rows).
+    out = FG.evaluate("HUNTER", "melee", { ["Immolation Trap"] = true, ["Mongoose Bite"] = true,
+        mongoose_bite_usable = true, ["Strider Kick"] = true })
+    eq(out.action, "immolation_trap", "dec hunter: melee Immolation outranks Mongoose/Strider")
+
+    -- Serpent has no mana gate (Dec single-target row); Aimed is var-gated off.
+    out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, ["Serpent Sting"] = true,
+        serpent_active = false, mana_fraction = 0.05 })
+    eq(out.action, "serpent", "dec hunter: Serpent cues at 5% mana (gate retired)")
+    out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true,
+        ["Aimed Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4 })
+    check(out.action ~= "aimed", "dec hunter: Aimed stays quiet without the turret var")
 end
 
 if failures == 0 then

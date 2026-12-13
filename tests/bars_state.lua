@@ -392,7 +392,7 @@ local function build(opts)
         time_reads = 0,
         cast = nil,
         channel = nil,
-        target_exists = false,
+        target_exists = true, -- scripted-target default: the range poll probes (2026-12-12 no-target skip)
         in_combat = false,
         lockdown = false,
         current_spell = nil,
@@ -1462,12 +1462,120 @@ do
     db.show_condition = "either"
     db.require_in_range = false
     db.dim_oor = true
+    -- Dim pins (2026-12-12 alpha-stability ruling): the fallback poll is only
+    -- DEFINITIVE with an exact distance published for an attackable target,
+    -- and even then the dim waits out a 0.5 s dwell (ten 0.05 s passes).
+    ST.has_attackable_target = true
+    ST.target_distance = 20
     ST.in_melee_range = false
     ST:handle_oor_hand("mainhand")
-    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: out of range applies the dim alpha")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: one definitive out-of-range pass does not dim yet (dwell)")
+    sb.clock = sb.clock + 0.51
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: definitive out-of-range held for the dwell applies the dim alpha")
     ST.in_melee_range = true
     ST:handle_oor_hand("mainhand")
-    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: in range restores full alpha")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: in range restores full alpha immediately")
+    -- Unknown distance (no readable target distance) must never dim, however
+    -- long it persists and whatever the poll flags say.
+    ST.target_distance = nil
+    ST.in_melee_range = false
+    sb.clock = sb.clock + 5
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: unknown distance never dims, even prolonged")
+    eq(ST:get_in_range("mainhand"), nil, "range: fallback with no exact distance reads unknown (nil), not out of range")
+    -- A readable distance for a NON-attackable target is still not a
+    -- definitive out-of-range answer for the swing hands.
+    ST.target_distance = 20
+    ST.has_attackable_target = false
+    sb.clock = sb.clock + 5
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: no attackable target never dims on the fallback path")
+    eq(ST:get_in_range("mainhand"), nil, "range: fallback without an attackable target reads unknown (nil)")
+    ST.has_attackable_target = true
+    -- Boundary flutter: alternating answers every pass reset the dwell, so
+    -- the alpha never strobes between 1.0 and the dim alpha.
+    for i = 1, 8 do
+        ST.in_melee_range = (i % 2 == 0)
+        sb.clock = sb.clock + 0.1
+        ST:handle_oor_hand("mainhand")
+        eq(ST:get_bar_frame("mainhand").alpha, 1.0,
+            "dim: boundary flutter pass " .. i .. " never strobes the frame alpha")
+    end
+    -- A sustained exit dims only once the full dwell has elapsed.
+    ST.in_melee_range = false
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: a sustained exit starts the dwell undimmed")
+    sb.clock = sb.clock + 0.49
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: 0.49 s of definitive out-of-range is still inside the dwell")
+    sb.clock = sb.clock + 0.02
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: definitive out-of-range held past the dwell dims")
+    ST.in_melee_range = true
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: returning in range restores full alpha on the next pass")
+    -- An unknown answer mid-dwell breaks the dwell: the next definitive run
+    -- must earn the full dwell again.
+    ST.in_melee_range = false
+    ST:handle_oor_hand("mainhand")
+    sb.clock = sb.clock + 0.3
+    ST:handle_oor_hand("mainhand")
+    ST.target_distance = nil
+    ST:handle_oor_hand("mainhand")
+    ST.target_distance = 20
+    sb.clock = sb.clock + 0.3
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: an unknown answer mid-dwell resets the dwell")
+    sb.clock = sb.clock + 0.25
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: the restarted dwell is still running at 0.25 s")
+    sb.clock = sb.clock + 0.26
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: the restarted dwell dims after a full 0.5 s")
+    ST.in_melee_range = true
+    ST:handle_oor_hand("mainhand")
+    -- Native (Forever C_SwingTimer) answers are definitive in both directions
+    -- and win over the fallback poll; a native nil falls back to the poll.
+    local real_swing_range = b.st.api.is_target_in_swing_range
+    b.st.api.is_target_in_swing_range = function() return false end
+    ST.in_melee_range = true
+    ST.target_distance = 3
+    eq(ST:get_in_range("mainhand"), false, "range: native false wins over an in-range fallback poll")
+    ST:handle_oor_hand("mainhand")
+    sb.clock = sb.clock + 0.51
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: native definitive out-of-range dims after the dwell")
+    b.st.api.is_target_in_swing_range = function() return true end
+    ST.in_melee_range = false
+    ST.target_distance = 20
+    eq(ST:get_in_range("mainhand"), true, "range: native true wins over an out-of-range fallback poll")
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: native in-range restores full alpha immediately")
+    b.st.api.is_target_in_swing_range = function() return nil end
+    ST.in_melee_range = false
+    eq(ST:get_in_range("mainhand"), false, "range: native nil falls back to the definitive poll answer")
+    b.st.api.is_target_in_swing_range = real_swing_range
+    ST.in_melee_range = true
+    -- The settings surface still governs: dim_oor off never dims, and a
+    -- corrupt saved dim_alpha falls back to the shipped 0.6 instead of
+    -- throwing into SetAlpha.
+    db.dim_oor = false
+    ST.in_melee_range = false
+    ST:handle_oor_hand("mainhand")
+    sb.clock = sb.clock + 1
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: dim_oor off never dims, even sustained definitive out-of-range")
+    db.dim_oor = true
+    db.dim_alpha = "bogus"
+    ST:handle_oor_hand("mainhand")
+    sb.clock = sb.clock + 0.51
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 0.6, "dim: a non-numeric saved dim_alpha falls back to 0.6")
+    db.dim_alpha = 0.6
+    ST.in_melee_range = true
+    ST:handle_oor_hand("mainhand")
+    eq(ST:get_bar_frame("mainhand").alpha, 1.0, "dim: full alpha restored after the alpha-fallback pin")
     local cdb = class_db(b)
     cdb.class_enabled = false
     ST:set_bar_visibilities()
@@ -1537,9 +1645,10 @@ end
 --   A1 - the tick hands its own st.api.get_time() reading to set_bar_texts; the text path
 --        no longer pays for a second pair of clock C calls (api.get_time() is
 --        GetTimePreciseSec + GetTime on every client that has the precise clock).
---   A2 - the spark's size/anchor/colour are configuration: applied once per key
+--   A2 - the spark's size/colour are configuration: applied once per key
 --        (show_spark / spark_width / spark_color / bar height), read live from the db and
---        re-applied on the next tick when it changes; per tick only Show()/Hide().
+--        re-applied on the next tick when it changes. The anchor is per-tick since the
+--        2026-12-12 smoothing fix (A2b below): placed at the displayed fraction.
 --   A3 - one SetWidth + SetTexCoord pair per hand per tick, and it is the tick's last word
 --        (the 2026-10-28 correctness fix, pins 12c2/12c3, stays untouched).
 -- A4 is the one visible change: simple_round truncated (8 of 28 weapon speeds displayed a
@@ -1645,10 +1754,10 @@ do
     end
 
     -- ---- A2: the spark is a configured decoration ------------------------------------
-    -- The old tick rebuilt the spark every frame: SetSize + ClearAllPoints + SetPoint +
-    -- SetVertexColor + Show (5 client calls) although only bar height / spark_width /
-    -- spark_color / show_spark change its look. Per-tick cost is now Show()/Hide(); a live
-    -- db change (no option-setter hook in bars.lua) still re-applies on the next tick.
+    -- Size/colour are configuration and stay cached (applied once per key, live db
+    -- changes re-apply next tick); the anchor is per-tick by design since the
+    -- 2026-12-12 smoothing fix (see A2b below), so this helper counts only the
+    -- cached decoration calls (size + colour).
     do
         local b = boot({ class = "WARRIOR" })
         local sb, ST = b.sb, b.ST
@@ -1657,8 +1766,7 @@ do
         local vf = visuals(b, "mainhand")
         local spark = vf.spark
         local function deco_calls()
-            return (spark.size_calls or 0) + (spark.clear_calls or 0)
-                + (spark.point_calls or 0) + (spark.color_calls or 0)
+            return (spark.size_calls or 0) + (spark.color_calls or 0)
         end
         sb.clock = 10
         start_swing(b, "mainhand", 4, 4) -- start 10, ends 14
@@ -1669,8 +1777,9 @@ do
         eq(spark.texture, "Interface\\Buttons\\WHITE8X8", "spark: the plain white 8x8 slice, not the casting-bar glow")
         near(spark:GetHeight(), vf.height, 1e-9, "spark: height from the bar height")
         eq(spark.point[1], "CENTER", "spark: anchored CENTER")
-        eq(spark.point[3], "RIGHT", "spark: on the fill's leading edge")
-        eq(spark.point[4], 0, "spark: x offset 0")
+        eq(spark.point[3], "LEFT", "spark: anchored to the visuals LEFT edge (per-tick smoothed placement)")
+        near(spark.point[4], 0.25 * vf.width, 1e-9,
+            "spark: placed at the displayed fraction (0.25 on the first tick)")
         colour_eq(spark.color, hand_db(b, "mainhand").spark_color, "spark: colour from spark_color")
         -- The decoration was applied once; advancing the fill must not rebuild it.
         local applied = deco_calls()
@@ -1710,6 +1819,103 @@ do
         hand_db(b, "mainhand").show_spark = true
         tick(b, "mainhand")
         eq(spark.shown, true, "spark: re-enabling the option shows it again")
+    end
+
+    -- ---- A2b: the displayed fraction (fill AND spark) glides over discontinuities ------
+    -- 2026-12-12 hunter spark pass: one smoothed fraction drives both the fill width and
+    -- the spark anchor, rate-limited by the tick's CLOCK delta (never the OnUpdate
+    -- elapsed parameter), never backwards within a swing, snapped only by a genuinely
+    -- new cycle (d.start anchored after the last painted tick). A rescale re-stamp
+    -- (SWING_TIMER_UPDATE derives start = expiration - speed, before the last tick)
+    -- must glide/hold, not teleport.
+    do
+        local b = boot({ class = "WARRIOR" })
+        local ST = b.ST
+        local sb = b.sb
+        local vf = visuals(b, "mainhand")
+        local spark = vf.spark
+        local fill = vf.bar
+        local function shown_pin(frac, label)
+            near(spark.point[4], frac * vf.width, 1e-9, label .. " [spark]")
+            near(fill:GetWidth(), math.max(1, vf:GetWidth() * frac), 1e-9,
+                label .. " [fill]")
+        end
+        sb.clock = 10
+        start_swing(b, "mainhand", 4, 4) -- start 10, ends 14
+        sb.clock = 11 -- progress 0.25; first shown tick snaps
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.25, "spark smoothing: first placement snaps to target")
+        sb.clock = 11.05 -- progress 0.2625, tracked within the 4x clock-delta step
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.2625, "spark smoothing: steady tracking")
+        -- A re-stamp that jumps the target (start moved BACK before the last tick, the
+        -- UPDATE/rescale shape): glide at 4x the clock-delta rate, fill locked to spark.
+        -- duration now 5 (9..14); at 11.10 progress = 0.42, dt = 0.05 -> step 0.04.
+        ST.mainhand.start = 9
+        sb.clock = 11.10
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.3025, "spark smoothing: a re-stamp glides, fill with spark")
+        -- The elapsed PARAMETER is not the rate source: a huge elapsed with a tiny
+        -- clock delta still steps by the clock only (11.15: progress 0.43, step 0.04).
+        tick(b, "mainhand", 5)
+        sb.clock = 11.15
+        tick(b, "mainhand", 5)
+        shown_pin(0.3425, "spark smoothing: rate comes from the clock delta, not elapsed")
+        -- Same-instant retick (elapsed 0 / dt 0): hold, never snap-teleport to target.
+        tick(b, "mainhand", 0)
+        shown_pin(0.3425, "spark smoothing: a same-instant retick holds")
+        -- Backwards target (clock re-anchor / rescale rewind): hold position.
+        sb.clock = 10.5 -- progress (10.5-9)/5 = 0.3 < shown
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.3425, "spark smoothing: never moves backwards within a swing")
+        -- A tick whose clock delta covers the gap catches up in one step.
+        sb.clock = 12.5 -- progress 0.7, dt 2.0 -> max step 1.6
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.7, "spark smoothing: a large clock delta catches up")
+        -- A genuinely new swing (start anchored after the last painted tick) snaps.
+        sb.clock = 20
+        start_swing(b, "mainhand", 4, 4) -- start 20, ends 24
+        sb.clock = 21 -- progress 0.25 of the new swing
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.25, "spark smoothing: a new swing snaps")
+        -- R1 (t5 cross-review): a fresh swing whose start BACKDATES below the last
+        -- painted tick (a compat clock re-anchor landing between the last tick and
+        -- the START stamp). Raw progress sits far below the stale display - a
+        -- discontinuity no progress-preserving rescale produces - so it snaps
+        -- instead of holding the stale fraction into the new swing.
+        sb.clock = 22.8 -- progress 0.7 of the current swing; large delta catches up
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.7, "spark smoothing: display at 0.7 before the backdated swing")
+        ST.mainhand.start = 22.75 -- backdated 0.05 below the last painted tick (22.8)
+        ST.mainhand.ends_at = 26.75
+        sb.clock = 22.9 -- progress (22.9 - 22.75) / 4 = 0.0375 of the fresh swing
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.0375, "spark smoothing: a backdated fresh swing snaps (0.05 backdate)")
+        sb.clock = 25.55 -- progress 0.7 of that swing again
+        tick(b, "mainhand", 0.05)
+        ST.mainhand.start = 25.05 -- backdated 0.5 below the last painted tick (25.55)
+        ST.mainhand.ends_at = 29.05
+        sb.clock = 25.19 -- progress (25.19 - 25.05) / 4 = 0.035 of the fresh swing
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.035, "spark smoothing: a backdated fresh swing snaps (0.5 backdate)")
+        -- R2 (t5 cross-review): while paused the display FREEZES. Raw progress is
+        -- frozen too, but a lagging display would otherwise creep up to it over the
+        -- pause and lurch. Set up a lag via a rescale jump (shown 0.075 vs raw 0.238).
+        ST.mainhand.start = 24.05 -- rescale shape: duration 5 (24.05..29.05)
+        sb.clock = 25.24 -- progress (25.24 - 24.05) / 5 = 0.238; dt 0.05 -> step 0.04
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.075, "spark smoothing: lagging display behind a rescale jump")
+        ST.mainhand.is_paused = true
+        sb.clock = 25.74
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.075, "spark smoothing: the display freezes while paused")
+        sb.clock = 26.24
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.075, "spark smoothing: still frozen half a second into the pause")
+        ST.mainhand.is_paused = false
+        sb.clock = 26.29 -- progress 0.448; dt 0.05 (disp_t advanced over the pause) -> step 0.04
+        tick(b, "mainhand", 0.05)
+        shown_pin(0.115, "spark smoothing: the glide resumes after the pause")
     end
 
     -- ---- A3: the fill is written once per tick ---------------------------------------
@@ -4493,11 +4699,109 @@ do
         "gcd-object: a numeric expiry keeps the legacy path and does not call the object sink")
     check(vf.gcd_bar.shown, true, "gcd-object: the numeric gcd_bar underlay still paints")
 
+    -- GCD diag counters + probe telemetry (pass 2): the compat is_secret probe is
+    -- telemetry only - its outcome is counted but never refuses the handle before the
+    -- sink (the HUD acquire path sinks the same handle with no probe); the sink pcall
+    -- is the sole gate and its outcome is counted. present counts object-branch ticks;
+    -- attempts counts sink calls reached; no_sink counts refusals before the sink.
+    local function gcd_count(key)
+        local c = ST.gcd_diag
+        return (type(c) == "table" and type(c[key]) == "number") and c[key] or 0
+    end
+    local saved_is_secret = b.st.api and b.st.api.is_secret
+    local accepting_sink = function(_, o, c)
+        vf.cd_object_calls = (vf.cd_object_calls or 0) + 1
+        vf.cd_object = o
+        vf.cd_clear_if_zero = c
+    end
+    vf.gcd_cooldown.SetCooldownFromDurationObject = accepting_sink
+    -- First object tick after the numeric block: latch was cleared there, so the sink
+    -- is attempted; the next tick is latched (present counts, attempts does not).
+    ST.gcd.expires = nil
+    ST.gcd.gcd_object = object
+    tick(b, "ranged")
+    local p0, a0 = gcd_count("present"), gcd_count("attempts")
+    tick(b, "ranged")
+    eq(gcd_count("present"), p0 + 1, "gcd-diag: a latched object tick still counts present")
+    eq(gcd_count("attempts"), a0, "gcd-diag: a latched object does not re-attempt the sink")
+    -- Probe answers secret: counted, but the sink is still attempted and paints.
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+    local object3 = { handle = 3 }
+    b.st.api.is_secret = function(v) return v == object3 end
+    ST.gcd.gcd_object = object3
+    local ps0, so0 = gcd_count("probe_secret"), gcd_count("sink_ok")
+    tick(b, "ranged")
+    eq(gcd_count("probe_secret"), ps0 + 1, "gcd-diag: a secret probe answer is counted")
+    eq(gcd_count("sink_ok"), so0 + 1, "gcd-diag: a probe-secret handle still reaches the sink")
+    eq(vf.gcd_cooldown.shown, true, "gcd-object: a probe-secret handle paints when the sink accepts")
+    eq(vf.gcd_cooldown_obj, object3, "gcd-object: a probe-secret handle latches on sink success")
+    -- Probe throws: counted distinctly, sink still attempted.
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+    local object4 = { handle = 4 }
+    b.st.api.is_secret = function() error("probe refused") end
+    ST.gcd.gcd_object = object4
+    local pt0 = gcd_count("probe_throw")
+    tick(b, "ranged")
+    eq(gcd_count("probe_throw"), pt0 + 1, "gcd-diag: a throwing probe is counted distinctly")
+    eq(vf.gcd_cooldown_obj, object4, "gcd-object: a throwing probe does not block a sink-accepted handle")
+    -- Sink refuses: counted, never latched or shown, tick does not throw.
+    b.st.api.is_secret = saved_is_secret
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+    vf.gcd_cooldown.SetCooldownFromDurationObject = function() error("refused by client") end
+    local object5 = { handle = 5 }
+    ST.gcd.gcd_object = object5
+    local sr0 = gcd_count("sink_refused")
+    local ok_refused = pcall(tick, b, "ranged")
+    check(ok_refused, "gcd-diag: a refused sink tick does not throw")
+    eq(gcd_count("sink_refused"), sr0 + 1, "gcd-diag: a refused sink is counted")
+    eq(vf.gcd_cooldown.shown, false, "gcd-object: a refused sink stays hidden (counted)")
+    eq(vf.gcd_cooldown_obj, nil, "gcd-object: a refused sink is not latched (counted)")
+    -- No sink method: counted as no_sink before the probe/sink stage.
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+    vf.gcd_cooldown.SetCooldownFromDurationObject = nil
+    ST.gcd.gcd_object = { handle = 6 }
+    local ns0, at0 = gcd_count("no_sink"), gcd_count("attempts")
+    tick(b, "ranged")
+    eq(gcd_count("no_sink"), ns0 + 1, "gcd-diag: a missing sink method is counted as no_sink")
+    eq(gcd_count("attempts"), at0, "gcd-diag: no_sink never reaches the probe/sink stage")
+    vf.gcd_cooldown.SetCooldownFromDurationObject = accepting_sink
+    ST.gcd.gcd_object = nil
+    tick(b, "ranged")
+
     -- Spark height matches the bar height (h) instead of sticking out 2.2x.
     b.sb.clock = b.sb.clock + 0.5
     tick(b, "ranged")
     local _, bar_h = ST:get_bar_visuals_width_and_height("ranged")
     eq(ST.ranged.spark_deco_h, bar_h, "spark: height matches bar height")
+end
+
+-- Completion flash trigger (bars.lua): main.lua's Forever supersede seam and the
+-- classic STOP path both land here, so the enable_flash gate and the tick fade are
+-- pinned on the real trigger + tick. Off never shows and never stamps; on shows with
+-- the live tick clock as the fade stamp; the next tick past the duration hides it.
+do
+    local b = boot({ class = "WARRIOR" })
+    local ST, sb = b.ST, b.sb
+    local vf = visuals(b, "mainhand")
+    local db = hand_db(b, "mainhand")
+    check(vf.flash ~= nil, "flash trigger: the flash texture exists to gate")
+    sb.clock = 42
+    db.enable_flash = false
+    ST:trigger_swing_flash("mainhand")
+    eq(vf.flash.shown, false, "flash trigger: enable_flash=false never shows the flash")
+    eq(vf.flash_start, nil, "flash trigger: enable_flash=false never stamps a fade")
+    db.enable_flash = true
+    ST:trigger_swing_flash("mainhand")
+    eq(vf.flash.shown, true, "flash trigger: enable_flash=true shows the flash")
+    near(vf.flash_start, 42, 1e-9, "flash trigger: the fade stamp is the live tick clock")
+    sb.clock = 42 + (vf.flash_duration or 0.15) + 0.01
+    tick(b, "mainhand")
+    eq(vf.flash.shown, false, "flash trigger: the tick fade hides the flash at duration")
+    db.enable_flash = nil
 end
 
 if failures == 0 then

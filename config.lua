@@ -29,6 +29,9 @@ local addon_name, st = ...
 ---@field OLD_DRUID_BAR_COLOR number[]
 ---@field migrate_class_color_defaults fun(profile: table): number
 ---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
+---@field HUNTER_AUTOSHOT_MIGRATION_FLAG string
+---@field migrate_hunter_autoshot_defaults fun(profile: table): number
+---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -374,6 +377,129 @@ function ST.migrate_bar_color_alpha1_defaults(profile)
 		end
 	end
 	rawset(profile, ST.BAR_COLOR_ALPHA1_MIGRATION_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time hunter Auto Shot appearance migration (2.2.7, 2026-12-12)
+--=========================================================================================
+-- The hunter RANGED (Auto Shot) hand now ships WHITE {255,255,255,1} and every hunter
+-- hand ships a translucent black backdrop {0,0,0,0.75} (config_presets.lua). AceDB only
+-- fills ABSENT keys, so a saved profile keeps its saved class-colour fill and opaque
+-- backdrop forever unless migrated. This pass rewrites ONLY exact matches to a
+-- previously shipped default:
+--   fill  - the hunter class colour at alpha 1 (the sandbox fallback literal and, when
+--           the client can resolve it, the live get_class_color_table("HUNTER", 1)), the
+--           same colour dimmed to 0.9, or any entry of OLD_SHIPPED_BAR_COLORS. Runs after
+--           migrate_bar_color_alpha1_defaults in set_opts, so a profile still carrying
+--           the old generic purple is first resolved to the class colour and then here.
+--   backdrop - the generic shipped defaults {0,0,0,1.0} (current) and {0,0,0,0.85}
+--           (pre-2026-10-25), unless the hand's ACTIVE theme preset owns the colour
+--           ("Classic Retro" ships exactly {0,0,0,0.85}).
+-- Any other value is a player pick (custom RGB, near-miss alpha, preset colour) and is
+-- never touched. Residual, accepted as with the migrations above: a player who
+-- deliberately picked byte-identical values is indistinguishable from an untouched
+-- default and takes the new default. The hunter class table is read with rawget (the
+-- '**' trap: a plain read creates and persists a defaults-filled row), the flag is read
+-- with rawget and only the plain boolean true counts as done, and fresh tables are
+-- written - never aliases of the constants below.
+ST.HUNTER_AUTOSHOT_MIGRATION_FLAG = "hunter_autoshot_227"
+-- The hunter class colour at alpha 1 as the no-api fallback in config_presets.lua
+-- ships it; the live client value is matched dynamically when resolvable.
+ST.HUNTER_AUTOSHOT_OLD_FILL = { 171, 212, 115, 1.0 }
+
+local function hunter_autoshot_fill_is_old_shipped(color, hunter_class_color)
+	if colors_equal(color, ST.HUNTER_AUTOSHOT_OLD_FILL) then
+		return true
+	end
+	if bar_color_is_old_shipped(color) then
+		return true
+	end
+	if type(hunter_class_color) == "table" then
+		return colors_equal(color, hunter_class_color)
+			or bar_color_is_dimmed_class_color(color, hunter_class_color)
+	end
+	return false
+end
+
+function ST.migrate_hunter_autoshot_defaults(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.HUNTER_AUTOSHOT_MIGRATION_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	local hunter_db = rawget(profile, "HUNTER")
+	if type(hunter_db) == "table" then
+		local get_class_color_table = st and st.api and st.api.get_class_color_table
+		local hunter_class_color
+		if type(get_class_color_table) == "function" then
+			hunter_class_color = get_class_color_table("HUNTER", 1)
+		end
+		-- Backdrop first on each hand: exact generic defaults only, preset-owned kept.
+		for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+			local hand = rawget(hunter_db, hand_name)
+			if type(hand) == "table"
+				and (colors_equal(hand.background_color, { 0.0, 0.0, 0.0, 1.0 })
+					or colors_equal(hand.background_color, ST.APPEARANCE_OLD_BACKGROUND_COLOR))
+				and not preset_owns_background_color(hand) then
+				hand.background_color = { 0.0, 0.0, 0.0, 0.75 }
+				changed = changed + 1
+			end
+		end
+		-- Auto Shot fill: ranged hand only (melee hands keep the class colour).
+		local ranged = rawget(hunter_db, "ranged")
+		if type(ranged) == "table" and type(ranged.bar_color_default) == "table"
+			and not colors_equal(ranged.bar_color_default, { 255, 255, 255, 1.0 })
+			and hunter_autoshot_fill_is_old_shipped(ranged.bar_color_default, hunter_class_color) then
+			ranged.bar_color_default = { 255, 255, 255, 1.0 }
+			changed = changed + 1
+		end
+	end
+	rawset(profile, ST.HUNTER_AUTOSHOT_MIGRATION_FLAG, true)
+	return changed
+end
+
+-- Colour-fix pass (2026-12-13, operator order): the 2.2.7 white fill landed on
+-- the WRONG bar. The ranged SWING bar shipped white {255,255,255,1} while the
+-- Auto Shot (cast) bar stayed blue {0.35,0.65,0.95,1}. Correction: the swing
+-- fill returns to the hunter class colour and the cast bar takes the white.
+-- Exact shipped values only (a player-picked colour is never rewritten); runs
+-- after the pass above at the same call site, so a never-migrated profile nets
+-- out unchanged on the fill and still gains the white cast bar.
+ST.HUNTER_AUTOSHOT_COLORFIX_FLAG = "hunter_autoshot_colorfix_227"
+
+function ST.migrate_hunter_autoshot_colorfix(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.HUNTER_AUTOSHOT_COLORFIX_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	local hunter_db = rawget(profile, "HUNTER")
+	if type(hunter_db) == "table" then
+		local ranged = rawget(hunter_db, "ranged")
+		if type(ranged) == "table" and colors_equal(ranged.bar_color_default, { 255, 255, 255, 1.0 }) then
+			local hunter_class_color
+			local get_class_color_table = st and st.api and st.api.get_class_color_table
+			if type(get_class_color_table) == "function" then
+				hunter_class_color = get_class_color_table("HUNTER", 1)
+			end
+			if type(hunter_class_color) ~= "table" then
+				hunter_class_color = ST.HUNTER_AUTOSHOT_OLD_FILL
+			end
+			ranged.bar_color_default = { hunter_class_color[1], hunter_class_color[2],
+				hunter_class_color[3], hunter_class_color[4] }
+			changed = changed + 1
+		end
+		if colors_equal(rawget(hunter_db, "hunter_cast_bar_color"), { 0.35, 0.65, 0.95, 1.0 }) then
+			hunter_db.hunter_cast_bar_color = { 1, 1, 1, 1 }
+			changed = changed + 1
+		end
+	end
+	rawset(profile, ST.HUNTER_AUTOSHOT_COLORFIX_FLAG, true)
 	return changed
 end
 

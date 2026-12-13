@@ -29,7 +29,15 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.2.6
+## 🚀 What's New in v2.2.7
+
+> [!IMPORTANT]
+> **<span style="color:#FFD700">LibAnimate Integration — Animated UI Foundation!</span>** SwedgeTimer v2.2.7 wires the newly vendored **LibAnimate** keyframe animation library into the addon load order and adds a guarded `ST:animate_frame` helper (nil-safe, anchor-checked, restore-on-finish) in `main.lua`, with the `/st` dashboard now fading in over 0.25 s on open as the first live use. This release is the foundation for upcoming polish (dashboard exit fade, practice popup and HUD transitions are queued in `bench/libanimate_audit_2026-12-11.md`). Also fixed: **Warrior Battle Shout now tracks its buff duration properly on WoW Forever** (latched 180 s shadow instead of a countdown that reset on every aura walk, plus secret-regime identity capture), and the warrior desync spark no longer jumps mid-swing — nor does the swing-bar spark on any class: fill and spark now move as one locked leading edge on WoW Forever (stamp re-anchors glide instead of teleporting, backdated new swings snap, pauses freeze cleanly). **Hunter Auto Shot bar now ships white** — opaque white fill on a 0.75-alpha solid backdrop (melee hands keep class colour), with a one-time exact-match migration that only rewrites shipped defaults and a new **Auto Shot Bar** settings section; the cast bar stays blue by default. **Heroic Strike was removed from the Warrior Main HUD** (no cooldown to track — its queued tint on the mainhand bar and its guide cue remain). **Bar polish on WoW Forever:** the swing completion flash now fires on the landed strike (continuous combat no longer supersedes it away), out-of-range dimming waits for a definitive sustained out-of-range read — no-target/unknown states and brief boundary flickers never dim — and `/st diag` reports GCD-underlay sink counters so Forever sink acceptance can be probed in a single session.
+
+> [!NOTE]
+> **In-client validation pending:** all v2.2.7 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED** (LibAnimate load, dashboard fade, hunter spark feel, white Auto Shot bar, Warrior HUD changes, and the Forever GCD underlay sink, strike-land flash and dim stability to confirm first). Offline verification: `bash tests/run.sh` **64 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 114 files**, `wowlua_ls check .` **0 errors / 0 warnings across 52 files**.
+
+## 🚀 Previous Release — What's New in v2.2.6
 
 > [!IMPORTANT]
 > **<span style="color:#FFD700">WoW Forever Audit, Bar Accuracy & Latest APL Refresh!</span>** SwedgeTimer v2.2.6 focuses on **WoW Forever (Camelot 1.60.1)** raid readiness (Era/TBC/Wrath maintained):

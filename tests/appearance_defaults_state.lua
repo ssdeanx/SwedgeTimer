@@ -191,8 +191,11 @@ do
     check(colors_equal(ST.APPEARANCE_OLD_BACKGROUND_COLOR, OLD_DEFAULT),
         "ST.APPEARANCE_OLD_BACKGROUND_COLOR is exactly the old {0,0,0,0.85} default")
 
-    -- No class block overrides the backdrop: a per-class colour would silently defeat
-    -- both the opaque default and the migration's exact-match rule.
+    -- No class block overrides the backdrop EXCEPT the hunter (2026-12-12): the hunter
+    -- hands ship their own translucent backdrop {0,0,0,0.75} behind the white Auto Shot
+    -- fill (section 5d pins the values; ST.migrate_hunter_autoshot_defaults moves saved
+    -- profiles there). Every other class block must stay clean or it would silently
+    -- defeat the opaque default and the appearance migration's exact-match rule.
     local f = assert(io.open(ROOT .. "config_presets.lua", "r"))
     local presets_src = f:read("*a")
     f:close()
@@ -202,8 +205,16 @@ do
         local block = presets_src:match("ST%." .. token .. "%.defaults%s*=%s*{(.-)\n%}") or ""
         check(block ~= "", token .. ": the defaults block is found")
         n_blocks = n_blocks + 1
-        check(block:find("%f[%a_]background_color") == nil,
-            token .. ": the defaults block overrides no backdrop colour")
+        if token == "HUNTER" then
+            local n_bg = 0
+            for _ in block:gmatch("background_color%s*=%s*{0%.0,%s*0%.0,%s*0%.0,%s*0%.75}") do
+                n_bg = n_bg + 1
+            end
+            eq(n_bg, 3, "HUNTER: all three hand blocks ship the {0,0,0,0.75} backdrop")
+        else
+            check(block:find("%f[%a_]background_color") == nil,
+                token .. ": the defaults block overrides no backdrop colour")
+        end
     end
     eq(n_blocks, #CLASS_TOKENS, "every class defaults block is walked")
 end
@@ -254,8 +265,8 @@ do
     for _, hand in ipairs(HANDS) do
         local row = hunter[hand]
         check(type(row) == "table", "fresh HUNTER." .. hand .. " exists")
-        check(type(row) == "table" and colors_equal(row.background_color, NEW_DEFAULT),
-            "fresh HUNTER." .. hand .. " backdrop is opaque")
+        check(type(row) == "table" and colors_equal(row.background_color, { 0.0, 0.0, 0.0, 0.75 }),
+            "fresh HUNTER." .. hand .. " backdrop ships translucent (0.75, section 5d)")
     end
     check(colors_equal(profile.PALADIN.mainhand.background_color, NEW_DEFAULT),
         "fresh PALADIN.mainhand backdrop is opaque")
@@ -267,7 +278,7 @@ do
     hunter.mainhand.background_color[4] = 0.5
     eq(ST.bar_defaults.background_color[4], 1.0,
         "mutating a profile colour leaves the shipped default alone")
-    hunter.mainhand.background_color[4] = 1.0
+    hunter.mainhand.background_color[4] = 0.75
 
     local raised = ST.migrate_appearance_defaults(profile)
     eq(raised, 0, "the migration raises nothing on a fresh profile")
@@ -276,8 +287,9 @@ do
         for _, hand in ipairs(HANDS) do
             local row = profile[token][hand]
             if type(row) == "table" then
-                check(colors_equal(row.background_color, NEW_DEFAULT),
-                    "fresh " .. token .. "." .. hand .. " stays opaque after the migration")
+                local want = (token == "HUNTER") and { 0.0, 0.0, 0.0, 0.75 } or NEW_DEFAULT
+                check(colors_equal(row.background_color, want),
+                    "fresh " .. token .. "." .. hand .. " keeps its shipped backdrop after the migration")
             end
         end
     end
@@ -574,6 +586,212 @@ do
 end
 
 --=========================================================================================
+-- 5d) Hunter Auto Shot appearance (2.2.7): white ranged fill, translucent hunter
+--     backdrop, blue cast bar; exact-match migration for saved profiles
+--=========================================================================================
+do
+    check(type(ST.migrate_hunter_autoshot_defaults) == "function",
+        "config.lua defines ST.migrate_hunter_autoshot_defaults")
+    eq(ST.HUNTER_AUTOSHOT_MIGRATION_FLAG, "hunter_autoshot_227",
+        "autoshot: the migration flag is the versioned profile key")
+
+    -- Shipped defaults, read raw off the real HUNTER block (this sandbox loads with no
+    -- st.api, so the melee hands carry the config_presets fallback hunter colour).
+    local hd = ST.HUNTER.defaults
+    check(colors_equal(hd.ranged.bar_color_default, { 171, 212, 115, 1.0 }),
+        "autoshot: the ranged swing fill ships the hunter class colour (2026-12-13 colour fix)")
+    check(colors_equal(hd.mainhand.bar_color_default, { 171, 212, 115, 1.0 }),
+        "autoshot: the melee fill keeps the hunter class colour (white is ranged-only)")
+    check(colors_equal(hd.offhand.bar_color_default, { 171, 212, 115, 1.0 }),
+        "autoshot: the offhand fill keeps the hunter class colour")
+    for _, hand_name in ipairs(HANDS) do
+        check(colors_equal(hd[hand_name].background_color, { 0.0, 0.0, 0.0, 0.75 }),
+            "autoshot: the hunter " .. hand_name .. " backdrop ships {0,0,0,0.75}")
+    end
+    eq(hd.ranged.background_texture_key, "Solid",
+        "autoshot: the ranged backdrop texture ships Solid (a real backdrop texture)")
+    check(colors_equal(hd.hunter_cast_bar_color, { 1, 1, 1, 1 }),
+        "autoshot: the cast (Auto Shot) bar colour ships WHITE {1,1,1,1} (2026-12-13 colour fix)")
+
+    -- Untouched profile: class-colour fill + opaque generic backdrops -> white + 0.75.
+    local untouched = {
+        HUNTER = {
+            mainhand = { background_color = { 0.0, 0.0, 0.0, 1.0 } },
+            offhand = { background_color = { 0.0, 0.0, 0.0, 1.0 } },
+            ranged = { bar_color_default = { 171, 212, 115, 1.0 },
+                       background_color = { 0.0, 0.0, 0.0, 1.0 } },
+        },
+    }
+    -- Force the literal-old-fill branch (no client class-colour source): the dynamic
+    -- branch is pinned separately below, and the sandbox stub from section 5b would
+    -- otherwise mask a broken ST.HUNTER_AUTOSHOT_OLD_FILL literal.
+    local api_before_untouched = st.api
+    st.api = nil
+    eq(ST.migrate_hunter_autoshot_defaults(untouched), 4,
+        "autoshot: untouched profile migrates fill + three backdrops")
+    check(colors_equal(untouched.HUNTER.ranged.bar_color_default, { 255, 255, 255, 1.0 }),
+        "autoshot: the saved class-colour fill became white")
+    for _, hand_name in ipairs(HANDS) do
+        check(colors_equal(untouched.HUNTER[hand_name].background_color, { 0.0, 0.0, 0.0, 0.75 }),
+            "autoshot: the saved opaque " .. hand_name .. " backdrop became 0.75 alpha")
+    end
+    st.api = api_before_untouched
+    eq(untouched.hunter_autoshot_227, true, "autoshot: the flag latches once per profile")
+    eq(ST.migrate_hunter_autoshot_defaults(untouched), 0, "autoshot: a second run changes nothing")
+
+    -- Every previously shipped fill reaches white: dimmed class colour, old generic
+    -- purple (a profile that skipped the 2.2.3 alpha1 pass), deep hunter green.
+    for _, old_fill in ipairs({
+        { 171, 212, 115, 0.9 }, { 93, 58, 207, 0.9 }, { 93, 58, 207, 0.85 }, { 6, 143, 47, 0.9 },
+    }) do
+        local prof = { HUNTER = { ranged = { bar_color_default = { unpack(old_fill) } } } }
+        eq(ST.migrate_hunter_autoshot_defaults(prof), 1,
+            "autoshot: shipped fill {" .. table.concat(old_fill, ",") .. "} migrates")
+        check(colors_equal(prof.HUNTER.ranged.bar_color_default, { 255, 255, 255, 1.0 }),
+            "autoshot: shipped fill became white")
+    end
+
+    -- Player picks are never rewritten: custom fill, custom/preset/near-miss backdrops.
+    local custom = {
+        HUNTER = {
+            mainhand = { background_color = { 15, 18, 25, 0.90 } },
+            offhand = { background_color = { 0.0, 0.0, 0.0, 0.85 }, theme_preset = "classic" },
+            ranged = { bar_color_default = { 10, 20, 30, 1.0 },
+                       background_color = { 0.0, 0.0, 0.0, 0.86 } },
+        },
+    }
+    eq(ST.migrate_hunter_autoshot_defaults(custom), 0, "autoshot: player picks are never rewritten")
+    check(colors_equal(custom.HUNTER.ranged.bar_color_default, { 10, 20, 30, 1.0 }),
+        "autoshot: a custom fill stays exactly as saved")
+    check(colors_equal(custom.HUNTER.offhand.background_color, { 0.0, 0.0, 0.0, 0.85 }),
+        "autoshot: a preset-owned backdrop keeps its colour")
+    check(colors_equal(custom.HUNTER.ranged.background_color, { 0.0, 0.0, 0.0, 0.86 }),
+        "autoshot: a near-miss backdrop alpha is preserved")
+
+    -- The un-owned pre-2026-10-25 generic backdrop also reaches the hunter default.
+    local old_bg = { HUNTER = { ranged = { background_color = { 0.0, 0.0, 0.0, 0.85 } } } }
+    eq(ST.migrate_hunter_autoshot_defaults(old_bg), 1, "autoshot: the old 0.85 backdrop migrates")
+    check(colors_equal(old_bg.HUNTER.ranged.background_color, { 0.0, 0.0, 0.0, 0.75 }),
+        "autoshot: the old 0.85 backdrop became 0.75")
+
+    -- Live client class colour (dynamic branch): a fill saved from a client whose
+    -- hunter colour differs from the fallback literal still migrates.
+    local saved_api = st.api
+    st.api = { get_class_color_table = function(_, alpha) return { 170, 212, 115, alpha } end }
+    local dynamic = { HUNTER = { ranged = { bar_color_default = { 170, 212, 115, 1.0 } } } }
+    eq(ST.migrate_hunter_autoshot_defaults(dynamic), 1,
+        "autoshot: the live client hunter colour migrates")
+    check(colors_equal(dynamic.HUNTER.ranged.bar_color_default, { 255, 255, 255, 1.0 }),
+        "autoshot: the live-colour fill became white")
+    st.api = saved_api
+
+    -- Absent HUNTER row stays absent (rawget: a plain read would create it); the flag
+    -- still latches. Corrupt rows are skipped without throwing.
+    local no_hunter = {}
+    eq(ST.migrate_hunter_autoshot_defaults(no_hunter), 0, "autoshot: no hunter row migrates nothing")
+    eq(rawget(no_hunter, "HUNTER"), nil, "autoshot: the absent hunter row is NOT created")
+    eq(no_hunter.hunter_autoshot_227, true, "autoshot: the flag still latches")
+    local ok_bad, n_bad = pcall(ST.migrate_hunter_autoshot_defaults, false)
+    check(ok_bad, "autoshot: a non-table profile does not throw")
+    eq(n_bad, 0, "autoshot: a non-table profile migrates nothing")
+    local corrupt = { HUNTER = { ranged = 7, mainhand = { background_color = "black" } } }
+    check(pcall(ST.migrate_hunter_autoshot_defaults, corrupt), "autoshot: corrupt rows do not throw")
+
+    -- Re-seeding behind the flag is not re-migrated (once per profile).
+    untouched.HUNTER.ranged.bar_color_default = { 171, 212, 115, 1.0 }
+    eq(ST.migrate_hunter_autoshot_defaults(untouched), 0, "autoshot: the flag blocks a later re-run")
+
+    -- Wiring: set_opts calls it, after the alpha1 pass it depends on.
+    local f = assert(io.open(ROOT .. "option_tables.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    src = src:gsub("\r\n", "\n")
+    local _, n_calls = src:gsub("migrate_hunter_autoshot_defaults", "")
+    check(n_calls >= 2, "autoshot: option_tables.lua resolves and calls the migration")
+    local set_opts_at = src:find("function ST:set_opts()", 1, true)
+    local alpha1_at = src:find("migrate_bar_color_alpha1_defaults", set_opts_at or 1, true)
+    local hunter_at = src:find("migrate_hunter_autoshot_defaults", set_opts_at or 1, true)
+    check(set_opts_at ~= nil and alpha1_at ~= nil and hunter_at ~= nil
+        and hunter_at > alpha1_at,
+        "autoshot: the call sits in ST:set_opts after the alpha1 migration")
+end
+
+--=========================================================================================
+-- 5e) Colour-fix pass (2026-12-13): white moves from the ranged swing fill to
+-- the Auto Shot cast bar. Exact shipped values only; player picks untouched.
+--=========================================================================================
+do
+    check(type(ST.migrate_hunter_autoshot_colorfix) == "function",
+        "colorfix: config.lua defines ST.migrate_hunter_autoshot_colorfix")
+    eq(ST.HUNTER_AUTOSHOT_COLORFIX_FLAG, "hunter_autoshot_colorfix_227",
+        "colorfix: the migration flag is the versioned profile key")
+
+    local api_before = st.api
+    st.api = nil
+    local prof = {
+        HUNTER = {
+            ranged = { bar_color_default = { 255, 255, 255, 1.0 } },
+            hunter_cast_bar_color = { 0.35, 0.65, 0.95, 1.0 },
+        },
+    }
+    eq(ST.migrate_hunter_autoshot_colorfix(prof), 2,
+        "colorfix: white swing fill + blue cast bar both rewrite")
+    check(colors_equal(prof.HUNTER.ranged.bar_color_default, { 171, 212, 115, 1.0 }),
+        "colorfix: the swing fill returns to the hunter class colour")
+    check(colors_equal(prof.HUNTER.hunter_cast_bar_color, { 1, 1, 1, 1 }),
+        "colorfix: the cast bar becomes white")
+    eq(prof.hunter_autoshot_colorfix_227, true, "colorfix: the flag latches")
+    eq(ST.migrate_hunter_autoshot_colorfix(prof), 0, "colorfix: a second run changes nothing")
+
+    -- Sequence pin: a never-migrated legacy profile runs pass 1 then pass 2 and
+    -- nets out on the class colour (cast bar value absent: defaults supply white).
+    local legacy = {
+        HUNTER = {
+            ranged = { bar_color_default = { 171, 212, 115, 1.0 },
+                       background_color = { 0.0, 0.0, 0.0, 1.0 } },
+            mainhand = { background_color = { 0.0, 0.0, 0.0, 1.0 } },
+            offhand = { background_color = { 0.0, 0.0, 0.0, 1.0 } },
+        },
+    }
+    ST.migrate_hunter_autoshot_defaults(legacy)
+    eq(ST.migrate_hunter_autoshot_colorfix(legacy), 1,
+        "colorfix: after pass 1 only the fill nets back (cast value absent)")
+    check(colors_equal(legacy.HUNTER.ranged.bar_color_default, { 171, 212, 115, 1.0 }),
+        "colorfix: the legacy fill ends on the class colour")
+
+    -- Player picks are never rewritten.
+    local custom = {
+        HUNTER = {
+            ranged = { bar_color_default = { 10, 20, 30, 1.0 } },
+            hunter_cast_bar_color = { 0.2, 0.3, 0.4, 1.0 },
+        },
+    }
+    eq(ST.migrate_hunter_autoshot_colorfix(custom), 0, "colorfix: player picks are never rewritten")
+    check(colors_equal(custom.HUNTER.ranged.bar_color_default, { 10, 20, 30, 1.0 }),
+        "colorfix: a custom swing fill stays exactly as saved")
+    check(colors_equal(custom.HUNTER.hunter_cast_bar_color, { 0.2, 0.3, 0.4, 1.0 }),
+        "colorfix: a custom cast colour stays exactly as saved")
+
+    -- Absent/corrupt rows: nothing created, nothing thrown.
+    local no_hunter = {}
+    eq(ST.migrate_hunter_autoshot_colorfix(no_hunter), 0, "colorfix: no hunter row migrates nothing")
+    eq(rawget(no_hunter, "HUNTER"), nil, "colorfix: the absent hunter row is NOT created")
+    check(pcall(ST.migrate_hunter_autoshot_colorfix, false), "colorfix: a non-table profile does not throw")
+    st.api = api_before
+
+    -- Wiring: set_opts calls it after the pass-1 migration.
+    local f = assert(io.open(ROOT .. "option_tables.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    src = src:gsub("\r\n", "\n")
+    local set_opts_at = src:find("function ST:set_opts()", 1, true)
+    local pass1_at = src:find("migrate_hunter_autoshot_defaults", set_opts_at or 1, true)
+    local pass2_at = src:find("migrate_hunter_autoshot_colorfix", set_opts_at or 1, true)
+    check(set_opts_at ~= nil and pass1_at ~= nil and pass2_at ~= nil and pass2_at > pass1_at,
+        "colorfix: the call sits in ST:set_opts after the pass-1 migration")
+end
+
+--=========================================================================================
 -- 6) Ranged distance bar: hunter ON, every other class opt-in
 --=========================================================================================
 do
@@ -797,6 +1015,68 @@ do
     eq(rawget(profile_r, "MAGE"), nil,
         "ACEDB: the migration did NOT recreate the absent class row")
     eq(raw_key_count(profile_r), r_keys_before + 1,
+        "ACEDB: it added the flag key and nothing else")
+end
+
+--=========================================================================================
+-- 9) Hunter Auto Shot migration on the REAL AceDB profile (the '**' trap, again)
+--=========================================================================================
+do
+    local HFLAG = ST.HUNTER_AUTOSHOT_MIGRATION_FLAG
+
+    -- (a) A fresh profile already carries the new shipped defaults (AceDB copies them),
+    --     as copies - mutating the profile must not reach the defaults table.
+    local _, fresh = ace_boot({})
+    check(colors_equal(fresh.HUNTER.ranged.bar_color_default, { 171, 212, 115, 1.0 }),
+        "ACEDB: a fresh profile ranged fill is the shipped class colour")
+    check(colors_equal(fresh.HUNTER.ranged.background_color, { 0.0, 0.0, 0.0, 0.75 }),
+        "ACEDB: a fresh profile ranged backdrop is the shipped 0.75 alpha")
+    fresh.HUNTER.ranged.bar_color_default[1] = 1
+    eq(ST.HUNTER.defaults.ranged.bar_color_default[1], 171,
+        "ACEDB: the profile fill is a copy, never an alias of the defaults table")
+
+    -- (b) A saved legacy profile on the real '**' root: the rawget flag read lets the
+    --     migration actually run, and it adds exactly one root key (the flag).
+    local _, legacy = ace_boot({})
+    legacy.HUNTER.ranged.bar_color_default = { 171, 212, 115, 1.0 }
+    legacy.HUNTER.mainhand.background_color = { 0.0, 0.0, 0.0, 1.0 }
+    legacy.HUNTER.offhand.background_color = { 0.0, 0.0, 0.0, 1.0 }
+    legacy.HUNTER.ranged.background_color = { 0.0, 0.0, 0.0, 1.0 }
+    eq(rawget(legacy, HFLAG), nil, "ACEDB: the legacy profile carries no autoshot flag")
+    local root_before = raw_key_count(legacy)
+    eq(ST.migrate_hunter_autoshot_defaults(legacy), 4,
+        "ACEDB: the migration runs on a live profile (fill + three backdrops)")
+    check(colors_equal(legacy.HUNTER.ranged.bar_color_default, { 255, 255, 255, 1.0 }),
+        "ACEDB: the legacy fill became white")
+    check(colors_equal(legacy.HUNTER.mainhand.background_color, { 0.0, 0.0, 0.0, 0.75 })
+        and colors_equal(legacy.HUNTER.offhand.background_color, { 0.0, 0.0, 0.0, 0.75 })
+        and colors_equal(legacy.HUNTER.ranged.background_color, { 0.0, 0.0, 0.0, 0.75 }),
+        "ACEDB: every legacy hunter backdrop became 0.75 alpha")
+    eq(type(rawget(legacy, HFLAG)), "boolean",
+        "ACEDB: the flag is the plain boolean true, not a created table")
+    eq(raw_key_count(legacy), root_before + 1,
+        "ACEDB: the run adds exactly one profile-root key (the flag)")
+    eq(ST.migrate_hunter_autoshot_defaults(legacy), 0, "ACEDB: a second run changes nothing")
+
+    -- (c) The polluted flag: a table at the flag key is what a plain read creates; it is
+    --     NOT a run marker and the migration still runs, replacing it with true.
+    local _, polluted = ace_boot({})
+    polluted.HUNTER.ranged.bar_color_default = { 171, 212, 115, 1.0 }
+    local junk = polluted[HFLAG]
+    eq(type(junk), "table", "ACEDB: a plain read creates a table at the autoshot flag key")
+    eq(ST.migrate_hunter_autoshot_defaults(polluted), 1,
+        "ACEDB: a created table is NOT a run marker - the fill still migrates")
+    eq(rawget(polluted, HFLAG), true, "ACEDB: the run REPLACES the junk table with plain true")
+
+    -- (d) An absent HUNTER row on the real root stays absent (rawget, never a plain read).
+    local _, no_hunter = ace_boot({})
+    rawset(no_hunter, "HUNTER", nil)
+    local no_hunter_keys = raw_key_count(no_hunter)
+    eq(ST.migrate_hunter_autoshot_defaults(no_hunter), 0,
+        "ACEDB: a profile without a hunter row migrates nothing")
+    eq(rawget(no_hunter, "HUNTER"), nil,
+        "ACEDB: the migration did NOT recreate the absent hunter row")
+    eq(raw_key_count(no_hunter), no_hunter_keys + 1,
         "ACEDB: it added the flag key and nothing else")
 end
 

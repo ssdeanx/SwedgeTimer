@@ -3628,14 +3628,26 @@ do
         "hunter_cast_bar_height is a range widget in the HUNTER options")
 
     check(hunter_defaults:find(
-        "hunter_cast_bar_color%s*=%s*{%s*0%.35%s*,%s*0%.65%s*,%s*0%.95%s*,%s*1%.0%s*}") ~= nil,
-        "hunter_cast_bar_color ships the 0-1 default in the HUNTER defaults")
+        "hunter_cast_bar_color%s*=%s*{%s*1%s*,%s*1%s*,%s*1%s*,%s*1%s*}") ~= nil,
+        "hunter_cast_bar_color ships the white 0-1 default in the HUNTER defaults")
     local color = hunter_opts:match("hunter_cast_bar_color%s*=%s*{(.-)}")
     check(color ~= nil and color:find("type%s*=%s*\"color\"") ~= nil,
         "hunter_cast_bar_color is a colour picker in the HUNTER options")
     check(color ~= nil and color:find("get%s*=%s*\"hunter_cast_color_getter\"") ~= nil
         and color:find("set%s*=%s*\"hunter_cast_color_setter\"") ~= nil,
         "the cast-bar colour uses the 0-1 storage get/set pair")
+
+    -- 2026-12-13 colour fix: the ranged SWING fill ships the hunter class colour
+    -- (the white sits on the Auto Shot cast bar instead); the panel desc points
+    -- at both pickers. Behavioural/default pins live in
+    -- tests/appearance_defaults_state.lua section 5d/9.
+    check(hunter_defaults:find("bar_color_default%s*=%s*get_default_class_color%(\"HUNTER\",%s*1%)") ~= nil,
+        "the ranged swing fill ships the hunter class colour in the HUNTER defaults")
+    local autoshot_desc = hunter_opts:match("hunter_autoshot_desc%s*=%s*{(.-)\n%s*}") or ""
+    check(autoshot_desc:find("type%s*=%s*\"description\"") ~= nil
+        and autoshot_desc:find("WHITE") ~= nil
+        and autoshot_desc:find("Background Appearance") ~= nil,
+        "the HUNTER panel explains the white Auto Shot fill + background pickers")
 end
 
 --=========================================================================================

@@ -914,7 +914,8 @@ st.forever_guide.evaluate("SHAMAN", nil, {
 }, na_out)
 eq(na_out.action, "earthshock", "shaman fallback: falls back to Earth Shock when Flame Shock active")
 
--- Shock on cooldown, Lightning Shield down -> falls back to Lightning Shield
+-- Shock on cooldown, Lightning Shield down -> Dec APL enh has no Lightning
+-- Shield row: the guide WAITs (Water Shield is the Dec shield upkeep).
 st.forever_guide.evaluate("SHAMAN", nil, {
     ["Stormstrike"] = false,
     ["Maelstrom Weapon"] = false,
@@ -924,7 +925,8 @@ st.forever_guide.evaluate("SHAMAN", nil, {
     ["Lightning Shield"] = true,
     lightningshield_active = false,
 }, na_out)
-eq(na_out.action, "lightningshield", "shaman fallback: falls back to Lightning Shield when shock on CD")
+check(na_out.action ~= "lightningshield", "shaman fallback: no Lightning Shield cue under the Dec APL")
+eq(na_out.hold, true, "shaman fallback: shock on CD with no cueable row holds WAIT")
 
 -- Learn Stormstrike -> resolves to enhancement spec, cues stormstrike (with Flame Shock dot active)
 st.forever_guide.evaluate("SHAMAN", nil, {

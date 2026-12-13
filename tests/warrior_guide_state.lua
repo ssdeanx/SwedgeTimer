@@ -2341,14 +2341,14 @@ eq(tui.icons[6].icon.texture.texture, "icon_ww_r1",
 eq(tui.icons[5].remaining_key, "bt_remaining", "the BT swipe field names are derived")
 eq(tui.icons[6].expires_key, "ww_expires", "the WW expiry field name is derived")
 
--- The TBC HUD row mirrors the TBC guide row (W-21): the six core abilities plus
+-- The TBC HUD row mirrors the TBC guide row (W-21): the five core abilities plus
 -- the Sunder upkeep slot, which the guide already shipped. The mirror is
 -- display-only (no cooldown of its own to ride) and hides unless its
 -- hud_show_sunder toggle reads exactly true (nil = off, the druid Claw shape).
 do
     local thud = TST.WARRIOR.HUD_SLOTS
-    eq(#thud, 9, "TBC HUD: seven ability slots plus the two trinkets (sunder mirrored)")
-    local tkeys = { "op", "execute", "slam", "hs", "bt", "ww", "sunder",
+    eq(#thud, 8, "TBC HUD: six ability slots plus the two trinkets (sunder mirrored)")
+    local tkeys = { "op", "execute", "slam", "bt", "ww", "sunder",
         "trinket1", "trinket2" }
     for i = 1, #tkeys do
         eq(thud[i].key, tkeys[i], "TBC HUD slot " .. i .. " is " .. tkeys[i])
@@ -2358,8 +2358,8 @@ do
         if thud[i].key == "sunder" then sunder_mirrored = true end
     end
     check(sunder_mirrored, "TBC HUD: the sunder slot is mirrored (W-21)")
-    eq(thud[7].spell, 7386, "the sunder mirror keeps the rank-1 Sunder id")
-    eq(thud[7].kind, "spell", "the sunder mirror is a spell slot")
+    eq(thud[6].spell, 7386, "the sunder mirror keeps the rank-1 Sunder id")
+    eq(thud[6].kind, "spell", "the sunder mirror is a spell slot")
 end
 
 -- The legacy (non-core) contrast rides a Cata sandbox: no readers, no floor,
@@ -2401,12 +2401,12 @@ do
     eq(hslot.swipe_duration, 1.5, "the Hamstring slot carries the GCD-length swipe fallback")
     eq(hslot.spell_id, 7373, "the Hamstring slot keeps the rank-1 fallback without spell data")
     local bhslots = benv.ST.WARRIOR.HUD_SLOTS
-    eq(#bhslots, 8, "base HUD: six ability slots plus the two trinkets")
-    local hkeys = { "op", "execute", "slam", "hs", "cleave", "hamstring", "trinket1", "trinket2" }
+    eq(#bhslots, 7, "base HUD: five ability slots plus the two trinkets")
+    local hkeys = { "op", "execute", "slam", "cleave", "hamstring", "trinket1", "trinket2" }
     for i = 1, #hkeys do
         eq(bhslots[i].key, hkeys[i], "base HUD slot " .. i .. " is " .. hkeys[i])
     end
-    eq(bhslots[6].spell, 7373, "base HUD: Hamstring keeps the rank-1 fallback")
+    eq(bhslots[5].spell, 7373, "base HUD: Hamstring keeps the rank-1 fallback")
     -- The slot's swipe fields resolve into the gathered inputs.
     local bgathered = benv.ST.WARRIOR.guide.gather(benv.ST, {})
     check(bgathered.hamstring_remaining ~= nil, "the Hamstring cooldown_key resolves into the gathered inputs")
@@ -2650,11 +2650,11 @@ eq(eui.icons[6].icon.texture.texture, "icon_ww_r1",
 eq(eui.icons[5].remaining_key, "bt_remaining", "the Era BT swipe field names are derived")
 eq(eui.icons[6].expires_key, "ww_expires", "the Era WW expiry field name is derived")
 
--- The Era HUD mirrors the guide (seven abilities plus the two trinkets).
+-- The Era HUD mirrors the guide (six abilities plus the two trinkets).
 do
     local hslots = EST.WARRIOR.HUD_SLOTS
-    eq(#hslots, 9, "Era HUD: seven ability slots plus the two trinkets")
-    local hkeys = { "op", "execute", "slam", "hs", "bt", "ww", "hamstring",
+    eq(#hslots, 8, "Era HUD: six ability slots plus the two trinkets")
+    local hkeys = { "op", "execute", "slam", "bt", "ww", "hamstring",
         "trinket1", "trinket2" }
     for i = 1, #hkeys do
         eq(hslots[i].key, hkeys[i], "Era HUD slot " .. i .. " is " .. hkeys[i])
@@ -2891,11 +2891,11 @@ eq(aui.icons[4].icon.texture.texture, "icon_ms",
 eq(ST.warrior_is_arms, false, "no Mortal Strike known freezes the fury branch")
 eq(ST.WARRIOR.guide.slots[5].key, "bt", "fury keeps the BT slot")
 
--- The arms HUD mirrors the arms guide (six abilities plus the two trinkets).
+-- The arms HUD mirrors the arms guide (five abilities plus the two trinkets).
 do
     local hslots = AST.WARRIOR.HUD_SLOTS
-    eq(#hslots, 8, "arms HUD: six ability slots plus the two trinkets")
-    local hkeys = { "op", "execute", "rend", "ms", "bladestorm", "hs",
+    eq(#hslots, 7, "arms HUD: five ability slots plus the two trinkets")
+    local hkeys = { "op", "execute", "rend", "ms", "bladestorm",
         "trinket1", "trinket2" }
     for i = 1, #hkeys do
         eq(hslots[i].key, hkeys[i], "arms HUD slot " .. i .. " is " .. hkeys[i])
@@ -3063,11 +3063,11 @@ eq(sui.icons[6].icon.texture.texture, "icon_raging",
 eq(EST.warrior_is_sod, false, "no runes freezes Era-base (no SoD flag)")
 eq(EST.WARRIOR.guide.slots[1].key, "op", "Era-base keeps the op slot")
 
--- The SoD HUD mirrors the SoD guide (eight abilities plus the two trinkets).
+-- The SoD HUD mirrors the SoD guide (seven abilities plus the two trinkets).
 do
     local hslots = SST.WARRIOR.HUD_SLOTS
-    eq(#hslots, 10, "SoD HUD: eight ability slots plus the two trinkets")
-    local hkeys = { "execute", "slam", "hs", "bt", "ww", "raging_blow",
+    eq(#hslots, 9, "SoD HUD: seven ability slots plus the two trinkets")
+    local hkeys = { "execute", "slam", "bt", "ww", "raging_blow",
         "rend", "op", "trinket1", "trinket2" }
     for i = 1, #hkeys do
         eq(hslots[i].key, hkeys[i], "SoD HUD slot " .. i .. " is " .. hkeys[i])
@@ -3268,11 +3268,11 @@ do
     eq(fslots[6].spell_id, 7373, "Forever: the Hamstring slot keeps the rank-1 fallback")
     eq(fslots[7].spell_id, 7386, "Forever: the Sunder slot keeps the rank-1 fallback")
     eq(fslots[7].cooldown_key, "sunder", "Forever: the Sunder slot carries its cooldown_key")
-    -- The Forever HUD mirrors the Forever guide (seven plus the two trinkets).
+    -- The Forever HUD mirrors the Forever guide (six plus the two trinkets).
     do
         local fhud = FST.WARRIOR.HUD_SLOTS
-        eq(#fhud, 9, "Forever HUD: seven ability slots plus the two trinkets")
-        local fhkeys = { "op", "execute", "slam", "hs", "cleave", "hamstring",
+        eq(#fhud, 8, "Forever HUD: six ability slots plus the two trinkets")
+        local fhkeys = { "op", "execute", "slam", "cleave", "hamstring",
             "sunder", "trinket1", "trinket2" }
         for i = 1, #fhkeys do
             eq(fhud[i].key, fhkeys[i], "Forever HUD slot " .. i .. " is " .. fhkeys[i])
@@ -3701,7 +3701,7 @@ do
     -- Slots stay numeric ids on both families (icon descriptors resolved via
     -- GetSpellInfo, which takes ids on every family).
     eq(type(tslots[5].spell_id), "number", "name-vs-id TBC: guide slots keep numeric ids")
-    eq(TST.WARRIOR.HUD_SLOTS[5].spell, 23881, "name-vs-id TBC: HUD slots keep numeric ids")
+    eq(TST.WARRIOR.HUD_SLOTS[4].spell, 23881, "name-vs-id TBC: HUD slots keep numeric ids")
 
     -- Static wiring pins (the defects this suite must keep closed).
     local f = assert(io.open(ROOT .. "classes/warrior.lua", "r"))

@@ -106,6 +106,31 @@ lib.gcd_expires = nil
 lib.gcd_object = nil
 lib.gcd_on_gcd = nil
 
+-- In-memory diagnostics for the Forever object channel (read by diag.lua's gcd line;
+-- never persisted). The writer is poll_gcd/clear_gcd_object, the report only reads -
+-- the same split as diag.tick_sites. forever_polls = polls that entered the Forever
+-- branch; on_gcd_true = polls where the plain state said a GCD is running; stored =
+-- polls that stored a handle; object_nil = running-state polls where the duration
+-- object call answered nil/raised; cleared = times clear_gcd_object actually cleared;
+-- replaced = times a carrying poll swapped in a different handle (chained-GCD re-announce).
+lib.gcd_diag = {
+    forever_polls = 0,
+    on_gcd_true = 0,
+    stored = 0,
+    object_nil = 0,
+    cleared = 0,
+    replaced = 0,
+}
+
+local function note_gcd_diag(key)
+    local counters = lib.gcd_diag
+    if type(counters) ~= "table" then
+        return
+    end
+    local value = counters[key]
+    counters[key] = (type(value) == "number" and value or 0) + 1
+end
+
 -- Containers for predicted GCD info
 lib.phys_gcd = 1.5 -- will be modified for feral cats
 lib.base_spell_gcd = 1.5
@@ -187,6 +212,7 @@ function lib:clear_gcd_object()
     end
     self.gcd_object = nil
     self.gcd_on_gcd = nil
+    note_gcd_diag("cleared")
     self:Fire(self.GCD_OBJECT_OVER)
 end
 
@@ -202,6 +228,7 @@ function lib:poll_gcd()
     -- duration object carries it; NO number is derived from either. Never keyed on
     -- st.is_mainline alone (Retail keeps the numeric path).
     if st.family == "FOREVER" and type(api.get_spell_cooldown_duration) == "function" then
+        note_gcd_diag("forever_polls")
         local on_gcd, active
         if type(api.get_spell_cooldown_state) == "function" then
             local state_ok
@@ -211,15 +238,34 @@ function lib:poll_gcd()
             end
         end
         if on_gcd == true or active == true then
+            note_gcd_diag("on_gcd_true")
+            -- The handle is stored with NO HasSecretValues gate: api.get_spell_cooldown_duration
+            -- returns the object's own probe answer as a second return, deliberately ignored
+            -- here - the handle goes to the native sink untouched and no number (secret or
+            -- otherwise) is ever read from it in Lua.
             local object_ok, object = pcall(api.get_spell_cooldown_duration,
                 gcd_probe_spell_id, false)
             if object_ok and object ~= nil then
-                local was_carrying = self.gcd_object ~= nil
+                note_gcd_diag("stored")
+                -- Announce on first carry AND on handle identity change. A same-GCD
+                -- refresh keeps one start; but when chained casts coalesce the
+                -- intervening clear poll away, the new GCD's handle must still reach
+                -- consumers (main stores its copy only from this event, and the bars
+                -- sink re-sinks only on identity change) - otherwise the swipe keeps
+                -- sinking the expired previous GCD's object. Consumers are
+                -- idempotent stores / identity-guarded sinks, so a re-announce with
+                -- the current handle is safe.
+                local previous_object = self.gcd_object
                 self.gcd_object = object
                 self.gcd_on_gcd = on_gcd == true
-                if not was_carrying then
+                if previous_object == nil then
+                    self:Fire(self.GCD_OBJECT_STARTED, object, on_gcd == true)
+                elseif object ~= previous_object then
+                    note_gcd_diag("replaced")
                     self:Fire(self.GCD_OBJECT_STARTED, object, on_gcd == true)
                 end
+            else
+                note_gcd_diag("object_nil")
             end
             return
         end

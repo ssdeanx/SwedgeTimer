@@ -93,7 +93,7 @@ local CAST_BAR_FALLBACK_HEIGHT = 15        -- HUNTER_CAST_BAR_HEIGHT, Constants:
 -- Width used only when no ranged bar exists to size the cast bar against (the fallback
 -- anchor below); every healthy client builds a ranged bar for hunters.
 local CAST_BAR_FALLBACK_WIDTH = 200
-local CAST_BAR_FALLBACK_COLOR = {0.35, 0.65, 0.95, 1.0}   -- hunterCastBar, Constants:970
+local CAST_BAR_FALLBACK_COLOR = {1, 1, 1, 1}   -- Auto Shot cast bar fill: white (operator order 2026-12-13)
 local RAPID_FIRE_BAR_COLOR = {0.15, 0.85, 0.45, 0.85}     -- rapidFireBar, Constants:1010
 -- autoShotUnsafe {1, 0, 0, 0.4} with the reference's alpha clamp (0.4 * 0.6 -> 0.24),
 -- SuperSwingTimer_UI.lua:918-921.

@@ -169,7 +169,7 @@ end
 
 local HEALTHY_LINE = table.concat({
     "SwedgeTimer diag: family=WRATH iface=38002 version=9.9.9 engine=vendored-lib",
-    "lrc=ready lcd=absent ldb=object",
+    "lrc=ready/lrc3:n/a lcd=absent ldb=object",
     "guides=PALADIN:on WARRIOR:off DRUID:on SHAMAN:off HUNTER:on ROGUE:on",
 }, " ")
 
@@ -445,15 +445,17 @@ do
 
     check(run_report(st, self, true), "verbose: no throw")
     -- 5 base lines + 3 BAR STATE lines (the three-hand fallback: this fixture has no
-    -- class_hands) + 1 power line + 1 quarantine line + 67 ids + 1 errors-none. The
-    -- per-hand section was added 2026-10-28; the power and quarantine lines were added by
-    -- the publish-audit P4 pass on the same date (worst case 5+3+1+1+67+8 = 85 <= 88).
-    eq(#captured, 78,
-        "verbose: exactly 78 lines (5 base + 3 bars + 1 power + 1 quarantine + 67 ids + 1 errors-none)")
+    -- class_hands) + 1 power line + 1 quarantine line + 1 gcd line + 67 ids + 1
+    -- errors-none. The per-hand section was added 2026-10-28; the power and quarantine
+    -- lines were added by the publish-audit P4 pass on the same date; the gcd line
+    -- (Forever GCD object-sink counters) followed in pass 2 (worst case
+    -- 5+3+1+1+1+67+8 = 86 <= 88).
+    eq(#captured, 79,
+        "verbose: exactly 79 lines (5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 67 ids + 1 errors-none)")
     eq(captured[1], login_line, "verbose: line 1 is the same login line")
     eq(captured[2],
         "SwedgeTimer diag: flags stl_ready=true llm_ready=false lrc_ready=true "
-        .. "lrc_unavailable=false deadline=no init=yes wire=none",
+        .. "lrc_unavailable=false deadline=no init=yes wire=none rngcache=0 tgtchg=0 rgx=?",
         "verbose line 2 is the exact readiness-flag line")
     eq(captured[3],
         "SwedgeTimer diag: modules practice=yes hud=yes rotation=yes design=yes providers=6/6",
@@ -469,10 +471,11 @@ do
     contains(captured[9], "SwedgeTimer diag: power ", "the power line follows the bar section")
     contains(captured[10], "SwedgeTimer diag: quarantine ",
         "the quarantine line follows the power line")
-    contains(captured[11], "SwedgeTimer diag: ids ", "verbose line 11 opens the ids section")
-    contains(captured[77], "SwedgeTimer diag: ids 60052", "verbose: last wanted id (60052) renders")
-    eq(captured[78], "SwedgeTimer diag: errors not observed (no error handler installed)",
-        "verbose line 78 reports that no error handler was installed (F1)")
+    contains(captured[11], "SwedgeTimer diag: gcd ", "the gcd line follows the quarantine line")
+    contains(captured[12], "SwedgeTimer diag: ids ", "verbose line 12 opens the ids section")
+    contains(captured[78], "SwedgeTimer diag: ids 60052", "verbose: last wanted id (60052) renders")
+    eq(captured[79], "SwedgeTimer diag: errors not observed (no error handler installed)",
+        "verbose line 79 reports that no error handler was installed (F1)")
 
     -- The swing WIRE counters: the engine-to-handler receipts. This is the link that
     -- separates "the engine was selected but never delivered a cycle" (the frozen-bar
@@ -500,7 +503,7 @@ do
     contains(captured[2], "deadline=fired", "the fired init deadline is reported")
 
     check(run_report(st, {}, true), "verbose over an empty state: no throw")
-    eq(#captured, 78, "verbose over an empty state still prints 78 lines")
+    eq(#captured, 79, "verbose over an empty state still prints 79 lines")
     contains(captured[2], "stl_ready=? llm_ready=? lrc_ready=? lrc_unavailable=?",
         "unset readiness flags render ?")
     contains(captured[2], "deadline=no init=no", "empty state: deadline/init render no")
@@ -527,7 +530,7 @@ do
     contains(captured[6], "+3 more (cap 6)", "the bar section carries the remaining count")
     st.diag.MAX_LINES = "junk"
     run_report(st, healthy_self(), true)
-    eq(#captured, 78, "a non-numeric MAX_LINES falls back to the default cap")
+    eq(#captured, 79, "a non-numeric MAX_LINES falls back to the default cap")
     st.diag.MAX_LINES = 88
 end
 
@@ -538,7 +541,7 @@ do
     -- Absent (every classic client, and the offline harness): api=no, no probes touched.
     local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
     check(run_report(st, healthy_self(), true), "no C_Secrets: verbose does not throw")
-    eq(#captured, 78, "no C_Secrets: verbose still prints 78 lines")
+    eq(#captured, 79, "no C_Secrets: verbose still prints 79 lines")
     eq(captured[5], "SwedgeTimer diag: secrets api=no",
         "no C_Secrets: the secrets line reports api=no")
 
@@ -798,8 +801,8 @@ do
         .. "dead=no vf_width=271.00 fill=135.50 pos=0,-120 "
         .. "anchor=CENTER/UIParent/0,-120",
         "a one-hand class prints exactly one BAR STATE line")
-    contains(captured[9], "ids ", "the ids section follows the single hand line")
-    eq(#captured, 76, "5 base + 1 bar + power + quarantine + 67 ids + 1 errors-none")
+    contains(captured[10], "ids ", "the ids section follows the single hand line")
+    eq(#captured, 77, "5 base + 1 bar + power + quarantine + gcd + 67 ids + 1 errors-none")
 
     -- A frame that throws from every read must degrade to "?" per field, never throw.
     local st3 = load_diag({ st = healthy_st(), libstub = function() return nil end })
@@ -1098,6 +1101,10 @@ do
         "the power line is wired into the report under a pcall")
     check(diag_src:find("pcall(quarantine_line, self)", 1, true) ~= nil,
         "the quarantine line is wired into the report under a pcall")
+    check(diag_src:find("local function gcd_line(self)", 1, true) ~= nil,
+        "diag.lua owns the gcd-line builder")
+    check(diag_src:find("pcall(gcd_line, self)", 1, true) ~= nil,
+        "the gcd line is wired into the report under a pcall")
     check(diag_src:find("hide_reason_text", 1, true) ~= nil,
         "the bar line reads the recorded hide reason")
     check(diag_src:find("activity_source", 1, true) ~= nil,
@@ -1234,12 +1241,12 @@ end
 do
     local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
     check(run_report(st, healthy_self(), true), "ids no-api: verbose does not throw")
-    eq(#captured, 78,
-        "ids no-api: 5 base + 3 bars + 1 power + 1 quarantine + 67 UNRESOLVED + 1 errors-none")
-    contains(captured[11], "ids 1310785=UNRESOLVED", "ids no-api: first wanted id UNRESOLVED")
-    contains(captured[77], "ids 60052=UNRESOLVED", "ids no-api: last wanted id UNRESOLVED")
+    eq(#captured, 79,
+        "ids no-api: 5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 67 UNRESOLVED + 1 errors-none")
+    contains(captured[12], "ids 1310785=UNRESOLVED", "ids no-api: first wanted id UNRESOLVED")
+    contains(captured[78], "ids 60052=UNRESOLVED", "ids no-api: last wanted id UNRESOLVED")
     check(run_report(st, nil, true), "ids nil-self: verbose does not throw")
-    contains(captured[11], "UNRESOLVED", "ids nil-self still degrades to UNRESOLVED")
+    contains(captured[12], "UNRESOLVED", "ids nil-self still degrades to UNRESOLVED")
 
     local st2 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st2.api = {
@@ -1266,27 +1273,27 @@ do
         end,
     }
     check(run_report(st2, healthy_self(), true), "ids stub-api: verbose does not throw")
-    contains(captured[11], "ids 1310785 name=Sniper Shot", "resolved id renders the name")
-    contains(captured[11], "icon=999", "resolved id renders the icon")
-    contains(captured[11], "cast=1500", "resolved id renders the cast time")
-    contains(captured[11], "known=true", "resolved id renders known=true")
-    contains(captured[18], "ids 34428=UNRESOLVED", "a throwing GetSpellInfo degrades to UNRESOLVED")
-    contains(captured[19], "ids 32216 name=Victorious", "partial probe still renders the name")
-    contains(captured[19], "known=?", "a throwing is_spell_known renders ?")
+    contains(captured[12], "ids 1310785 name=Sniper Shot", "resolved id renders the name")
+    contains(captured[12], "icon=999", "resolved id renders the icon")
+    contains(captured[12], "cast=1500", "resolved id renders the cast time")
+    contains(captured[12], "known=true", "resolved id renders known=true")
+    contains(captured[19], "ids 34428=UNRESOLVED", "a throwing GetSpellInfo degrades to UNRESOLVED")
+    contains(captured[20], "ids 32216 name=Victorious", "partial probe still renders the name")
+    contains(captured[20], "known=?", "a throwing is_spell_known renders ?")
 
     local st3 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st3.api = { GetSpellInfo = "junk", is_spell_known = "junk" }
     check(run_report(st3, healthy_self(), true), "ids junk-api: verbose does not throw")
-    contains(captured[11], "UNRESOLVED", "a non-function GetSpellInfo degrades to UNRESOLVED")
+    contains(captured[12], "UNRESOLVED", "a non-function GetSpellInfo degrades to UNRESOLVED")
 
-    -- The ids tail is what the cap truncates once the fixed block is 10 lines (5 base +
-    -- 3 bars + power + quarantine): at cap 13 two ids fit and the count line closes it.
+    -- The ids tail is what the cap truncates once the fixed block is 11 lines (5 base +
+    -- 3 bars + power + quarantine + gcd): at cap 13 one id fits and the count line closes it.
     local st4 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st4.diag.MAX_LINES = 13
     check(run_report(st4, healthy_self(), true), "ids capped: verbose does not throw")
     eq(#captured, 13, "MAX_LINES = 13 caps at thirteen lines")
-    contains(captured[11], "ids 1310785", "the first wanted id fits at cap 13")
-    contains(captured[13], "+65 more (cap 13)", "ids truncation carries the remaining count")
+    contains(captured[12], "ids 1310785", "the first wanted id fits at cap 13")
+    contains(captured[13], "+66 more (cap 13)", "ids truncation carries the remaining count")
     -- Below the fixed block a cap cannot reach the ids at all: the bar section closes with
     -- its own explicit count line instead (pinned at MAX_LINES = 6 in section 9).
     st4.diag.MAX_LINES = 10
@@ -1362,12 +1369,12 @@ do
         st4.diag.record_error("e" .. tostring(i))
     end
     -- The errors tail is what the cap truncates here: 5 base + 3 bars + power + quarantine
-    -- + 67 ids = 77 lines, so at MAX_LINES = 80 the eight-entry ring keeps two lines plus
-    -- an explicit count (the arithmetic has moved twice with the added sections).
+    -- + gcd + 67 ids = 78 lines, so at MAX_LINES = 80 the eight-entry ring keeps one line
+    -- plus an explicit count (the arithmetic has moved with every added section).
     st4.diag.MAX_LINES = 80
     check(run_report(st4, healthy_self(), true), "errors capped: verbose does not throw")
     eq(#captured, 80, "errors truncation respects MAX_LINES")
-    contains(captured[80], "errors +6 more (cap 80)", "errors truncation carries the remaining count")
+    contains(captured[80], "errors +7 more (cap 80)", "errors truncation carries the remaining count")
     st4.diag.MAX_LINES = 88
 end
 
@@ -1437,6 +1444,141 @@ do
     check(run_report(st, self, true), "secret renderers: a throwing probe still does not throw")
     contains(captured[1], "family=SECRET_FAMILY_VALUE",
         "a hostile probe degrades to not-secret, keeping the historical render")
+end
+
+--=========================================================================================
+-- 16. GCD LINE (pass 2): the Forever ranged-bar GCD object-sink counters
+--=========================================================================================
+-- bars.lua writes ST.gcd_diag and LibGlobalCooldown writes lib.gcd_diag; the report
+-- only reads. The line separates the three U1 answers in one operator session: the
+-- object never arrived (present=0), the probe refused (probe_throw/probe_secret), or
+-- the protected sink refused/accepted (sink_refused/sink_ok).
+do
+    local fake_lgc = {
+        gcd_diag = {
+            forever_polls = 7, on_gcd_true = 3, stored = 2, object_nil = 1, cleared = 1,
+            replaced = 2,
+        },
+    }
+    local st = load_diag({
+        st = healthy_st(),
+        libstub = function(name)
+            if name == "LibGlobalCooldown" then
+                return fake_lgc
+            end
+            return nil
+        end,
+    })
+    local self = hand_self("HUNTER", { "mainhand", "ranged" })
+    self.db.profile.HUNTER.ranged.show_gcd_underlay = true
+    self.gcd_diag = {
+        present = 12, attempts = 4, probe_throw = 1, probe_secret = 2,
+        sink_ok = 1, sink_refused = 3, no_sink = 0,
+    }
+    self.gcd = { gcd_object = {} }
+    local ranged_state = bar_state_fixture()
+    ranged_state.anchor_frame.bar_frame.visuals_frame.gcd_cooldown_obj = {}
+    self.ranged = ranged_state
+    check(run_report(st, self, true), "gcd line: verbose does not throw")
+    -- 5 base + 2 bars + power + quarantine = 9 fixed lines; gcd is line 10.
+    eq(captured[10],
+        "SwedgeTimer diag: gcd present=12 attempts=4 probe_throw=1 probe_secret=2 "
+        .. "sink_ok=1 sink_refused=3 no_sink=0 object=yes latched=yes underlay=yes "
+        .. "lgc_polls=7 lgc_on_gcd=3 lgc_stored=2 lgc_nil=1 lgc_cleared=1 lgc_replaced=2",
+        "gcd line: exact counters, live object/latched/underlay and LGC counters")
+    -- Print-only: the report reads the counters, it never writes them.
+    eq(self.gcd_diag.present, 12, "gcd line: reporting does not mutate the bars counters")
+    eq(self.gcd_diag.sink_ok, 1, "gcd line: reporting does not mutate the sink counter")
+    eq(fake_lgc.gcd_diag.stored, 2, "gcd line: reporting does not mutate the LGC counters")
+
+    -- No writer has run yet: an absent counter table is a truthful zero, an absent
+    -- library is unknown, and absent live reads degrade per-field.
+    local st2 = load_diag({ st = healthy_st(), libstub = function() return nil end })
+    local bare = hand_self("HUNTER", { "mainhand", "ranged" })
+    check(run_report(st2, bare, true), "gcd line bare: verbose does not throw")
+    contains(captured[10], "gcd present=0 attempts=0 probe_throw=0 probe_secret=0 "
+        .. "sink_ok=0 sink_refused=0 no_sink=0",
+        "gcd line bare: absent counters render as truthful zeros")
+    contains(captured[10], "object=? latched=? underlay=?",
+        "gcd line bare: absent live reads are ?")
+    contains(captured[10], "lgc_polls=? lgc_on_gcd=? lgc_stored=? lgc_nil=? lgc_cleared=? lgc_replaced=?",
+        "gcd line bare: an absent LGC library renders ?")
+
+    -- A junk counter field is unknown, never a fake clean zero.
+    local junk = hand_self("HUNTER", { "mainhand", "ranged" })
+    junk.gcd_diag = { present = "junk", sink_ok = 2 }
+    check(run_report(st2, junk, true), "gcd line junk: verbose does not throw")
+    contains(captured[10], "present=?", "gcd line junk: a junk counter is ?")
+    contains(captured[10], "sink_ok=2", "gcd line junk: a readable counter still renders")
+end
+
+--=========================================================================================
+-- 17. RANGE-FRESHNESS TOKENS (2026-12-12): rngcache/tgtchg counters on the flags line
+-- and the lrc3 client-truth probe on the lrc state. The probe answers, from the
+-- client itself, whether the event LibRangeCheck-3.0 registers unconditionally
+-- still exists (bench/rgx_lrc3_audit_2026-12-12.md) - diag never adopts the lib.
+--=========================================================================================
+do
+    local st = load_diag({ st = healthy_st() })
+    local self = hand_self("HUNTER", { "mainhand", "ranged" })
+    self.swing_range_cache_hits = 41
+    self.target_change_refreshes = 3
+    check(run_report(st, self, true), "range tokens: verbose does not throw")
+    contains(captured[2], "rngcache=41 tgtchg=3",
+        "range tokens: the payload-cache and target-change counters render")
+
+    local junk = hand_self("HUNTER", { "mainhand", "ranged" })
+    junk.swing_range_cache_hits = "junk"
+    junk.target_change_refreshes = true
+    check(run_report(st, junk, true), "range tokens junk: verbose does not throw")
+    contains(captured[2], "rngcache=? tgtchg=?",
+        "range tokens junk: unreadable counters are ?, never a fake zero")
+
+    -- Absent counters are truthful zeros (the writers have not run yet).
+    local fresh = hand_self("HUNTER", { "mainhand", "ranged" })
+    check(run_report(st, fresh, true), "range tokens fresh: verbose does not throw")
+    contains(captured[2], "rngcache=0 tgtchg=0",
+        "range tokens fresh: absent counters render as zeros")
+
+    -- RGX seam token (compat api.aura_state): ready/off from the namespace api
+    -- table, ? when unprobed or api absent.
+    local function rgx_token(state)
+        local stx = load_diag({ st = healthy_st() })
+        if state ~= nil then
+            stx.api = { _rgx_aura_state = state }
+        end
+        local selfx = hand_self("HUNTER", { "mainhand", "ranged" })
+        check(run_report(stx, selfx, true), "rgx token: verbose does not throw")
+        return captured[2]
+    end
+    contains(rgx_token("ready"), "rgx=ready", "rgx token: a ready RGX renders ready")
+    contains(rgx_token("off"), "rgx=off", "rgx token: a latched-off RGX renders off")
+    contains(rgx_token(nil), "rgx=?", "rgx token: an unprobed seam renders ?")
+    contains(rgx_token("junk"), "rgx=?", "rgx token: an unknown state value renders ?")
+end
+
+do
+    local function lrc3_probe(is_valid)
+        local st, env = load_diag({ st = healthy_st() })
+        env.C_EventUtils = { IsEventValid = is_valid }
+        local self = hand_self("HUNTER", { "mainhand", "ranged" })
+        check(run_report(st, self, false), "lrc3 probe: report does not throw")
+        return captured[1]
+    end
+    contains(lrc3_probe(function(ev) return ev == "LEARNED_SPELL_IN_TAB" end),
+        "lrc=ready/lrc3:event-ok", "lrc3 probe: a surviving event renders event-ok")
+    contains(lrc3_probe(function() return false end),
+        "lrc=ready/lrc3:event-gone", "lrc3 probe: a renamed event renders event-gone")
+    contains(lrc3_probe(function() error("probe exploded") end),
+        "lrc=ready/lrc3:n/a", "lrc3 probe: a throwing validity probe renders n/a")
+    contains(lrc3_probe(function() return "junk" end),
+        "lrc=ready/lrc3:n/a", "lrc3 probe: a non-boolean answer renders n/a")
+
+    -- No C_EventUtils at all (classic-line clients): n/a, and the base state is intact.
+    local st = load_diag({ st = healthy_st() })
+    local self = hand_self("HUNTER", { "mainhand", "ranged" })
+    check(run_report(st, self, false), "lrc3 probe absent: report does not throw")
+    contains(captured[1], "lrc=ready/lrc3:n/a", "lrc3 probe absent: no validity API renders n/a")
 end
 
 if failures == 0 then

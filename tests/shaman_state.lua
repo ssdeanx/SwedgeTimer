@@ -3940,6 +3940,64 @@ do
     aura_list = {}
 end
 
+--=========================================================================================
+-- Maelstrom raw-identity leg (2026-12-12 D7): a Maelstrom row whose count is
+-- restricted degrades to absent in the sanitized walk; the raw identity walk
+-- proves the aura exists, so stacks read UNKNOWN (nil) - never a guessed zero -
+-- while the observed latch arms. A secret raw identity is ignored entirely.
+--=========================================================================================
+do
+    aura_list = {}
+    ST.weave_mw_observed = nil
+    ST.weave_mw_stacks = 0
+    local real_raw = st.api.UnitAuraRaw
+    local real_secret = st.api.is_secret
+    local real_may_be_secret = st.api.auras_may_be_secret
+    st.api.auras_may_be_secret = function() return true end
+    st.api.UnitAuraRaw = function(unit, index, filter)
+        if index == 2 then
+            return "Maelstrom Weapon", nil, nil, nil, nil, nil, nil, nil, nil, 408505
+        end
+        return nil
+    end
+    ST.SHAMAN.on_aura_change(ST)
+    eq(ST.weave_mw_stacks, nil,
+        "MW raw leg: a restricted Maelstrom row reads unknown stacks, never zero")
+    eq(ST.weave_mw_observed, true, "MW raw leg: the proven identity arms the observed latch")
+
+    ST.weave_mw_observed = nil
+    st.api.is_secret = function() return true end
+    ST.SHAMAN.on_aura_change(ST)
+    st.api.is_secret = real_secret
+    eq(ST.weave_mw_stacks, 0, "MW raw leg: a secret raw identity is ignored (zero stands)")
+    eq(ST.weave_mw_observed, nil, "MW raw leg: a secret identity never arms the latch")
+    st.api.UnitAuraRaw = real_raw
+    st.api.auras_may_be_secret = real_may_be_secret
+    aura_list = {}
+end
+
+-- Forever totem-clock producers (2026-12-12 Dec APL rebuild): the gather fills
+-- windfury_totem_remaining (air slot) and mana_spring_remaining (water slot)
+-- on FOREVER only, through the shared slot-clock reader.
+do
+    st.family = "FOREVER"
+    known_spells[8512] = true
+    known_spells[10497] = true
+    local now = st.api.get_time()
+    totem_slot4 = { have = true, name = "Windfury Totem", start = now - 38, duration = 40 }
+    totem_slot3 = { have = true, name = "Mana Spring Totem", start = now - 39, duration = 40 }
+    local gathered = ST.SHAMAN.gather_guide_inputs(ST, {})
+    eq(gathered.windfury_totem_remaining, 2, "forever totems: air-slot clock feeds WF remaining")
+    eq(gathered.mana_spring_remaining, 1, "forever totems: water-slot clock feeds Mana Spring remaining")
+    eq(gathered.wf_totem_known, true, "forever totems: Windfury known feeds true")
+    eq(gathered.mana_spring_known, true, "forever totems: Mana Spring known feeds true")
+    totem_slot4 = nil
+    totem_slot3 = nil
+    known_spells[8512] = nil
+    known_spells[10497] = nil
+    st.family = "TBC"
+end
+
 if failures == 0 then
     print("PASS  shaman_state.lua (" .. tostring(checks) .. " checks)")
 else

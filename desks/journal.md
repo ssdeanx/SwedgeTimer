@@ -2446,3 +2446,147 @@ Forever-specific HUD layout presets rather than geometry-only or hiding the cont
   **56 warnings / 0 errors** (unchanged; the 56 are the recorded narrowing limits).
   CHANGELOG/README 2.2.3 sections carry the Forever presets; the 2.2.2 historical counts were
   restored untouched.
+
+## RGX + LibRangeCheck-3.0 audit and range-freshness wave (2026-12-12)
+
+- **Request:** check recent changes; audit `Libs/RGX-Framework/` and
+  `Libs/LibRangeCheck-3.0/` for WoW Forever; brainstorm RGX use; enterprise-grade
+  polish, Forever-first, other clients unbroken.
+- **Verdicts** (`bench/rgx_lrc3_audit_2026-12-12.md`, three read-only scout lanes +
+  captain cross-checks vs `origin/forever` 1.60.1): **LRC-3.0 not adopted**
+  (unconditional `LEARNED_SPELL_IN_TAB` registration — renamed on Forever, load
+  throw; protected `CheckInteractDistance`/`C_Item.IsItemInRange`; zero secret
+  guards; 2 yd melee ≠ 5 yd; unknown→out collapse). **RGX neither embedded nor
+  RequiredDep** (standalone-addon architecture; namespace/SV/path collisions if
+  embedded; Interface gaps 50500/120105; `SafeShow` defers visibility to combat
+  end). Neutered LRC-2.0 stays. `Libs/RGX-Framework/` + `Libs/LibRangeCheck-3.0/`
+  remain on disk untracked/unloaded (operator-placed; `.wowluarc.json` lists them).
+- **Implemented:** GCD handle identity-change re-announce (`lgc_replaced`);
+  `PLAYER_TARGET_CHANGED` immediate range refresh (`tgtchg`); `PLAYER_SWING_RANGE_UPDATE`
+  payload cache, secret-guarded, 0.5 s (`rngcache`); no-target poll skip;
+  `/st diag` `lrc3=` event probe; Lato fonts via LSM (OFL travels).
+- **Gates:** baseline 64/0 before → 64/0 after; luacheck 0/0 (114 files);
+  `wowlua_ls check` 0/0 (52 files); per-file LSP clean; 6/6 mutation proofs killed
+  on an isolated copy (GCD refire, payload write, target handler, skip, lrc3 probe,
+  Lato registration), pristine re-verified, scratch removed.
+- **Open:** operator Forever sea trial (hunter + warrior): chained-GCD swipe +
+  `lgc_replaced`, target-swap immediacy, `lrc3=` token truth. RGX deferred-register
+  driver / tri-state consolidation filed in the bench report with trigger
+  conditions — not built speculatively.
+
+## UNIT_COMBAT + dashboard HUD switches + Next Action Dec-APL rebuild (2026-12-12)
+
+- **UNIT_COMBAT truth (origin/forever):** Blizzard swing bars use PLAYER_SWING, not
+  UNIT_COMBAT (victim-side feedback, secret amount). Adopted UNIT_COMBAT scoped to
+  incoming-parry haste only (player-filtered, FOREVER+probe gated, amount ignored).
+  Fixed D1 paladin auto-age stamp + twist latch (Forever swing receipts), D2 warrior
+  bloodthrill_active producer, D7 shaman MW raw-identity leg, D11 api.is_secret
+  throw-aware. Twist scoring stays CLEU-only by design (no spell id in UNIT_COMBAT).
+- **RGX seam shipped:** OptDeps + compat api.aura_state (RGX-first probe, latch-off,
+  local fallback) + diag rgx= token; Mark/Expose routed through it. Stance/aspect
+  identity reads deliberately stay on UnitAuraRaw.
+- **Dashboard:** per-ability icon switches for Main/Utility/Class-Tools in the HUD
+  tab; fixed dead Forever slot source (HUD_SLOTS_FOREVER never existed — now
+  forever_guide.get_hud_slots/hud_forever_show_); utility/tools nil-safe keys with
+  layout consumer gates. Aura-row switches deferred (bucketing decision).
+- **Next Action:** all six Forever evaluators rebuilt to
+  docs/apls_forever_2026-12-10 priority rows (rogue/paladin/druid/shaman/warrior/
+  hunter), Forever totem-clock producers for shaman, template coverage for the new
+  slots (vanish, windfury/mana-spring totems, rapid fire). Sensor-less rows remain
+  documented fail-closed skeletons. Classic guides untouched.
+- **Gates:** 64 steps / 0 failed; luacheck 0/0 (114 files); wowlua_ls 0/0 (52 files);
+  11/11 mutation proofs killed on an isolated copy, pristine re-verified, scratch
+  removed. Evidence: bench/unit_combat_nextaction_rebuild_2026-12-12.md.
+- **Open:** operator Forever sea trial (parry haste shortening, paladin HoW window +
+  per-swing sound cue, warrior Bloodthrill name confirmation, shaman MW under
+  restricted rows, rgx=ready with RGX installed, per-class Next Action vs Dec APLs).
+  Mage/Priest/Warlock engines still absent (separate build if wanted).
+
+## Font-registration guard (2026-12-13, operator BugSack report)
+
+- LSM `Register` rejects unseen font files via `C_UIFileAsset.IsKnownFile` +
+  errorhandler — operator's copied addon lacked the two new `Media/Fonts/Lato-*.ttf`
+  files (valid in repo, verified with `file`). `main.lua` bundled-font registrations
+  now probe `IsKnownFile` (pcall'd) and skip silently when unseen; clients without
+  the probe unchanged. Pins in `tests/main_init_state.lua` (1303) + mutation proof
+  (guard removal → 2 FAIL exit 1; restored, tree re-verified). Full harness 64/0,
+  luacheck 0/0, wowlua_ls 0/0. Follow-up for operator: copy the .ttf files into the
+  client so Lato registers (guard hides the error but the fonts stay absent until
+  then).
+
+## Hunter colour-fix: white moves swing bar -> cast bar (2026-12-13, operator report)
+
+- Operator: ranged swing bar white (wrong), Auto Shot bar still blue. The
+  2026-12-12 white default (`ranged.bar_color_default {255,255,255,1}` + pass-1
+  migration) had targeted the swing fill; the intended surface is the Auto Shot
+  cast bar (`hunter_cast_bar_color` / `CAST_BAR_FALLBACK_COLOR`).
+- Swap shipped: ranged default back to hunter class colour; cast bar default +
+  fallback to `{1,1,1,1}`; new exact-match migration pass
+  (`hunter_autoshot_colorfix_227`, config.lua, wired in option_tables set_opts
+  after pass 1) rewrites saved white swing fills -> class colour and saved blue
+  cast colours -> white; player picks untouched. Panel desc corrected.
+- Pins: appearance_defaults 303 (flipped shipped-default pins + 5e colourfix
+  block incl. pass1->pass2 sequence pin), hunter_state source pins updated.
+  Mutation proof: fill-match 255->254 killed 4 pins exit 1; restored green.
+  Gates: run.sh 64/0, luacheck 0/0, wowlua_ls 0/0.
+
+## v2.2.8 prep audit dispatched (2026-12-13, operator order: audit-only, no product edits)
+
+Operator scope (verbatim intent): audit current state before v2.2.8 — code smells +
+tracing; main cooldown HUD (rotation only, no redundant/useless spells); utility
+cooldown group completeness; buff/proc + debuff duration groups vs top-end APL
+play per class/spec; class bars visual+function (combo points rogue/druid?);
+Forever-focused, do not break other clients; wow-ui-source + online checks;
+enterprise-grade verified, no guessing.
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| audit228-hud | hud.lua + utility_hud.lua + class_tools_hud.lua + Forever HUD slots/templates vs docs/apls_forever_2026-12-10 | running | ses_d8ed90862ffePNxP1AMVk39tpK |
+| audit228-auras | aura_icons.lua BUFFS/DEBUFFS per class vs Forever APLs + guide inputs | running | ses_d8ed90861ffeGSCbCtU9QoeWcL |
+| audit228-bars | bars/power/stance/weave/nextaction_ui + combo-point widget verdict | running | ses_d8ed90861ffdqBCktxj9hjX4xY |
+| audit228-forever | compat/swing_source vs origin/forever branch + smell sweep + baseline | running | ses_d8ed9085effeIJNM7XU2M8XoVd |
+
+- Orchestrator baseline (direct, this session): `bash tests/run.sh` = **64 steps,
+  0 failed**, luacheck 0/0 in 114 files, exit 0 — matches the Dec-13 journal gates.
+- Orchestrator anchors verified: combo-point INPUTS exist (`classes/rogue.lua:1018`
+  `api.UnitPower("player", 4)`; `classes/druid.lua:2624` cat-form, type-guarded
+  with `note_secret_pool`); NO combo-point widget found by tree grep (lane verdict
+  owed). Forever APL corpus = `docs/apls_forever_2026-12-10/` (wowsims/forever
+  @0bc8bf06, 2026-12-10; includes mage/priest/warlock specs the addon does not ship).
+- Tree note: large uncommitted Dec 12–13 wave in `git status` (44 modified files);
+  audit reads the working tree as-is (v2.2.7 TOC). Nothing committed by this audit.
+
+## v2.2.8 prep audit reconciled (2026-12-13, orchestrator)
+
+All four lanes done; synthesis: `bench/audit228_synthesis_2026-12-13.md` (HUD lane
+ses_d8ed90862ffePNxP1AMVk39tpK → `bench/audit228_hud_2026-12-13.md`; auras lane
+ses_d8ed90861ffeGSCbCtU9QoeWcL → `bench/audit228_auras_2026-12-13.md` orchestrator-filed,
+lane read-only; bars lane ses_d8ed90861ffdqBCktxj9hjX4xY →
+`bench/audit228_bars_2026-12-13.md` orchestrator-filed, lane read-only; forever lane
+ses_d8ed9085effeIJNM7XU2M8XoVd → `bench/audit228_forever_smells_2026-12-13.md` self-filed).
+Headlines re-checked in-tree by orchestrator (method-dependent counts flagged in
+synthesis). Product tree untouched by the audit (44 M before and after; git count
+reconciles 44+25=69 incl. new bench files).
+
+Headline results:
+- **Main HUD:** rogue `envenom` core-true but evaluator-dead (Dec APL casts no
+  1310703, `forever_guide.lua:1379-1380`); fresh-profile default ≠ core (nil=shown,
+  `hud.lua:942`); Forever rows spec-blind (`forever_guide.lua:420-442`).
+- **Utility:** gaps = Thistle Tea, Swift Judgement (id UNCONFIRMED), shaman elementals;
+  consumables in no group (HU-12 decision still open); CTH guardian painter dead
+  (0 declarations); bare `canaccessvalue` in UH/CTH vs guarded FG pattern.
+- **Auras:** 241 buff / 335 debuff ids tracked (`aura_icons.lua:239-434`); P1 missing =
+  Battle Shout ladder (+180s cap hides it), JotC 21183, Righteous Fury 25780, Prowl
+  9913, Death Mark 1325758, shaman totem clocks (widget, not ids); druid class Rake
+  wrong id 9907→9904; Mangle bar dead on Forever but default-on.
+- **Bars/combo:** druid pips exist but opt-in default-off + hide-on-secret
+  (`classes/druid.lua:1687-1722,2134`); rogue NO widget; power bar none. Freeze-when-
+  hidden structural except hunter/power/stance; Forever melee GCD underlay dead
+  (object sink ranged-only, `bars.lua:166-180`).
+- **Forever/other clients:** API truth confirmed vs origin/forever; P1-verify =
+  `C_SwingTimer` presence forces FOREVER unconditionally (`compat.lua:99-108`,
+  verified code fact, runtime impact UNVERIFIED — one Retail probe closes); secret-
+  matrix #1 still open (×5 `hud_ability_cooldown` drop restricted flag).
+- Ranked P1/P2/P3 plan + 6 in-client probes + 5 operator decisions in synthesis §7–§9
+  (commit-wave-first?, dedupe bars-vs-row, combo default, consumables HU-12, 6-class
+  scope confirm). Audit lane rows above → done.

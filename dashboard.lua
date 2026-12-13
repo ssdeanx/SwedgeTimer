@@ -303,6 +303,121 @@ local function create_toggle_card(parent, w, title_text, desc_text, getter, sett
     return card
 end
 
+-- Spell/item icon for a HUD slot descriptor (Main/Utility/Class-Tools share the
+-- {key,title,kind,spell,texture,inv_slot} contract): native texture override
+-- wins, trinkets read the equipped item's texture (fallback icons when empty),
+-- spells resolve through compat's family-normalised GetSpellInfo third return.
+-- Every read is pcall'd and secret-checked (a secret texture id raises on use);
+-- nil renders the placeholder swatch. No st.api (test fixtures) -> nil.
+local function dashboard_slot_icon(slot)
+    if type(slot) ~= "table" then
+        return nil
+    end
+    if type(slot.texture) == "string" and slot.texture ~= "" then
+        return slot.texture
+    end
+    local api = st and st.api
+    if type(api) ~= "table" then
+        return nil
+    end
+    local function is_secret(v)
+        return type(api.is_secret) == "function" and api.is_secret(v) == true
+    end
+    if slot.kind == "trinket" then
+        local tex_fn = api.GetInventoryItemTexture
+        if type(tex_fn) == "function" then
+            local ok, tex = pcall(tex_fn, slot.inv_slot)
+            if ok and tex ~= nil and not is_secret(tex) then
+                return tex
+            end
+        end
+        return slot.inv_slot == 14 and 133448 or 133450
+    end
+    local spell = slot.spell
+    if spell == nil then
+        return nil
+    end
+    local get_info = api.GetSpellInfo
+    if type(get_info) ~= "function" then
+        return nil
+    end
+    local ok, _, _, icon = pcall(get_info, spell)
+    if not ok or icon == nil or is_secret(icon) then
+        return nil
+    end
+    return icon
+end
+
+-- Ability toggle card (2026-12-12): create_toggle_card's contract with the
+-- indicator replaced by the ability's own icon (24px, zoom-cropped like every
+-- HUD icon). The icon resolver runs on every Sync, so late spell resolution
+-- (rogue ids filled after post_init) and trinket swaps land without a rebuild.
+local function create_ability_toggle_card(parent, w, title_text, desc_text, getter, setter, tip_text, icon_resolver)
+    local card = CreateFrame("Button", nil, parent)
+    card:SetSize(w, 44)
+    card:EnableMouse(true)
+    paint_flat_box(card, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+
+    local icon = card:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(24, 24)
+    icon:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -10)
+    if type(icon.SetTexCoord) == "function" then
+        icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    end
+    card.icon = icon
+
+    local title = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    title:SetPoint("TOPLEFT", card, "TOPLEFT", 44, -7)
+    title:SetText(title_text)
+    card.title = title
+
+    local desc = card:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+    desc:SetPoint("RIGHT", card, "RIGHT", -56, 0)
+    desc:SetJustifyH("LEFT")
+    desc:SetText(desc_text)
+    card.desc = desc
+
+    local state_txt = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    state_txt:SetPoint("RIGHT", card, "RIGHT", -12, 0)
+    card.state_txt = state_txt
+
+    function card:Sync()
+        local on = getter() == true
+        local tex = type(icon_resolver) == "function" and icon_resolver() or nil
+        if tex ~= nil then
+            self.icon:SetTexture(tex)
+            if type(self.icon.SetColorTexture) == "function" then
+                self.icon:SetColorTexture(1, 1, 1, 1)
+            end
+        else
+            self.icon:SetTexture(WHITE8X8)
+            set_tex_color(self.icon, { 0.38, 0.41, 0.48, 1 })
+        end
+        if on then
+            self.state_txt:SetText("|cff38d16aON|r")
+            set_flat_colors(self, DASH_THEME.cardActiveBg, DASH_THEME.borderCrimson)
+        else
+            self.state_txt:SetText("|cff8b93a6OFF|r")
+            set_flat_colors(self, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+        end
+    end
+
+    attach_tooltip(card, title_text, tip_text or desc_text,
+        function(self) set_flat_colors(self, DASH_THEME.cardHoverBg, DASH_THEME.borderEmber) end,
+        function(self) self:Sync() end)
+
+    card:SetScript("OnClick", function(self)
+        setter(getter() ~= true)
+        self:Sync()
+        if dash_frame and dash_frame.RefreshAll then
+            dash_frame:RefreshAll()
+        end
+    end)
+    card:Sync()
+    return card
+end
+
 local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, unit_fmt, getter, setter, tip_text)
     slider_seq = slider_seq + 1
     local card = CreateFrame("Frame", nil, parent)
@@ -1582,40 +1697,129 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     aura_dir:SetPoint("LEFT", orient_cycle, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = aura_dir
 
-    -- Dynamic Main HUD Slots for Active Class Only
+    -- Per-ability HUD switches with icons (2026-12-12): Main HUD, Utility HUD
+    -- and Class Tools HUD slots for the active class, each card toggling the
+    -- exact db key its consumer gates on. Main HUD keeps its shipped-defaults
+    -- contract (getter rawget == true, the shape hud.lua/providers read);
+    -- Utility/Tools keys are NEW and ship nil-safe: absent = ON (== false hides),
+    -- so existing profiles keep today's always-shown behaviour with no migration.
+    -- Read rawget everywhere (AceDB '**' trap: a plain read of a missing key on a
+    -- '**' row materialises junk); setters write the explicit boolean.
+    -- Forever Main-HUD source is forever_guide.get_hud_slots with the
+    -- hud_forever_show_ namespace (the pre-2026-12-12 HUD_SLOTS_FOREVER read was
+    -- dead - that field never existed - so Forever toggles wrote hud_show_ keys
+    -- the Forever HUD never reads; mirrors option_tables hud_slot_toggles_for).
     local active_cls = (ST and ST.player_class) or "WARRIOR"
     local cls_tbl = ST and ST[active_cls]
-    local is_forever = st.family == "FOREVER" and type(cls_tbl) == "table" and type(cls_tbl.HUD_SLOTS_FOREVER) == "table"
-    local slot_list = (type(cls_tbl) == "table" and (is_forever and cls_tbl.HUD_SLOTS_FOREVER or cls_tbl.HUD_SLOTS)) or {}
-    local slot_prefix = is_forever and "hud_forever_show_" or "hud_show_"
-    local slot_rows = 0
-    if #slot_list > 0 then
-        local slot_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        slot_hdr:SetPoint("TOPLEFT", orient_cycle, "BOTTOMLEFT", 0, -10)
-        slot_hdr:SetText("|cffe836ff" .. active_cls .. "|r |cffffffffMain HUD Slots|r")
-        for idx = 1, #slot_list do
-            local sl = slot_list[idx]
-            local skey = slot_prefix .. tostring(sl.key)
-            local scard = create_toggle_card(p, half_w, sl.title or tostring(sl.key), "Show on Main HUD",
-                function()
-                    local cur = frame.ST or get_addon()
-                    local d = get_class_db(cur)
-                    return d and d[skey] == true
-                end,
-                function(v)
-                    local cur = frame.ST or get_addon()
-                    local d = get_class_db(cur)
-                    if d then d[skey] = v; refresh_hud_ui(cur) end
-                end,
-                "Toggle " .. tostring(sl.title or sl.key) .. " on your Main Cooldown HUD.")
-            local col = (idx - 1) % 2
-            local row = math.floor((idx - 1) / 2)
-            scard:SetPoint("TOPLEFT", slot_hdr, "BOTTOMLEFT", col * (half_w + 10), -6 - (row * 48))
-            sync_list[#sync_list + 1] = scard
+    local total_slot_rows = 0
+    local section_anchor = orient_cycle
+
+    local function safe_slot_list(fetch)
+        local ok, list = pcall(fetch)
+        if ok and type(list) == "table" then
+            return list
         end
-        slot_rows = math.ceil(#slot_list / 2)
+        return {}
     end
-    p:SetHeight(650 + (slot_rows * 48))
+
+    local function ability_section(header_text, slots, prefix, nil_means_on, desc_text, tip_suffix)
+        local hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        hdr:SetPoint("TOPLEFT", section_anchor, "BOTTOMLEFT", 0, -10)
+        hdr:SetText(header_text)
+        local count = 0
+        local last_row_first = nil
+        if type(slots) == "table" then
+            for idx = 1, #slots do
+                local sl = slots[idx]
+                if type(sl) == "table" and type(sl.key) == "string" and sl.key ~= "" then
+                    count = count + 1
+                    local skey = prefix .. sl.key
+                    local slot_ref = sl
+                    local scard = create_ability_toggle_card(p, half_w,
+                        sl.title or sl.key, desc_text,
+                        function()
+                            local cur = frame.ST or get_addon()
+                            local d = get_class_db(cur)
+                            if not d then
+                                return false
+                            end
+                            if nil_means_on then
+                                return rawget(d, skey) ~= false
+                            end
+                            return rawget(d, skey) == true
+                        end,
+                        function(v)
+                            local cur = frame.ST or get_addon()
+                            local d = get_class_db(cur)
+                            if d then d[skey] = v; refresh_hud_ui(cur) end
+                        end,
+                        "Toggle " .. tostring(sl.title or sl.key) .. tip_suffix,
+                        function()
+                            return dashboard_slot_icon(slot_ref)
+                        end)
+                    local col = (count - 1) % 2
+                    local row = math.floor((count - 1) / 2)
+                    scard:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10), -6 - (row * 48))
+                    if col == 0 then
+                        last_row_first = scard
+                    end
+                    sync_list[#sync_list + 1] = scard
+                end
+            end
+        end
+        local rows = math.ceil(count / 2)
+        total_slot_rows = total_slot_rows + rows
+        section_anchor = last_row_first or hdr
+        return rows
+    end
+
+    -- Main HUD slots.
+    local main_slots = nil
+    local main_prefix = "hud_show_"
+    if st.family == "FOREVER" then
+        main_prefix = "hud_forever_show_"
+        local fg = st.forever_guide
+        if type(fg) == "table" and type(fg.get_hud_slots) == "function" then
+            local fg_slots = safe_slot_list(function()
+                return fg.get_hud_slots(active_cls)
+            end)
+            if #fg_slots > 0 then
+                main_slots = fg_slots
+            end
+        end
+    end
+    if main_slots == nil then
+        main_slots = (type(cls_tbl) == "table" and cls_tbl.HUD_SLOTS) or {}
+    end
+    ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffMain HUD Slots|r",
+        main_slots, main_prefix, false, "Show on Main HUD",
+        " on your Main Cooldown HUD.")
+
+    -- Utility HUD slots (new per-ability keys; consumers gate in layout).
+    local uh_mod = st.utility_hud
+    local utility_slots = {}
+    if type(uh_mod) == "table" and type(uh_mod.get_slots) == "function" then
+        utility_slots = safe_slot_list(function()
+            return uh_mod.get_slots(active_cls)
+        end)
+    end
+    ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffUtility HUD Slots|r",
+        utility_slots, "utility_hud_show_", true, "Show on Utility HUD",
+        " on your Utility HUD.")
+
+    -- Class Tools HUD slots (new per-ability keys; consumers gate in layout).
+    local cth_mod = st.class_tools_hud
+    local tools_slots = {}
+    if type(cth_mod) == "table" and type(cth_mod.get_slots) == "function" then
+        tools_slots = safe_slot_list(function()
+            return cth_mod.get_slots(active_cls)
+        end)
+    end
+    ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffClass Tools HUD Slots|r",
+        tools_slots, "class_tools_hud_show_", true, "Show on Class Tools HUD",
+        " on your Class Tools HUD.")
+
+    p:SetHeight(650 + (total_slot_rows * 48))
 
     refresh_hooks[#refresh_hooks + 1] = function(cur_st)
         for i = 1, #sync_list do sync_list[i]:Sync() end
@@ -2070,7 +2274,7 @@ local function create_dashboard(ST)
     local title = header:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
     title:SetText("|cffe836ffSWEDGE|r|cffffffffTIMER|r  |cffb070ffv" ..
-        tostring((ST and ST.addon_version) or "2.2.6") .. "|r")
+        tostring((ST and ST.addon_version) or "2.2.7") .. "|r")
 
     local subtitle = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
@@ -2439,6 +2643,9 @@ function D.show(ST, tab)
         dash_frame:RefreshAll()
     end
     dash_frame:Show()
+    if ST and ST.animate_frame then
+        ST:animate_frame(dash_frame, "fadeIn", { duration = 0.25 })
+    end
     return dash_frame
 end
 

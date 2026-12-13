@@ -121,6 +121,7 @@ local function build(opts)
         checker_calls = 0,
         in_melee = true,     -- what the LRC checker stub answers
         target_yards = 12,   -- exact yards api.UnitDistance reports (nil = unknown)
+        target_exists = true, -- UnitExists("target") answer (2026-12-12 no-target poll skip)
         unit_distance_calls = 0,
         interact_calls = 0, -- protected CheckInteractDistance calls (must stay 0)
         use_offhand = opts.use_offhand == true,
@@ -325,7 +326,7 @@ local function build(opts)
     env.floor = math.floor
     env.UnitClass = function() return class_pretty, class_token end
     env.UnitGUID = function() return "Player-0000-0001" end
-    env.UnitExists = function() return false end
+    env.UnitExists = function(unit) return unit == "target" and sb.target_exists == true end
     env.UnitCanAttack = function() return false end
     env.GetActiveTalentGroup = function() return 1 end
     env.GetShapeshiftForm = function() return 0 end

@@ -41,6 +41,10 @@
 --      failure, where the disable must not double-print the deadline notice.
 --  4c. Callback fan-out isolation (H3): a throwing lib callback is contained, counted
 --      and reported once, and the handlers keep working after it.
+--  11. Completion flash on a superseded Forever cycle (14c): the Forever engine's
+--      START flashes when it lands on a live previous cycle; first-after-stop,
+--      paused, synthetic-axis and classic STARTs never flash; the extra-attack
+--      suppression pairing consumes without flashing.
 -- Run from the repo root: lua5.1 tests/main_init_state.lua  (any cwd works).
 
 local script_dir = (arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
@@ -147,6 +151,7 @@ local function build(opts)
         checker_calls = 0,
         in_melee = true,     -- what the LRC checker stub answers
         target_yards = 12,   -- exact yards api.UnitDistance reports (nil = unknown)
+        target_exists = true, -- UnitExists("target") answer (range tests script a target)
         unit_distance_calls = 0,
         use_offhand = opts.use_offhand == true,
         diag = { calls = 0, verbose_calls = 0, installs = 0, uninstalls = 0 },
@@ -166,7 +171,7 @@ local function build(opts)
     -- pre-init handler never touched a frame. Only the members main.lua's own code
     -- paths call are real; data fields stay plain values.
     local function make_frame(label)
-        local f = { label = label, scripts = {}, shown = false }
+        local f = { label = label, scripts = {}, shown = false, unit_events = {} }
         local function touch(op)
             sb.touches[#sb.touches + 1] = label .. ":" .. op
         end
@@ -183,6 +188,10 @@ local function build(opts)
         function f:SetAlpha(v) touch("SetAlpha") end
         function f:SetPoint(...) touch("SetPoint") end
         function f:ClearAllPoints() touch("ClearAllPoints") end
+        function f:RegisterUnitEvent(event, unit)
+            self.unit_events[#self.unit_events + 1] = { event = event, unit = unit }
+            touch("RegisterUnitEvent(" .. tostring(event) .. ")")
+        end
         function f:SetWidth(w) touch("SetWidth") end
         function f:SetHeight(h) touch("SetHeight") end
         function f:RegisterForDrag(...) touch("RegisterForDrag") end
@@ -347,7 +356,7 @@ local function build(opts)
     env.floor = math.floor
     env.UnitClass = function() return class_pretty, class_token end
     env.UnitGUID = function() return "Player-0000-0001" end
-    env.UnitExists = function() return false end
+    env.UnitExists = function(unit) return unit == "target" and sb.target_exists == true end
     env.UnitCanAttack = function() return false end
     env.GetActiveTalentGroup = function() return 1 end
     env.GetShapeshiftForm = function() return 0 end
@@ -1889,6 +1898,169 @@ do
 end
 
 --=========================================================================================
+-- 14c) Completion flash on a superseded Forever cycle (bar-polish pass 2)
+--=========================================================================================
+-- The Forever engine fires SWING_TIMER_START per landed PLAYER_SWING and supersedes
+-- the previous cycle's scheduled STOP (swing_source.lua), so the STOP-triggered flash
+-- never fired during continuous combat. main.lua now flashes from the START handler
+-- when the Forever engine's START supersedes a live previous cycle. These pins drive
+-- the real dispatcher with the engine's speed-first wire shape and spy on
+-- trigger_swing_flash (bars.lua's seam, which carries the enable_flash gate itself;
+-- bars_state.lua pins that gate and the fade). The classic engine must not flash on
+-- START (its STOP already does - a second flash would double-fire), a first swing
+-- after init/stop must not flash, a paused cycle has not landed yet, a synthetic
+-- on_our_axis fallback START keeps its own STOP flash, and the extra-attack
+-- suppression pairing must consume an armed START without flashing or re-anchoring.
+do
+    local b = boot({ engine = "forever", project = 18, interface = 16001, class = "HUNTER" })
+    local T, F = b.ST, b.sb
+    fire_source_ready(b)
+    fire_lrc_checkers(b)
+    check(T.interfaces_are_initialised, "flash: the Forever fixture reached a full init")
+    eq(T.swing_engine, "forever-source", "flash: the fixture runs the Forever source engine")
+    local flashes = {}
+    T.trigger_swing_flash = function(_, hand) flashes[#flashes + 1] = hand end
+
+    -- Init seeds every hand from SwingTimerInfo and post_init marks them full, so the
+    -- seeded cycle reads finished: the first real swing flashes nothing.
+    eq(T.mainhand.is_full, true, "flash: the init-seeded mainhand reads full (finished)")
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 0, "flash: the first swing after init does not flash")
+    near(T.mainhand.speed, 2.6, "flash: the first swing still anchors the cycle")
+
+    -- Continuous combat: each new swing supersedes the live previous cycle, whose
+    -- landing is exactly what the new PLAYER_SWING announces.
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 1, "flash: a superseding Forever START flashes the landed swing")
+    eq(flashes[1], "mainhand", "flash: the flash names the superseded hand")
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 2, "flash: every landed strike in continuous combat flashes")
+
+    -- The ranged hand follows the same rule (its first START meets the full seed).
+    T.callback_event_handler("SWING_TIMER_START", 2.8, F.clock + 2.8, "ranged")
+    eq(#flashes, 2, "flash: the ranged first swing after init does not flash")
+    F.clock = F.clock + 2.8
+    T.callback_event_handler("SWING_TIMER_START", 2.8, F.clock + 2.8, "ranged")
+    eq(#flashes, 3, "flash: a superseding ranged START flashes")
+    eq(flashes[3], "ranged", "flash: the ranged flash names the ranged hand")
+
+    -- A cycle that ends with no next swing still flashes from STOP, exactly once, and
+    -- the deferred full timer then makes the next swing a first-after-stop (no flash).
+    local timers_before = #F.new_timers
+    T.callback_event_handler("SWING_TIMER_STOP", "mainhand")
+    eq(#flashes, 4, "flash: the expiry STOP still flashes")
+    check(T.mainhand.is_full_timer ~= nil, "flash: the STOP arms the deferred full timer")
+    F.new_timers[timers_before + 1].cb()
+    eq(T.mainhand.is_full, true, "flash: the fired STOP timer marks the bar full")
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 4, "flash: the first swing after a stop does not flash")
+
+    -- Supersede flashes resume once a live cycle exists again; a paused previous
+    -- cycle has not landed, so it never flashes.
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 5, "flash: supersede flashes resume on the next landed swing")
+    T.mainhand.is_paused = true
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 5, "flash: a paused previous cycle does not flash")
+
+    -- A synthetic fallback START (on_our_axis) never flashes on START: its own
+    -- scheduled STOP carries that flash. The engine START that supersedes the
+    -- fallback-anchored cycle flashes normally.
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand", true)
+    eq(#flashes, 5, "flash: a synthetic fallback START does not flash")
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 6, "flash: the engine START superseding it flashes")
+    check(T.callback_errors == nil, "flash: no Forever swing handler threw into the fan-out")
+end
+do
+    -- Classic engine: START never flashes (the cycle-end STOP does), so no double
+    -- flash and no flash on the library's reset STARTs.
+    local b = boot({ class = "HUNTER", engine = "vendored", interface = 20506, project = 5 })
+    local T, F = b.ST, b.sb
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    eq(T.swing_engine, "vendored-lib", "flash: the classic fixture runs the vendored library")
+    local flashes = {}
+    T.trigger_swing_flash = function(_, hand) flashes[#flashes + 1] = hand end
+
+    T.callback_event_handler("SWING_TIMER_START", "player", 3.1, F.clock + 3.1, "mainhand")
+    eq(#flashes, 0, "flash: the classic first START does not flash")
+    F.clock = F.clock + 3.1
+    T.callback_event_handler("SWING_TIMER_START", "player", 3.1, F.clock + 3.1, "mainhand")
+    eq(#flashes, 0, "flash: a classic START superseding a live cycle does not flash")
+    T.callback_event_handler("SWING_TIMER_STOP", "player", "mainhand")
+    eq(#flashes, 1, "flash: the classic STOP flashes exactly once")
+    eq(flashes[1], "mainhand", "flash: the classic STOP flash names the hand")
+    check(T.callback_errors == nil, "flash: no classic swing handler threw into the fan-out")
+end
+do
+    -- Pending STOP completion cancelled by a prompt swing: the STOP already flashed,
+    -- the prompt START (inside the defer window) must not flash again, and its cycle
+    -- flashes normally when the next swing supersedes it (the cancelled timer handle
+    -- must not read as a permanent completion).
+    local b = boot({ engine = "forever", project = 18, interface = 16001, class = "HUNTER" })
+    local T, F = b.ST, b.sb
+    fire_source_ready(b)
+    fire_lrc_checkers(b)
+    local flashes = {}
+    T.trigger_swing_flash = function(_, hand) flashes[#flashes + 1] = hand end
+
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 1, "flash-pending: the superseding swing flashes")
+    T.callback_event_handler("SWING_TIMER_STOP", "mainhand")
+    eq(#flashes, 2, "flash-pending: the expiry STOP flashes")
+    check(T.mainhand.is_full_timer ~= nil, "flash-pending: the STOP completion is pending")
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 2, "flash-pending: the prompt swing does not re-flash the STOP landing")
+    eq(T.mainhand.is_full_timer, nil, "flash-pending: the cancelled handle is spent")
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 3, "flash-pending: the prompt cycle flashes when its swing lands")
+    check(T.callback_errors == nil, "flash-pending: no swing handler threw into the fan-out")
+end
+do
+    -- Extra-attack suppression pairing survives the seam: an armed suppressed START
+    -- is consumed without flashing or re-anchoring, and its tail STOP is swallowed
+    -- without flashing (the classic pairing, unchanged, on the Forever engine too).
+    local b = boot({ engine = "forever", project = 18, interface = 16001, class = "HUNTER" })
+    local T, F = b.ST, b.sb
+    fire_source_ready(b)
+    fire_lrc_checkers(b)
+    local flashes = {}
+    T.trigger_swing_flash = function(_, hand) flashes[#flashes + 1] = hand end
+
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    F.clock = F.clock + 2.6
+    T.callback_event_handler("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(#flashes, 1, "flash-suppress: a live cycle is established (one supersede flash)")
+
+    -- Arm exactly what the interrupted-cycle STOP pairing leaves behind.
+    T.suppress_armed = { mainhand = true }
+    T.extra_attack_pending = 1
+    local ends_before = T.mainhand.ends_at
+    T.callback_event_handler("SWING_TIMER_START", 1.9, F.clock + 1.9, "mainhand")
+    eq(#flashes, 1, "flash-suppress: the suppressed extra START does not flash")
+    eq(T.extra_attack_pending, 0, "flash-suppress: the pending extra is consumed")
+    eq(T.suppress_armed.mainhand, nil, "flash-suppress: the arm is consumed")
+    check(T.suppress_next_stop ~= nil and T.suppress_next_stop.mainhand == true,
+        "flash-suppress: the tail STOP is armed")
+    near(T.mainhand.speed, 2.6, "flash-suppress: the suppressed START does not re-anchor")
+    near(T.mainhand.ends_at, ends_before, "flash-suppress: the live cycle keeps its expiry")
+
+    local timers_before = #F.new_timers
+    T.callback_event_handler("SWING_TIMER_STOP", "mainhand")
+    eq(#flashes, 1, "flash-suppress: the tail STOP does not flash")
+    eq(T.suppress_next_stop.mainhand, nil, "flash-suppress: the tail arm is consumed")
+    eq(#F.new_timers, timers_before, "flash-suppress: the tail STOP arms no full timer")
+    check(T.callback_errors == nil, "flash-suppress: no swing handler threw into the fan-out")
+end
+
+--=========================================================================================
 -- 15) F2: the PLAYER_TARGET_SET_ATTACKING guard has a real production path
 --=========================================================================================
 -- Deep audit (bench/deep_audit_2026-10-19.md, F2): the event was registered on every
@@ -3045,6 +3217,236 @@ do
     eq(attempts, 2, "stance: world entry retries the failed init once")
     w.ST:PLAYER_ENTERING_WORLD("PLAYER_ENTERING_WORLD", false, false)
     eq(attempts, 2, "stance: the world-entry retry is used exactly once")
+end
+
+--=========================================================================================
+-- 23) 2026-12-12 range freshness wave: TARGET_CHANGED refresh, RANGE_UPDATE payload
+-- cache, and the no-target poll skip (bench/rgx_lrc3_audit_2026-12-12.md)
+--=========================================================================================
+do
+    local b = boot()
+    local T, F = b.ST, b.sb
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+    eq(T.interfaces_are_initialised, true, "range freshness: the fixture booted initialised")
+
+    -- Bundled-font registration (2026-12-12 RGX asset borrow): Lato Regular/Bold
+    -- register through the same LSM font registry as Expressway.
+    local lato_paths = {}
+    for i = 1, #F.lsm do
+        if F.lsm[i].media == "font" then
+            lato_paths[F.lsm[i].key] = F.lsm[i].path
+        end
+    end
+    eq(lato_paths["Lato"], [[Interface\Addons\SwedgeTimer\Media\Fonts\Lato-Regular.ttf]],
+        "fonts: Lato Regular registers with LSM")
+    eq(lato_paths["Lato Bold"], [[Interface\Addons\SwedgeTimer\Media\Fonts\Lato-Bold.ttf]],
+        "fonts: Lato Bold registers with LSM")
+
+    -- No-target skip: event state says no target and UnitExists agrees, so the
+    -- exact-yards probe never runs and the published state is the nil/unknown one.
+    T.has_target = false
+    F.target_exists = false
+    F.unit_distance_calls = 0
+    T:update_range_state()
+    eq(F.unit_distance_calls, 0, "range skip: no target -> no distance probe")
+    eq(T.target_distance, nil, "range skip: no target -> unknown distance")
+    eq(T.in_melee_range, false, "range skip: no target -> melee flag false")
+
+    -- Existence heals a stale has_target: UnitExists true -> the probe runs.
+    F.target_exists = true
+    T:update_range_state()
+    eq(F.unit_distance_calls, 1, "range skip: an existing target probes despite stale has_target")
+    eq(T.target_distance, 12, "range skip: the healed probe publishes exact yards")
+
+    -- has_target=true always probes, even if UnitExists would now say false.
+    T.has_target = true
+    F.target_exists = false
+    T:update_range_state()
+    eq(F.unit_distance_calls, 2, "range skip: has_target=true always probes")
+
+    -- Payload cache: at 3 yd the poll fallback says melee-in-range for every hand;
+    -- the client's just-signalled mainhand answer (out of range) must win.
+    F.target_yards = 3
+    T.has_attackable_target = true
+    T:update_range_state()
+    eq(T:get_in_range("mainhand"), true, "payload cache: uncached hand reads the poll fallback")
+    T:note_swing_range_payload(0, false, true)
+    eq(T:get_in_range("mainhand"), false, "payload cache: the client answer wins over the poll fallback")
+    eq(T.swing_range_cache_hits, 1, "payload cache: the cache serve is counted")
+
+    -- Past the freshness window the native/fallback path resumes.
+    F.clock = F.clock + 1
+    eq(T:get_in_range("mainhand"), true, "payload cache: a stale entry is not served")
+
+    -- checksRange=false voids the cached answer for that swing type.
+    T:note_swing_range_payload(0, false, true)
+    eq(T:get_in_range("mainhand"), false, "payload cache: re-signalled out-of-range serves again")
+    T:note_swing_range_payload(0, true, false)
+    eq(T:get_in_range("mainhand"), true, "payload cache: checksRange=false voids the cached answer")
+
+    -- Junk and secret payloads store nothing (secret is checked before any
+    -- comparison or table-key use, so nothing downstream can throw on it).
+    T:note_swing_range_payload("mainhand", false, true)
+    eq(T.swing_range_cache["mainhand"], nil, "payload cache: a non-numeric swing type stores nothing")
+    local real_is_secret = b.st.api.is_secret
+    b.st.api.is_secret = function() return true end
+    T:note_swing_range_payload(0, false, true)
+    b.st.api.is_secret = real_is_secret
+    eq(T.swing_range_cache["mainhand"], nil, "payload cache: a secret payload stores nothing")
+
+    -- Target change: exact yards refresh in the handler (not the next 50 ms poll),
+    -- cached native answers for the old target are voided, the refresh is counted.
+    F.target_yards = 30
+    T:note_swing_range_payload(2, true, true)
+    check(T.swing_range_cache["ranged"] ~= nil, "target change: a ranged payload was cached")
+    local refreshes_before = T.target_change_refreshes or 0
+    T:PLAYER_TARGET_CHANGED()
+    eq(T.target_distance, 30, "target change: exact yards refresh in the handler")
+    eq(T.in_melee_range, false, "target change: the melee band follows the new target")
+    eq(next(T.swing_range_cache), nil, "target change: cached native answers are voided")
+    eq(T.target_change_refreshes, refreshes_before + 1, "target change: the refresh is counted")
+
+    -- Pre-init, the handler is a no-op.
+    T.interfaces_are_initialised = false
+    T:PLAYER_TARGET_CHANGED()
+    eq(T.target_change_refreshes, refreshes_before + 1,
+        "target change: a pre-init signal refreshes nothing")
+    T.interfaces_are_initialised = true
+end
+
+do
+    -- Registration gate: PLAYER_TARGET_CHANGED registers only when the client's
+    -- own validity probe passes (registering an unknown event throws in-client).
+    local b = build()
+    b.env.C_EventUtils = {
+        IsEventValid = function(ev) return ev == "PLAYER_TARGET_CHANGED" end,
+    }
+    b.ST:OnInitialize()
+    check(b.sb.events["PLAYER_TARGET_CHANGED"] ~= nil,
+        "target-changed gate: a valid event registers")
+    check(b.sb.events["PLAYER_SWING_RANGE_UPDATE"] == nil,
+        "target-changed gate: an invalid swing-range event does not register")
+
+    local b2 = build()
+    b2.env.C_EventUtils = { IsEventValid = function() return false end }
+    b2.ST:OnInitialize()
+    check(b2.sb.events["PLAYER_TARGET_CHANGED"] == nil,
+        "target-changed gate: an invalid event never registers")
+end
+
+--=========================================================================================
+-- 24) 2026-12-12 UNIT_COMBAT parry haste + Forever paladin auto stamp (D1/D3/D4):
+-- Forever has no combat log, so incoming-parry haste rides UNIT_COMBAT("player",
+-- "PARRY") with the secret amount ignored, and the paladin guide's last-auto
+-- stamp rides the Forever engine's genuine swing receipts.
+--=========================================================================================
+do
+    local b = boot()
+    local T, F = b.ST, b.sb
+    fire_stl_ready(b)
+    fire_lrc_checkers(b)
+
+    -- Parry haste: a player PARRY shortens the mainhand cycle via the shared
+    -- apply_parry_haste; target-side and non-PARRY events never touch it.
+    T.mainhand.speed = 2.6
+    T.mainhand.ends_at = F.clock + 2.0
+    T.mainhand.start = F.clock - 0.6
+    T:UNIT_COMBAT("UNIT_COMBAT", "player", "PARRY", nil, 123, 1)
+    check(T.mainhand.ends_at < F.clock + 2.0,
+        "unit_combat: a player PARRY applies parry haste (ends_at moves in)")
+    T.mainhand.ends_at = F.clock + 2.0
+    T:UNIT_COMBAT("UNIT_COMBAT", "target", "PARRY", nil, 123, 1)
+    eq(T.mainhand.ends_at, F.clock + 2.0, "unit_combat: a target-side PARRY is ignored")
+    T:UNIT_COMBAT("UNIT_COMBAT", "player", "WOUND", "CRITICAL", 999, 1)
+    eq(T.mainhand.ends_at, F.clock + 2.0, "unit_combat: a non-PARRY player event is ignored")
+    local real_is_secret = b.st.api.is_secret
+    b.st.api.is_secret = function() return true end
+    T:UNIT_COMBAT("UNIT_COMBAT", "player", "PARRY", nil, 123, 1)
+    b.st.api.is_secret = real_is_secret
+    eq(T.mainhand.ends_at, F.clock + 2.0,
+        "unit_combat: a secret payload is ignored before any comparison")
+
+    -- Paladin Forever stamp: vendored engine never stamps (classic CLEU owns
+    -- it); the Forever engine stamps guide_last_auto_at on mainhand receipts
+    -- only, and clears the twist sound latch on the same receipt.
+    T.player_class = "PALADIN"
+    T.PALADIN = { twist_sound_played = true }
+    T.in_combat = true
+    T:SWING_TIMER_START("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(T.PALADIN.guide_last_auto_at, nil,
+        "auto stamp: the vendored engine never stamps (classic landing stamp owns it)")
+    T.swing_engine = "forever-source"
+    T:SWING_TIMER_START("SWING_TIMER_START", 2.6, F.clock + 2.6, "mainhand")
+    eq(T.PALADIN.guide_last_auto_at, F.clock,
+        "auto stamp: a Forever mainhand swing stamps guide_last_auto_at")
+    eq(T.PALADIN.twist_sound_played, false,
+        "auto stamp: the twist sound latch clears on the same receipt")
+    T.PALADIN.guide_last_auto_at = nil
+    T.PALADIN.twist_sound_played = true
+    T:SWING_TIMER_START("SWING_TIMER_START", 2.6, F.clock + 2.6, "offhand")
+    eq(T.PALADIN.guide_last_auto_at, nil, "auto stamp: offhand swings never stamp")
+    eq(T.PALADIN.twist_sound_played, true, "auto stamp: offhand swings never clear the latch")
+end
+
+do
+    -- Registration gate: unit-filtered UNIT_COMBAT registers only on the FOREVER
+    -- family with an exactly-true validity probe (classic keeps CLEU-only parry).
+    local function uc_boot(project, valid)
+        local bx = build({ project = project })
+        bx.env.C_EventUtils = {
+            IsEventValid = function(ev) return valid and ev == "UNIT_COMBAT" end,
+        }
+        bx.ST:OnInitialize()
+        return bx
+    end
+    local bx = uc_boot(18, true)
+    check(bx.ST.unit_combat_frame ~= nil,
+        "unit_combat gate: Forever + a valid probe registers the dedicated frame")
+    local regs = bx.ST.unit_combat_frame.unit_events
+    eq(#regs, 1, "unit_combat gate: exactly one unit-event registration")
+    eq(regs[1].event, "UNIT_COMBAT", "unit_combat gate: the registered event is UNIT_COMBAT")
+    eq(regs[1].unit, "player", "unit_combat gate: the registration is player-filtered")
+
+    local bx_invalid = uc_boot(18, false)
+    eq(bx_invalid.ST.unit_combat_frame, nil,
+        "unit_combat gate: an invalid probe never registers (registration throws in-client)")
+
+    local bx_classic = uc_boot(11, true)
+    eq(bx_classic.ST.unit_combat_frame, nil,
+        "unit_combat gate: classic families never register (CLEU owns parry there)")
+end
+
+do
+    -- Bundled-font registration guard (2026-12-13 operator error): LSM rejects
+    -- font paths C_UIFileAsset.IsKnownFile cannot see (a partial addon copy
+    -- missing Media/Fonts/Lato-*.ttf errored at login). OnInitialize must skip
+    -- unknown fonts silently and register the known ones.
+    local function font_keys_with(known_fn)
+        local bx = build()
+        bx.env.C_UIFileAsset = { IsKnownFile = known_fn }
+        bx.ST:OnInitialize()
+        local keys = {}
+        for i = 1, #bx.sb.lsm do
+            if bx.sb.lsm[i].media == "font" then
+                keys[bx.sb.lsm[i].key] = true
+            end
+        end
+        return keys
+    end
+    local lato_missing = font_keys_with(function(path)
+        return not tostring(path):find("Lato")
+    end)
+    eq(lato_missing["Lato"], nil, "font guard: an unseen Lato-Regular is not registered")
+    eq(lato_missing["Lato Bold"], nil, "font guard: an unseen Lato-Bold is not registered")
+    eq(lato_missing["Expressway"], true, "font guard: a seen Expressway still registers")
+
+    local all_known = font_keys_with(function() return true end)
+    eq(all_known["Lato"], true, "font guard: a seen Lato-Regular registers")
+    eq(all_known["Lato Bold"], true, "font guard: a seen Lato-Bold registers")
+
+    local throwing = font_keys_with(function() error("probe exploded") end)
+    eq(throwing["Lato"], true, "font guard: a throwing probe falls through to plain registration")
 end
 
 if failures == 0 then

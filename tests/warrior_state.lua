@@ -902,10 +902,10 @@ do
     eq(sb_base_unknown.ST.WARRIOR.guide.slots[6].spell_id, 7373,
         "an unknown Hamstring keeps the rank-1 fallback")
     local sb_hud = sb_base_unknown.ST.WARRIOR.HUD_SLOTS
-    eq(#sb_hud, 8, "base HUD declares six abilities plus the two trinkets")
-    eq(sb_hud[6].key, "hamstring", "base HUD carries the Hamstring slot sixth")
-    eq(sb_hud[6].spell, 7373, "base HUD Hamstring keeps the rank-1 fallback")
-    eq(sb_hud[7].key, "trinket1", "base HUD keeps the trinkets last")
+    eq(#sb_hud, 7, "base HUD declares five abilities plus the two trinkets")
+    eq(sb_hud[5].key, "hamstring", "base HUD carries the Hamstring slot fifth")
+    eq(sb_hud[5].spell, 7373, "base HUD Hamstring keeps the rank-1 fallback")
+    eq(sb_hud[6].key, "trinket1", "base HUD keeps the trinkets last")
     -- Gather: known feeds true, unknown feeds nil (never false), and the
     -- swipe pair always resolves (ready when unlearned, never an error).
     local g_known = sb_base_known.ST.WARRIOR.gather_guide_inputs(sb_base_known.ST, {})
@@ -1728,6 +1728,18 @@ do
     near(ST.WARRIOR.get_overpower_remaining(105, 100), 5, "an armed window counts down")
     eq(ST.WARRIOR.get_overpower_remaining(100, 100), nil, "a window at its end is over")
     eq(ST.WARRIOR.get_overpower_remaining(99, 100), nil, "an elapsed window is over")
+
+    -- Bloodthrill producer (2026-12-12 D2): the Forever guide's direct
+    -- bloodthrill_active clause reads the OP window stamp the aura scan arms;
+    -- the gather must publish it live (true in-window, nil after).
+    local g_bt = ST.WARRIOR.gather_guide_inputs(ST, {})
+    eq(g_bt.bloodthrill_active, nil, "bloodthrill producer: an unarmed window feeds nil")
+    ST.warrior_overpower_proc_until = sb.clock + 5
+    g_bt = ST.WARRIOR.gather_guide_inputs(ST, {})
+    eq(g_bt.bloodthrill_active, true, "bloodthrill producer: an armed window feeds true")
+    ST.warrior_overpower_proc_until = sb.clock
+    g_bt = ST.WARRIOR.gather_guide_inputs(ST, {})
+    eq(g_bt.bloodthrill_active, nil, "bloodthrill producer: a lapsed window feeds nil, never false")
 
     -- Pure matcher: ids, name tokens and resolved names.
     eq(ST.WARRIOR.is_overpower_cast(7384, nil, 100), true, "the rank-1 id matches")
@@ -2781,6 +2793,11 @@ do
     sb.auras = { { name = "Battle Shout", id = 6673, duration = 120 } }
     ST.WARRIOR.on_aura_change(ST)
     eq(ST.warrior_battle_shout_expires, 160, "BS capture: a missing expiry arms the shadow")
+    -- The latch: a later walk with the buff still up keeps the armed stamp
+    -- instead of re-arming now + 120 (the jumpy-countdown report).
+    sb.clock = 70
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_battle_shout_expires, 160, "BS capture: the shadow latches across walks")
     -- The later-expiring match wins inside one walk.
     sb.auras = {
         { name = "Battle Shout", id = 6673, duration = 120, expiration = 100 },
@@ -2854,6 +2871,9 @@ do
     sb.auras = { { name = "Commanding Shout", id = 469, duration = 120 } }
     ST.WARRIOR.on_aura_change(ST)
     eq(ST.warrior_commanding_expires, 160, "CMD capture: a missing expiry arms the shadow")
+    sb.clock = 60
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_commanding_expires, 160, "CMD capture: the shadow latches across walks")
     -- The later-expiring match wins inside one walk.
     sb.auras = {
         { name = "Commanding Shout", id = 469, duration = 120, expiration = 100 },
@@ -2919,6 +2939,54 @@ do
     ST.WARRIOR.on_combat_exit(ST)
     eq(ST.warrior_commanding_expires, 200, "W2: combat exit keeps the Commanding stamp")
     eq(ST.warrior_battle_shout_expires, 300, "W2: combat exit keeps the Battle Shout stamp")
+end
+
+--=========================================================================================
+-- 30b) Forever shouts: the 180 s shadow latch + restricted-row identity capture
+--=========================================================================================
+
+do
+    local sb = build({ project = 18 })
+    local ST = sb.ST
+    eq(sb.st.family, "FOREVER", "BS Forever: the sandbox runs the FOREVER family")
+
+    -- No client expiry on Forever arms the 180 s shadow, latched across walks.
+    sb.clock = 40
+    sb.auras = { { name = "Battle Shout", id = 6673, duration = 180 } }
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_battle_shout_expires, 220, "BS Forever: the shadow arms at 180 s")
+    sb.clock = 100
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_battle_shout_expires, 220, "BS Forever: the shadow latches, no per-walk reset")
+
+    -- Restricted row: the sanitized read reports the buff absent, the raw
+    -- reader passes its identity through (the hunter aspect pattern).
+    sb.auras = {}
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        if index == 1 then
+            return "Battle Shout", nil, nil, nil, nil, nil, nil, nil, nil, 6673, true
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    sb.st.api.is_secret = function(value)
+        return value == "SECRET"
+    end
+    sb.clock = 110
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_battle_shout_expires, 220,
+        "BS Forever: restricted identity keeps the latched shadow")
+    eq(ST.warrior_utility_buffs.battle_shout, true,
+        "BS Forever: restricted identity marks the buff up")
+
+    -- A secret identity never matches (no comparison/table key on a secret).
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        if index == 1 then
+            return "SECRET", nil, nil, nil, nil, nil, nil, nil, nil, 6673, true
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    ST.WARRIOR.on_aura_change(ST)
+    eq(ST.warrior_battle_shout_expires, nil, "BS Forever: a secret identity never captures")
 end
 
 --=========================================================================================
@@ -3038,6 +3106,17 @@ do
     eq(ST.warrior_desync_verdict, "clean", "W1 desync: a 1 s gap reads clean")
     colour_eq(spark.color, { 46, 204, 113, 1.0 }, "W1 desync: clean tints the spark green")
     eq(spark.offset, 49, "W1 desync: the mid-swing OH landing sits at pixel 49")
+
+    -- Per-cycle latch: an OH-only restamp mid-MH-swing (the async re-stamp
+    -- that sidestepped the marker) holds the placed fraction...
+    ST.offhand = { speed = 2.0, ends_at = 101.5, start = 99.5, has_weapon = true }
+    ST.WARRIOR.on_bar_update(ST, "mainhand")
+    eq(spark.offset, 49, "W1 desync: an OH-only restamp holds the latched pixel")
+    -- ...until the MH stamps move, which re-places from the fresh stamps.
+    ST.mainhand = { speed = 2.0, ends_at = 103.0, start = 101.0 }
+    ST.WARRIOR.on_bar_update(ST, "mainhand")
+    eq(spark.offset, 24, "W1 desync: moved MH stamps re-place the spark")
+    ST.mainhand = { speed = 2.0, ends_at = 102.0, start = 100.0 }
 
     -- An OH landing past the MH landing: unplaceable, hides.
     ST.offhand = { speed = 2.0, ends_at = 103.0, start = 101.0, has_weapon = true }
@@ -3531,7 +3610,7 @@ do
         eq(ST.WARRIOR.guide.slots[7].spell_id, 7386, "the Sunder resolve keeps the fallback")
     end
     do
-        -- Forever set + HUD mirror (seven abilities plus the two trinkets).
+        -- Forever set + HUD mirror (six abilities plus the two trinkets).
         local sb = build({ project = 18 })
         local ST = sb.ST
         ST.interfaces_are_initialised = true
@@ -3544,16 +3623,16 @@ do
             eq(slots[i].key, expected[i], "Forever guide slot " .. i .. " is " .. expected[i])
         end
         local hud = ST.WARRIOR.HUD_SLOTS
-        eq(#hud, 9, "Forever HUD: seven abilities plus the two trinkets")
-        local hkeys = { "op", "execute", "slam", "hs", "cleave", "hamstring",
+        eq(#hud, 8, "Forever HUD: six abilities plus the two trinkets")
+        local hkeys = { "op", "execute", "slam", "cleave", "hamstring",
             "sunder", "trinket1", "trinket2" }
         for i = 1, #hkeys do
             eq(hud[i].key, hkeys[i], "Forever HUD slot " .. i .. " is " .. hkeys[i])
         end
-        eq(hud[7].spell, 7386, "Forever HUD: Sunder keeps the rank-1 fallback")
+        eq(hud[6].spell, 7386, "Forever HUD: Sunder keeps the rank-1 fallback")
     end
     do
-        -- Era set + HUD mirror (seven abilities plus the two trinkets).
+        -- Era set + HUD mirror (six abilities plus the two trinkets).
         local sb = build({ project = 2 })
         local ST = sb.ST
         ST.interfaces_are_initialised = true
@@ -3562,8 +3641,8 @@ do
         eq(ST.WARRIOR.guide.slots[7].key, "hamstring",
             "Era guide: the seventh slot names hamstring")
         local hud = ST.WARRIOR.HUD_SLOTS
-        eq(#hud, 9, "Era HUD: seven abilities plus the two trinkets")
-        eq(hud[7].key, "hamstring", "Era HUD: the seventh slot names hamstring")
+        eq(#hud, 8, "Era HUD: six abilities plus the two trinkets")
+        eq(hud[6].key, "hamstring", "Era HUD: the sixth slot names hamstring")
     end
     do
         -- SoD set + HUD mirror (eight abilities plus the two trinkets).
@@ -3577,9 +3656,9 @@ do
         eq(ST.WARRIOR.guide.slots[8].key, "op",
             "SoD guide: the eighth slot names op")
         local hud = ST.WARRIOR.HUD_SLOTS
-        eq(#hud, 10, "SoD HUD: eight abilities plus the two trinkets")
-        eq(hud[7].key, "rend", "SoD HUD: the seventh slot names rend")
-        eq(hud[8].key, "op", "SoD HUD: the eighth slot names op")
+        eq(#hud, 9, "SoD HUD: seven abilities plus the two trinkets")
+        eq(hud[6].key, "rend", "SoD HUD: the sixth slot names rend")
+        eq(hud[7].key, "op", "SoD HUD: the seventh slot names op")
     end
     do
         -- Wrath fury + arms + base sets hold their frozen shapes.
@@ -3595,7 +3674,7 @@ do
         cata.ST.interfaces_are_initialised = true
         cata.ST.WARRIOR.post_init(cata.ST)
         eq(#cata.ST.WARRIOR.guide.slots, 6, "non-core guide: six slots (unchanged)")
-        eq(#cata.ST.WARRIOR.HUD_SLOTS, 8, "non-core HUD: eight slots (unchanged)")
+        eq(#cata.ST.WARRIOR.HUD_SLOTS, 7, "non-core HUD: seven slots (Heroic Strike slot removed)")
     end
 end
 
@@ -6138,7 +6217,7 @@ do
 
     local expected_hud_slots = {
         "shield_block", "shield_slam", "devastate", "revenge", "sunder",
-        "thunder_clap", "demo_shout", "hs", "cleave", "shield_wall", "last_stand"
+        "thunder_clap", "demo_shout", "cleave", "shield_wall", "last_stand"
     }
     for _, exp_key in ipairs(expected_hud_slots) do
         local found = false

@@ -101,6 +101,10 @@ st.class_loaders["WARRIOR"] = function()
     -- audit pages' classic/WotLK duration; the Forever client lists 3 min, so a
     -- client that answers always wins and this only covers an omission).
     local WARRIOR_BATTLE_SHOUT_FALLBACK = 120
+    -- Forever lists Battle Shout at 3 min (the audit pages above), so the
+    -- shadow arms 180 there; a client-reported expiry always wins, and the
+    -- latch below keeps the armed stamp instead of re-arming per walk.
+    local WARRIOR_BATTLE_SHOUT_FOREVER_FALLBACK = 180
 
     -- Commanding Shout coverage (competitor-gaps W2): the greater shout that covers
     -- Battle Shout, so the Battle Shout badge must suppress while it is live. Rank
@@ -1456,9 +1460,9 @@ st.class_loaders["WARRIOR"] = function()
         local rampage_stacks, rampage_expires = nil, nil
         -- Battle Shout uptime rides the same walk (no extra client reads): the
         -- later-expiring matching aura stamp - or, when the client omits the expiry,
-        -- now + the audit fallback duration - feeds the badge's countdown. Cleared
-        -- whenever the buff is absent; never cleared in on_combat_exit (the buff
-        -- persists between fights).
+        -- the latched audit shadow (see shout_shadow below) - feeds the badge's
+        -- countdown. Cleared whenever the buff is absent; never cleared in
+        -- on_combat_exit (the buff persists between fights).
         local battle_shout_expires = nil
         -- W2 Commanding Shout coverage rides the same walk (no extra client reads):
         -- the later-expiring matching stamp, or the audit-duration shadow when the
@@ -1483,6 +1487,26 @@ st.class_loaders["WARRIOR"] = function()
         utility_buffs.death_wish = false
         utility_buffs.sweeping_strikes = false
         utility_buffs.blood_fury = false
+        -- Audit-shadow latch (2026-12-11, operator report: the Battle Shout
+        -- countdown jumped): a synthesized shadow is armed ONCE, when the buff
+        -- is first seen without a client expiry. Later walks keep the latched
+        -- stamp while it is still in the future instead of re-arming
+        -- now + duration, which reset the badge to full on every UNIT_AURA
+        -- walk (rage-progress auras churn those constantly in combat). A
+        -- client-reported expiry always wins (the per-branch reads below), and
+        -- an elapsed latch re-arms: a recast while the row stays unreadable
+        -- surfaces as exactly one jump, never a reset per walk.
+        local function shout_shadow(previous, fallback_duration)
+            local now = api.get_time()
+            if type(previous) == "number" and previous == previous and previous > now then
+                return previous
+            end
+            return now + fallback_duration
+        end
+        local battle_shout_fallback = WARRIOR_BATTLE_SHOUT_FALLBACK
+        if is_forever_guide then
+            battle_shout_fallback = WARRIOR_BATTLE_SHOUT_FOREVER_FALLBACK
+        end
         -- Iterate all player auras (1..40, no early break: a secret entry degrades to
         -- absent in the wrapper, and breaking there would hide every proc above a
         -- restricted row; nil is simply no match at this index).
@@ -1547,7 +1571,8 @@ st.class_loaders["WARRIOR"] = function()
                     if type(expiration) == "number" and expiration > 0 then
                         bs_expires = expiration
                     else
-                        bs_expires = api.get_time() + WARRIOR_BATTLE_SHOUT_FALLBACK
+                        bs_expires = shout_shadow(
+                            self.warrior_battle_shout_expires, battle_shout_fallback)
                     end
                     if battle_shout_expires == nil or bs_expires > battle_shout_expires then
                         battle_shout_expires = bs_expires
@@ -1562,10 +1587,49 @@ st.class_loaders["WARRIOR"] = function()
                     if type(expiration) == "number" and expiration > 0 then
                         cmd_expires = expiration
                     else
-                        cmd_expires = api.get_time() + WARRIOR_COMMANDING_SHOUT_FALLBACK
+                        cmd_expires = shout_shadow(
+                            self.warrior_commanding_expires, WARRIOR_COMMANDING_SHOUT_FALLBACK)
                     end
                     if commanding_expires == nil or cmd_expires > commanding_expires then
                         commanding_expires = cmd_expires
+                    end
+                end
+            end
+            -- Restricted-row identity (Forever, the hunter aspect pattern): the
+            -- sanitized read above reports a row carrying any secret field as
+            -- absent, so on the secret regime the shouts never capture at all
+            -- (no badge, no utility-spine buff, the guide prompted a recast).
+            -- The raw reader passes the row through; identity (name/id) is
+            -- matched secret-safely - api.is_secret FIRST, because a comparison
+            -- or table key on a secret raises on the real client - and the
+            -- timing fields are never touched: the latch arms the shadow.
+            if name == nil and is_forever_guide then
+                local raw_reader = api.UnitAuraRaw
+                local raw_is_secret = api.is_secret
+                if type(raw_reader) == "function" and type(raw_is_secret) == "function" then
+                    local raw_name, _, _, _, _, _, _, _, _, raw_id =
+                        raw_reader("player", i, "HELPFUL")
+                    if not raw_is_secret(raw_name) and not raw_is_secret(raw_id) then
+                        if (raw_id ~= nil and WARRIOR_BATTLE_SHOUT_IDS[raw_id])
+                            or raw_name == WARRIOR_BATTLE_SHOUT_NAME then
+                            utility_buffs.battle_shout = true
+                            local raw_bs_expires = shout_shadow(
+                                self.warrior_battle_shout_expires, battle_shout_fallback)
+                            if battle_shout_expires == nil
+                                or raw_bs_expires > battle_shout_expires then
+                                battle_shout_expires = raw_bs_expires
+                            end
+                        end
+                        if (raw_id ~= nil and WARRIOR_COMMANDING_SHOUT_IDS[raw_id])
+                            or raw_name == WARRIOR_COMMANDING_SHOUT_NAME then
+                            local raw_cmd_expires = shout_shadow(
+                                self.warrior_commanding_expires,
+                                WARRIOR_COMMANDING_SHOUT_FALLBACK)
+                            if commanding_expires == nil
+                                or raw_cmd_expires > commanding_expires then
+                                commanding_expires = raw_cmd_expires
+                            end
+                        end
                     end
                 end
             end
@@ -1692,6 +1756,11 @@ st.class_loaders["WARRIOR"] = function()
         -- guards for the widget below.
         self.warrior_desync_shown = false
         self.warrior_desync_verdict = nil
+        self.warrior_desync_cycle_start = nil
+        self.warrior_desync_cycle_ends = nil
+        self.warrior_desync_cycle_speed = nil
+        self.warrior_desync_cycle_fraction = nil
+        self.warrior_desync_cycle_verdict = nil
         -- Execute-phase practice log (the W6 drill below): the rolling log is
         -- created on first use, the phase latch starts disarmed.
         self.warrior_execute_log = nil
@@ -3278,7 +3347,8 @@ st.class_loaders["WARRIOR"] = function()
     -- no offhand table, no offhand weapon, a non-numeric stamp or speed, or an
     -- OH landing outside the current MH swing. Verdict + pixel churn guards: the
     -- spark only re-anchors when its pixel moves and only re-tints on a verdict
-    -- change. The st.warrior_guide nil-guard keeps a flavor without that module
+    -- change; the per-MH-cycle latch below holds the first valid placement of a
+    -- swing so async stamp updates cannot sidestep it mid-swing. The st.warrior_guide nil-guard keeps a flavor without that module
     -- inert instead of erroring (the slam band's pattern).
     local function update_warrior_desync_alert(self, vf, db, now, w)
         local widgets = vf.warrior_desync
@@ -3292,6 +3362,8 @@ st.class_loaders["WARRIOR"] = function()
                 spark:Hide()
             end
             self.warrior_desync_verdict = nil
+            self.warrior_desync_cycle_fraction = nil
+            self.warrior_desync_cycle_verdict = nil
             spark.pixel = nil
             return
         end
@@ -3323,9 +3395,34 @@ st.class_loaders["WARRIOR"] = function()
                 self.warrior_desync_shown = false
             end
             self.warrior_desync_verdict = nil
+            self.warrior_desync_cycle_fraction = nil
+            self.warrior_desync_cycle_verdict = nil
             spark.pixel = nil
             spark:Hide()
             return
+        end
+        -- Per-MH-cycle latch (2026-12-11, operator report: the spark jumped):
+        -- the OH-landing fraction is a property of the MH swing, but the
+        -- stamps it derives from re-stamp asynchronously - the OH swing lands
+        -- frames after the MH one, and a UNIT_ATTACK_SPEED rescale moves one
+        -- hand's expiration before the other's - which sidestepped the marker
+        -- mid-swing. The first valid placement of a cycle is held until the
+        -- MH stamps move (new swing or rescale). An unplaceable fresh read
+        -- still hides immediately (the guard above) and clears the latch, so
+        -- a landing that leaves the window is never masked.
+        if type(mh.start) == "number"
+            and self.warrior_desync_cycle_fraction ~= nil
+            and self.warrior_desync_cycle_start == mh.start
+            and self.warrior_desync_cycle_ends == mh.ends_at
+            and self.warrior_desync_cycle_speed == mh.speed then
+            fraction = self.warrior_desync_cycle_fraction
+            verdict = self.warrior_desync_cycle_verdict
+        else
+            self.warrior_desync_cycle_start = mh.start
+            self.warrior_desync_cycle_ends = mh.ends_at
+            self.warrior_desync_cycle_speed = mh.speed
+            self.warrior_desync_cycle_fraction = fraction
+            self.warrior_desync_cycle_verdict = verdict
         end
         local pixel = math.floor(fraction * w + 0.5)
         if pixel ~= spark.pixel then
@@ -4135,6 +4232,16 @@ st.class_loaders["WARRIOR"] = function()
         inputs.slam_casting = self.warrior_slam_casting and true or false
         inputs.overpower_remaining = self.WARRIOR.get_overpower_remaining(
             self.warrior_overpower_proc_until, now)
+        -- Forever Bloodthrill arm (2026-12-12 D2): forever_guide's direct
+        -- bloodthrill_active clause had no live producer (tests only), so the
+        -- clause was dead and Overpower hung entirely on the aura-scan window
+        -- stamp. Publish the stamp's live state under FG's input name; nil when
+        -- the window has lapsed (the clause reads == true only).
+        inputs.bloodthrill_active = nil
+        if type(self.warrior_overpower_proc_until) == "number"
+            and self.warrior_overpower_proc_until > now then
+            inputs.bloodthrill_active = true
+        end
 
         -- Target health percentage; nil = unknown (no target, a dead unit, or a client that
         -- does not answer the health reads).
@@ -4958,20 +5065,27 @@ st.class_loaders["WARRIOR"] = function()
     --=========================================================================================
     -- The slot set mirrors the Next Action Guide's slots (ST.WARRIOR.guide above: the
     -- class's top-parse abilities), plus the two trinket slots the HUD serves itself.
-    -- The TBC fury set (op, execute, slam, hs, bt, ww) is picked on the TBC family,
-    -- the same six on the ERA family (BT/WW are vanilla spells) and on WRATH by
-    -- default (fury shape), the base set (op, execute, slam, hs, cleave) everywhere
+    -- The TBC fury set (op, execute, slam, bt, ww) is picked on the TBC family,
+    -- the same five on the ERA family (BT/WW are vanilla spells) and on WRATH by
+    -- default (fury shape), the base set (op, execute, slam, cleave) everywhere
     -- else - the guide's own family split, so the HUD and the guide never disagree
     -- about which abilities matter. post_init re-picks through resolve_guide_slots
     -- (arms / SoD shapes). The descriptor and provider contracts are frozen
     -- in hud.lua's header comment; the "trinket" slots need no provider entry.
+    --
+    -- Heroic Strike deliberately has NO HUD slot: it has no cooldown of its own
+    -- (a next-swing queue, off the GCD), so a slot could only borrow the running
+    -- GCD swipe - a swipe its own press never triggers. The queued state is
+    -- already carried by the mainhand bar colour (enable_hs_color / hs_color,
+    -- set_bar_color) and the guide's hs cue; the Forever HUD icon ships off by
+    -- the same de-bloat (hud_forever_show_hs = false in config_presets.lua).
     --
     -- Rank notes: the rank-1 ids ship as the icon fallback (the spell art is
     -- rank-invariant), while the provider reads cooldowns by the client's own localized
     -- name (hud_slot_name), so whatever rank the player knows is what is counted - the
     -- paladin's cooldown_spell-free convention from classes/paladin.lua. Overpower
     -- (7384) and Execute (5308) are the ids the rest of this module already matches on;
-    -- Slam / Heroic Strike / Cleave ship their rank-1 ids from the module's own rank
+    -- Slam / Cleave ship their rank-1 ids from the module's own rank
     -- tables. None of the classic-line abilities has a cooldown of its own (Overpower
     -- is dodge-gated, Execute health-gated, the rest are on-next-attack or casts), so
     -- outside the core families the slots show the running GCD swipe plus the
@@ -4981,7 +5095,6 @@ st.class_loaders["WARRIOR"] = function()
     local hud_slot_op = { key = "op", title = "Overpower", kind = "spell", spell = overpower_id }
     local hud_slot_execute = { key = "execute", title = "Execute", kind = "spell", spell = 5308 }
     local hud_slot_slam = { key = "slam", title = "Slam", kind = "spell", spell = 1464 }
-    local hud_slot_hs = { key = "hs", title = "Heroic Strike", kind = "spell", spell = 78 }
     local hud_slot_cleave = { key = "cleave", title = "Cleave", kind = "spell", spell = 845 }
     -- Hamstring weave filler (rank-1 fallback 7373; the name-based reads below are
     -- rank-agnostic, so the TBC 18499 rank counts without a second descriptor).
@@ -5027,7 +5140,6 @@ st.class_loaders["WARRIOR"] = function()
         hud_slot_sunder,
         ST.WARRIOR.hud_slot_tc,
         ST.WARRIOR.hud_slot_demo,
-        hud_slot_hs,
         hud_slot_cleave,
         ST.WARRIOR.hud_slot_shield_wall,
         ST.WARRIOR.hud_slot_last_stand,
@@ -5036,18 +5148,18 @@ st.class_loaders["WARRIOR"] = function()
     }
 
     if is_tbc_guide then
-        -- The TBC row mirrors the TBC guide set (op, execute, slam, hs, bt, ww +
+        -- The TBC row mirrors the TBC guide set (op, execute, slam, bt, ww +
         -- the Sunder upkeep slot - the W-21 mirror). The sunder slot is one of the
         -- three display-only maintenance mirrors (see the provider below).
         ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-            hud_slot_hs, hud_slot_bt, hud_slot_ww, hud_slot_sunder,
+            hud_slot_bt, hud_slot_ww, hud_slot_sunder,
             hud_slot_trinket1, hud_slot_trinket2 }
     elseif is_era_guide or is_wrath_guide then
         ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-            hud_slot_hs, hud_slot_bt, hud_slot_ww, hud_slot_trinket1, hud_slot_trinket2 }
+            hud_slot_bt, hud_slot_ww, hud_slot_trinket1, hud_slot_trinket2 }
     else
         ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-            hud_slot_hs, hud_slot_cleave, hud_slot_hamstring,
+            hud_slot_cleave, hud_slot_hamstring,
             hud_slot_trinket1, hud_slot_trinket2 }
     end
 
@@ -5065,7 +5177,7 @@ st.class_loaders["WARRIOR"] = function()
         if is_forever_guide then
             ST.WARRIOR.guide.slots = guide_slots_forever
             ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-                hud_slot_hs, hud_slot_cleave, hud_slot_hamstring, hud_slot_sunder,
+                hud_slot_cleave, hud_slot_hamstring, hud_slot_sunder,
                 hud_slot_trinket1, hud_slot_trinket2 }
         elseif prot then
             ST.WARRIOR.guide.slots = ST.WARRIOR.guide_slots_prot
@@ -5073,38 +5185,38 @@ st.class_loaders["WARRIOR"] = function()
         elseif is_wrath_guide and arms then
             ST.WARRIOR.guide.slots = guide_slots_wrath_arms
             ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_rend,
-                hud_slot_ms, hud_slot_bladestorm, hud_slot_hs,
+                hud_slot_ms, hud_slot_bladestorm,
                 hud_slot_trinket1, hud_slot_trinket2 }
         elseif is_era_guide and sod_branch then
             ST.WARRIOR.guide.slots = guide_slots_sod
-            ST.WARRIOR.HUD_SLOTS = { hud_slot_execute, hud_slot_slam, hud_slot_hs,
+            ST.WARRIOR.HUD_SLOTS = { hud_slot_execute, hud_slot_slam,
                 hud_slot_bt, hud_slot_ww, hud_slot_raging, hud_slot_rend,
                 hud_slot_op, hud_slot_trinket1, hud_slot_trinket2 }
         elseif is_forever_guide then
             ST.WARRIOR.guide.slots = guide_slots_forever
             ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-                hud_slot_hs, hud_slot_cleave, hud_slot_hamstring, hud_slot_sunder,
+                hud_slot_cleave, hud_slot_hamstring, hud_slot_sunder,
                 hud_slot_trinket1, hud_slot_trinket2 }
         elseif is_tbc_guide or is_era_guide then
             ST.WARRIOR.guide.slots = is_tbc_guide and guide_slots_tbc or guide_slots_era
             if is_tbc_guide then
-                -- The TBC HUD mirrors the TBC guide row: the six core abilities plus
+                -- The TBC HUD mirrors the TBC guide row: the core abilities plus
                 -- the Sunder upkeep slot (W-21 - the guide slot shipped, the HUD row
                 -- did not). The sunder slot is a display-only mirror: no cooldown of
                 -- its own to ride, and it hides unless hud_show_sunder reads exactly
                 -- true (nil = off, the druid Claw shape).
                 ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-                    hud_slot_hs, hud_slot_bt, hud_slot_ww, hud_slot_sunder,
+                    hud_slot_bt, hud_slot_ww, hud_slot_sunder,
                     hud_slot_trinket1, hud_slot_trinket2 }
             else
                 ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-                    hud_slot_hs, hud_slot_bt, hud_slot_ww, hud_slot_hamstring,
+                    hud_slot_bt, hud_slot_ww, hud_slot_hamstring,
                     hud_slot_trinket1, hud_slot_trinket2 }
             end
         elseif is_wrath_guide then
             ST.WARRIOR.guide.slots = guide_slots_wrath_fury
             ST.WARRIOR.HUD_SLOTS = { hud_slot_op, hud_slot_execute, hud_slot_slam,
-                hud_slot_hs, hud_slot_bt, hud_slot_ww,
+                hud_slot_bt, hud_slot_ww,
                 hud_slot_trinket1, hud_slot_trinket2 }
         end
     end
@@ -5142,7 +5254,6 @@ st.class_loaders["WARRIOR"] = function()
         op = 0,
         execute = 0,
         slam = 0,
-        hs = 0,
         cleave = 0,
         hamstring = 0,
         bt = 6,

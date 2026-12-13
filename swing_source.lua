@@ -526,14 +526,14 @@ if swing_source.available then
 	frame:Hide()
 
 	-- PLAYER_TARGET_CHANGED and PLAYER_SWING_RANGE_UPDATE are deliberately NOT
-	-- registered, verified against Blizzard's own engine (origin/forever
-	-- Blizzard_SwingTimer.lua:141-161): both are display-only arms - PLAYER_TARGET_CHANGED
-	-- calls UpdateRangeState (the out-of-range alpha) and PLAYER_SWING_RANGE_UPDATE calls
-	-- SetOutOfRange; neither touches swingDuration/swingEndTime, so neither can start,
-	-- retime or end a cycle. The addon's range state comes from main.lua's exact-yard
-	-- poll (compat.api.UnitDistance), and PLAYER_SWING_RANGE_UPDATE additionally requires
-	-- C_SwingTimer.EnableRangeCheck (SwingTimerDocumentation.lua:11-20), which the addon
-	-- does not call. Registering either would be dead wiring.
+	-- registered HERE, verified against Blizzard's own engine (origin/forever
+	-- Blizzard_SwingTimer.lua:141-161): both are display-only arms - TARGET_CHANGED
+	-- calls UpdateRangeState (the out-of-range alpha) and RANGE_UPDATE calls
+	-- SetOutOfRange; neither touches swingDuration/swingEndTime, so neither can
+	-- start, retime or end a cycle in this engine. (main.lua registers both for
+	-- its own range state and arms C_SwingTimer.EnableRangeCheck - that wiring is
+	-- main's, correctly absent from the engine.) Registering either here would be
+	-- dead wiring.
 	local engine_events = {
 		"PLAYER_SWING",
 		"UNIT_ATTACK_SPEED",

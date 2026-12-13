@@ -692,7 +692,12 @@ ST.HUNTER.defaults = {
     -- (it feeds SetVertexColor directly, unlike the 0-255 class colours).
     hunter_cast_bar_enabled = true,
     hunter_cast_bar_height = 15,
-    hunter_cast_bar_color = {0.35, 0.65, 0.95, 1.0},
+    -- Cast bar fill: WHITE by default (2026-12-13, operator order: the Auto
+    -- Shot bar is the white one - the earlier white shipped on the ranged swing
+    -- fill by mistake and is reverted there). Matches hunter_ui.lua's
+    -- CAST_BAR_FALLBACK_COLOR; the colour-fix migration rewrites saved copies
+    -- of the old blue shipped default, never a player pick.
+    hunter_cast_bar_color = {1, 1, 1, 1},
     -- The red Auto Shot cast window at the END of the ranged bar: a fixed 0.5 s band,
     -- never widened by latency (operator ruling 2026-10-22). Ships on: the zone is the
     -- stop-and-cast reference the hunter rotation is read against.
@@ -793,6 +798,13 @@ ST.HUNTER.defaults = {
         require_in_range = false,
         show_condition = "either",
         bar_color_default = get_default_class_color("HUNTER", 1),
+        -- Hunter backdrop (2026-12-12): the track behind the hunter bars ships as
+        -- translucent black so the white Auto Shot fill reads against a dark but
+        -- see-through track. Same storage shape as bar_defaults.background_color
+        -- (0-1 floats; the colour picker rewrites a touched colour as 0-255 RGB,
+        -- and black is 0 in both conventions). The existing per-hand Background
+        -- Appearance widgets (option_table_presets.lua) expose colour+alpha+texture.
+        background_color = {0.0, 0.0, 0.0, 0.75},
         bar_height = 14,
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
@@ -805,6 +817,7 @@ ST.HUNTER.defaults = {
         require_in_range = false,
         show_condition = "either",
 		bar_color_default = get_default_class_color("HUNTER", 1),
+        background_color = {0.0, 0.0, 0.0, 0.75},
         show_gcd_underlay = false,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
@@ -819,7 +832,14 @@ ST.HUNTER.defaults = {
         -- Hunter's ranged bar is the primary bar (20 px); thin melee stack stays 14 px.
         -- Secondary ranged hands on Warrior/Rogue keep 15 px.
         bar_height = 20,
-		bar_color_default = get_default_class_color("HUNTER", 1),
+        -- Ranged swing fill: the hunter class colour, like the melee hands.
+        -- (The 2026-12-12 white default was retired 2026-12-13, operator order:
+        -- it landed here instead of on the Auto Shot cast bar above; the
+        -- colour-fix migration rewrites saved copies of the white shipped
+        -- default back to the class colour, never a player pick.)
+        bar_color_default = get_default_class_color("HUNTER", 1),
+        background_color = {0.0, 0.0, 0.0, 0.75},
+        background_texture_key = "Solid",
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
         show_gcd_underlay = true,
@@ -885,7 +905,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             hunters_mark = false, arcane = true, multi = true, wing_clip = true,
             immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
-            trinket1 = false, trinket2 = false, explosive_trap = false, volley = true,
+            trinket1 = false, trinket2 = false, explosive_trap = false, volley = true, rapid_fire = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -896,7 +916,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
             hunters_mark = true, arcane = true, multi = true, wing_clip = true,
             immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
-            trinket1 = true, trinket2 = true, explosive_trap = true, volley = true,
+            trinket1 = true, trinket2 = true, explosive_trap = true, volley = true, rapid_fire = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -908,6 +928,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
             hunters_mark = false, arcane = true, multi = true, wing_clip = false,
             immolation_trap = false, aimed = false, sniper = false, hawk = false,
             aspect_hawk = false, trinket1 = false, trinket2 = false, explosive_trap = false, volley = false,
+            rapid_fire = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1470,7 +1491,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
         slots = {
             ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true, hemo = true,
             backstab = true, riposte = true, envenom = true, expose = false, trinket1 = false,
-            trinket2 = false, death_mark = true, garrote = true, shank = true,
+            trinket2 = false, death_mark = true, garrote = true, shank = true, vanish = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1480,7 +1501,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
         slots = {
             ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true, hemo = true,
             backstab = true, riposte = true, envenom = true, expose = true, trinket1 = true,
-            trinket2 = true, death_mark = true, garrote = true, shank = true,
+            trinket2 = true, death_mark = true, garrote = true, shank = true, vanish = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1491,6 +1512,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
             ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true,
             hemo = true, backstab = false, riposte = false, envenom = false, expose = false,
             trinket1 = false, trinket2 = false, death_mark = false, garrote = false, shank = false,
+            vanish = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1680,7 +1702,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = false, watershield = false, searing = false,
             strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = true,
-            elemental_mastery = false,
+            elemental_mastery = false, windfury_totem = true, mana_spring_totem = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1691,7 +1713,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = true, watershield = true, searing = true,
             strength_of_earth = true, trinket1 = true, trinket2 = true, chain_lightning = true,
-            elemental_mastery = true,
+            elemental_mastery = true, windfury_totem = true, mana_spring_totem = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1702,7 +1724,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
             weave = true, lightningshield = false, watershield = false, searing = false,
             strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = false,
-            elemental_mastery = false,
+            elemental_mastery = false, windfury_totem = false, mana_spring_totem = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1832,7 +1854,6 @@ ST.WARRIOR.defaults = {
     hud_show_op = true,
     hud_show_execute = true,
     hud_show_slam = true,
-    hud_show_hs = true,
     hud_show_cleave = true,
     hud_show_bt = true,
     hud_show_ww = true,
@@ -1851,6 +1872,12 @@ ST.WARRIOR.defaults = {
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
     -- Forever Main HUD de-bloat: offloaded to Utility HUD / Class Tools HUD.
+    -- Heroic Strike joins them: it has no cooldown to track (a next-swing
+    -- queue, off the GCD - its HUD provider could only borrow the GCD swipe),
+    -- and the queued state already rides the mainhand bar colour + the guide.
+    -- Existing profiles never saved this key, so the new default fills false;
+    -- a profile that toggled the icon on keeps its explicit choice.
+    hud_forever_show_hs = false,
     hud_forever_show_sunder = false,
     hud_forever_show_shield_wall = false,
     hud_forever_show_last_stand = false,
@@ -1910,8 +1937,8 @@ ST.WARRIOR.defaults = {
 -- renders in HUD_SLOTS declaration order; templates never reorder). Applied by
 -- the hud_template options select on explicit user pick only; nil (Custom)
 -- leaves every key untouched. W-T3 is PROVISIONAL (design §2): the arms set
--- (op/execute/rend/ms/bladestorm/hs) and the SoD set
--- (execute/slam/hs/ww/raging_blow) are family-conditional in
+-- (op/execute/rend/ms/bladestorm) and the SoD set
+-- (execute/slam/ww/raging_blow) are family-conditional in
 -- classes/warrior.lua resolve_guide_slots, which a static template cannot
 -- branch on — so W-T3 ships their union + trinkets until the in-flight
 -- warrior-followups lane wires the arms/SoD toggles. Sunder rides the union
@@ -1924,7 +1951,7 @@ ST.WARRIOR.HUD_TEMPLATES = {
     fury_core = {
         label = "W-T1 Fury Core",
         slots = {
-            op = true, execute = true, slam = false, hs = true, cleave = false,
+            op = true, execute = true, slam = false, cleave = false,
             bt = true, ww = true, rend = false, ms = false, bladestorm = false,
             raging_blow = false, hamstring = false, sunder = false,
             trinket1 = false, trinket2 = false,
@@ -1935,7 +1962,7 @@ ST.WARRIOR.HUD_TEMPLATES = {
     full_trinkets = {
         label = "W-T2 Full + Trinkets",
         slots = {
-            op = true, execute = true, slam = true, hs = true, cleave = true,
+            op = true, execute = true, slam = true, cleave = true,
             bt = true, ww = true, rend = true, ms = true, bladestorm = true,
             raging_blow = true, hamstring = true, sunder = true,
             trinket1 = true, trinket2 = true,
@@ -1946,7 +1973,7 @@ ST.WARRIOR.HUD_TEMPLATES = {
     arms_sod = {
         label = "W-T3 Arms / SoD (provisional)",
         slots = {
-            op = true, execute = true, slam = true, hs = true, cleave = false,
+            op = true, execute = true, slam = true, cleave = false,
             bt = false, ww = true, rend = true, ms = true, bladestorm = true,
             raging_blow = true, hamstring = false, sunder = false,
             trinket1 = true, trinket2 = true,
@@ -1970,7 +1997,7 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            hs = false, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
             ww = true, execute = true, slam = true, sunder = false, thunder_clap = false,
             demo_shout = false, revenge = true, shield_slam = true, shield_block = true,
             shield_wall = false, last_stand = false, hamstring = true, cleave = true,
@@ -1994,8 +2021,8 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            hs = true, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
-            ww = false, execute = false, slam = false, sunder = false, thunder_clap = false,
+            hs = false, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            ww = true, execute = false, slam = false, sunder = false, thunder_clap = false,
             demo_shout = false, revenge = false, shield_slam = false, shield_block = false,
             shield_wall = false, last_stand = false, hamstring = false, cleave = false,
             battle_shout = false, trinket1 = false, trinket2 = false, reckless_swings = false, spearing_strike = false,

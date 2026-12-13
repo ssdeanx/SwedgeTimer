@@ -606,7 +606,7 @@ do
           slots = { "steady", "raptor", "kill_command", "multi",
               "bestial_wrath", "rapid_fire", "aimed", "trinket1", "trinket2" } },
         { pretty = "Warrior", lower = "warrior", token = "WARRIOR",
-          slots = { "op", "execute", "slam", "hs", "cleave", "bt", "ww",
+          slots = { "op", "execute", "slam", "cleave", "bt", "ww",
               "rend", "ms", "bladestorm", "raging_blow", "hamstring", "sunder",
               "trinket1", "trinket2" },
           -- The Sunder mirror ships OFF (operator ruling): the provider hides it
@@ -1052,6 +1052,13 @@ do
         "wiring: class color_getter names no shadowing self param")
     check(tables_src:find("color_setter = function%(self") == nil,
         "wiring: class color_setter names no shadowing self param")
+    -- dim_oor desc contract (bar-polish pass 2, t3/t10): the dim fires only on
+    -- a definitive out-of-range answer held through the dwell latch, so the
+    -- shipped wording must never again claim no-target dimming.
+    check(tables_src:find("stays definitively out of swing range with this hand", 1, true) ~= nil,
+        "wiring: dim_oor desc states the definitive-out-of-range contract")
+    check(tables_src:find("or has no target", 1, true) == nil,
+        "wiring: dim_oor desc no longer claims no-target/unknown dimming")
 
     -- The removals changed no displayed name: hand groups still carry panel_title.
     local psb = build("Paladin")

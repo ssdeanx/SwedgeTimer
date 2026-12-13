@@ -184,7 +184,9 @@ local function build(opts)
     env.GetBuildInfo = function() return "1.60.1", "00000", "today", opts.interface or 16001 end
     env.GetTime = function() return sb.clock end
     env.GetTimePreciseSec = function() return sb.clock end
-    if opts.with_issecret ~= false then
+    if opts.issecret_throws then
+        env.issecretvalue = function() error("restricted probe") end
+    elseif opts.with_issecret ~= false then
         env.issecretvalue = function(value)
             return SECRETS[value] == true
         end
@@ -1215,6 +1217,103 @@ do
     local ok_m, res_m = pcall(st_m.api.GetSpellInfo, 12345)
     check(ok_m, "P2 C_Spell.GetSpellInfo: throwing reader does not propagate")
     eq(res_m, nil, "P2 C_Spell.GetSpellInfo: throwing reader returns nil")
+end
+
+--=========================================================================================
+-- 6. api.aura_state tri-state + throw-aware api.is_secret + the RGX optional seam
+--    (2026-12-12; RGX Auras:AuraState pattern over Swedge wrappers, RGX-first
+--    when the standalone RGX-Framework addon is installed+ready)
+--=========================================================================================
+do
+    -- is_secret is fail-closed: a REFUSED probe (issecretvalue is itself
+    -- AllowedWhenUntainted) reads secret, never accessible.
+    local sb_throws = build({ issecret_throws = true })
+    eq(sb_throws.st.api.is_secret(12345), true,
+        "is_secret: a throwing probe reads secret (fail-closed)")
+    local sb_plain = build()
+    eq(sb_plain.st.api.is_secret(SECRET_POWER), true, "is_secret: a flagged value reads secret")
+    eq(sb_plain.st.api.is_secret(40), false, "is_secret: an ordinary value reads accessible")
+
+    local sb = build()
+    local api = sb.st.api
+    eq(api.aura_state("player", 2825, "HELPFUL"), "present",
+        "aura_state: a readable id match is present")
+    eq(api.aura_state("player", { ids = { 9999 }, name = "Bloodlust" }, "HELPFUL"), "present",
+        "aura_state: a readable name match is present")
+    eq(api.aura_state("player", 1130, "HELPFUL"), "absent",
+        "aura_state: a clean readable walk with no match is absent")
+    sb.precheck_result = true
+    eq(api.aura_state("player", 2825, "HELPFUL"), "unknown",
+        "aura_state: all-restricted indexes are unknown, never absent")
+    sb.precheck_result = false
+
+    -- A match BELOW a restricted row is still found (R2 continue-past rule), and
+    -- no-match under that same restricted row stays unknown.
+    sb.env.C_Secrets.ShouldUnitAuraIndexBeSecret = function(unit, index)
+        return index == 1
+    end
+    sb.env.C_UnitAuras.GetAuraDataByIndex = function(_, index)
+        if index == 1 then
+            return aura_data({ name = "Other", spellId = 1 })
+        end
+        return aura_data()
+    end
+    eq(api.aura_state("player", 2825, "HELPFUL"), "present",
+        "aura_state: a match below a restricted row is still present")
+    eq(api.aura_state("player", 1130, "HELPFUL"), "unknown",
+        "aura_state: no match under a restricted row is unknown")
+    eq(api.aura_state("", 2825, "HELPFUL"), "unknown", "aura_state: an empty unit is unknown")
+    eq(api.aura_state("player", nil, "HELPFUL"), "unknown", "aura_state: an empty spec is unknown")
+
+    -- RGX seam: a ready RGX answers before the local walk (local rows here are
+    -- Bloodlust-only, so 1130-present can only come from RGX).
+    local sb2 = build()
+    local api2 = sb2.st.api
+    eq(api2._rgx_aura_state, nil, "rgx seam: unprobed before first use")
+    local rgx_auras = {
+        AuraState = function(_, unit, id, filter)
+            return id == 1130 and "present" or "absent"
+        end,
+    }
+    sb2.env.RGXFramework = {
+        IsReady = function() return true end,
+        GetAuras = function() return rgx_auras end,
+    }
+    eq(api2.aura_state("target", { ids = { 1130 } }, "HARMFUL"), "present",
+        "rgx seam: a ready RGX answers before the local walk")
+    eq(api2._rgx_aura_state, "ready", "rgx seam: the ready state latches for diag")
+
+    -- Absent RGX: latches off for the session, local walk answers.
+    local sb3 = build()
+    eq(sb3.st.api.aura_state("player", 2825, "HELPFUL"), "present",
+        "rgx seam: absent RGX falls back to the local walk")
+    eq(sb3.st.api._rgx_aura_state, "off", "rgx seam: absence latches off for the session")
+
+    -- Throwing RGX: latch off, local fallback, identical local answer.
+    local sb4 = build()
+    sb4.env.RGXFramework = {
+        IsReady = function() return true end,
+        GetAuras = function()
+            return { AuraState = function() error("rgx exploded") end }
+        end,
+    }
+    eq(sb4.st.api.aura_state("player", 2825, "HELPFUL"), "present",
+        "rgx seam: a throwing RGX falls back to the local walk")
+    eq(sb4.st.api._rgx_aura_state, "off", "rgx seam: a throw latches RGX off")
+
+    -- Not-ready RGX: local answers now WITHOUT latching; ready later -> RGX answers.
+    local sb5 = build()
+    local rgx_ready = false
+    sb5.env.RGXFramework = {
+        IsReady = function() return rgx_ready end,
+        GetAuras = function() return rgx_auras end,
+    }
+    eq(sb5.st.api.aura_state("player", 2825, "HELPFUL"), "present",
+        "rgx seam: a not-ready RGX does not block the local walk")
+    eq(sb5.st.api._rgx_aura_state, nil, "rgx seam: not-ready does not latch")
+    rgx_ready = true
+    eq(sb5.st.api.aura_state("target", 1130, "HARMFUL"), "present",
+        "rgx seam: once ready, RGX answers")
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

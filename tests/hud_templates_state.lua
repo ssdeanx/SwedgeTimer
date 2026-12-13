@@ -89,7 +89,7 @@ local CLASSES = {
       } },
     { pretty = "Warrior", lower = "warrior", token = "WARRIOR",
       templates = { "fury_core", "full_trinkets", "arms_sod" },
-      slots = { "op", "execute", "slam", "hs", "cleave", "bt", "ww",
+      slots = { "op", "execute", "slam", "cleave", "bt", "ww",
           "rend", "ms", "bladestorm", "raging_blow", "hamstring", "sunder",
           "trinket1", "trinket2" },
       -- The Sunder mirror ships OFF (operator ruling): the provider hides it

@@ -41,6 +41,7 @@ local format = string.format
 ---@field db table
 ---@field latency table
 ---@field gcd table
+---@field gcd_diag table?
 ---@field is_cat_or_bear boolean
 ---@field convert_color fun(self: ST, t: table, new_alpha: number?): number, number, number, number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
@@ -1293,20 +1294,79 @@ function ST:onupdate_common(hand, elapsed)
 
     local progress = d.current_progress or 0
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    -- Displayed progress (2026-12-12, hunter spark pass): ONE smoothed fraction drives
+    -- BOTH the fill and the spark anchor, so the spark can never detach from the fill's
+    -- leading edge. The 2026-12-12 spark-only smoothing left the fill raw: on any
+    -- progress discontinuity the fill teleported while the spark crawled (or froze on a
+    -- backwards jump), which reads as a jumpy spark. Rules: within a swing the display
+    -- never moves backwards and never advances faster than 4x the physical swing rate
+    -- measured on THIS TICK's clock delta (t - last painted tick), never on the OnUpdate
+    -- elapsed parameter (elapsed <= 0 used to snap-teleport, a hitch lurches). A new
+    -- cycle snaps: a START stamping d.start at/after our last painted tick, OR a
+    -- backdated fresh START (a compat clock re-anchor landing between the last tick
+    -- and the stamp can push the stamp below it) whose raw progress sits far below
+    -- the stale display. A rescale (SWING_TIMER_UPDATE re-derives
+    -- d.start = expiration - speed, always at or before the event that fired it)
+    -- preserves progress, so its raw progress stays continuous with the display and
+    -- it glides/holds across it instead of teleporting. A backward or same-instant
+    -- clock read (a compat clock re-anchor) holds position for that tick, and a
+    -- paused swing freezes the display in place.
+    local shown_progress = progress
+    if progress >= 1 then
+        -- Cycle complete: paint full and retire the latch for the next swing.
+        d.disp_fraction = nil
+        d.disp_t = nil
+        d.disp_start = nil
+    elseif d.disp_fraction ~= nil and type(t) == "number" and type(d.disp_t) == "number" then
+        shown_progress = d.disp_fraction
+        if not d.is_paused and d.disp_start ~= d.start
+            and (d.start >= d.disp_t or shown_progress - progress > 0.25) then
+            -- New cycle. The second clause catches a fresh START backdated below the
+            -- last painted tick by a clock re-anchor: raw progress near a fresh
+            -- cycle's start sits far below the stale display, a discontinuity a
+            -- progress-preserving rescale (continuous raw progress) and a ~0.05s
+            -- clock re-anchor (a few percent of a swing) cannot produce.
+            shown_progress = progress
+        elseif not d.is_paused and progress > shown_progress then
+            local dt = t - d.disp_t
+            if dt > 0 then
+                local duration = (d.ends_at > d.start)
+                    and (d.ends_at - d.start) or d.speed
+                if type(duration) == "number" and duration > 0 then
+                    local max_step = (dt / duration) * 4
+                    if progress - shown_progress > max_step then
+                        shown_progress = shown_progress + max_step
+                    else
+                        shown_progress = progress
+                    end
+                else
+                    shown_progress = progress
+                end
+            end
+            -- dt <= 0: same-instant or backwards clock read - hold, never teleport.
+        end
+    end
+    if progress < 1 then
+        d.disp_fraction = shown_progress
+        d.disp_t = t
+        d.disp_start = d.start
+    end
     -- The fill's geometry for this tick. The write itself happens ONCE, at the end of this
     -- function (see the block there): the fill is this hand's own progress and the tick's
     -- last word, so a mid-tick resize can never own it.
-    local timer_width = w * progress
+    local timer_width = w * shown_progress
 
-    -- Leading edge spark (visual brainstorm item 1). A configured decoration: its size,
-    -- anchor and colour change only with the hand's config (spark_width / spark_color /
-    -- bar height) and the visibility option, so applying them is cached per hand and the
-    -- per-frame part is only Show()/Hide(). The cache key is re-read from the live db every
-    -- tick, so a theme preset or an options change repaints on the next frame without any
-    -- setter hook here. (Until 2026-11-06 this block rebuilt all five properties - 5 client
-    -- calls - on every shown frame.)
+    -- Leading edge spark (visual brainstorm item 1). Size and colour are a
+    -- configured decoration: they change only with the hand's config
+    -- (spark_width / spark_color / bar height), so applying them is cached
+    -- per hand, with the key re-read from the live db every tick (a theme
+    -- preset or an options change repaints on the next frame without any
+    -- setter hook here). The ANCHOR is per-tick: the spark is placed at the
+    -- DISPLAYED fraction computed above (shown_progress, the same fraction
+    -- the fill paints), never parented to the fill texture's RIGHT edge -
+    -- see the displayed-progress block for the smoothing rules.
     if frame.spark then
-        if db.show_spark ~= false and not d.is_full and progress > 0 and progress < 1 then
+        if db.show_spark ~= false and not d.is_full and shown_progress > 0 and shown_progress < 1 then
             local spark_w = db.spark_width or 2
             if spark_w < 2 then spark_w = 2 end
             local spark_h = h
@@ -1321,8 +1381,6 @@ function ST:onupdate_common(hand, elapsed)
                 or d.spark_deco_b ~= cb or d.spark_deco_a ~= ca
             if deco_dirty then
                 frame.spark:SetSize(spark_w, spark_h)
-                frame.spark:ClearAllPoints()
-                frame.spark:SetPoint("CENTER", frame.bar, "RIGHT", 0, 0)
                 local sr, sg, sb, sa = 1, 1, 1, 1
                 if type(sc) == "table" then
                     -- select(1, ...) presents convert_color's returns as varargs, matching
@@ -1336,6 +1394,8 @@ function ST:onupdate_common(hand, elapsed)
                 d.spark_deco_r, d.spark_deco_g = cr, cg
                 d.spark_deco_b, d.spark_deco_a = cb, ca
             end
+            frame.spark:ClearAllPoints()
+            frame.spark:SetPoint("CENTER", frame, "LEFT", shown_progress * w, 0)
             if d._spark_shown ~= true then
                 d._spark_shown = true
                 frame.spark:Show()
@@ -1377,12 +1437,13 @@ function ST:onupdate_common(hand, elapsed)
     -- swipe can never outlive the state that painted it.
     if db.show_gcd_underlay and self.gcd then
         if type(self.gcd.expires) == "number" then
-            self:set_gcd_width(hand, timer_width, progress)
+            self:set_gcd_width(hand, timer_width, shown_progress)
             if frame.gcd_cooldown and frame.gcd_cooldown_obj ~= nil then
                 frame.gcd_cooldown:Hide()
                 frame.gcd_cooldown_obj = nil
             end
         elseif st.family == "FOREVER" and self.gcd.gcd_object ~= nil then
+            self:note_gcd_diag("present")
             local obj = self.gcd.gcd_object
             if frame.gcd_cooldown and frame.gcd_cooldown_obj ~= obj then
                 if self:set_gcd_object_underlay(hand, obj) then
@@ -1405,7 +1466,7 @@ function ST:onupdate_common(hand, elapsed)
         local gcd_d = self:get_gcd_marker_duration(hand, '1a')
         if gcd_d and d.speed and d.speed > 0 then
             local gcd_additional_progress = gcd_d / d.speed
-            local combined_progress = progress + gcd_additional_progress
+            local combined_progress = shown_progress + gcd_additional_progress
             -- Hide it only if the bar is full and hide_inactive is enabled,
             -- otherwise show.
             if d.is_full and db.gcd1a_marker_hide_inactive then
@@ -1434,7 +1495,7 @@ function ST:onupdate_common(hand, elapsed)
         local gcd_d = self:get_gcd_marker_duration(hand, '1b')
         if gcd_d and d.speed and d.speed > 0 then
             local gcd_additional_progress = gcd_d / d.speed
-            local combined_progress = progress + gcd_additional_progress
+            local combined_progress = shown_progress + gcd_additional_progress
             if d.is_full and db.gcd1b_marker_hide_inactive then
                 frame.gcd1b_marker:Hide()
             else
@@ -1509,7 +1570,7 @@ function ST:onupdate_common(hand, elapsed)
     -- one SetWidth/SetTexCoord pair per hand per frame.
     if frame.bar then
         frame.bar:SetWidth(max(1, timer_width))
-        frame.bar:SetTexCoord(0, progress, 0, 1)
+        frame.bar:SetTexCoord(0, shown_progress, 0, 1)
     end
 end
 
@@ -1638,37 +1699,80 @@ end
 -- Funcs to alter widgets outside of configuration changes.
 -- These all operate on a given hand.
 --=========================================================================================
+-- In-memory diagnostics for the Forever GCD object sink (read by diag.lua's gcd line;
+-- never persisted). The writer is the bar tick / this sink path, the report only reads -
+-- the same split as diag.tick_sites. Keys: present = ticks that entered the Forever
+-- object branch; attempts = sink calls reached; probe_throw/probe_secret = the compat
+-- is_secret probe outcome (telemetry only, see below); sink_ok/sink_refused = the native
+-- sink pcall outcome; no_sink = attempts refused before the sink (unbuilt bar, no
+-- Cooldown frame or no sink method).
+---@param owner ST
+---@return table
+local function gcd_diag_table(owner)
+    local counters = owner.gcd_diag
+    if type(counters) == "table" then
+        return counters
+    end
+    counters = {}
+    owner.gcd_diag = counters
+    return counters
+end
+
+function ST:note_gcd_diag(key)
+    local counters = gcd_diag_table(self)
+    local value = counters[key]
+    counters[key] = (type(value) == "number" and value or 0) + 1
+end
+
 -- v2.2.2 (option b): drive the ranged bar's GCD underlay from the opaque duration object
--- when the numeric expires gate cannot (Forever restricted). The object is a plain,
--- non-secret handle (LibGlobalCooldown only stores it after HasSecretValues()==false), but
--- it is still probed defensively and NEVER read for a number. The native sink is protected
--- (IsProtectedFunction, SecretArguments AllowedWhenUntainted on origin/forever
--- FrameAPICooldownDocumentation.lua:308) - pcall contains a Lua error, but it is NOT proof
--- the client permitted the call in combat; the /st diag + in-client probe (U1) closes that.
--- Returns true only when the sink accepted the handle (so the frame may be shown).
+-- when the numeric expires gate cannot (Forever restricted). LibGlobalCooldown stores the
+-- handle with NO HasSecretValues gate (poll_gcd keeps the handle from
+-- api.get_spell_cooldown_duration, whose second return is that probe's answer, ignored):
+-- on origin/forever the handle itself is not a secret return (C_Spell.GetSpellCooldownDuration
+-- carries SecretArguments AllowedWhenTainted and no SecretWhen*/SecretReturns -
+-- SpellDocumentation.lua:327), while HasSecretValues() (ReturnsNeverSecret,
+-- LuaDurationObjectAPIDocumentation.lua:351) probes the object's VALUES, which no Lua code
+-- here ever reads. The native sink is protected (IsProtectedFunction, SecretArguments
+-- AllowedWhenUntainted, no aspect - FrameAPICooldownDocumentation.lua:308): its own refusal
+-- is the gate, pcall contains a Lua error but is NOT proof the client permitted the call in
+-- combat (a blocked protected call can fail silently); the /st diag gcd counters plus the
+-- operator in-client probe (U1) close that. The compat is_secret probe is therefore
+-- telemetry only: its outcome is counted (probe_throw/probe_secret) but never refuses the
+-- handle before the sink - the HUD acquire path sinks the same handle with no probe
+-- (hud.lua acquire_cooldown_object), and a secret-valued object is exactly what this sink
+-- exists to evaluate natively. Returns true only when the sink accepted the handle (so the
+-- frame may be shown).
 function ST:set_gcd_object_underlay(hand, object)
     if object == nil then
         return false
     end
     if not self:bar_is_built(hand) then
+        self:note_gcd_diag("no_sink")
         return false
     end
     local frame = self:get_visuals_frame(hand)
     local cd = frame and frame.gcd_cooldown
     if not cd or type(cd.SetCooldownFromDurationObject) ~= "function" then
+        self:note_gcd_diag("no_sink")
         return false
     end
-    -- Defensive secrecy probe via compat (the sole cross-client layer); a refused/non-bool
-    -- answer is treated as "cannot use", never as a green light.
+    self:note_gcd_diag("attempts")
     if st.api and type(st.api.is_secret) == "function" then
         local ok_probe, secret = pcall(st.api.is_secret, object)
-        if not ok_probe or secret == true then
-            return false
+        if not ok_probe then
+            self:note_gcd_diag("probe_throw")
+        elseif secret == true then
+            self:note_gcd_diag("probe_secret")
         end
     end
     -- clearIfZero=true: a ready/expired object clears the swipe instead of leaving a stale
     -- one painted. The handle is passed through untouched; no getter/read is called on it.
     local ok = pcall(cd.SetCooldownFromDurationObject, cd, object, true)
+    if ok == true then
+        self:note_gcd_diag("sink_ok")
+    else
+        self:note_gcd_diag("sink_refused")
+    end
     return ok == true
 end
 

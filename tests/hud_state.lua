@@ -1751,7 +1751,7 @@ do
     check(warrior_defaults ~= nil, "the WARRIOR defaults block is found")
     warrior_defaults = warrior_defaults or ""
     local warrior_slot_keys = { "hud_show_op", "hud_show_execute", "hud_show_slam",
-        "hud_show_hs", "hud_show_cleave", "hud_show_bt", "hud_show_ww",
+        "hud_show_cleave", "hud_show_bt", "hud_show_ww",
         "hud_show_rend", "hud_show_ms", "hud_show_bladestorm", "hud_show_raging_blow",
         "hud_show_hamstring", "hud_show_trinket1", "hud_show_trinket2" }
     for i = 1, #warrior_slot_keys do
@@ -1765,6 +1765,15 @@ do
         "hud_show_sunder ships false in the WARRIOR defaults (hidden, no default-visible change)")
     check(warrior_defaults:find("%f[%a_]hud_show_sunder%s*=%s*true") == nil,
         "hud_show_sunder ships no true default")
+    -- Heroic Strike has no HUD slot on any family (no cooldown to track - a
+    -- next-swing queue off the GCD): the classic toggle ships no default at
+    -- all, and the Forever icon (forever_guide slots) ships OFF like Sunder.
+    check(warrior_defaults:find("%f[%a_]hud_show_hs%s*=%s*true") == nil,
+        "hud_show_hs ships no true default (the classic HS slot is gone)")
+    check(warrior_defaults:find("%f[%a_]hud_show_hs%s*=%s*false") == nil,
+        "hud_show_hs ships no false default either (dead key removed)")
+    check(warrior_defaults:find("%f[%a_]hud_forever_show_hs%s*=%s*false") ~= nil,
+        "hud_forever_show_hs ships false in the WARRIOR defaults (Forever de-bloat)")
 
     local druid_defaults = presets:match("ST%.DRUID%.defaults%s*=%s*%{(.-)ST%.HUNTER%.defaults")
     check(druid_defaults ~= nil, "the DRUID defaults block is found")
@@ -2425,8 +2434,8 @@ do
     check(type(WST.WARRIOR.HUD_SLOTS) == "table", "warrior: the class defines HUD_SLOTS")
     eq(wst.family, "TBC", "warrior: the sandbox runs the TBC family")
     local slots = WST.WARRIOR.HUD_SLOTS
-    eq(#slots, 9, "warrior: the TBC set is seven ability slots plus the two trinkets")
-    local expected = { "op", "execute", "slam", "hs", "bt", "ww", "sunder",
+    eq(#slots, 8, "warrior: the TBC set is six ability slots plus the two trinkets")
+    local expected = { "op", "execute", "slam", "bt", "ww", "sunder",
         "trinket1", "trinket2" }
     local by_key, keys_ok, desc_ok = {}, true, true
     for i = 1, #slots do
@@ -2437,16 +2446,17 @@ do
     check(keys_ok, "warrior: the TBC slot order matches the guide's")
     check(desc_ok, "warrior: every descriptor passes the contract")
     eq(slots[1].spell, 7384, "warrior: Overpower keeps the module's id")
-    eq(slots[5].spell, 23881, "warrior: Bloodthirst keeps the module's rank-1 id")
+    eq(slots[4].spell, 23881, "warrior: Bloodthirst keeps the module's rank-1 id")
+    eq(by_key.hs, nil, "warrior: Heroic Strike has no HUD slot (no cooldown to track)")
     eq(by_key.sunder.spell, 7386, "warrior: the Sunder mirror keeps the rank-1 id")
 
     WHUD.init(WST)
     check(WHUD.frame ~= nil, "warrior: the HUD builds")
-    eq(#WHUD.icons, 9, "warrior: all nine valid slots build an icon")
+    eq(#WHUD.icons, 8, "warrior: all eight valid slots build an icon")
     -- The Sunder mirror is provider-hidden by default (no hud_show_sunder key in
     -- the sandbox: nil = off, the druid Claw shape), so the row still sizes to
-    -- the six shown slots.
-    eq(WHUD.frame.width, 6 * 36 + 5 * 2, "warrior: the row sizes to the six shown slots")
+    -- the five shown slots (sunder + the two empty trinkets hidden).
+    eq(WHUD.frame.width, 5 * 36 + 4 * 2, "warrior: the row sizes to the five shown slots")
 
     clock = 600
     WST.gcd = {}
@@ -2459,8 +2469,8 @@ do
 
     -- a cooldown-less slot borrows the GCD swipe
     WST.gcd = { expires = clock + 1.0, spell_length = 1.5 }
-    s = WST.WARRIOR.get_hud_state(WST, by_key.hs, clock)
-    near(s.remaining, 1.0, 1e-9, "warrior: Heroic Strike takes the GCD swipe")
+    s = WST.WARRIOR.get_hud_state(WST, by_key.slam, clock)
+    near(s.remaining, 1.0, 1e-9, "warrior: Slam takes the GCD swipe")
 
     -- Overpower glows while its dodge window is live (the module's own stamp)
     WST.warrior_overpower_proc_until = clock + 3
@@ -3898,13 +3908,30 @@ do
     check(started_event ~= nil and started_event.args[2] == true,
         "LGC forever: the event carries the plain on-GCD flag")
 
-    -- A second poll while carrying refreshes the handle but does not re-announce the start.
+    -- A second poll while carrying with a DIFFERENT handle re-announces the start
+    -- (chained-GCD rule, 2026-12-12): consumers store their copy only from this
+    -- event, so a silent refresh strands main/bars on the expired previous object
+    -- when the intervening clear poll was coalesced away.
     local refreshed = duration_object_stub(true)
     duration_object_fixture = refreshed
     lib:poll_gcd()
     eq(lib.gcd_object, refreshed, "LGC forever: the handle is refreshed while carrying")
-    check(lib_fire_count("GCD_OBJECT_STARTED") == 1,
-        "LGC forever: one start per object-reported GCD")
+    check(lib_fire_count("GCD_OBJECT_STARTED") == 2,
+        "LGC forever: an identity-changed handle re-announces GCD_OBJECT_STARTED")
+    eq(lib.gcd_diag.replaced, 1, "LGC diag: the identity swap is counted once")
+
+    -- A poll answering the SAME handle does not re-announce: one start per GCD.
+    lib:poll_gcd()
+    check(lib_fire_count("GCD_OBJECT_STARTED") == 2,
+        "LGC forever: the same handle does not re-announce")
+    eq(lib.gcd_diag.replaced, 1, "LGC diag: a same-handle poll is not a replacement")
+
+    -- GCD diag counters (pass 2): the poll path counts Forever polls, running-state
+    -- polls and stores; diag.lua's gcd line only reads these.
+    check(type(lib.gcd_diag) == "table", "LGC diag: the counter table exists")
+    eq(lib.gcd_diag.stored, 3, "LGC diag: all three carrying polls stored a handle")
+    eq(lib.gcd_diag.on_gcd_true, 3, "LGC diag: all three carrying polls saw the running state")
+    eq(lib.gcd_diag.forever_polls, 4, "LGC diag: control + carrying polls entered the Forever branch")
 
     -- The client says the GCD ended: the channel clears and the over event fires once.
     cooldown_on_gcd, cooldown_active = false, false
@@ -3915,6 +3942,17 @@ do
     lib:poll_gcd()
     check(lib_fire_count("GCD_OBJECT_OVER") == 1,
         "LGC forever: a repeated idle poll does not re-fire the over event")
+    eq(lib.gcd_diag.cleared, 1, "LGC diag: the ended GCD clears exactly once")
+    eq(lib.gcd_diag.forever_polls, 6, "LGC diag: ended + idle polls are counted")
+
+    -- Running state but the duration call answers nil: counted, nothing stored.
+    cooldown_on_gcd, cooldown_active = true, true
+    duration_object_fixture = nil
+    local nil0, on0 = lib.gcd_diag.object_nil, lib.gcd_diag.on_gcd_true
+    lib:poll_gcd()
+    eq(lib.gcd_diag.object_nil, nil0 + 1, "LGC diag: a nil duration answer is counted")
+    eq(lib.gcd_diag.on_gcd_true, on0 + 1, "LGC diag: the running state is counted before the nil answer")
+    eq(lib.gcd_object, nil, "LGC diag: a nil duration answer stores nothing")
 
     -- A restricted numeric read with no object surface: the timing cache is never fed a
     -- partial number from the degraded idle shape.

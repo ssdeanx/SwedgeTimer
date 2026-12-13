@@ -134,7 +134,7 @@ local class_db = {
 }
 
 local ST = {
-    addon_version = "2.2.6",
+    addon_version = "2.2.7",
     player_class = "HUNTER",
     swing_engine = "forever-source",
     theme_presets = {
@@ -152,6 +152,12 @@ local ST = {
                 hud_icon_size = 36,
             },
         },
+        -- Classic slot list: on this FOREVER fixture it must NOT render (the
+        -- forever_guide list below wins); pins the 2026-12-12 source fix.
+        HUD_SLOTS = {
+            { key = "aimed", title = "Aimed Shot (classic)", kind = "spell", spell = 19434 },
+            { key = "arcane", title = "Arcane Shot (classic)", kind = "spell", spell = 3044 },
+        },
     },
     get_class_table = function() return class_db end,
     get_hand_table = function(_, hand) return class_db[hand] end,
@@ -168,8 +174,38 @@ local st = {
     designmode = { toggle = function() design_toggled = design_toggled + 1 end },
     practice_ui = { toggle = function() practice_toggled = practice_toggled + 1 end },
     hud = { apply_settings = function() hud_applied = hud_applied + 1 end },
-    class_tools_hud = { apply_settings = function() hud_applied = hud_applied + 1 end },
-    utility_hud = { apply_settings = function() hud_applied = hud_applied + 1 end },
+    class_tools_hud = {
+        apply_settings = function() hud_applied = hud_applied + 1 end,
+        get_slots = function()
+            return {
+                { key = "immolation_trap", title = "Immolation Trap", kind = "spell", spell = 13795 },
+                { key = "explosive_trap", title = "Explosive Trap", kind = "spell", spell = 13813 },
+            }
+        end,
+    },
+    utility_hud = {
+        apply_settings = function() hud_applied = hud_applied + 1 end,
+        get_slots = function()
+            return {
+                { key = "freeze_trap", title = "Freeze Trap", kind = "spell", spell = 1499 },
+                { key = "mend_pet", title = "Mend Pet", kind = "spell", spell = 136 },
+            }
+        end,
+    },
+    forever_guide = {
+        get_hud_slots = function()
+            return {
+                { key = "aimed", title = "Aimed Shot", kind = "spell", spell = 19434 },
+                { key = "sniper", title = "Sniper Training", kind = "spell", spell = 1310687 },
+                { key = "trinket1", title = "Trinket 1", kind = "trinket", inv_slot = 13 },
+            }
+        end,
+    },
+    api = {
+        GetSpellInfo = function(id) return "Spell " .. tostring(id), nil, "icon:" .. tostring(id) end,
+        GetInventoryItemTexture = function(slot) return "trinketicon:" .. tostring(slot) end,
+        is_secret = function() return false end,
+    },
     aura_icons = { apply_settings = function() hud_applied = hud_applied + 1 end },
 }
 
@@ -206,7 +242,7 @@ for _, tab_name in ipairs({ "bars", "appearance", "hud", "class", "design", "dia
 end
 
 local diag_text = D.build_diag_text(ST)
-check(diag_text:find("SwedgeTimer 2.2.6", 1, true) ~= nil, "dashboard: diag text includes version")
+check(diag_text:find("SwedgeTimer 2.2.7", 1, true) ~= nil, "dashboard: diag text includes version")
 check(diag_text:find("WoW Forever", 1, true) ~= nil, "dashboard: diag text includes Forever label")
 check(diag_text:find("forever_diag=ok", 1, true) ~= nil, "dashboard: diag text includes runtime lines")
 
@@ -270,6 +306,75 @@ local util_card = frame.pages.hud.body.children[3]
 util_card.scripts.OnClick(util_card)
 eq(class_db.utility_hud_enabled, false, "dashboard: clicking Utility HUD card toggles utility_hud_enabled")
 check(hud_applied > 0, "dashboard: toggling HUD triggers apply_settings")
+class_db.utility_hud_enabled = true
+
+-- 8b) Per-ability HUD switches with icons (2026-12-12): every Main/Utility/Tools
+-- slot of the active class gets an icon toggle card writing its consumer key.
+do
+    local function find_ability_card(title)
+        for _, ch in ipairs(frame.pages.hud.body.children or {}) do
+            if ch.icon and ch.title and ch.title.text == title then
+                return ch
+            end
+        end
+        return nil
+    end
+    local function ability_card_count()
+        local n = 0
+        for _, ch in ipairs(frame.pages.hud.body.children or {}) do
+            if ch.icon then n = n + 1 end
+        end
+        return n
+    end
+    eq(ability_card_count(), 7,
+        "dashboard abilities: 3 Main + 2 Utility + 2 Class Tools icon cards")
+    eq(find_ability_card("Arcane Shot (classic)"), nil,
+        "dashboard abilities: the classic Main list does not render on Forever (fg source wins)")
+
+    local aimed = find_ability_card("Aimed Shot")
+    check(aimed ~= nil, "dashboard abilities: the Forever Aimed card exists")
+    if aimed then
+        eq(aimed.icon.tex, "icon:19434", "dashboard abilities: the spell icon resolves from the slot spell")
+        -- Main-HUD contract: shipped defaults materialise hud_forever_show_<key>
+        -- (getter is rawget == true); simulate the materialised default.
+        class_db.hud_forever_show_aimed = true
+        aimed:Sync()
+        local applied_before = hud_applied
+        aimed.scripts.OnClick(aimed)
+        eq(class_db.hud_forever_show_aimed, false,
+            "dashboard abilities: Forever toggle writes hud_forever_show_<key>")
+        eq(rawget(class_db, "hud_show_aimed"), nil,
+            "dashboard abilities: Forever toggle never writes the classic namespace")
+        check(hud_applied > applied_before, "dashboard abilities: toggling refreshes the HUD")
+        aimed.scripts.OnClick(aimed)
+        eq(class_db.hud_forever_show_aimed, true, "dashboard abilities: second click restores the slot")
+    end
+
+    local trinket = find_ability_card("Trinket 1")
+    check(trinket ~= nil, "dashboard abilities: the trinket card exists")
+    if trinket then
+        eq(trinket.icon.tex, "trinketicon:13",
+            "dashboard abilities: the trinket icon reads the equipped item texture")
+    end
+
+    -- Utility/Tools keys are nil-safe ON: absent key renders ON, click writes false.
+    local freeze = find_ability_card("Freeze Trap")
+    check(freeze ~= nil, "dashboard abilities: the Utility Freeze Trap card exists")
+    if freeze then
+        check(freeze.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "dashboard abilities: an absent utility key renders ON (nil-safe contract)")
+        freeze.scripts.OnClick(freeze)
+        eq(class_db.utility_hud_show_freeze_trap, false,
+            "dashboard abilities: Utility toggle writes utility_hud_show_<key> = false")
+    end
+    local immolation = find_ability_card("Immolation Trap")
+    check(immolation ~= nil, "dashboard abilities: the Class Tools Immolation card exists")
+    if immolation then
+        immolation.scripts.OnClick(immolation)
+        eq(class_db.class_tools_hud_show_immolation_trap, false,
+            "dashboard abilities: Tools toggle writes class_tools_hud_show_<key> = false")
+    end
+end
 
 -- 9) Class & Guide tab: Next-Action Guide + active class only (HUNTER)
 D.select_tab("class")

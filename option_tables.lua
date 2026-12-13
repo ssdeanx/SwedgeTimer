@@ -58,6 +58,8 @@ local addon_name, st = ...
 ---@field migrate_class_color_defaults fun(profile: table): number
 ---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
 ---@field migrate_sizing_defaults_226 fun(profile: table): number
+---@field migrate_hunter_autoshot_defaults fun(profile: table): number
+---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
@@ -5355,7 +5357,6 @@ function ST.class_opts_funcs.WARRIOR(self)
         { key = "hud_show_op", name = "Overpower", desc = "Show the Overpower icon (glows while the dodge window is live)." },
         { key = "hud_show_execute", name = "Execute", desc = "Show the Execute icon (glows in combat inside Execute range)." },
         { key = "hud_show_slam", name = "Slam", desc = "Show the Slam icon (with its GCD swipe)." },
-        { key = "hud_show_hs", name = "Heroic Strike", desc = "Show the Heroic Strike icon (with its GCD swipe)." },
         { key = "hud_show_cleave", name = "Cleave", desc = "Show the Cleave icon (with its GCD swipe)." },
         { key = "hud_show_bt", name = "Bloodthirst", desc = "Show the Bloodthirst icon." },
         { key = "hud_show_ww", name = "Whirlwind", desc = "Show the Whirlwind icon." },
@@ -5513,6 +5514,21 @@ function ST.class_opts_funcs.HUNTER(self)
                     st.hunter_ui.restore_melee_layout(ST)
                 end
             end,
+        },
+        hunter_autoshot_header = {
+            type = "header",
+            order = 2.9,
+            name = "Auto Shot Bar",
+        },
+        hunter_autoshot_desc = {
+            order = 2.901,
+            type = "description",
+            name = "The ranged swing fill ships in the hunter class colour over a "..
+                "translucent black background (both in the Ranged hand panel: Progress "..
+                "Bar Appearance > Color and Background Appearance > Color / Texture). "..
+                "The Auto Shot cast bar above it ships WHITE (Cast bar color below). "..
+                "The red band at the end of the ranged bar is the separate "..
+                "movement-safe cast zone below, not the fill colour.",
         },
         hunter_cast_bar_header = {
             type = "header",
@@ -8491,7 +8507,7 @@ function ST:generate_hand_options_table(hand)
                 type = "toggle",
                 order = 21.1,
                 name = "Dim out of range",
-                desc = "Dims the bar when the player is out of range with this hand, or has no target.",
+                desc = "Dims the bar while the player stays definitively out of swing range with this hand (brief boundary flickers and no-target/unknown states never dim).",
                 get = "getter",
                 set = "setter",
             },
@@ -8565,6 +8581,19 @@ function ST:set_opts()
             -- purple default is first resolved to its class colour and then raised.
             if type(self.migrate_bar_color_alpha1_defaults) == "function" then
                 pcall(self.migrate_bar_color_alpha1_defaults, profile)
+            end
+            -- 2.2.7 hunter Auto Shot: ranged fill white, hunter backdrops translucent.
+            -- Runs after the alpha1 pass above so a profile still carrying an old
+            -- shipped fill is first resolved to the hunter class colour and then to
+            -- white. Exact shipped values only; player picks are never rewritten.
+            if type(self.migrate_hunter_autoshot_defaults) == "function" then
+                pcall(self.migrate_hunter_autoshot_defaults, profile)
+            end
+            -- 2026-12-13 colour fix: the white fill above landed on the ranged
+            -- swing bar instead of the Auto Shot (cast) bar - swing fill back
+            -- to the class colour, cast bar to white. Exact shipped values only.
+            if type(self.migrate_hunter_autoshot_colorfix) == "function" then
+                pcall(self.migrate_hunter_autoshot_colorfix, profile)
             end
             -- 2.2.6 sizing: ranged hands 20 -> 15 px, aura width 27 -> 25 px. Exact
             -- shipped values only; player-picked sizes are never rewritten.

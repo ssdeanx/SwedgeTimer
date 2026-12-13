@@ -522,6 +522,25 @@ do
     eq(hawk_icon.borders.TOP.h, 1, "utility_hud summon_hawk: restores 1px border when 0 active")
 end
 
+-- Per-ability dashboard switch gate (2026-12-12): utility_hud_show_<key> is
+-- nil-safe (absent = shown, == false hides) and read via rawget in layout.
+do
+    local b = make_sandbox({ class = "HUNTER", default_known = true })
+    b.UH.init(b.ST)
+    local by_key = {}
+    for i = 1, #b.UH.icons do by_key[b.UH.icons[i].slot.key] = b.UH.icons[i] end
+    check(by_key.rapid_fire ~= nil and by_key.rapid_fire:IsShown(),
+        "utility switch: an absent key shows the slot (nil = on)")
+    b.sb.class_db.utility_hud_show_rapid_fire = false
+    b.UH.layout(b.ST)
+    eq(by_key.rapid_fire:IsShown(), false, "utility switch: == false hides the slot")
+    eq(by_key.feign_death:IsShown(), true, "utility switch: other slots are unaffected")
+    b.sb.class_db.utility_hud_show_rapid_fire = true
+    b.UH.layout(b.ST)
+    eq(by_key.rapid_fire:IsShown(), true, "utility switch: == true shows the slot again")
+    b.sb.class_db.utility_hud_show_rapid_fire = nil
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 if failures > 0 then
     os.exit(1)

@@ -57,10 +57,10 @@ local EXPECTED_CORE = {
     HUNTER = {
         "raptor", "strider_kick", "mongoose_bite", "arcane",
         "multi", "wing_clip", "aimed", "sniper",
-        "volley",
+        "volley", "rapid_fire",
     },
     WARRIOR = {
-        "hs", "rend", "op", "ms", "bt", "ww", "execute", "slam",
+        "rend", "op", "ms", "bt", "ww", "execute", "slam",
         "revenge", "shield_slam", "shield_block", "hamstring", "cleave",
         "spearing_strike",
     },
@@ -70,7 +70,7 @@ local EXPECTED_CORE = {
     },
     ROGUE = {
         "ss", "eviscerate", "rupture", "mutilate", "hemo", "backstab",
-        "riposte", "envenom", "death_mark", "garrote", "shank",
+        "riposte", "envenom", "death_mark", "garrote", "shank", "vanish",
     },
     DRUID = {
         "maul", "swipe", "claw", "shred", "rip",
@@ -79,14 +79,14 @@ local EXPECTED_CORE = {
     },
     SHAMAN = {
         "flameshock", "stormstrike", "earthshock", "firenova", "weave",
-        "chain_lightning",
+        "chain_lightning", "windfury_totem",
     },
 }
 
 -- Keys intentionally offloaded from Forever core to the Side HUDs / stance-aspect icons.
 local DEBLOATED_KEYS = {
     HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hawk", "aspect_hawk", "hunters_mark" },
-    WARRIOR = { "sunder", "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout" },
+    WARRIOR = { "sunder", "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout", "hs" },
     PALADIN = { "divine_favor", "sor", "soc", "sof", "rf" },
     ROGUE   = { "expose", "snd" },
     DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire", "innervate" },
@@ -98,6 +98,16 @@ local DEBLOATED_KEYS = {
 local STANCE_COVERED = {
     HUNTER = { aspect_hawk = true },
     SHAMAN = { lightningshield = true, watershield = true },
+}
+
+-- Actions whose cue is carried by the guide frame's own slot icon
+-- (forever_guide.get_guide_slots) rather than a Main HUD icon: Heroic Strike
+-- has no cooldown to track (next-swing queue, off the GCD), so its Main HUD
+-- icon shipped off (hud_forever_show_hs = false, core/minimal false); the
+-- evaluator's hs action still cues on the guide frame and the queued state
+-- still tints the mainhand bar.
+local GUIDE_COVERED = {
+    WARRIOR = { hs = true },
 }
 
 -- A couple of classic-only slot keys per class: the legacy presets must still carry them,
@@ -277,7 +287,8 @@ end
 
 -- Cross-check the derivation once more, independently of the hardcoded lists: every
 -- evaluator-emitted action must be tracked by Main HUD `core` OR Utility HUD OR Class
--- Tools HUD OR dedicated stance/aspect icon, and no de-bloated key may linger in `core`.
+-- Tools HUD OR dedicated stance/aspect icon OR the guide frame's own slot icon, and
+-- no de-bloated key may linger in `core`.
 do
     local ACTIONS = {
         HUNTER = { "aimed", "arcane", "aspect_hawk", "hawk", "hunters_mark",
@@ -356,7 +367,8 @@ do
                 in_side = true
             end
             local in_stance = STANCE_COVERED[cls] and STANCE_COVERED[cls][action] == true or false
-            if not in_core and not in_side and not in_stance and not in_debuff_row then
+            local in_guide = GUIDE_COVERED[cls] and GUIDE_COVERED[cls][action] == true or false
+            if not in_core and not in_side and not in_stance and not in_debuff_row and not in_guide then
                 dead[#dead + 1] = action
             end
         end

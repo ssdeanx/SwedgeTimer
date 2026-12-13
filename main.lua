@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.2.6"
+local version = "2.2.7"
 -- local version = "2.0"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
@@ -74,6 +74,52 @@ local LLM = LibStub("LibLatencyMonitor")
 ---@field RegisterCallback fun(...)
 local LGC = LibStub("LibGlobalCooldown")
 local LWIN = LibStub("LibWindow-1.1")
+-- LibAnimate (vendored, Libs/LibAnimate/lib.xml in the toc): keyframe frame
+-- animations. Silent form on purpose - absence, or a newer copy registered
+-- by another addon (which makes LibStub:NewLibrary no-op our vendored copy),
+-- must never break addon load. ST.libanimate is nil in those cases.
+-- Doc overlay: the library's own ---@class LibAnimate declares its state
+-- fields but not its methods, so Animate/Stop are declared here (additive).
+---@class LibAnimate
+---@field Animate fun(self: LibAnimate, frame: Frame, name: string, opts: table?): boolean
+---@field Stop fun(self: LibAnimate, frame: Frame)
+local LibAnimate = LibStub("LibAnimate", true)
+ST.libanimate = LibAnimate
+--- Plays a LibAnimate animation on a frame through a guarded door.
+-- LibAnimate:Animate raises (not returns) on an unknown name, a missing
+-- anchor, or a bad duration, and its alpha keyframes are absolute (a fade
+-- ends at its keyframe value, not the frame's original alpha). Callers go
+-- through here instead: a missing library, an unanchored frame, or any
+-- library error is a plain false and the frame is left untouched. On
+-- natural completion the frame is restored to its pre-animation
+-- alpha/scale/anchor via LibAnimate:Stop before the caller's onFinished.
+---@param frame Frame
+---@param name string
+---@param opts table?
+---@return boolean started
+function ST:animate_frame(frame, name, opts)
+    if LibAnimate == nil or frame == nil or name == nil then
+        return false
+    end
+    if frame.GetPoint == nil or frame:GetPoint() == nil then
+        return false
+    end
+    local wrapped = {}
+    if opts ~= nil then
+        for k, v in pairs(opts) do
+            wrapped[k] = v
+        end
+    end
+    local user_finished = wrapped.onFinished
+    wrapped.onFinished = function(f)
+        LibAnimate:Stop(f)
+        if user_finished ~= nil then
+            user_finished(f)
+        end
+    end
+    local ok = pcall(LibAnimate.Animate, LibAnimate, frame, name, wrapped)
+    return ok == true
+end
 
 -- Chat output policy: st.utils.print_msg (utils.lua) is the addon's single chat path
 -- for module messages, and ST:Print (AceConsole) is its second, established one - both
@@ -307,10 +353,55 @@ function ST:get_hand_table(hand)
 	return class[hand]
 end
 
+-- PLAYER_SWING_RANGE_UPDATE payload cache freshness (RGX-pattern borrow, 2026-12-12):
+-- the client signals the native answer on every range crossing for armed swing
+-- types, so a just-signalled answer IS the native answer - re-querying it via the
+-- pcall'd IsTargetWithinSwingRange up to three times per hand per visibility pass
+-- (~180/s worst case) was pure waste. The window bounds staleness anyway: past it,
+-- the native query resumes. Entries are cleared on target change and when the
+-- client signals checksRange == false (no check armed for that swing type).
+local SWING_RANGE_CACHE_SECONDS = 0.5
+
 function ST:get_in_range(hand)
+	-- Tri-state answer: true (in range) | false (definitively out of range) |
+	-- nil (unknown). Callers that need certainty must compare against the exact
+	-- token they require (`== false` to dim, `== true` to require range); a nil
+	-- must never be read as out of range.
+	local cache = self.swing_range_cache
+	if type(cache) == "table" then
+		local entry = cache[hand]
+		if type(entry) == "table" and type(entry.in_range) == "boolean"
+			and type(entry.at) == "number"
+			and api and type(api.get_time) == "function" then
+			local now_ok, now = pcall(api.get_time)
+			if now_ok and type(now) == "number" and now >= entry.at
+				and (now - entry.at) <= SWING_RANGE_CACHE_SECONDS then
+				self.swing_range_cache_hits = (self.swing_range_cache_hits or 0) + 1
+				return entry.in_range
+			end
+		end
+	end
 	local native_in_range = api and api.is_target_in_swing_range and api.is_target_in_swing_range(hand)
 	if native_in_range ~= nil then
+		-- The client made the check and answered: false is a definitive
+		-- out-of-range. compat.lua maps a nil/secret/throwing native read to
+		-- nil here, and Blizzard documents that nil form as "no range check
+		-- could be made ... Nil must not be treated as out of range"
+		-- (SwingTimerDocumentation.lua IsTargetWithinSwingRange, origin/forever).
 		return native_in_range
+	end
+	-- Fallback poll (clients without the native check). The poll flags alone
+	-- cannot distinguish "target is far" from "nothing is known": they sit at
+	-- false before the first poll and whenever the exact-yards probe answers
+	-- nil (update_range_state), which is the no-target / unreadable state. So
+	-- the fallback is definitive only when an exact reading was actually
+	-- published for an attackable target; anything else stays unknown (nil).
+	local yards = self.target_distance
+	if type(yards) ~= "number" or yards ~= yards or yards == math.huge or yards == -math.huge then
+		return nil
+	end
+	if self.has_attackable_target ~= true then
+		return nil
 	end
 	if hand == "ranged" then return self.in_ranged_range else return self.in_melee_range end
 end
@@ -465,9 +556,31 @@ function ST:OnInitialize()
 	LSM:Register(
 		"border", "Square Full White", [[Interface\BUTTONS\WHITE8X8]]
 	)
-	LSM:Register(
-		"font", "Expressway", [[Interface\Addons\SwedgeTimer\Media\Fonts\Expressway.ttf]]
-	)
+	-- Bundled fonts register only when the client can actually see the file:
+	-- LSM rejects unknown font paths with a BugGrabber error (observed
+	-- 2026-12-13 on a partial copy missing Media/Fonts/Lato-*.ttf), so probe
+	-- C_UIFileAsset.IsKnownFile first where the client offers it. A missing
+	-- bundled font then degrades to "not in the dropdown" (fetch fallbacks
+	-- already cover the default), never an error at login. Clients without
+	-- the probe keep the plain registration.
+	local function register_bundled_font(key, path)
+		local known_fn = C_UIFileAsset and C_UIFileAsset.IsKnownFile
+		if type(known_fn) == "function" then
+			local ok, known = pcall(known_fn, path)
+			if ok and known ~= true then
+				return
+			end
+		end
+		LSM:Register("font", key, path)
+	end
+	register_bundled_font("Expressway", [[Interface\Addons\SwedgeTimer\Media\Fonts\Expressway.ttf]])
+	-- Lato (Regular + Bold), cherry-picked from RGX-Framework's bundled media
+	-- (2026-12-12 audit, bench/rgx_lrc3_audit_2026-12-12.md): registered through
+	-- the existing LSM font registry like every other bundled face, so both appear
+	-- in the existing font dropdowns with no new widget. SIL OFL 1.1 - the license
+	-- text travels with the files (Media/Fonts/LICENSE-Lato.txt).
+	register_bundled_font("Lato", [[Interface\Addons\SwedgeTimer\Media\Fonts\Lato-Regular.ttf]])
+	register_bundled_font("Lato Bold", [[Interface\Addons\SwedgeTimer\Media\Fonts\Lato-Bold.ttf]])
 	LSM:Register(
 		"statusbar", "Minimalist", [[Interface\Addons\SwedgeTimer\Media\Textures\Minimalist.tga]]
 	)
@@ -809,6 +922,29 @@ function ST:OnInitialize()
 	end
 	if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYER_SWING_RANGE_UPDATE") then
 		self:RegisterEvent("PLAYER_SWING_RANGE_UPDATE")
+	end
+	-- Immediate range refresh on target swap (same probe gate; the event exists on
+	-- every supported client, and registering an unknown event throws).
+	if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYER_TARGET_CHANGED") then
+		self:RegisterEvent("PLAYER_TARGET_CHANGED")
+	end
+	-- Forever incoming-parry haste (2026-12-12 D3): UNIT_COMBAT is victim-side
+	-- feedback (amount secret), unit-filtered to "player" on a dedicated frame -
+	-- AceEvent has no RegisterUnitEvent. Forever-gated (classic clients keep the
+	-- CLEU path above; registering a second parry source there would double-apply
+	-- haste) and probe-gated with an exact `== true` (registering an unknown
+	-- event throws).
+	if st.family == "FOREVER" and C_EventUtils and C_EventUtils.IsEventValid
+		and C_EventUtils.IsEventValid("UNIT_COMBAT") == true then
+		local unit_combat_frame = CreateFrame("Frame")
+		if type(unit_combat_frame) == "table"
+			and type(unit_combat_frame.RegisterUnitEvent) == "function" then
+			unit_combat_frame:RegisterUnitEvent("UNIT_COMBAT", "player")
+			unit_combat_frame:SetScript("OnEvent", function(_, combat_event, unit, action, flag_text, amount, school_mask)
+				ST:UNIT_COMBAT(combat_event, unit, action, flag_text, amount, school_mask)
+			end)
+			self.unit_combat_frame = unit_combat_frame
+		end
 	end
 	self:RegisterEvent("PLAYER_REGEN_DISABLED")
 	self:RegisterEvent("PLAYER_ENTER_COMBAT")
@@ -1482,6 +1618,28 @@ function ST:apply_parry_haste()
 	bar.start = bar.ends_at - speed
 end
 
+function ST:UNIT_COMBAT(event, unit, action, flag_text, amount, school_mask)
+	-- WoW Forever UNIT_COMBAT (UnitDocumentation.lua, origin/forever): victim-side
+	-- combat feedback - (unitTarget, event, flagText, amount, schoolMask) with a
+	-- SECRET amount. Registered unit-filtered for "player" only (registration
+	-- site below), so unit is the player by construction; the explicit checks stay
+	-- as defence in depth. Only incoming-parry haste consumes this event (the
+	-- classic CLEU SWING_MISSED/PARRY path above can never fire on Forever):
+	-- amount is ignored entirely - never compared, arithmetised or formatted.
+	-- Every operand is secret-checked BEFORE any comparison (a secret string
+	-- reports type "string" but raises on ==).
+	if type(unit) ~= "string" or type(action) ~= "string" then
+		return
+	end
+	if api and api.is_secret and (api.is_secret(unit) or api.is_secret(action)) then
+		return
+	end
+	if unit ~= "player" or action ~= "PARRY" then
+		return
+	end
+	self:apply_parry_haste()
+end
+
 -- How far the engine's clock may sit from ours and still be adopted (seconds). Two
 -- frozen precise-clock offsets can only differ by loading-screen time; a reading past
 -- this is a bad payload, not an axis, so the previous bias stays.
@@ -1812,8 +1970,33 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 		return
 	end
 	-- if not ST.interfaces_are_initialised then return end
+	-- Completion flash on a superseded Forever cycle (bar-polish pass 2): the Forever
+	-- engine fires START per landed PLAYER_SWING and supersedes the previous cycle's
+	-- scheduled STOP (swing_source.lua counter bump), so during continuous combat the
+	-- STOP the flash hangs off never fires and the previous swing's landing was
+	-- invisible. A live previous cycle here (in flight, not full, no STOP completion
+	-- already processed - its is_full_timer would still be armed - and not paused)
+	-- was therefore superseded by the swing this START announces, so it flashes below
+	-- once the new cycle is anchored. The Forever engine gate keeps the classic
+	-- library out: its STOP already flashes per cycle end, and its reset STARTs
+	-- (combat enter / equipment / cast) must never read as a landing. First swing
+	-- after idle/stop has is_full set (or a still-armed is_full_timer from the STOP
+	-- that already flashed), so it never flashes. Synthetic fallback STARTs arrive
+	-- on_our_axis and keep their own STOP flash. trigger_swing_flash itself carries
+	-- the enable_flash gate (bars.lua), so a disabled flash stays a no-op here.
+	local superseded_live_cycle = self.swing_engine == "forever-source"
+		and on_our_axis ~= true
+		and type(bar.start) == "number"
+		and type(bar.speed) == "number" and bar.speed > 0
+		and type(bar.ends_at) == "number"
+		and bar.is_full ~= true
+		and bar.is_full_timer == nil
+		and bar.is_paused ~= true
 	if bar.is_full_timer then
 		bar.is_full_timer:Cancel()
+		-- Nil the spent handle (pass 2): a cancelled timer is no longer pending, and
+		-- leaving it in place made every later cycle read as STOP-completed.
+		bar.is_full_timer = nil
 		bar.is_full = false
 		self:on_bar_active(hand)
 	elseif bar.is_full then
@@ -1832,6 +2015,9 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 		bar.ends_at = now + speed
 	end
 	self:set_bar_color(hand)
+	if superseded_live_cycle and self.trigger_swing_flash then
+		self:trigger_swing_flash(hand)
+	end
 	-- Forever engine: its SWING_TIMER_START is fired only from a real PLAYER_SWING
 	-- (swing_source has no combat-enter/equipment/cast reset path), so it is a genuine
 	-- activity receipt for the in-use hands. The classic library is excluded on
@@ -1873,6 +2059,25 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 	-- mainhand, so one count per swing).
 	if self.player_class == "PALADIN" and self.in_combat then
 		self.guide_melee_count = (self.guide_melee_count or 0) + 1
+	end
+	-- Forever paladin swing stamp (2026-12-12 D1/D4): the classic CLEU
+	-- note_swing_landed stamp (classes/paladin.lua) can never fire here - Forever
+	-- has no combat log - so guide_last_auto_at (the HoW auto-window input) stayed
+	-- nil and the window never armed. The Forever engine's START is a genuine
+	-- swing receipt, so stamp it here (mainhand only, Forever engine only; the
+	-- classic stamp keeps its landing-time semantics on classic clients). The
+	-- twist sound latch clears on the same receipt so the per-swing cue can fire
+	-- once per swing instead of once per session (attempt/score stay CLEU-only by
+	-- design - UNIT_COMBAT cannot identify the sealing hit).
+	if self.player_class == "PALADIN" and hand == "mainhand"
+		and self.swing_engine == "forever-source" then
+		local paladin = rawget(self, "PALADIN")
+		if type(paladin) == "table" then
+			if type(now) == "number" then
+				paladin.guide_last_auto_at = now
+			end
+			paladin.twist_sound_played = false
+		end
 	end
 	if self.recent_form_change then
 		self:on_gcd_length_change()
@@ -1932,6 +2137,7 @@ function ST:SWING_TIMER_STOP(_, hand)
 		if not live then
 			return
 		end
+		live.is_full_timer = nil
 		live.is_full = true
 		self:on_bar_inactive(hand)
 	end)
@@ -2543,6 +2749,7 @@ local function restart_swing_for_reset(self, hand, now)
 		if type(bar.is_full_timer.Cancel) == "function" then
 			pcall(function() bar.is_full_timer:Cancel() end)
 		end
+		bar.is_full_timer = nil
 		self:on_bar_active(hand)
 	elseif bar.is_full then
 		self:on_bar_active(hand)
@@ -3196,10 +3403,34 @@ function ST:disable_range_checking()
 end
 
 function ST:update_range_state()
-	-- One exact-yards probe per poll. nil is "unknown": both flags false (never nil,
-	-- never true) and both text fields cleared, so the bars render a blank range and
-	-- the out-of-range dim treats the target as not confirmed in range.
-	local yards = api.UnitDistance("target")
+	-- One exact-yards probe per poll when a target may exist (no-target polls skip
+	-- the probe entirely - see the existence gate at the probe). nil is "unknown": both flags false (never nil,
+	-- never true; other consumers read them as plain booleans) and both text fields
+	-- cleared, so the bars render a blank range. The unknown itself is carried by
+	-- target_distance == nil, NOT by the false flags: get_in_range is the sole
+	-- out-of-range authority and is tri-state — a native nil means no check could
+	-- be made, and this fallback poll is definitive only when a finite exact
+	-- distance was published for an attackable target. Do not reintroduce a
+	-- flags-imply-dim inference here; unknown/no-target must never dim.
+	-- No-target skip: with no target the distance probe can only answer nil, yet
+	-- on WoW Forever each call cascades into up to five client reads at 20 Hz.
+	-- Existence comes from has_target (maintained by UNIT_TARGET) or, when that
+	-- event state says none, one cheap pcall'd UnitExists - secret-checked BEFORE
+	-- any comparison, since comparing a secret boolean raises. A miss heals here:
+	-- an actually-present target still probes. The nil-state writes below are
+	-- unchanged, so no-target polls publish exactly what they published before.
+	local yards = nil
+	local target_may_exist = self.has_target == true
+	if not target_may_exist then
+		local exists_ok, exists = pcall(UnitExists, "target")
+		if exists_ok and type(exists) == "boolean"
+			and not (api and api.is_secret(exists)) and exists == true then
+			target_may_exist = true
+		end
+	end
+	if target_may_exist then
+		yards = api.UnitDistance("target")
+	end
 	self.target_distance = yards
 	if yards == nil then
 		self.in_melee_range = false
@@ -3229,11 +3460,53 @@ function ST:ensure_swing_range_checks()
 	end
 end
 
-function ST:PLAYER_SWING_RANGE_UPDATE()
-	if not self.interfaces_are_initialised then
+-- Swing-type enum -> hand key, the same mapping compat.lua uses for
+-- IsTargetWithinSwingRange / EnableRangeCheck (Forever SwingTimerDocumentation
+-- enum 0/1/2 = mainhand/offhand/ranged).
+local SWING_TYPE_HANDS = { [0] = "mainhand", [1] = "offhand", [2] = "ranged" }
+
+function ST:note_swing_range_payload(swing_type, in_range, checks_range)
+	-- Consume the client's own answer instead of discarding it and re-querying.
+	-- Every operand is secret-checked BEFORE any comparison or table indexing
+	-- (secret comparisons and secret table keys raise on WoW Forever): a secret
+	-- payload stores nothing, and get_in_range falls back to the native query.
+	if type(swing_type) ~= "number" or (api and api.is_secret(swing_type)) then
 		return
 	end
-	self:set_bar_visibilities()
+	local hand = SWING_TYPE_HANDS[swing_type]
+	if hand == nil then
+		return
+	end
+	if type(self.swing_range_cache) ~= "table" then
+		self.swing_range_cache = {}
+	end
+	if type(checks_range) == "boolean" and not (api and api.is_secret(checks_range))
+		and checks_range == false then
+		-- The client stopped checking this swing type: any cached answer is void.
+		self.swing_range_cache[hand] = nil
+		return
+	end
+	if type(in_range) ~= "boolean" or (api and api.is_secret(in_range)) then
+		return
+	end
+	if not (api and type(api.get_time) == "function") then
+		return
+	end
+	local now_ok, now = pcall(api.get_time)
+	if now_ok and type(now) == "number" then
+		self.swing_range_cache[hand] = { in_range = in_range, at = now }
+	end
+end
+
+function ST:refresh_range_dependent_ui()
+	-- Guarded like the poll's visibility pass: a frame-side throw here is counted
+	-- on the heartbeat counters and must not escape into event dispatch (or skip
+	-- the hunter helper below).
+	local ok_vis, err_vis = pcall(self.set_bar_visibilities, self)
+	if not ok_vis then
+		self.rf_heartbeat_errors = (self.rf_heartbeat_errors or 0) + 1
+		self.rf_heartbeat_last_error = tostring(err_vis)
+	end
 	if self.player_class == "HUNTER" and st.hunter_ui
 		and type(st.hunter_ui.update_range_helper) == "function" then
 		local db = self:get_class_table()
@@ -3243,6 +3516,33 @@ function ST:PLAYER_SWING_RANGE_UPDATE()
 	end
 end
 
+function ST:PLAYER_SWING_RANGE_UPDATE(event, swing_type, in_range, checks_range)
+	if not self.interfaces_are_initialised then
+		return
+	end
+	self:note_swing_range_payload(swing_type, in_range, checks_range)
+	self:refresh_range_dependent_ui()
+end
+
+function ST:PLAYER_TARGET_CHANGED()
+	if not self.interfaces_are_initialised then
+		return
+	end
+	-- A new target voids every cached native answer about the old one, and its
+	-- exact yards must not wait for the next 50 ms poll: refresh range state now,
+	-- in the same guarded shape as the poll (a throw counts on the heartbeat
+	-- counters and never escapes the handler).
+	self.swing_range_cache = {}
+	local ok, err = pcall(self.update_range_state, self)
+	if not ok then
+		self.rf_heartbeat_errors = (self.rf_heartbeat_errors or 0) + 1
+		self.rf_heartbeat_last_error = tostring(err)
+		return
+	end
+	self.target_change_refreshes = (self.target_change_refreshes or 0) + 1
+	self:refresh_range_dependent_ui()
+end
+
 function ST:init_range_finders()
 	self.rangefinder_interval = 0.05
 	self.target_distance = nil
@@ -3250,6 +3550,7 @@ function ST:init_range_finders()
 	self.in_ranged_range = false
 	self.target_min_range = nil
 	self.target_max_range = nil
+	self.swing_range_cache = {}
 	self:ensure_swing_range_checks()
 	self:rf_update()
 end
@@ -3334,6 +3635,17 @@ end
 ------------------------------------------------------------------------------------
 -- Bar out-of-range behaviour
 ------------------------------------------------------------------------------------
+-- Alpha stability (operator ruling 2026-12-12: the dimming "looks like a bug"):
+-- the frame alpha changes only on a DEFINITIVE out-of-range answer that has
+-- HELD for OOR_DIM_DWELL_SECONDS. The visibility pass polls every 0.05 s
+-- (init_range_finders), so 0.5 s is ten consecutive definitive passes: a
+-- boundary flutter that alternates in/out resets the dwell on every
+-- not-definitive pass and never reaches the alpha, while a genuine exit dims
+-- once after the dwell and coming back in range (or losing the definitive
+-- answer) restores full alpha on the very next pass. Unknown/no-target
+-- answers (get_in_range == nil) never dim and never hold a partial dwell.
+local OOR_DIM_DWELL_SECONDS = 0.5
+
 function ST:handle_oor()
 	for hand in self:iter_hands() do
 		if self:bar_is_enabled(hand) then
@@ -3351,12 +3663,36 @@ function ST:handle_oor_hand(hand)
 	if frame == nil then
 		return
 	end
-	-- self:Print(db.dim_oor)
-	local target_alpha = 1.0
-	if db.dim_oor and not self:get_in_range(hand) then
-		target_alpha = db.dim_alpha
-	end
 	local state = self[hand]
+	local target_alpha = 1.0
+	-- Strict `== false`: only a definitive out-of-range answer may dim. true
+	-- (in range) and nil (unknown / no target) both keep the dwell cleared.
+	if db.dim_oor and self:get_in_range(hand) == false then
+		if type(state) == "table" then
+			local now = api and api.get_time and api.get_time()
+			if type(now) == "number" and now == now then
+				-- A backwards clock restarts the dwell rather than
+				-- completing it instantly; an unreadable clock can prove
+				-- nothing, so it never starts one.
+				if type(state._oor_since) ~= "number" or now < state._oor_since then
+					state._oor_since = now
+				end
+				if now - state._oor_since >= OOR_DIM_DWELL_SECONDS then
+					local dim_alpha = db.dim_alpha
+					if type(dim_alpha) ~= "number" or dim_alpha ~= dim_alpha then
+						dim_alpha = 0.6
+					end
+					if dim_alpha < 0 then dim_alpha = 0 end
+					if dim_alpha > 1 then dim_alpha = 1 end
+					target_alpha = dim_alpha
+				end
+			end
+		end
+	else
+		if type(state) == "table" then
+			state._oor_since = nil
+		end
+	end
 	if type(state) ~= "table" or state._last_alpha ~= target_alpha then
 		if type(state) == "table" then
 			state._last_alpha = target_alpha

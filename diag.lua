@@ -74,6 +74,10 @@
 --   self.bar_hook_errors.by_site / .quarantined
 --                                    the guard quarantine line (written ONLY by
 --                                    st.guard; the report names every site it counted)
+--   self.gcd_diag / LibGlobalCooldown.gcd_diag
+--                                    the Forever GCD object-sink counters (written ONLY
+--                                    by bars.lua note_gcd_diag / the LGC poll path; the
+--                                    report reads present/probe/sink outcomes - U1)
 --=========================================================================================
 local _, st = ...
 
@@ -82,10 +86,11 @@ local diag = st.diag
 
 -- Hard output cap. The verbose report is the 5 base lines plus the power-bar line (added
 -- 2026-10-28, publish-audit P4) plus the per-hand BAR STATE lines (one per hand the class
--- owns) plus the guard-quarantine line (P4) plus the ids section (one line per wanted id,
--- truncated with a +N count line when the cap binds) plus the error ring (newest last,
--- same cap rule). Worst case is 5 + 1 + 3 + 1 + 67 + 8 = 85 lines, so the cap stays 88
--- and the cap-binding tails keep their headroom. This stays headroom, never a silent cut.
+-- owns) plus the guard-quarantine line (P4) plus the gcd line (Forever GCD object-sink
+-- counters) plus the ids section (one line per wanted id, truncated with a +N count line
+-- when the cap binds) plus the error ring (newest last, same cap rule). Worst case is
+-- 5 + 1 + 3 + 1 + 1 + 67 + 8 = 86 lines, so the cap stays 88 and the cap-binding tails
+-- keep their headroom. This stays headroom, never a silent cut.
 local DEFAULT_MAX_LINES = 88
 diag.MAX_LINES = DEFAULT_MAX_LINES
 -- Bounded in-memory error ring (no SavedVariables writes; the report reads, the
@@ -240,15 +245,58 @@ local function flag(value)
     return "false"
 end
 
+-- Counter rendering for the flags line: a number prints, an absent field is a
+-- truthful zero (the writer has not run yet), junk or a secret is "?" - the same
+-- contract as the gcd line's gcd_count_text, duplicated here because that helper
+-- is defined below this point in the chunk.
+local function counter_text(value)
+    if value == nil then
+        return "0"
+    end
+    if is_secret_value(value) or type(value) ~= "number" then
+        return "?"
+    end
+    return string.format("%d", value)
+end
+
 -- LibRangeCheck: ready, disabled by the init deadline (fallback), or unknown.
+-- The /lrc3 suffix is a live client-truth probe, not an adoption: LibRangeCheck-3.0
+-- (audited 2026-12-12, bench/rgx_lrc3_audit_2026-12-12.md) registers
+-- LEARNED_SPELL_IN_TAB unconditionally, an event Forever renamed - whether the
+-- registration throws on Forever is an in-client question this token answers from
+-- evidence (event-ok | event-gone | n/a when the validity API is absent).
+local function lrc3_event_state()
+    local event_utils = read(_G, "C_EventUtils")
+    if type(event_utils) ~= "table" then
+        return "n/a"
+    end
+    local is_valid = read(event_utils, "IsEventValid")
+    if type(is_valid) ~= "function" then
+        return "n/a"
+    end
+    local ok, answer = pcall(is_valid, "LEARNED_SPELL_IN_TAB")
+    if not ok or is_secret_value(answer) then
+        return "n/a"
+    end
+    if answer == true then
+        return "event-ok"
+    end
+    if answer == false then
+        return "event-gone"
+    end
+    return "n/a"
+end
+
 local function lrc_state(self)
+    local base
     if read(self, "lrc_unavailable") == true then
-        return "fallback"
+        base = "fallback"
+    elseif read(self, "lrc_ready") == true then
+        base = "ready"
+    else
+        base = "?"
     end
-    if read(self, "lrc_ready") == true then
-        return "ready"
-    end
-    return "?"
+    return base .. "/lrc3:" .. lrc3_event_state()
 end
 
 -- LibClassicDurations presence, through LibStub's silent form. Its absence is a
@@ -419,10 +467,30 @@ end
 -- Forward declaration: the body needs class_hand_tokens, which is defined below.
 local swing_wire_text
 
+-- RGX optional-dependency probe state (compat.lua api.aura_state seam): ready =
+-- the standalone RGX-Framework addon answered aura queries this session; off =
+-- absent/not-ready/shape-invalid/latched after a throw (local fallback answers);
+-- ? = api absent or never probed. Read from the namespace api table, never a
+-- global read of the framework itself (diag stays pure).
+local function rgx_state_text()
+    local api = read(st, "api")
+    if type(api) ~= "table" then
+        return "?"
+    end
+    local state = read(api, "_rgx_aura_state")
+    if state == "ready" then
+        return "ready"
+    end
+    if state == "off" then
+        return "off"
+    end
+    return "?"
+end
+
 -- Verbose line: the init readiness flags and the deadline/init state.
 local function flags_line(self)
     return string.format(
-        "%s flags stl_ready=%s llm_ready=%s lrc_ready=%s lrc_unavailable=%s deadline=%s init=%s wire=%s",
+        "%s flags stl_ready=%s llm_ready=%s lrc_ready=%s lrc_unavailable=%s deadline=%s init=%s wire=%s rngcache=%s tgtchg=%s rgx=%s",
         PREFIX,
         flag(read(self, "stl_ready")),
         flag(read(self, "llm_ready")),
@@ -430,7 +498,10 @@ local function flags_line(self)
         flag(read(self, "lrc_unavailable")),
         read(self, "init_deadline_fired") == true and "fired" or "no",
         read(self, "interfaces_are_initialised") == true and "yes" or "no",
-        swing_wire_text(self))
+        swing_wire_text(self),
+        counter_text(read(self, "swing_range_cache_hits")),
+        counter_text(read(self, "target_change_refreshes")),
+        rgx_state_text())
 end
 
 -- Verbose line: the UI modules this TOC set loaded and the guide-provider count.
@@ -1129,6 +1200,73 @@ local function quarantine_line(self)
 end
 
 --=========================================================================================
+-- Forever GCD object sink (verbose only; print-only, never writes)
+--=========================================================================================
+-- The ranged-bar GCD underlay on WoW Forever is driven by LibGlobalCooldown's opaque
+-- duration-object channel into the protected Cooldown sink (bars.lua
+-- set_gcd_object_underlay). Whether that sink accepts the handle from tainted code in
+-- combat is an in-client question (U1): a refused protected call can fail with no Lua
+-- error at all, so pcall success alone proves nothing. These counters are the probe:
+-- bars.lua writes ST.gcd_diag (present/attempts/probe_throw/probe_secret/sink_ok/
+-- sink_refused/no_sink) and LibGlobalCooldown writes lib.gcd_diag (forever_polls/
+-- on_gcd_true/stored/object_nil/cleared/replaced); this line only reads. An absent counter table
+-- is a truthful zero (the writer has not run yet); a present-but-junk field is "?"
+-- (unknown, never a fake clean zero). object/latched/underlay are live reads.
+local function gcd_count_text(counters, key)
+    if type(counters) ~= "table" then
+        return "0"
+    end
+    local value = read(counters, key)
+    if is_secret_value(value) or type(value) ~= "number" then
+        return "?"
+    end
+    return string.format("%d", value)
+end
+
+local function gcd_line(self)
+    local counters = read(self, "gcd_diag")
+    local gcd_state = read(self, "gcd")
+    local object_text = "?"
+    if type(gcd_state) == "table" then
+        object_text = yes_no(read(gcd_state, "gcd_object") ~= nil)
+    end
+    local ranged_row = profile_hand(self, "ranged")
+    local underlay_text = yes_no(read(ranged_row, "show_gcd_underlay"))
+    local visuals = read(read(read(read(self, "ranged"), "anchor_frame"),
+        "bar_frame"), "visuals_frame")
+    local latched_text = "?"
+    if type(visuals) == "table" then
+        latched_text = yes_no(read(visuals, "gcd_cooldown_obj") ~= nil)
+    end
+    local lgc_text = "lgc_polls=? lgc_on_gcd=? lgc_stored=? lgc_nil=? lgc_cleared=? lgc_replaced=?"
+    if type(LibStub) == "function" then
+        local ok, lib = pcall(LibStub, "LibGlobalCooldown", true)
+        if ok and type(lib) == "table" then
+            local lgc = read(lib, "gcd_diag")
+            if type(lgc) == "table" then
+                lgc_text = "lgc_polls=" .. gcd_count_text(lgc, "forever_polls")
+                    .. " lgc_on_gcd=" .. gcd_count_text(lgc, "on_gcd_true")
+                    .. " lgc_stored=" .. gcd_count_text(lgc, "stored")
+                    .. " lgc_nil=" .. gcd_count_text(lgc, "object_nil")
+                    .. " lgc_cleared=" .. gcd_count_text(lgc, "cleared")
+                    .. " lgc_replaced=" .. gcd_count_text(lgc, "replaced")
+            end
+        end
+    end
+    return PREFIX .. " gcd present=" .. gcd_count_text(counters, "present")
+        .. " attempts=" .. gcd_count_text(counters, "attempts")
+        .. " probe_throw=" .. gcd_count_text(counters, "probe_throw")
+        .. " probe_secret=" .. gcd_count_text(counters, "probe_secret")
+        .. " sink_ok=" .. gcd_count_text(counters, "sink_ok")
+        .. " sink_refused=" .. gcd_count_text(counters, "sink_refused")
+        .. " no_sink=" .. gcd_count_text(counters, "no_sink")
+        .. " object=" .. object_text
+        .. " latched=" .. latched_text
+        .. " underlay=" .. underlay_text
+        .. " " .. lgc_text
+end
+
+--=========================================================================================
 -- Wanted-id resolution (verbose only; print-only, never writes)
 --=========================================================================================
 -- One line per wanted id through st.api.GetSpellInfo (the cross-client spell probe in
@@ -1356,9 +1494,10 @@ end
 -- st.diag.report(self, verbose): print the report. Never throws, never writes. Each line
 -- is built under its own pcall, so one unreadable field can only cost its own line.
 -- Verbose adds flags/modules/ticks/secrets plus the power-bar line, the per-hand BAR STATE
--- section, the guard-quarantine line, the ids section (wanted-id resolution) and the error
--- ring (newest last); every section respects MAX_LINES with an explicit +N count line when
--- the cap binds. Login (non-verbose) stays one line.
+-- section, the guard-quarantine line, the gcd line (Forever GCD object-sink counters), the
+-- ids section (wanted-id resolution) and the error ring (newest last); every section
+-- respects MAX_LINES with an explicit +N count line when the cap binds. Login
+-- (non-verbose) stays one line.
 function diag.report(self, verbose)
     local ok, lines = pcall(function()
         local out = {}
@@ -1397,6 +1536,13 @@ function diag.report(self, verbose)
             local quarantine_ok, quarantine = pcall(quarantine_line, self)
             out[#out + 1] = quarantine_ok and quarantine
                 or (PREFIX .. " quarantine unavailable")
+            -- The Forever GCD object sink: present/probe/sink counters (written by
+            -- bars.lua and LibGlobalCooldown, read here) so one operator session can
+            -- tell "object never arrived" from "probe refused" from "protected sink
+            -- refused" (U1).
+            local gcd_ok, gcd = pcall(gcd_line, self)
+            out[#out + 1] = gcd_ok and gcd
+                or (PREFIX .. " gcd unavailable")
             local ids_ok, ids = pcall(ids_lines)
             if ids_ok and type(ids) == "table" then
                 local ok_app = pcall(append_section, out, ids, cap_inner, "ids")

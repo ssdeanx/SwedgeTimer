@@ -452,6 +452,22 @@ do
     eq(r.sb.class_db.class_tools_hud_y, -85, "direct drag saves rounded Y offset")
 end
 
+-- Per-ability dashboard switch gate (2026-12-12): class_tools_hud_show_<key>
+-- nil-safe (absent = shown, == false hides), read via rawget in layout.
+do
+    local b = make_sandbox({ class = "HUNTER" })
+    b.CTH.init(b.ST)
+    local trap = b.CTH.icons[4]
+    eq(trap:IsShown(), true, "tools switch: Explosive Trap shown by default (absent key = on)")
+    b.sb.class_db.class_tools_hud_show_explosive_trap = false
+    b.CTH.layout(b.ST)
+    eq(trap:IsShown(), false, "tools switch: == false hides the slot")
+    b.sb.class_db.class_tools_hud_show_explosive_trap = true
+    b.CTH.layout(b.ST)
+    eq(trap:IsShown(), true, "tools switch: == true shows the slot again")
+    b.sb.class_db.class_tools_hud_show_explosive_trap = nil
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 if failures > 0 then
     os.exit(1)

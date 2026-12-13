@@ -173,7 +173,13 @@ end
 -- unknown face. Exact no-op on the classic clients (issecretvalue is absent there and
 -- no value is ever secret).
 function api.is_secret(value)
-	return is_secret(value) == true
+	-- Throw-aware (2026-12-12): issecretvalue itself is SecretArguments=
+	-- AllowedWhenUntainted on Forever (FrameScriptDocumentation), so under a
+	-- restricted-taint caller the probe can RAISE instead of answering. A refused
+	-- probe means "may not know" = treat as secret (fail-closed), never the weak
+	-- `ok and answer` form that would read a refusal as accessible.
+	local ok, answer = pcall(is_secret, value)
+	return (not ok) or answer == true
 end
 
 -- Spell info -----------------------------------------------------------------------------
@@ -1240,6 +1246,155 @@ function api.scan_unit_aura(unit, predicate, filter)
 		end
 	end
 	return nil, nil
+end
+
+-- Tri-state aura presence (RGX-pattern borrow, 2026-12-12): "present" | "absent" |
+-- "unknown" for a spell (id set and/or name) on a unit/filter. This is the shape
+-- forever_guide hand-rolled at ~30 scan call sites (a nil scan is ambiguous: the
+-- aura may be absent OR the list may be restricted). Semantics, mirroring RGX's
+-- Auras:AuraState (modules/auras/auras.lua:285-314) over Swedge's own wrappers:
+--   * a readable match (spell_id in the set, or name equal) proves "present" -
+--     returned at once, even if other rows are restricted;
+--   * no match + any restricted index (per-index C_Secrets probe), or the aura
+--     regime may be secret (auras_may_be_secret), or any probed spell id may be
+--     secret (spell_aura_may_be_secret) -> "unknown" (absence unprovable);
+--   * a complete readable walk with no match -> "absent".
+-- The walk continues past restricted rows (R2 rule of the scans above), so a
+-- match below a restricted row is still found. Invalid unit/spec reads
+-- "unknown", never a guessed "absent".
+--
+-- RGX-first seam: RGX-Framework is an OPTIONAL standalone addon (## OptDeps);
+-- when installed and ready, its public Auras:AuraState answers first (combined
+-- across the id set: present > unknown > absent). The probe is lazy,
+-- shape-validated and pcall'd, and latches OFF for the session on any failure -
+-- the local implementation is always the fallback, so RGX absence (or a broken
+-- RGX) can never change a consumer's answer shape. State rides on api table
+-- fields (api._rgx_aura_state: "ready"|"off"|nil-unprobed) for /st diag.
+local function rgx_auras_module()
+	if api._rgx_aura_state == "off" then
+		return nil
+	end
+	if type(api._rgx_auras) == "table" then
+		return api._rgx_auras
+	end
+	local rgx = rawget(_G, "RGXFramework")
+	if type(rgx) ~= "table" then
+		api._rgx_aura_state = "off"
+		return nil
+	end
+	local is_ready = rawget(rgx, "IsReady")
+	if type(is_ready) == "function" then
+		local ok_ready, ready = pcall(is_ready, rgx)
+		if not (ok_ready and ready == true) then
+			if ok_ready then
+				return nil -- not ready yet: retry next call, never latch
+			end
+			api._rgx_aura_state = "off"
+			return nil
+		end
+	end
+	local get_auras = rawget(rgx, "GetAuras")
+	if type(get_auras) ~= "function" then
+		api._rgx_aura_state = "off"
+		return nil
+	end
+	local ok_mod, mod = pcall(get_auras, rgx)
+	if not ok_mod or type(mod) ~= "table"
+		or type(rawget(mod, "AuraState")) ~= "function" then
+		api._rgx_aura_state = "off"
+		return nil
+	end
+	api._rgx_auras = mod
+	api._rgx_aura_state = "ready"
+	return mod
+end
+
+function api.aura_state(unit, spec, filter)
+	if type(api.UnitAura) ~= "function" or type(unit) ~= "string" or unit == "" then
+		return "unknown"
+	end
+	if filter ~= "HELPFUL" and filter ~= "HARMFUL" then
+		filter = "HARMFUL"
+	end
+	local ids_set = {}
+	local name = nil
+	local id_count = 0
+	if type(spec) == "number" then
+		ids_set[spec] = true
+		id_count = 1
+	elseif type(spec) == "table" then
+		if type(spec.ids) == "table" then
+			for i = 1, #spec.ids do
+				local id = spec.ids[i]
+				if type(id) == "number" and ids_set[id] ~= true then
+					ids_set[id] = true
+					id_count = id_count + 1
+				end
+			end
+		end
+		if type(spec.id) == "number" and ids_set[spec.id] ~= true then
+			ids_set[spec.id] = true
+			id_count = id_count + 1
+		end
+		if type(spec.name) == "string" and spec.name ~= "" then
+			name = spec.name
+		end
+	end
+	if id_count == 0 and name == nil then
+		return "unknown"
+	end
+	-- RGX first (id-set only; RGX has no name matching). Any throw latches it off
+	-- for the session and the local walk below answers instead.
+	local rgx_auras = rgx_auras_module()
+	if rgx_auras ~= nil and id_count > 0 then
+		local aura_state_fn = rawget(rgx_auras, "AuraState")
+		local combined = "absent"
+		local rgx_ok = true
+		for id in pairs(ids_set) do
+			local ok_state, state = pcall(aura_state_fn, rgx_auras, unit, id, filter)
+			if not ok_state or (state ~= "present" and state ~= "absent" and state ~= "unknown") then
+				rgx_ok = false
+				break
+			end
+			if state == "present" then
+				combined = "present"
+				break
+			elseif state == "unknown" then
+				combined = "unknown"
+			end
+		end
+		if rgx_ok then
+			return combined
+		end
+		api._rgx_auras = nil
+		api._rgx_aura_state = "off"
+	end
+	local saw_unreadable = false
+	for index = 1, scan_player_aura_index_max do
+		if aura_index_is_secret(unit, index, filter) then
+			saw_unreadable = true
+		else
+			local entry_name, _, _, _, _, _, _, _, _, spell_id = api.UnitAura(unit, index, filter)
+			if entry_name ~= nil then
+				if (type(spell_id) == "number" and ids_set[spell_id] == true)
+					or (name ~= nil and entry_name == name) then
+					return "present"
+				end
+			end
+		end
+	end
+	if saw_unreadable then
+		return "unknown"
+	end
+	if api.auras_may_be_secret() == true then
+		return "unknown"
+	end
+	for id in pairs(ids_set) do
+		if api.spell_aura_may_be_secret(id) == true then
+			return "unknown"
+		end
+	end
+	return "absent"
 end
 
 -- Secret-value regime observability (M5): can restricted (secret) AURA rows be

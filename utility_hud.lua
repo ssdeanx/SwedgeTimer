@@ -590,7 +590,11 @@ function UH.layout(self)
         if designing then
             want = #visible < PREVIEW_COUNT
         else
+            -- Per-ability dashboard switch (2026-12-12): utility_hud_show_<key>
+            -- nil-safe (absent = shown, == false hides). rawget only - a plain
+            -- read of a missing key on the '**' class row materialises junk.
             want = is_slot_known(icon.slot)
+                and rawget(db, "utility_hud_show_" .. tostring(icon.slot.key)) ~= false
         end
         if want then
             visible[#visible + 1] = icon
