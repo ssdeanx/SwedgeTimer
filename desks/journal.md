@@ -2613,6 +2613,32 @@ live copyable diag pane, and diag hardening — after the build lanes land.
 | diag-pane | Live copyable diag pane in dashboard Diagnostics tab + diag.lua hardening (after dashboard lane) | done — committed 46457d7; single-source collect_lines, new tokens (auras/combo/utility/migration/runtime), EditBox pane 0.5s throttle Copy=max-select; 5 residuals (R1–R5 producer hooks) → diag-residuals lane | ses_d8e80519fffe8g7TseKseWZl5A |
 | diag-residuals | R1–R5 producer hooks (main/hud/bars/aura/utility stores+counters, observe-only) | done — R1 `ST:build_runtime_diag_lines()` main.lua:4032 single producer (print wrapper :4200, diag mirror deleted); R2 `HUD.created_spec` hud.lua:710; R3 `frame.combo_mode/restricted` at bars paint sites (enum+bool only, no secret/raw stored); R4 aura `race_rebuilds` :212/:1534; R5 UH `race_rebuilds` :469/:1585; 6 mutations killed; no placeholders remain for R1–R5 | ses_d8e76a1aaffeqiKUwSyOo12vH7 |
 | cleanup228 | Dead preset keys + dead widgets removal (grep-proven), ST.outlines dialect fix, remaining bare LSM:HashTable guards | done — removed 8 preset-key lines (bar_movement_mode/show_range_finder/bar_x_offset/force_show_in_combat) + hunter_multi_target widget, all grep-proven 0-consumer; KEPT hunter_shot_report + gcd_marker_offset_mode (live consumers found — wire-not-strip beat the brief spot-check); ST.bar_outlines dialect + `migrate_bar_text_outline_tokens` in option_tables set_opts (config.lua home filed non-blocking); 11 HashTable guards (12 total); config.lua 2 dead gcd keys removed as follow-up (same lane); mutations M1–M5 + follow-up killed | ses_d8e76a178ffelgZpRhcT5oSezN |
+
+## v2.2.8 build wave close (2026-12-13, orchestrator)
+
+Operator decisions implemented + committed, in order: 3711230 (Dec wave + audit) ·
+e86a210 (debuff bars off on Forever, aura P1 ids) · 8e05b86 (consumables) ·
+afb8d2a (combo points 3 styles, on-by-default) · 262cc00 (Forever racials +
+Skyborne gating) · 23e8b17 (HUD core = evaluator rotation, spec-resolved,
+fresh-default core) · 46457d7 (dashboard census/fixes + live diag pane,
+HashTable repair) · bc6325c (dead-surface cleanup, outlines dialect) ·
+c6cd92f (diag R1–R5 producers). Final gates (orchestrator, settled tree):
+`bash tests/run.sh` **65 steps / 0 failed**, luacheck **0/0 in 115 files**.
+Version stays **2.2.7** (bump at release, not built here).
+
+Open for operator (none blocking the build; all in bench reports):
+- In-client Forever sea trial (HU-39/41/42 matrices): combat secret faces,
+  guide/HUD behaviour, twist success text, combo segments, racial paints.
+- Id probes: healing potion Forever id (skeleton slot), rogue/hunter DPS
+  potion ids (skeletons), classic consumable ids (skeletons), racial
+  P1 roster dump + P2 id loop + Skyborne tokens (bench/audit228_racials §6),
+  TBC healing potion 22797 inferred (strip if wrong).
+- Positional x/y dashboard ruling: 26 G1-residual rows left to Design-Mode
+  drag (dashboard footer surface exists) — rule if numeric fields wanted.
+- Family-leak probe: Retail `/run print(C_SwingTimer)` (compat.lua:99-108
+  corroboration fix specified, not yet built — pending that probe).
+- Copy list: everything under HEAD c6cd92f except tests/bench/desks/docs;
+  Lato .ttf files must reach the client folder for fonts to register.
 | dashboard-diag | dashboard settings completeness + live diag pane; diag hardening (after builds) | queued | — |
 
 Sequencing rule: one writer at a time on config_presets.lua / classes/druid.lua —
