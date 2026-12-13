@@ -189,6 +189,9 @@ local st = {
             return {
                 { key = "freeze_trap", title = "Freeze Trap", kind = "spell", spell = 1499 },
                 { key = "mend_pet", title = "Mend Pet", kind = "spell", spell = 136 },
+                -- Consumable item-kind slot (2026-12-13 HU-12): derivation must
+                -- enumerate it exactly like a spell slot (key/title only).
+                { key = "consumable_healthstone", title = "Healthstone", kind = "item", items = { 9421 } },
             }
         end,
     },
@@ -326,8 +329,8 @@ do
         end
         return n
     end
-    eq(ability_card_count(), 7,
-        "dashboard abilities: 3 Main + 2 Utility + 2 Class Tools icon cards")
+    eq(ability_card_count(), 8,
+        "dashboard abilities: 3 Main + 3 Utility (incl. item-kind consumable) + 2 Class Tools icon cards")
     eq(find_ability_card("Arcane Shot (classic)"), nil,
         "dashboard abilities: the classic Main list does not render on Forever (fg source wins)")
 
@@ -366,6 +369,17 @@ do
         freeze.scripts.OnClick(freeze)
         eq(class_db.utility_hud_show_freeze_trap, false,
             "dashboard abilities: Utility toggle writes utility_hud_show_<key> = false")
+    end
+    -- Item-kind consumable slots derive from get_slots with no dashboard
+    -- special-casing (2026-12-13): card exists, nil-safe ON, writes its key.
+    local hs_card = find_ability_card("Healthstone")
+    check(hs_card ~= nil, "dashboard abilities: the item-kind Healthstone card exists")
+    if hs_card then
+        check(hs_card.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "dashboard abilities: an absent consumable key renders ON (nil-safe)")
+        hs_card.scripts.OnClick(hs_card)
+        eq(class_db.utility_hud_show_consumable_healthstone, false,
+            "dashboard abilities: consumable toggle writes utility_hud_show_<key> = false")
     end
     local immolation = find_ability_card("Immolation Trap")
     check(immolation ~= nil, "dashboard abilities: the Class Tools Immolation card exists")

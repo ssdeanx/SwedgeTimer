@@ -12,6 +12,9 @@
 --     DurationTextBinding with zero secret number reads)
 --   * Layout geometry (grid wrapping, horizontal, vertical) & visibility gates
 --   * Design Mode registration (key = "utility_hud", save, reset, lock)
+--   * Consumable item slots (2026-12-13 HU-12): family/class id resolution,
+--     bag-count known gate, restricted/unknown/skeleton grey faces (unknown
+--     is never ready), dashboard toggle gate, canaccess nil-guards
 --
 -- Plain Lua 5.1, no WoW client needed: lua5.1 tests/utility_hud_state.lua
 
@@ -52,6 +55,8 @@ local function make_sandbox(opts)
         known_states = opts.known_states or {},
         secrecy = opts.secrecy or {},
         dur_objs = opts.dur_objs or {},
+        item_counts = opts.item_counts or {},
+        item_cooldowns = opts.item_cooldowns or {},
         dur_obj_calls = {},
         design_elements = {},
         class_db = opts.class_db or {},
@@ -192,6 +197,16 @@ local function make_sandbox(opts)
                 return k, k and "known" or "not_known"
             end,
             get_spell_cooldown_secrecy = function(q) return sb.secrecy[q] == true end,
+            -- Consumable item reads (compat contract): count nil = unknown;
+            -- cooldown (start, duration, enabled, restricted?) with the
+            -- additive restricted flag.
+            GetItemCount = function(id) return sb.item_counts[id] end,
+            GetItemCooldown = function(id)
+                local cd = sb.item_cooldowns[id]
+                if cd == nil then return 0, 0, 0 end
+                return cd.start or 0, cd.duration or 0, cd.enabled or 0, cd.restricted
+            end,
+            GetItemIcon = function(id) return "itemicon_" .. tostring(id) end,
             get_spell_cooldown_duration = function(spell, ignore_gcd)
                 sb.dur_obj_calls[#sb.dur_obj_calls + 1] = { spell = spell, ignore_gcd = ignore_gcd }
                 return sb.dur_objs[spell] or sb.dur_objs.default
@@ -222,8 +237,10 @@ local function make_sandbox(opts)
     env.InCombatLockdown = function() return sb.in_combat end
     env.UnitExists = function(u) return u == "target" and sb.target_attackable end
     env.UnitCanAttack = function() return sb.target_attackable end
-    env.canaccessvalue = function(v) return SECRETS[v] ~= true end
-    env.canaccessallvalues = function(a, b) return SECRETS[a] ~= true and SECRETS[b] ~= true end
+    if not opts.omit_canaccess then
+        env.canaccessvalue = function(v) return SECRETS[v] ~= true end
+        env.canaccessallvalues = function(a, b) return SECRETS[a] ~= true and SECRETS[b] ~= true end
+    end
     env.LibStub = function(major)
         if major == "AceAddon-3.0" then return { GetAddon = function() return ST end } end
         return {}
@@ -539,6 +556,202 @@ do
     b.UH.layout(b.ST)
     eq(by_key.rapid_fire:IsShown(), true, "utility switch: == true shows the slot again")
     b.sb.class_db.utility_hud_show_rapid_fire = nil
+end
+
+-- 8. Consumable item slots (2026-12-13 HU-12): healing potion / DPS potion /
+-- healthstone for all six classes, family-aware ids, fail-closed unknowns.
+do
+    local function find_icon(icons, key)
+        for i = 1, #icons do
+            if icons[i].slot.key == key then return icons[i] end
+        end
+        return nil
+    end
+    local function ids_eq(got, want, label)
+        local ok = type(got) == "table" and #got == #want
+        if ok then
+            for i = 1, #want do if got[i] ~= want[i] then ok = false end end
+        end
+        check(ok, label .. " (got {" .. table.concat(
+            (type(got) == "table" and got or {}), ",") .. "})")
+    end
+    local CLASSES = { "HUNTER", "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE" }
+    local CONSUMABLE_KEYS = { "consumable_healing_potion", "consumable_dps_potion",
+        "consumable_healthstone" }
+
+    -- 8a. Presence + exact family resolution for all six classes.
+    local forever_dps = {
+        WARRIOR = { 5631, 5633, 13442 }, DRUID = { 5631, 5633, 13442, 250937 },
+        PALADIN = { 250937 }, SHAMAN = { 250937 }, ROGUE = {}, HUNTER = {},
+    }
+    local tbc_dps = {
+        WARRIOR = { 22838, 22849 }, DRUID = { 22838, 22849 },
+        PALADIN = { 22838, 22849 }, SHAMAN = { 22838, 22839 },
+        ROGUE = { 22838 }, HUNTER = { 22838 },
+    }
+    for _, cls in ipairs(CLASSES) do
+        local b = make_sandbox({ class = cls, family = "FOREVER" })
+        local slots = b.UH.get_slots(cls)
+        for _, key in ipairs(CONSUMABLE_KEYS) do
+            local found = nil
+            for i = 1, #slots do if slots[i].key == key then found = slots[i] end end
+            check(found ~= nil, cls .. " FOREVER: slot " .. key .. " present in get_slots")
+            check(found ~= nil and found.kind == "item",
+                cls .. " FOREVER: slot " .. key .. " is kind=item")
+            -- dashboard ability_section enumerates any {key,title} slot: the
+            -- derivation rule the consumable keys rely on (dashboard.lua:1734).
+            check(found ~= nil and type(found.title) == "string" and found.title ~= "",
+                cls .. " FOREVER: slot " .. key .. " carries a dashboard title")
+        end
+        ids_eq(b.UH.consumable_items_for("consumable_healthstone", cls, "FOREVER"),
+            { 9421 }, cls .. " FOREVER healthstone ids")
+        ids_eq(b.UH.consumable_items_for("consumable_healing_potion", cls, "FOREVER"),
+            {}, cls .. " FOREVER healing potion is a skeleton (no numeric cite)")
+        ids_eq(b.UH.consumable_items_for("consumable_dps_potion", cls, "FOREVER"),
+            forever_dps[cls], cls .. " FOREVER DPS potion ids")
+        ids_eq(b.UH.consumable_items_for("consumable_healthstone", cls, "TBC"),
+            { 22105, 22788 }, cls .. " TBC healthstone ids")
+        ids_eq(b.UH.consumable_items_for("consumable_healing_potion", cls, "TBC"),
+            { 22797 }, cls .. " TBC healing potion ids (corpus-role inference)")
+        ids_eq(b.UH.consumable_items_for("consumable_dps_potion", cls, "TBC"),
+            tbc_dps[cls], cls .. " TBC DPS potion ids")
+        for _, fam in ipairs({ "ERA", "WRATH", "CATA", "MISTS", "RETAIL", "UNKNOWN" }) do
+            for _, key in ipairs(CONSUMABLE_KEYS) do
+                ids_eq(b.UH.consumable_items_for(key, cls, fam), {},
+                    cls .. " " .. fam .. " " .. key .. " is a skeleton (no cite)")
+            end
+        end
+    end
+
+    -- 8b. Carried DPS potion: shown, item icon, numeric swipe + count text.
+    do
+        local b = make_sandbox({
+            class = "WARRIOR", family = "FOREVER", clock = 1000,
+            item_counts = { [13442] = 2 },
+            item_cooldowns = { [13442] = { start = 995, duration = 12 } },
+        })
+        b.UH.init(b.ST)
+        local dps = find_icon(b.UH.icons, "consumable_dps_potion")
+        check(dps ~= nil, "consumable: warrior DPS potion icon exists")
+        eq(dps:IsShown(), true, "consumable: carried DPS potion (count 2) shows")
+        eq(dps.texture.texture, "itemicon_13442",
+            "consumable: texture is the carried item's icon")
+        eq(dps.cooldown.shown, true, "consumable: on-CD potion shows the swipe")
+        eq(dps.cooldown.cd_start, 995, "consumable: swipe start from GetItemCooldown")
+        eq(dps.cooldown.cd_dur, 12, "consumable: swipe duration from GetItemCooldown")
+        eq(dps.text.text, "7", "consumable: countdown text reads 7s")
+        eq(dps.texture.desaturated, true, "consumable: on-CD potion desaturates")
+        eq(dps.count_text.shown, true, "consumable: stack count shown")
+        eq(dps.count_text.text, "2", "consumable: stack count reads 2")
+    end
+
+    -- 8c. Unknown count (compat nil) -> fail-visible grey unknown face, never ready.
+    do
+        local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 1000 })
+        b.UH.init(b.ST)
+        local hs = find_icon(b.UH.icons, "consumable_healthstone")
+        eq(hs:IsShown(), true, "consumable: unknown bag count stays fail-visible")
+        eq(hs.texture.desaturated, true,
+            "consumable: unknown count paints grey (unknown is not ready)")
+        eq(hs.cooldown.shown, false, "consumable: unknown count shows no swipe")
+        eq(hs.text.shown, false, "consumable: unknown count shows no text")
+    end
+
+    -- 8d. Restricted item cooldown -> grey unknown face, never ready.
+    do
+        local b = make_sandbox({
+            class = "HUNTER", family = "FOREVER", clock = 1000,
+            item_counts = { [9421] = 1 },
+            item_cooldowns = { [9421] = { start = 990, duration = 60, restricted = true } },
+        })
+        b.UH.init(b.ST)
+        local hs = find_icon(b.UH.icons, "consumable_healthstone")
+        eq(hs:IsShown(), true, "consumable: carried healthstone shows")
+        eq(hs.texture.desaturated, true,
+            "consumable: restricted cooldown paints grey (unknown is not ready)")
+        eq(hs.cooldown.shown, false, "consumable: restricted cooldown shows no swipe")
+        eq(hs.text.shown, false, "consumable: restricted cooldown shows no text")
+    end
+
+    -- 8e. Skeleton bucket: hidden by layout; if displayed, unknown face forever.
+    do
+        local b = make_sandbox({ class = "ROGUE", family = "FOREVER", clock = 1000,
+            item_counts = { [9421] = 1 } })
+        b.UH.init(b.ST)
+        local dps = find_icon(b.UH.icons, "consumable_dps_potion")
+        check(dps ~= nil, "consumable: rogue Forever DPS skeleton slot exists")
+        eq(dps:IsShown(), false, "consumable: skeleton slot hidden by layout (no items)")
+        dps:Show()
+        b.UH.update(b.ST, 1000)
+        eq(dps.texture.desaturated, true,
+            "consumable: skeleton paints the unknown face, never ready")
+        eq(dps.cooldown.shown, false, "consumable: skeleton shows no swipe")
+        eq(dps.text.shown, false, "consumable: skeleton shows no text")
+    end
+
+    -- 8f. Not carried (readable 0, no CD) hides; post-use CD keeps it visible.
+    do
+        local b = make_sandbox({
+            class = "HUNTER", family = "FOREVER", clock = 1000,
+            item_counts = { [9421] = 0 },
+        })
+        b.UH.init(b.ST)
+        local hs = find_icon(b.UH.icons, "consumable_healthstone")
+        eq(hs:IsShown(), false, "consumable: readable count 0 hides the slot")
+        b.sb.item_cooldowns[9421] = { start = 990, duration = 60 }
+        b.UH.layout(b.ST)
+        eq(hs:IsShown(), true, "consumable: live item cooldown keeps the slot visible")
+        b.UH.update(b.ST, 1000)
+        eq(hs.cooldown.shown, true, "consumable: post-use cooldown paints the swipe")
+    end
+
+    -- 8g. Dashboard per-ability toggle (nil-safe) gates consumable slots.
+    do
+        local b = make_sandbox({
+            class = "HUNTER", family = "FOREVER", clock = 1000,
+            item_counts = { [9421] = 3 },
+        })
+        b.UH.init(b.ST)
+        local hs = find_icon(b.UH.icons, "consumable_healthstone")
+        eq(hs:IsShown(), true, "consumable toggle: absent key shows (nil = on)")
+        b.sb.class_db.utility_hud_show_consumable_healthstone = false
+        b.UH.layout(b.ST)
+        eq(hs:IsShown(), false, "consumable toggle: == false hides the slot")
+        b.sb.class_db.utility_hud_show_consumable_healthstone = nil
+        b.UH.layout(b.ST)
+        eq(hs:IsShown(), true, "consumable toggle: nil again shows the slot")
+    end
+
+    -- 8h. No canaccessvalue/canaccessallvalues globals (classic): the tick
+    -- must not throw (guarded pattern, forever_guide.lua precedent).
+    do
+        local b = make_sandbox({
+            class = "WARRIOR", family = "ERA", clock = 1000, omit_canaccess = true,
+            cooldowns = { [871] = { start = 995, duration = 12 } },
+        })
+        local ok = pcall(b.UH.init, b.ST)
+        check(ok, "canaccess guard: init does not throw without the globals")
+        local ok2 = pcall(b.UH.update, b.ST, 1000)
+        check(ok2, "canaccess guard: update does not throw without the globals")
+        eq(b.UH.icons[1].cooldown.shown, false,
+            "canaccess guard: unreadable numeric read paints no swipe (never ready-by-swipe)")
+    end
+
+    -- 8i. BAG_UPDATE_DELAYED re-runs layout (pickup appears without reload).
+    do
+        local b = make_sandbox({
+            class = "HUNTER", family = "FOREVER", clock = 1000,
+            item_counts = { [9421] = 0 },
+        })
+        b.UH.init(b.ST)
+        local hs = find_icon(b.UH.icons, "consumable_healthstone")
+        eq(hs:IsShown(), false, "consumable bag: count 0 hidden before pickup")
+        eq(b.UH.driver.events.BAG_UPDATE_DELAYED, true,
+            "consumable bag: BAG_UPDATE_DELAYED registered (probe-less sandbox)")
+        b.sb.item_counts[9421] = 1
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "BAG_UPDATE_DELAYED")
+        eq(hs:IsShown(), true, "consumable bag: pickup event shows the slot")
+    end
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

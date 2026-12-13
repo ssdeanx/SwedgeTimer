@@ -2464,14 +2464,19 @@ end
 
 -- Item cooldown, normalised to the classic (start, duration, enabled) triple. A client
 -- without the probe and a restricted reading both report the idle shape (0, 0, 0) - the
--- shape every consumer already treats as "no cooldown".
+-- shape every consumer already treats as "no cooldown". Additive fourth return
+-- `restricted` (2026-12-13, consumable HUD slots): exactly like
+-- api.GetInventoryItemCooldown above, a restricted/unavailable/throwing read reports
+-- (0, 0, 0, true) so a widget can tell "no cooldown" from "the timing is hidden"
+-- instead of painting a confident ready state; a readable read omits it (nil).
+-- Existing callers read the first three values and are unchanged.
 function api.GetItemCooldown(item)
 	if not item_cooldown_probe then
-		return 0, 0, 0
+		return 0, 0, 0, true
 	end
 	local ok, start_time, duration, enabled = pcall(item_cooldown_probe, item)
 	if not ok or is_secret(start_time) or is_secret(duration) or is_secret(enabled) then
-		return 0, 0, 0
+		return 0, 0, 0, true
 	end
 	return start_time or 0, duration or 0, enabled or 0
 end

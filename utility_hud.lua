@@ -176,6 +176,113 @@ UH.RACIAL_SLOTS = {
 }
 
 --=========================================================================================
+-- Common Consumable Slots (2026-12-13, HU-12: operator ruled YES)
+--
+-- Item-based by design: the APL corpus rows are item casts (`castSpell itemId`,
+-- `other.*_potion`, `offensivePotId`), and the documented item cooldown/count/icon
+-- readers exist on both branches (origin/forever ItemDocumentation.lua:434
+-- C_Item.GetItemCooldown triple, no SecretWhen* predicate; classic_era
+-- ContainerDocumentation.lua:292 C_Container.GetItemCooldown + the deprecated
+-- global alias Deprecated_ItemScript.lua:52). The spell use-effect ids cited for
+-- the practice common abilities (classes/*.lua, e.g. healing potion 439 ladder)
+-- are NOT slot-known spellbook spells, so a spell slot would hide forever.
+--
+-- Family-aware resolution (one global id list is never applied to all families):
+-- bucket = FOREVER | TBC | CLASSIC (ERA/WRATH/CATA/MISTS/RETAIL/UNKNOWN). An empty
+-- bucket is a fail-closed skeleton: the resolved slot carries no items, layout
+-- hides it like an unlearned racial, and paint (design preview / forced) shows
+-- the desaturated unknown face - never a fabricated ready state. Every numeric
+-- id below is cited at its row; anything without a corpus cite is left empty
+-- for its bucket rather than guessed (probes named in
+-- bench/buildout228_consumables_2026-12-13.md).
+--=========================================================================================
+UH.CONSUMABLE_SLOTS = {
+    -- Healing (health-restoring) potion. FOREVER/CLASSIC: no numeric name->item
+    -- cite in the Forever or classic corpora (the sim potions list in
+    -- warlock/dps/builds/*.build.json carries ids without names) - skeleton.
+    -- TBC 22797: cast at <=30% health immediately after the cited healthstone
+    -- 22105 in docs/apls_tbc_2026-12-10 warrior/protection/default.apl.json:20-21
+    -- and druid/feralbear/default.apl.json:16-17 (corpus-role inference,
+    -- INFERRED not name-confirmed; probe GetItemInfo(22797) in report).
+    { key = "consumable_healing_potion", title = "Healing Potion", kind = "item",
+        items = { FOREVER = {}, TBC = { 22797 }, CLASSIC = {} } },
+    -- DPS (offensive) potion: the item differs by class/role in every corpus.
+    -- FOREVER: warrior/druid rage ladder 5631/5633/13442 (selectedPotion
+    -- "Offensive Potion: Rage", warrior/dps/arms.apl.json:69-70; druid presets
+    -- name MightyRagePotion feralbear/presets.ts:48, feralcat/presets.ts:41);
+    -- spellblasting 250937 (warlock/dps/builds offensivePotId numeric +
+    -- warlock/dps/presets.ts:82 offensivePotId = MajorSpellblastingPotion).
+    -- Rogue/hunter Forever offensive is Major Frenzy by NAME only
+    -- (rogue/dps/presets.ts:175, hunter/dps/defaults.siml:27) - no numeric
+    -- cite, skeleton. TBC: potId numerics with name comments in presets.ts
+    -- (22838 Haste Potion hunter/dps/presets.ts:270 + shaman/enhancement:146;
+    -- 22839 Destruction Potion shaman/elemental:126; 22849 Ironshield
+    -- druid/feralbear:114 + paladin/protection:127; warrior shared/presets.ts:42,
+    -- rogue/dps/presets.ts:65, paladin/retribution/presets.ts:134 carry 22838).
+    { key = "consumable_dps_potion", title = "DPS Potion", kind = "item",
+        items_by_class = {
+            WARRIOR = { FOREVER = { 5631, 5633, 13442 },       TBC = { 22838, 22849 }, CLASSIC = {} },
+            ROGUE   = { FOREVER = {},                          TBC = { 22838 },        CLASSIC = {} },
+            HUNTER  = { FOREVER = {},                          TBC = { 22838 },        CLASSIC = {} },
+            PALADIN = { FOREVER = { 250937 },                  TBC = { 22838, 22849 }, CLASSIC = {} },
+            SHAMAN  = { FOREVER = { 250937 },                  TBC = { 22838, 22839 }, CLASSIC = {} },
+            DRUID   = { FOREVER = { 5631, 5633, 13442, 250937 }, TBC = { 22838, 22849 }, CLASSIC = {} },
+        } },
+    -- Healthstone. FOREVER 9421 (MajorHealthstone9421 name-encoded,
+    -- druid/feralbear/presets.ts:38 + warrior/protection/presets.ts:110, cast
+    -- warrior/protection/default.apl.json:23). TBC 22105 (// Healthstone
+    -- druid/feralbear/presets.ts:115) + 22788 (conjuredId, warrior/shared/
+    -- presets.ts:45, shaman/enhancement/presets.ts:150, warlock/dps/presets.ts:229).
+    -- CLASSIC (Era/Wrath/...): no Era-corpus numeric cite in this repo - skeleton.
+    { key = "consumable_healthstone", title = "Healthstone", kind = "item",
+        items = { FOREVER = { 9421 }, TBC = { 22105, 22788 }, CLASSIC = {} } },
+}
+
+local function consumable_bucket(family)
+    if family == "FOREVER" then
+        return "FOREVER"
+    end
+    if family == "TBC" then
+        return "TBC"
+    end
+    return "CLASSIC"
+end
+
+-- Resolve one consumable template for (class, family) into a live slot copy
+-- { key, title, kind = "item", items = {...} }. The template is never mutated
+-- (merged_slots_cache holds the resolved copy). family defaults to the running
+-- client's st.family; tests pass it explicitly.
+function UH.resolve_consumable_slot(template, class, family)
+    local bucket = consumable_bucket(family or st.family)
+    local src = nil
+    if type(template) == "table" and type(template.items_by_class) == "table" then
+        local per = template.items_by_class[class]
+        src = type(per) == "table" and per[bucket] or nil
+    elseif type(template) == "table" and type(template.items) == "table" then
+        src = template.items[bucket]
+    end
+    local out = { key = template and template.key, title = template and template.title,
+        kind = "item", items = {} }
+    if type(src) == "table" then
+        for i = 1, #src do
+            out.items[i] = src[i]
+        end
+    end
+    return out
+end
+
+-- Resolved item ids for a consumable key (test/inspection seam; {} = skeleton).
+function UH.consumable_items_for(key, class, family)
+    for i = 1, #UH.CONSUMABLE_SLOTS do
+        local t = UH.CONSUMABLE_SLOTS[i]
+        if t.key == key then
+            return UH.resolve_consumable_slot(t, class, family).items
+        end
+    end
+    return {}
+end
+
+--=========================================================================================
 -- Module State
 --=========================================================================================
 UH.frame = UH.frame or nil
@@ -228,6 +335,42 @@ local function spell_icon(spell_id)
     return icon
 end
 
+local function item_icon(item_id)
+    if not item_id or type(api.GetItemIcon) ~= "function" then
+        return nil
+    end
+    local ok, icon = pcall(api.GetItemIcon, item_id)
+    if not ok then
+        return nil
+    end
+    if type(api.is_secret) == "function" and api.is_secret(icon) then
+        return nil
+    end
+    return icon
+end
+
+-- Read one item's (count, start, duration, restricted) through compat only.
+-- count nil = unknown (compat contract); restricted comes from compat's
+-- additive 4th return, so a secret read is never confused with "ready".
+local function read_item(item_id)
+    local count = nil
+    if type(api.GetItemCount) == "function" then
+        local ok, c = pcall(api.GetItemCount, item_id)
+        if ok and type(c) == "number" then
+            count = c
+        end
+    end
+    local start_t, dur
+    local restricted = true
+    if type(api.GetItemCooldown) == "function" then
+        local ok, s, d, _, r = pcall(api.GetItemCooldown, item_id)
+        if ok then
+            start_t, dur, restricted = s, d, r
+        end
+    end
+    return count, start_t, dur, restricted == true
+end
+
 local function format_cd_text(remaining)
     if type(remaining) ~= "number" or remaining <= 0 then
         return ""
@@ -247,9 +390,50 @@ local function slot_query(slot)
     return id or name
 end
 
+-- Item-slot known gate (consumables): bag contents, not the spellbook.
+--   * no resolved items (skeleton bucket) -> false (hidden everywhere; the
+--     slot still enumerates in get_slots/dashboard and paints the unknown
+--     face if ever displayed)
+--   * any readable count > 0 -> true
+--   * any unknown count / restricted cooldown -> true (fail-visible, the
+--     spell unknown rule)
+--   * otherwise a live cooldown on any tracked item keeps it visible
+--     (post-use: the last potion was just drunk, its CD still matters)
+local function compute_item_known(slot)
+    local ids = slot.items
+    if type(ids) ~= "table" or #ids == 0 then
+        return false
+    end
+    local unknown = false
+    for i = 1, #ids do
+        local count, _, _, restricted = read_item(ids[i])
+        if count == nil or restricted then
+            unknown = true
+        elseif count > 0 then
+            return true
+        end
+    end
+    if unknown then
+        return true
+    end
+    for i = 1, #ids do
+        local _, start_t, dur, restricted = read_item(ids[i])
+        if restricted then
+            return true
+        end
+        if type(start_t) == "number" and type(dur) == "number" and start_t > 0 and dur > GCD_MAX then
+            return true
+        end
+    end
+    return false
+end
+
 local function compute_spell_known(slot)
     if type(slot) ~= "table" then
         return true
+    end
+    if slot.kind == "item" then
+        return compute_item_known(slot)
     end
     local ids = slot.ids
     if type(ids) == "table" and type(api.is_spell_known) == "function" then
@@ -289,6 +473,11 @@ local function compute_spell_known(slot)
 end
 
 local function is_slot_known(slot)
+    if type(slot) == "table" and slot.kind == "item" then
+        -- Bag counts change without SPELLS_CHANGED; never cache item slots
+        -- (layout re-runs on BAG_UPDATE_DELAYED, see UH.init).
+        return compute_item_known(slot)
+    end
     local key = slot and slot.key
     if not key then
         return true
@@ -321,6 +510,9 @@ function UH.get_slots(class)
         end
         for i = 1, #UH.RACIAL_SLOTS do
             out[#out + 1] = UH.RACIAL_SLOTS[i]
+        end
+        for i = 1, #UH.CONSUMABLE_SLOTS do
+            out[#out + 1] = UH.resolve_consumable_slot(UH.CONSUMABLE_SLOTS[i], class)
         end
         merged_slots_cache[class] = out
     end
@@ -485,7 +677,9 @@ local function create_icon(parent, slot, index, db)
     f.texture:SetAllPoints()
     f.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
-    local default_tex = spell_icon(slot.spell)
+    local default_tex = slot.kind == "item"
+        and (type(slot.items) == "table" and item_icon(slot.items[1]) or nil)
+        or spell_icon(slot.spell)
     f.default_texture = default_tex
     if default_tex ~= nil then
         f.texture:SetTexture(default_tex)
@@ -709,6 +903,9 @@ end
 local function paint_preview(icon, index, now, db)
     if not icon.default_texture then
         local tex = spell_icon(icon.slot.spell)
+        if tex == nil and icon.slot.kind == "item" and type(icon.slot.items) == "table" then
+            tex = item_icon(icon.slot.items[1])
+        end
         if tex then
             icon.default_texture = tex
             icon.texture:SetTexture(tex)
@@ -752,6 +949,124 @@ local function set_border_color(icon, color)
     if type(icon.borders) == "table" then
         for _, b in pairs(icon.borders) do
             b:SetColorTexture(c[1], c[2], c[3], c[4])
+        end
+    end
+end
+
+-- Consumable (kind = "item") paint: the numeric/grey faces of the spell path,
+-- fed by compat's item reads. Restricted, unknown-count or skeleton (no
+-- resolved items) always paint the desaturated unknown face - never ready,
+-- never a fabricated number. There is no item duration-object API on either
+-- branch (ItemDocumentation/ContainerDocumentation carry no duration-object
+-- return), so restricted has no opaque sink here; grey is the terminal face.
+local function paint_item_slot(icon, now, db)
+    local slot = icon.slot
+    local ids = (type(slot.items) == "table") and slot.items or {}
+
+    local function paint_unknown()
+        release_text_binding(icon)
+        icon.cooldown:Hide()
+        icon.text:Hide()
+        if icon.count_text then
+            icon.count_text:Hide()
+        end
+        icon.texture:SetDesaturated(true)
+    end
+
+    if #ids == 0 then
+        paint_unknown()
+        return
+    end
+
+    local active_id, active_count, active_start, active_dur, active_restricted
+    local cd_id, cd_start, cd_dur = nil, nil, nil
+    local any_unknown = false
+    for i = 1, #ids do
+        local id = ids[i]
+        local count, start_t, dur, restricted = read_item(id)
+        if count == nil or restricted then
+            any_unknown = true
+        end
+        if active_id == nil and count ~= nil and count > 0 then
+            active_id, active_count = id, count
+            active_start, active_dur, active_restricted = start_t, dur, restricted
+        end
+        if cd_id == nil and not restricted and type(dur) == "number" and dur > 0
+            and type(start_t) == "number" and start_t > 0 then
+            cd_id, cd_start, cd_dur = id, start_t, dur
+        end
+    end
+
+    local tex_id = active_id or cd_id or ids[1]
+    if tex_id ~= nil and icon._item_tex_id ~= tex_id then
+        local tex = item_icon(tex_id)
+        if tex ~= nil then
+            icon.texture:SetTexture(tex)
+            icon.default_texture = tex
+            icon._item_tex_id = tex_id
+        end
+    end
+
+    local use_start, use_dur, use_restricted = active_start, active_dur, active_restricted
+    if active_id == nil and cd_id ~= nil then
+        use_start, use_dur, use_restricted = cd_start, cd_dur, false
+    end
+
+    if use_restricted == true or (active_id == nil and cd_id == nil and any_unknown) then
+        paint_unknown()
+        return
+    end
+
+    release_text_binding(icon)
+    local rem = 0
+    if type(use_start) == "number" and type(use_dur) == "number"
+        and use_start > 0 and use_dur > GCD_MAX then
+        rem = (use_start + use_dur) - now
+        if rem < 0 then
+            rem = 0
+        end
+    end
+
+    if rem > 0 and use_dur then
+        if icon.cd_start ~= use_start or icon.cd_dur ~= use_dur then
+            icon.cd_start, icon.cd_dur = use_start, use_dur
+            icon.cooldown:SetCooldown(use_start, use_dur)
+        end
+        suppress_external_cd_text(icon)
+        icon.cooldown:Show()
+        icon.texture:SetDesaturated(cfg_val(db, "utility_hud_desaturate") ~= false)
+        if cfg_val(db, "utility_hud_show_text") ~= false then
+            local label = format_cd_text(rem)
+            if icon.text_value ~= label then
+                icon.text_value = label
+                icon.text:SetText(label)
+            end
+            if rem < WARN_SECONDS then
+                icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+            else
+                icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+            end
+            icon.text:Show()
+        else
+            icon.text:Hide()
+        end
+    else
+        if icon.cd_start ~= nil then
+            icon.cd_start, icon.cd_dur = nil, nil
+            icon.cooldown:SetCooldown(0, 0)
+        end
+        icon.cooldown:Hide()
+        icon.text:Hide()
+        icon.texture:SetDesaturated(false)
+    end
+
+    if icon.count_text then
+        if active_count ~= nil and active_count > 0 then
+            icon.count_text:SetText(tostring(active_count))
+            icon.count_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+            icon.count_text:Show()
+        else
+            icon.count_text:Hide()
         end
     end
 end
@@ -817,13 +1132,18 @@ local function paint_live_slot(icon, now, db)
     layout_icon_borders(icon, max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1)))
     set_border_color(icon, COLOR_BORDER)
 
+    if slot.kind == "item" then
+        paint_item_slot(icon, now, db)
+        return
+    end
+
     local query = slot_query(slot)
     local start, duration, restricted
     if type(api.GetSpellCooldown) == "function" and query ~= nil then
         local _
         start, duration, _, _, restricted = api.GetSpellCooldown(query)
         local fb = slot.spell
-        if canaccessvalue(duration) and (not start or duration == 0) and fb ~= nil and fb ~= query then
+        if canaccessvalue and canaccessvalue(duration) and (not start or duration == 0) and fb ~= nil and fb ~= query then
             local fb_restricted
             start, duration, _, _, fb_restricted = api.GetSpellCooldown(fb)
             if restricted then
@@ -891,7 +1211,7 @@ local function paint_live_slot(icon, now, db)
     -- Numeric path (Classic / TBC / Wrath / readable Forever out-of-combat).
     release_text_binding(icon)
     local start_n, dur_n
-    if canaccessallvalues(start, duration) then
+    if canaccessallvalues and canaccessallvalues(start, duration) then
         start_n = type(start) == "number" and start or nil
         dur_n = type(duration) == "number" and duration or nil
     end
@@ -1090,9 +1410,27 @@ function UH.init(self)
     driver:RegisterEvent("PLAYER_REGEN_ENABLED")
     driver:RegisterEvent("PLAYER_TARGET_CHANGED")
     driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+    -- Consumable slots (kind = "item") show/hide with bag contents, which no
+    -- spellbook event announces: re-enter layout on bag changes so a potion
+    -- picked up (or spent to zero) appears/disappears without a reload.
+    -- Optional-event registration follows stance_icon.lua's house pattern: a
+    -- present C_EventUtils.IsEventValid must accept it, a probe-less classic
+    -- client registers directly, a throwing probe drops only this event.
+    do
+        local bag_ok = true
+        if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
+            local ok, answer = pcall(C_EventUtils.IsEventValid, "BAG_UPDATE_DELAYED")
+            bag_ok = ok and answer == true
+        end
+        if bag_ok then
+            driver:RegisterEvent("BAG_UPDATE_DELAYED")
+        end
+    end
     driver:SetScript("OnEvent", function(_, event)
         if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
             UH.invalidate_known_cache()
+            UH.layout(self)
+        elseif event == "BAG_UPDATE_DELAYED" then
             UH.layout(self)
         end
         UH.update(self)

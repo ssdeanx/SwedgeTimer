@@ -1,0 +1,14 @@
+{
+  "agent_name": "consumables",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T21:19:33Z",
+  "run_id": "consumables-2026-12-13",
+  "journal_marker": "desks/consumables/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: focused re-run + full harness + diff inspect. In-client probes P1-P7 (bench/buildout228_consumables_2026-12-13.md residuals) gate skeleton buckets: Forever rogue/hunter DPS (Frenzy numeric id UNCONFIRMED), healing potion Forever/Classic (no numeric cite), non-TBC classic (no Era cite); TBC healing 22797 is corpus-role INFERRED pending name probe P2."
+  },
+  "summary": "HU-12 consumable slots landed: item-based healing/DPS/healthstone in Utility group for all 6 classes; FOREVER healthstone 9421 + rage/spellblasting DPS live, all TBC buckets live (healing 22797 inferred), remaining buckets fail-closed skeletons. Compat GetItemCooldown restricted flag; canaccess guards; dashboard derivation pinned without dashboard.lua change. Focused suites green (utility 364/0, dashboard 69/0, secret_guard 529, templates 209/0, wiring 930/0), luacheck 0/0, 5/5 mutations killed. Full run.sh not run (orchestrator-owned)."
+}

@@ -1728,20 +1728,26 @@ do
     sb.item_count = nil
 
     -- Item cooldown: normalised (start, duration, enabled); idle shape on every unknown.
+    -- Additive 4th return `restricted` (2026-12-13 consumable HUD): readable omits it
+    -- (nil), secret/throwing report true beside the idle triple (unknown != ready).
     sb.item_cd_start, sb.item_cd_duration, sb.item_cd_enabled = 5, 300, 1
-    local a, b, c = api.GetItemCooldown("Thistle Tea")
+    local a, b, c, d = api.GetItemCooldown("Thistle Tea")
     check(a == 5 and b == 300 and c == 1,
         "item cooldown control: the triple passes through")
+    eq(d, nil, "item cooldown control: a readable read omits the restricted flag")
     sb.item_cd_start, sb.item_cd_duration, sb.item_cd_enabled =
         SECRET_INVENTORY_START, SECRET_INVENTORY_DURATION, 1
-    a, b, c = api.GetItemCooldown("Thistle Tea")
+    a, b, c, d = api.GetItemCooldown("Thistle Tea")
     check(a == 0 and b == 0 and c == 0, "item cooldown secret: reports the idle shape")
+    eq(d, true, "item cooldown secret: restricted flag set (unknown is not ready)")
     sb.item_cd_start, sb.item_cd_duration, sb.item_cd_enabled = nil, nil, nil
-    a, b, c = api.GetItemCooldown("Thistle Tea")
+    a, b, c, d = api.GetItemCooldown("Thistle Tea")
     check(a == 0 and b == 0 and c == 0, "item cooldown: a blank read is the idle shape")
+    eq(d, nil, "item cooldown: a blank (non-secret) read omits the restricted flag")
     sb.item_cd_throws = true
-    a, b, c = api.GetItemCooldown("Thistle Tea")
+    a, b, c, d = api.GetItemCooldown("Thistle Tea")
     check(a == 0 and b == 0 and c == 0, "item cooldown: a throwing probe is the idle shape")
+    eq(d, true, "item cooldown throwing: restricted flag set (unknown is not ready)")
     sb.item_cd_throws = false
 
     -- Weapon enchant presence: four values per weapon slot; the OFFHAND presence is the
@@ -1848,8 +1854,9 @@ do
 
     eq(api.GetItemInfo(90001), nil, "absent probes: item info reports nil")
     eq(api.GetItemCount("Thistle Tea"), nil, "absent probes: item count reports nil")
-    local a, b, c = api.GetItemCooldown("Thistle Tea")
+    local a, b, c, d = api.GetItemCooldown("Thistle Tea")
     check(a == 0 and b == 0 and c == 0, "absent probes: item cooldown reports the idle shape")
+    eq(d, true, "absent probes: item cooldown restricted flag set (unknown is not ready)")
     local has_mh, has_oh = api.GetWeaponEnchantInfo()
     eq(has_mh, nil, "absent probes: weapon enchant reports unknown (nil)")
     eq(has_oh, nil, "absent probes: weapon enchant OH reports unknown (nil)")
