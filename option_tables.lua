@@ -1179,13 +1179,16 @@ function ST:generate_top_level_options_table()
             },
             -- Hide Blizzard's built-in swing timer (WoW Forever). Off by default;
             -- when true, suppresses Blizzard_SwingTimer frames on WoW Forever / Camelot.
+            -- Hidden predicate is family-only (bench/audit228_retail_swing_2026-12-13.md
+            -- §4): a bare C_SwingTimer presence must not surface Forever-only UI on a
+            -- non-FOREVER family; st.family is compat-derived.
             hide_blizzard_swing_timer = {
                 type = "toggle",
                 order = 1.4,
                 name = "Hide default swing timer",
                 desc = "Suppress Blizzard's built-in swing timer bars (WoW Forever) to prevent duplicate bars. Off by default.",
                 hidden = function()
-                    return not (st.family == "FOREVER" or rawget(_G, "C_SwingTimer") ~= nil)
+                    return st.family ~= "FOREVER"
                 end,
                 get = "getter",
                 set = "blizzard_swing_timer_setter",

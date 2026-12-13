@@ -96,9 +96,16 @@ do
 		end
 	end
 
-	-- WoW Forever / Camelot probe: if C_SwingTimer is exposed or Camelot project matches,
-	-- this client is FOREVER, never Retail, Era, or Unknown.
-	if rawget(_G, "C_SwingTimer") ~= nil then
+	-- WoW Forever / Camelot probe: C_SwingTimer alone is NOT sufficient evidence -
+	-- it must be corroborated by the Camelot project id or an interface in the
+	-- 1.60.x bucket (16000 <= interface < 20000, the same major==1 bucket as the
+	-- fallback above). The upper bound excludes real Retail interfaces
+	-- (>= 100000, e.g. 120107), which a bare >= 16000 would wrongly match.
+	-- (bench/audit228_retail_swing_2026-12-13.md §4: shipped Retail has no
+	-- C_SwingTimer system, but a bare-presence probe would let a future Retail
+	-- namespace override an explicit project-id verdict). Genuine Forever
+	-- clients already resolve FOREVER via project 18 / interface 16001 above.
+	if rawget(_G, "C_SwingTimer") ~= nil and (project_id == (WOW_PROJECT_CAMELOT or 18) or (interface_number ~= nil and interface_number >= 16000 and interface_number < 20000)) then
 		family = "FOREVER"
 	elseif (family == "RETAIL" or family == "UNKNOWN") then
 		local camelot_id = WOW_PROJECT_CAMELOT or 18

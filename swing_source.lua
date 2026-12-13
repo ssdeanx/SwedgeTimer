@@ -69,7 +69,11 @@ local function is_event_valid(event_name)
 	return st.family == "FOREVER"
 end
 
-swing_source.available = (st.family == "FOREVER" or rawget(_G, "C_SwingTimer") ~= nil) and is_event_valid("PLAYER_SWING")
+-- Family-only gate (bench/audit228_retail_swing_2026-12-13.md §4): a bare
+-- C_SwingTimer presence must not arm this engine on a non-FOREVER family.
+-- st.family comes from compat.lua (loaded before this module) and genuine
+-- Forever clients already resolve FOREVER there, so this is a no-op for them.
+swing_source.available = st.family == "FOREVER" and is_event_valid("PLAYER_SWING")
 
 --------------------------------------------------------------------------------
 -- Clock

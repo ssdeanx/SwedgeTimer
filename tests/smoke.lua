@@ -318,6 +318,40 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- C_SwingTimer corroboration (bench/audit228_retail_swing_2026-12-13.md §4):
+-- bare namespace presence must NOT override an explicit MAINLINE verdict.
+-- Retail-shaped (project 1, real Retail interface 120107) + C_SwingTimer ->
+-- stays RETAIL (the regression pin for the family leak; 120107 must not
+-- corroborate - the interface clause is the 1.60.x bucket 16000-19999 only);
+-- Forever-shaped (project 18, and interface-only 16001) + C_SwingTimer ->
+-- FOREVER, unchanged.
+-- ---------------------------------------------------------------------------
+do
+    local _, retail = build_profile({
+        project = 1,
+        interface = 120107,
+        globals = { C_SwingTimer = {} },
+    })
+    eq(retail.family, "RETAIL", "retail+c_swingtimer: bare presence does not flip RETAIL to FOREVER")
+    eq(retail.interface_number, 120107, "retail+c_swingtimer: realistic Retail interface reaches compat")
+    eq(retail.is_retail, true, "retail+c_swingtimer: is_retail stays true")
+    eq(retail.is_mainline, true, "retail+c_swingtimer: mainline-code client")
+    local _, forever = build_profile({
+        project = 18,
+        interface = 16001,
+        globals = { C_SwingTimer = {} },
+    })
+    eq(forever.family, "FOREVER", "forever+c_swingtimer: corroborated project 18 stays FOREVER")
+    eq(forever.is_retail, false, "forever+c_swingtimer: not retail")
+    local _, legacy = build_profile({
+        project = nil,
+        interface = 16001,
+        globals = { C_SwingTimer = {} },
+    })
+    eq(legacy.family, "FOREVER", "forever(16001)+c_swingtimer: corroborated interface stays FOREVER")
+end
+
+-- ---------------------------------------------------------------------------
 -- WoTLK Titanforge (3.80.2): wrath project id, classic probe retained
 -- ---------------------------------------------------------------------------
 do

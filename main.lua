@@ -3702,7 +3702,10 @@ function ST:handle_oor_hand(hand)
 end
 
 function ST:apply_blizzard_swing_timer_visibility()
-	if not (st.family == "FOREVER" or rawget(_G, "C_SwingTimer") ~= nil) then
+	-- Family-only gate (bench/audit228_retail_swing_2026-12-13.md §4): a bare
+	-- C_SwingTimer presence must not arm Forever behaviour on a non-FOREVER
+	-- family; st.family is compat-derived and genuine Forever is already there.
+	if st.family ~= "FOREVER" then
 		return
 	end
 	local db = self.db and self.db.profile
