@@ -2640,6 +2640,29 @@ Open for operator (none blocking the build; all in bench reports):
 - Copy list: everything under HEAD c6cd92f except tests/bench/desks/docs;
   Lato .ttf files must reach the client folder for fonts to register.
 
+## Item-cooldown secrecy verdict (2026-12-13, orchestrator direct)
+
+P6 (consumables residual) closed offline — no probe needed, no code change:
+- origin/forever APIDocumentationGenerated: `C_Spell.GetSpellCooldown`
+  (SpellDocumentation.lua:309-312) carries `SecretWhenCooldownsRestricted = true`,
+  but ALL THREE item-cooldown registrations carry NO SecretWhen* predicate:
+  `C_Spell.GetItemCooldown` (SpellDocumentation.lua:122-125, returns
+  SpellCooldownInfo), `C_Container.GetItemCooldown` (ContainerDocumentation.lua:337-340,
+  plain start/duration/enable numbers), `C_Item.GetItemCooldown`
+  (ItemDocumentation.lua:434-448, plain returns). SecretWhenCooldownsRestricted
+  grep hits are action-bar/spellbook APIs only — item cooldowns absent from the set.
+- warcraft.wiki.gg/wiki/Secret_Values confirms the predicate semantics
+  (secret only when combat/encounter/challenge/PvP restrictions in effect, per-API
+  registration in generated docs).
+- Compat probe resolves `C_Item.GetItemCooldown` first (compat.lua:2380, fallback
+  `_G.GetItemCooldown` :2385) — both unguarded forms. The consumables lane's additive
+  restricted 4th return (is_secret → unknown face) already degrades safely if a
+  future build guards them: worst case unknown face, never fake-ready, never throws.
+- Verdict: consumable item cooldowns are READABLE in Forever combat per branch docs.
+  Remaining in-client confirmation is optional/sea-trial grade, not a build blocker.
+  (Same generated-docs caveat as the Retail verdict: predicate absence = not
+  registered secret-guarded; Forever docs are the complete 89-line system.)
+
 ## Operator addendum: close id/probe items online (2026-12-13)
 
 Operator: ids are searchable online; Retail does not have C_SwingTimer. Two
