@@ -24,10 +24,26 @@ ST.valid_anchor_points = {
     CENTER = "CENTER",
 }
 
+-- HUD-family outline dialect (hud.lua / utility_hud.lua / class_tools_hud.lua /
+-- rotationtext.lua OUTLINE_MAP keys). The swing bars speak a DIFFERENT dialect
+-- (ST.bar_outlines below); writing these tokens into a hand's text_outline_key
+-- maps to nil in bars.lua, i.e. silently no outline.
 ST.outlines = {
     _none = "None",
     outline = "Outline",
     thick_outline = "Thick Outline",
+}
+
+-- Swing-bar outline dialect: bars.lua's configure_texts map keys, exactly
+-- (none/outline/thickoutline/monochrome). The dashboard bar-text cycle writes
+-- the same tokens. Old saved hands carrying the HUD dialect ("_none" /
+-- "thick_outline") or the pre-fix dashboard token ("thick") are rewritten to
+-- these by ST.migrate_bar_text_outline_tokens in option_tables.lua (set_opts).
+ST.bar_outlines = {
+    none = "None",
+    outline = "Outline",
+    thickoutline = "Thick Outline",
+    monochrome = "Monochrome",
 }
 
 ST.texts = {
@@ -318,7 +334,8 @@ function ST:construct_bar_appearance_settings_table()
             name = "Texture",
             desc = "The texture of the progress bar.",
             dialogControl = "LSM30_Statusbar",
-            values = LSM:HashTable("statusbar"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("statusbar") or nil,
             get = "getter",
             set = "bar_setter",
         },
@@ -343,7 +360,8 @@ function ST:construct_bar_appearance_settings_table()
             name = "Texture",
             desc = "The texture of the timer background.",
             dialogControl = "LSM30_Statusbar",
-            values = LSM:HashTable("statusbar"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("statusbar") or nil,
             get = "getter",
             set = "bar_setter",
         },
@@ -368,7 +386,8 @@ function ST:construct_bar_appearance_settings_table()
             name = "Texture",
             desc = "The border texture of the timer.",
             dialogControl = "LSM30_Border",
-            values = LSM:HashTable("border"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("border") or nil,
             get = "getter",
             set = "bar_setter",
         },
@@ -468,14 +487,15 @@ function ST:construct_text_settings_table()
             name = "Font",
             desc = "The font to use in the timer texts.",
             dialogControl = "LSM30_Font",
-            values = LSM:HashTable("font"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("font") or nil,
             get = "getter",
             set = "text_setter",
         },
         text_outline_key = {
             order = 4.04,
             type = "select",
-            values = ST.outlines,
+            values = ST.bar_outlines,
             style = "dropdown",
             desc = "The outline type to use with the timer texts.",
             name = "Text outline",
@@ -729,7 +749,8 @@ function ST:construct_border_settings_table()
             name = "Texture",
             desc = "The border texture of the swing bar.",
             dialogControl = "LSM30_Border",
-            values = LSM:HashTable("border"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("border") or nil,
             get = "getter",
             set = "bar_setter",
         },
@@ -781,7 +802,8 @@ function ST:construct_gcd_underlay_settings_table()
             name = "Texture",
             desc = "The texture of the GCD underlay bar.",
             dialogControl = "LSM30_Statusbar",
-            values = LSM:HashTable("statusbar"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("statusbar") or nil,
             get = "getter",
             set = "bar_setter",
         },
@@ -1020,7 +1042,8 @@ function ST:construct_deadzone_settings_table()
             order = 1.4,
             name = "Texture",
             desc = "Texture to use for the Deadzone.",
-            values = LSM:HashTable("statusbar"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("statusbar") or nil,
             dialogControl = "LSM30_Statusbar",
             get = "getter",
             set = "bar_setter",

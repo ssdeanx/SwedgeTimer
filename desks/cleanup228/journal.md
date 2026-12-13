@@ -1,0 +1,11 @@
+# Cleanup228 — Journal
+
+## 2026-12-13 — Desk opened + lane complete
+- **Purpose:** BUILD lane v2.2.8 — dead-surface cleanup + outlines dialect fix + HashTable guards. Sole writer for config_presets/option_tables/option_table_presets/utils(if needed)/options_load+appearance tests. Off-limits honoured (dashboard/diag/classes/bars/compat/config/Libs/toc/run.sh untouched; no git ops; focused suites only).
+- **Worked on:** (1) Removed dead preset keys `bar_movement_mode`, `show_range_finder`×3, `bar_x_offset`×3, `force_show_in_combat` (8 lines, grep-proven 0 consumers incl. dynamic-key search). (2) Removed inert `hunter_multi_target` toggle; KEPT `hunter_shot_report` — live execute widget → `practice_ui.toggle_hunter_report` (practice_ui.lua:8064), brief spot-check corrected in report. (3) Outlines: new `ST.bar_outlines` (bars.lua dialect none/outline/thickoutline/monochrome) for the text_outline_key widget; `ST.outlines` HUD dialect unchanged for hud/utility/tools/rotation; exact-match SV migration `ST.migrate_bar_text_outline_tokens` in option_tables set_opts (`_none→none`, `thick_outline/thick→thickoutline`, idempotent, rawget). (4) HashTable guards ×11 new (option_tables font ×4, presets font/statusbar/border ×7); zero bare sites remain.
+- **Current state:** options_load 4174/0, appearance 361/0, paladin 1367 PASS, dashboard 483/0 (unmodified guard), luacheck 0/0, luac clean. Mutations M1–M5 killed on /tmp/opencode/cleanmut copy (dialect revert, dead-key re-add, dead-widget re-add, HashTable unguard ×2 incl. control, migration-call removal); scratch removed. Full run.sh left to orchestrator. Parallel diag-residuals lane files (main/hud/bars/aura/utility/diag) untouched by this lane.
+- **STOP residual:** `gcd_marker_offset_scale_factor` + `gcd_marker_fixed_offset` are dead but ship in off-limits config.lua:83-84 — exact removal shape in bench report. `gcd_marker_offset_mode` is LIVE (main.lua:3329) and kept.
+- **Next step:** orchestrator diff inspection + full harness + checkpoint commit; optional config.lua two-line deletion by its owning lane.
+
+## 2026-12-13 — [signal:done] Cleanup228 lane complete, handed to orchestrator
+- Evidence: bench/buildout228_cleanup_2026-12-13.md (per-key grep proofs, outlines trace, HashTable sites, mutation table).

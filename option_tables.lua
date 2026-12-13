@@ -60,6 +60,7 @@ local addon_name, st = ...
 ---@field migrate_sizing_defaults_226 fun(profile: table): number
 ---@field migrate_hunter_autoshot_defaults fun(profile: table): number
 ---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
+---@field migrate_bar_text_outline_tokens fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
@@ -737,12 +738,13 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
         name = "Countdown font",
         desc = "Font of the countdown numbers on icons.",
         dialogControl = "LSM30_Font",
-        -- Guarded HashTable (2026-12-13 repair): every other font select in
-        -- this file calls LSM:HashTable("font") bare at build time, which
-        -- crashes any host whose LibSharedMedia stub/object lacks the
-        -- method (tests/paladin_state.lua's LSM stub has Fetch only, and
-        -- generate_top_level_options_table reaches this builder). When LSM
-        -- is complete the values table is identical to the house pattern.
+        -- Guarded HashTable (2026-12-13 repair, extended to every bare site
+        -- in option_tables.lua/option_table_presets.lua by the cleanup lane):
+        -- a bare LSM:HashTable(...) at build time crashes any host whose
+        -- LibSharedMedia stub/object lacks the method (tests/paladin_state.lua's
+        -- LSM stub has Fetch only, and generate_top_level_options_table reaches
+        -- these builders). When LSM is complete the values table is identical
+        -- to the house pattern.
         values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
             and LSM:HashTable("font") or nil,
         get = function()
@@ -2852,7 +2854,8 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             name = "Text font",
             desc = "Font for the remaining time.",
             dialogControl = "LSM30_Font",
-            values = LSM:HashTable("font"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("font") or nil,
             get = "getter",
             set = "setter",
             disabled = function()
@@ -3087,7 +3090,8 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             name = "Font",
             desc = "Font of the label.",
             dialogControl = "LSM30_Font",
-            values = LSM:HashTable("font"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("font") or nil,
             get = "getter",
             set = "setter",
         },
@@ -4354,7 +4358,8 @@ function ST.class_opts_funcs.PALADIN(self)
             name = "Text font",
             desc = "Font for the remaining time.",
             dialogControl = "LSM30_Font",
-            values = LSM:HashTable("font"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("font") or nil,
             get = "getter",
             set = "setter",
             disabled = function()
@@ -4763,7 +4768,8 @@ function ST.class_opts_funcs.PALADIN(self)
             name = "Font",
             desc = "Font of the label.",
             dialogControl = "LSM30_Font",
-            values = LSM:HashTable("font"),
+            values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+                and LSM:HashTable("font") or nil,
             get = "getter",
             set = "setter",
         },
@@ -5914,16 +5920,6 @@ function ST.class_opts_funcs.HUNTER(self)
             order = 7.1,
             name = "Enable",
             desc = "Show the next action guide.",
-            get = "getter",
-            set = "setter",
-        },
-        hunter_multi_target = {
-            type = "toggle",
-            order = 7.101,
-            name = "Multi-target mode (manual, not wired yet)",
-            desc = "Treat the fight as 2+ targets: the guide prefers Multi-Shot over the "..
-                "single-target filler. Manual because automatic target counting is "..
-                "unreliable in raids.",
             get = "getter",
             set = "setter",
         },
@@ -8826,6 +8822,48 @@ function ST:generate_hand_options_table(hand)
 end
 
 
+-- Swing-bar outline dialect rewrite (2026-12-13 cleanup lane): hands saved
+-- through the old options text-outline widget carry HUD-dialect tokens
+-- ("_none" / "thick_outline") and hands saved through the pre-fix dashboard
+-- cycle carry "thick"; bars.lua (configure_texts) maps the bar dialect
+-- (none/outline/thickoutline/monochrome) only, so those tokens rendered as
+-- no outline. Exact-match rewrite to the bar-dialect tokens; every other
+-- value (the shared "outline" token and any bar-dialect player pick) is
+-- untouched. Idempotent - a second run rewrites 0 - so no latch flag is
+-- stored. rawget traversal throughout: a plain read on an AceDB profile
+-- would materialise class/hand rows for players who never saved an outline.
+-- Housed here (not config.lua) because this lane owns option_tables.lua; the
+-- shape mirrors the config.lua exact-match passes called beside it in set_opts.
+function ST.migrate_bar_text_outline_tokens(profile)
+    if type(profile) ~= "table" then
+        return 0
+    end
+    local rewrite = { _none = "none", thick = "thickoutline", thick_outline = "thickoutline" }
+    local class_tokens = {
+        "DEATHKNIGHT", "DRUID", "HUNTER", "MAGE", "PALADIN",
+        "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR",
+    }
+    local hands = { "mainhand", "offhand", "ranged" }
+    local changed = 0
+    for _, token in ipairs(class_tokens) do
+        local class_db = rawget(profile, token)
+        if type(class_db) == "table" then
+            for _, hand in ipairs(hands) do
+                local hand_db = rawget(class_db, hand)
+                if type(hand_db) == "table" then
+                    local saved = rawget(hand_db, "text_outline_key")
+                    local token_to = type(saved) == "string" and rewrite[saved] or nil
+                    if token_to then
+                        hand_db.text_outline_key = token_to
+                        changed = changed + 1
+                    end
+                end
+            end
+        end
+    end
+    return changed
+end
+
 function ST:set_opts()
     -- Finally, a function to be run on init that will dynamically generate
     -- all the requested panel tables on a per-hand/per-class basis.
@@ -8868,6 +8906,12 @@ function ST:set_opts()
             -- shipped values only; player-picked sizes are never rewritten.
             if type(self.migrate_sizing_defaults_226) == "function" then
                 pcall(self.migrate_sizing_defaults_226, profile)
+            end
+            -- 2026-12-13 outline dialect: rewrite HUD-dialect / pre-fix dashboard
+            -- outline tokens saved on swing-bar hands to the tokens bars.lua maps.
+            -- Exact matches only; runs before any widget can read a hand row.
+            if type(self.migrate_bar_text_outline_tokens) == "function" then
+                pcall(self.migrate_bar_text_outline_tokens, profile)
             end
         end
     end

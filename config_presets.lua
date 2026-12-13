@@ -58,7 +58,6 @@ end
 ST.class_defaults = {
     class_enabled = true,
     timers_locked = true,
-    bar_movement_mode = "all",
     enable_spec1 = true,
     enable_spec2 = false,
 
@@ -348,9 +347,6 @@ ST.bar_defaults = {
     deadzone_texture_key = "Solid",
     deadzone_bar_color = {141, 59, 81, 0.82},
     deadzone_hide_inactive = true,
-
-    -- Show range
-    show_range_finder = false,
 
     -- Leading edge spark & completion flash (visual brainstorm items 1 & 2).
     -- Operator order 2026-12-10: a crisp 2 px white slice (WHITE8X8 texture in
@@ -850,7 +846,7 @@ ST.HUNTER.defaults = {
 
     -- Nil-off keys (no entry ships: nil stays off, read with == true in
     -- classes/hunter.lua and hunter_ui.lua): hunter_target_warning_enabled, hunter_bw_badge_enabled,
-    -- hunter_frenzy_stacks_enabled, hunter_multi_target,
+    -- hunter_frenzy_stacks_enabled,
     -- hunter_readiness_badge_enabled (Readiness 2x window),
     -- hunter_iss_badge_enabled (ISS tint), hunter_oom_viper_badge_enabled
     -- (OOM Viper badge), hunter_lnl_badge_enabled (Lock and Load badge) and
@@ -892,7 +888,6 @@ ST.HUNTER.defaults = {
 	ranged = {
         enable_deadzone = true,
         require_in_range = false,
-        force_show_in_combat = false,
         -- Hunter's ranged bar is the primary bar (20 px); thin melee stack stays 14 px.
         -- Secondary ranged hands on Warrior/Rogue keep 15 px.
         bar_height = 20,
@@ -1015,7 +1010,6 @@ ST.MAGE.defaults = {
 
     },
     ranged = {
-        bar_x_offset = 0,
 		bar_y_offset = -102,
         bar_color_default = get_default_class_color("MAGE", 1),
         gcd1a_marker_mode = "spell",
@@ -1340,7 +1334,6 @@ ST.PRIEST.defaults = {
 
     },
     ranged = {
-        bar_x_offset = 0,
 		bar_y_offset = -102,
         bar_color_default = get_default_class_color("PRIEST", 1),
         gcd1a_marker_mode = "spell",
@@ -1529,7 +1522,6 @@ ST.ROGUE.defaults = {
 		font_size = 10,
         show_gcd_underlay = false,
         show_gcd_markers = false,
-        show_range_finder = true,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
 	},
@@ -1866,7 +1858,6 @@ ST.WARLOCK.defaults = {
 
     },
     ranged = {
-        bar_x_offset = 0,
 		bar_y_offset = -102,
         bar_color_default = get_default_class_color("WARLOCK", 1),
         gcd1a_marker_mode = "spell",
@@ -2062,7 +2053,6 @@ ST.WARRIOR.defaults = {
 		font_size = 10,
         show_gcd_underlay = false,
         show_gcd_markers = false,
-        show_range_finder = true,
         gcd1a_marker_enabled = false,
         gcd1b_marker_enabled = false,
 	},

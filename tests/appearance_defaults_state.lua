@@ -1213,6 +1213,38 @@ do
 end
 
 
+--=========================================================================================
+-- 2026-12-13 cleanup lane: dead preset keys stay absent
+--=========================================================================================
+-- bench/buildout228_cleanup_2026-12-13.md: zero-consumer shipped defaults
+-- removed from config_presets.lua (grep-proven: no reader in product,
+-- dashboard, options or tests incl. dynamic-key construction). These pins
+-- fail the moment any of them is re-shipped. The two dead GCD sibling keys
+-- (gcd_marker_offset_scale_factor / gcd_marker_fixed_offset) shipped in
+-- config.lua's profile defaults and were removed there in the follow-up
+-- (2026-12-13, config.lua authorized); gcd_marker_offset_mode is LIVE
+-- (main.lua get_gcd_marker_time_offset_seconds) and stays shipped.
+check(ST.class_defaults.bar_movement_mode == nil,
+    "cleanup228: class_defaults ships no bar_movement_mode (dead key)")
+check(ST.bar_defaults.show_range_finder == nil,
+    "cleanup228: bar_defaults ships no show_range_finder (dead key)")
+check(ST.ROGUE.defaults.ranged.show_range_finder == nil,
+    "cleanup228: ROGUE ranged hand ships no show_range_finder override (dead key)")
+check(ST.WARRIOR.defaults.ranged.show_range_finder == nil,
+    "cleanup228: WARRIOR ranged hand ships no show_range_finder override (dead key)")
+check(ST.HUNTER.defaults.ranged.force_show_in_combat == nil,
+    "cleanup228: HUNTER ranged hand ships no force_show_in_combat (dead key)")
+for _, token in ipairs({ "MAGE", "PRIEST", "WARLOCK" }) do
+    check(ST[token].defaults.ranged.bar_x_offset == nil,
+        "cleanup228: " .. token .. " ranged hand ships no bar_x_offset (dead key)")
+end
+check(rawget(ST.defaults.profile, "gcd_marker_offset_scale_factor") == nil,
+    "cleanup228-followup: profile defaults ship no gcd_marker_offset_scale_factor (dead key)")
+check(rawget(ST.defaults.profile, "gcd_marker_fixed_offset") == nil,
+    "cleanup228-followup: profile defaults ship no gcd_marker_fixed_offset (dead key)")
+eq(ST.defaults.profile.gcd_marker_offset_mode, "None",
+    "cleanup228-followup: the live gcd_marker_offset_mode default stays shipped")
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 os.exit(0)

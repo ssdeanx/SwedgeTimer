@@ -799,7 +799,7 @@ do
             "show_warrior_desync_alert", "show_warrior_commanding_suppression" } },
         { pretty = "Hunter", token = "HUNTER", keys = {
             "hunter_bw_badge_enabled",
-            "hunter_frenzy_stacks_enabled", "hunter_multi_target",
+            "hunter_frenzy_stacks_enabled",
             "hunter_target_warning_enabled", "hunter_readiness_badge_enabled",
             "hunter_iss_badge_enabled", "hunter_oom_viper_badge_enabled",
             "hunter_lnl_badge_enabled", "hunter_weave_prog_enabled" } },
@@ -1620,10 +1620,10 @@ end
 --=========================================================================================
 -- Job 2: for every class with a panel, every class-table key the class reads
 -- has a widget (toggle/color/range) and the wowsims synergy block is present.
--- Anything needing a class-file change is a filed follow-up, not a guess:
--- hunter_multi_target has shipped a widget with no consumer since the round-1
--- pass (manual multi-target needs a guide/gather wire) — pinned here as the
--- filed follow-up so a future wire closes it instead of silently shipping.
+-- Anything needing a class-file change is a filed follow-up, not a guess.
+-- (2026-12-13 cleanup lane: hunter_multi_target's inert toggle was REMOVED -
+-- zero consumers tree-wide, grep-proven in bench/buildout228_cleanup_2026-12-13.md;
+-- section 11(b) below now pins its ABSENCE so it cannot silently return.)
 do
     local PANELS = { "Paladin", "Warrior", "Hunter", "Shaman", "Druid", "Rogue" }
     local SIM_URLS = {
@@ -1673,13 +1673,13 @@ do
         end
     end
 
-    -- (b) Filed follow-up: hunter_multi_target ships a widget with no consumer.
-    -- The round-1 pass added the toggle (manual multi-target needs a
-    -- guide/gather wire: hunter_guide has no multi_target input and no gather
-    -- writes it). Removing the widget would break the section-6 pin and hide
-    -- the intent; wiring it needs a class-file change (OUT of this lane), so
-    -- it stays as the filed follow-up and fails here the moment it gains a
-    -- consumer without a test update or loses its widget without the wire.
+    -- (b) Removed dead widget: hunter_multi_target shipped a toggle with no
+    -- consumer since the round-1 pass (hunter_guide has no multi_target input
+    -- and no gather writes it; the 2026-12-13 cleanup lane grep-proved zero
+    -- consumers tree-wide incl. dashboard/classes/practice). The widget is
+    -- gone; these pins fail if it (or a consumer) silently reappears. A future
+    -- manual multi-target mode must land its guide/gather wire FIRST, then
+    -- remove these absence pins in the same change.
     do
         local function read_source(path)
             local f = assert(io.open(ROOT .. path, "r"))
@@ -1693,9 +1693,8 @@ do
         if hsb then
             local args = hsb.ST.opts_table.args.class
                 and hsb.ST.opts_table.args.class.args or {}
-            check(type(args.hunter_multi_target) == "table"
-                    and args.hunter_multi_target.type == "toggle",
-                "FOLLOWUP: hunter_multi_target keeps its toggle widget (filed wire owed)")
+            check(args.hunter_multi_target == nil,
+                "CLEANUP: hunter_multi_target toggle is removed (zero consumers)")
         end
         local guide_src = read_source("hunter_guide.lua")
         local class_src = read_source("classes/hunter.lua")
@@ -1706,7 +1705,7 @@ do
         -- The widget source itself mentions the key; the three consumer files
         -- must not (until the wire lands). Strip the widget file from this check.
         check(not consumed,
-            "FOLLOWUP: hunter_multi_target has no guide/gather/UI consumer yet (wire filed, not guessed)")
+            "CLEANUP: hunter_multi_target still has no guide/gather/UI consumer (absence is deliberate)")
     end
 end
 
@@ -2231,8 +2230,8 @@ do
     end
 
     -- Hunter copy + order.
-    check(tables_src:find("not wired yet", 1, true) ~= nil,
-        "AUDIT H-C1: the multi-target name owns the unwired state")
+    check(tables_src:find("not wired yet", 1, true) == nil,
+        "CLEANUP H-C1: the unwired multi-target copy is gone with its widget")
     check(tables_src:find("tint green while stopping is safe", 1, true) ~= nil,
         "AUDIT H-C2: the cast tint desc drops the jargon")
     check(tables_src:find('name = "Steady Shot proc tint (ISS)"', 1, true) ~= nil,
@@ -2249,9 +2248,8 @@ do
         local hsb = build("Hunter")
         if hsb then
             local args = hsb.ST.opts_table.args.class.args or {}
-            check(type(args.hunter_multi_target) == "table"
-                and args.hunter_multi_target.order == 7.101,
-                "AUDIT H-O1: multi-target sits at 7.101")
+            check(args.hunter_multi_target == nil,
+                "CLEANUP H-O1: no multi-target widget at the old 7.101 slot")
             check(type(args.shot_report_header) == "table"
                 and args.shot_report_header.order == 7.5,
                 "AUDIT H-O2: the shot report header sits at 7.5")
@@ -5109,6 +5107,161 @@ do
         check(type(args.hud_show_judge) == "table" and args.hud_show_judge.type == "toggle",
             "D28: Forever replaces the classic list with the guide-derived set (judge)")
     end
+end
+
+--=========================================================================================
+-- 2026-12-13 cleanup lane: dead preset keys, outlines dialect, HashTable guards
+--=========================================================================================
+-- bench/buildout228_cleanup_2026-12-13.md: zero-consumer preset keys and the
+-- inert hunter_multi_target toggle removed; the swing-bar text-outline widget
+-- moved to the bar dialect (ST.bar_outlines) that bars.lua actually maps; old
+-- saved hands are rewritten by ST.migrate_bar_text_outline_tokens in set_opts.
+-- hunter_shot_report is NOT dead (execute widget driving
+-- practice_ui.toggle_hunter_report) and stays - pinned here so the next
+-- cleanup cannot strip it by grep-counting db keys alone.
+do
+    local function rd228(path)
+        local f = assert(io.open(ROOT .. path, "r"))
+        local src = f:read("*a")
+        f:close()
+        return (src:gsub("\r\n", "\n"))
+    end
+    local presets228 = rd228("config_presets.lua")
+    for _, key in ipairs({ "bar_movement_mode", "show_range_finder",
+            "bar_x_offset", "force_show_in_combat" }) do
+        check(presets228:find(key, 1, true) == nil,
+            "CLEANUP228: dead preset key " .. key .. " is absent from config_presets.lua")
+    end
+    -- gcd_marker_offset_scale_factor / gcd_marker_fixed_offset shipped in
+    -- config.lua's profile defaults and were removed there in the 2026-12-13
+    -- follow-up; their absence is pinned against the assembled defaults in
+    -- tests/appearance_defaults_state.lua (cleanup228-followup).
+    -- gcd_marker_offset_mode is LIVE (main.lua get_gcd_marker_time_offset_seconds).
+
+    -- The bars.lua consumer map, extracted verbatim from the shipped source:
+    -- every token the bar-outline widget can write must map to a real flag here.
+    local bars228 = rd228("bars.lua")
+    check(bars228:find("thick_outline", 1, true) == nil
+            and bars228:find("_none", 1, true) == nil,
+        "CLEANUP228: bars.lua outline map carries no HUD-dialect tokens (pin premise)")
+    local map_block = bars228:match("local outlines = {(.-)\n%s*}") or ""
+    local bars_flags = {}
+    for token, flag in map_block:gmatch("(%a+) = \"(%a*)\"") do
+        bars_flags[token] = flag
+    end
+    check(bars_flags.none == "" and bars_flags.outline == "OUTLINE"
+            and bars_flags.thickoutline == "THICKOUTLINE"
+            and bars_flags.monochrome == "MONOCHROME",
+        "CLEANUP228: bars.lua outline map extracted (none/outline/thickoutline/monochrome)")
+    local bars_count = 0
+    for _ in pairs(bars_flags) do bars_count = bars_count + 1 end
+    eq(bars_count, 4, "CLEANUP228: bars.lua outline map has exactly 4 tokens")
+
+    local csb = build("Hunter")
+    check(csb ~= nil, "CLEANUP228: the hunter options tree builds")
+    if csb then
+        local ST228 = csb.ST
+        -- HUD dialect unchanged (hud/utility/tools/rotation consumers).
+        check(type(ST228.outlines) == "table"
+                and ST228.outlines._none == "None"
+                and ST228.outlines.outline == "Outline"
+                and ST228.outlines.thick_outline == "Thick Outline",
+            "CLEANUP228: ST.outlines keeps the HUD dialect verbatim")
+        local hud_count = 0
+        for _ in pairs(ST228.outlines or {}) do hud_count = hud_count + 1 end
+        eq(hud_count, 3, "CLEANUP228: ST.outlines has exactly the 3 HUD tokens")
+        -- Bar dialect mirrors the bars.lua map exactly.
+        check(type(ST228.bar_outlines) == "table"
+                and ST228.bar_outlines.none == "None"
+                and ST228.bar_outlines.outline == "Outline"
+                and ST228.bar_outlines.thickoutline == "Thick Outline"
+                and ST228.bar_outlines.monochrome == "Monochrome",
+            "CLEANUP228: ST.bar_outlines mirrors the bars.lua dialect")
+        local bar_count = 0
+        for token in pairs(ST228.bar_outlines or {}) do
+            bar_count = bar_count + 1
+            check(bars_flags[token] ~= nil,
+                "CLEANUP228: bar outline token " .. tostring(token)
+                    .. " maps to a SetFont flag in bars.lua (got " .. tostring(bars_flags[token]) .. ")")
+        end
+        eq(bar_count, 4, "CLEANUP228: ST.bar_outlines has exactly the 4 bar tokens")
+        -- The shipped widget writes bar-dialect tokens, never HUD tokens.
+        local widget = ST228.fonts_table_preset and ST228.fonts_table_preset.text_outline_key
+        check(type(widget) == "table" and type(widget.values) == "table",
+            "CLEANUP228: the text_outline_key widget exists with values")
+        if type(widget) == "table" and type(widget.values) == "table" then
+            check(widget.values._none == nil and widget.values.thick_outline == nil,
+                "CLEANUP228: the bar widget writes no HUD-dialect token")
+            for token in pairs(widget.values) do
+                check(bars_flags[token] ~= nil,
+                    "CLEANUP228: widget token " .. tostring(token) .. " round-trips into bars.lua")
+            end
+        end
+        -- Shot report stays (live execute widget, practice_ui.toggle_hunter_report).
+        local sargs = ST228.opts_table.args.class.args or {}
+        check(type(sargs.hunter_shot_report) == "table"
+                and sargs.hunter_shot_report.type == "execute"
+                and type(sargs.hunter_shot_report.func) == "function",
+            "CLEANUP228: hunter_shot_report execute widget kept (live func, not a dead db toggle)")
+
+        -- Saved-value migration: HUD/pre-fix tokens rewritten, picks preserved,
+        -- absent rows never created, idempotent.
+        check(type(ST228.migrate_bar_text_outline_tokens) == "function",
+            "CLEANUP228: ST.migrate_bar_text_outline_tokens exists")
+        if type(ST228.migrate_bar_text_outline_tokens) == "function" then
+            local profile = {
+                WARRIOR = { mainhand = { text_outline_key = "thick_outline" },
+                    ranged = { text_outline_key = "_none" } },
+                HUNTER = { ranged = { text_outline_key = "thick" },
+                    mainhand = { text_outline_key = "outline" } },
+                DRUID = { offhand = { text_outline_key = "monochrome" },
+                    mainhand = { text_outline_key = "thickoutline" } },
+            }
+            eq(ST228.migrate_bar_text_outline_tokens(profile), 3,
+                "CLEANUP228: migration rewrites exactly the 3 stale tokens")
+            eq(profile.WARRIOR.mainhand.text_outline_key, "thickoutline",
+                "CLEANUP228: thick_outline migrates to thickoutline")
+            eq(profile.WARRIOR.ranged.text_outline_key, "none",
+                "CLEANUP228: _none migrates to none")
+            eq(profile.HUNTER.ranged.text_outline_key, "thickoutline",
+                "CLEANUP228: pre-fix dashboard thick migrates to thickoutline")
+            eq(profile.HUNTER.mainhand.text_outline_key, "outline",
+                "CLEANUP228: the shared outline token is untouched")
+            eq(profile.DRUID.offhand.text_outline_key, "monochrome",
+                "CLEANUP228: a bar-dialect monochrome pick is untouched")
+            eq(profile.DRUID.mainhand.text_outline_key, "thickoutline",
+                "CLEANUP228: a bar-dialect thickoutline pick is untouched")
+            eq(ST228.migrate_bar_text_outline_tokens(profile), 0,
+                "CLEANUP228: migration is idempotent (second run rewrites 0)")
+            local empty = {}
+            eq(ST228.migrate_bar_text_outline_tokens(empty), 0,
+                "CLEANUP228: migration on an empty profile rewrites 0")
+            eq(rawget(empty, "WARRIOR"), nil,
+                "CLEANUP228: migration creates no class row on an empty profile")
+            check(pcall(ST228.migrate_bar_text_outline_tokens, nil),
+                "CLEANUP228: migration tolerates a nil profile")
+            check(pcall(ST228.migrate_bar_text_outline_tokens, "junk"),
+                "CLEANUP228: migration tolerates a non-table profile")
+        end
+    end
+
+    -- set_opts wiring + HashTable guards: no bare build-time call may remain.
+    local tables228 = rd228("option_tables.lua")
+    check(tables228:find("pcall(self.migrate_bar_text_outline_tokens, profile)", 1, true) ~= nil,
+        "CLEANUP228: set_opts runs the outline-token migration")
+    local presets228_src = rd228("option_table_presets.lua")
+    check(tables228:find("values = LSM:HashTable(", 1, true) == nil,
+        "CLEANUP228: no bare LSM:HashTable remains in option_tables.lua")
+    check(presets228_src:find("values = LSM:HashTable(", 1, true) == nil,
+        "CLEANUP228: no bare LSM:HashTable remains in option_table_presets.lua")
+    local _, guarded_tables = tables228:gsub("type%(LSM%.HashTable%) == \"function\"", "")
+    check(guarded_tables >= 5,
+        "CLEANUP228: option_tables.lua carries the HashTable guard at every font select (got "
+            .. guarded_tables .. ")")
+    local _, guarded_presets = presets228_src:gsub("type%(LSM%.HashTable%) == \"function\"", "")
+    check(guarded_presets >= 7,
+        "CLEANUP228: option_table_presets.lua carries the HashTable guard at every media select (got "
+            .. guarded_presets .. ")")
 end
 
 print(string.format("%d checks, %d failed", checks, failures))
