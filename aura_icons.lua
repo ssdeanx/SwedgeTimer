@@ -208,6 +208,7 @@ A.state = {
 	},
 	hawk_badge = nil,
 	lists = nil,
+	race_tokens = nil, -- { file=, localized= } snapshot the lists were built with (rebuild seam below)
 	class = nil,
 	shown = { buffs = false, debuffs = false },
 	layout = nil,
@@ -470,17 +471,30 @@ A.SHARED = {
 -- and ranged bow/gun/crossbow 26635).
 A.RACIAL = {
 	Orc = { 20572, 33697, 33702, 23234 },
-	Troll = { 26297, 20554, 26635, 20555, 20557, 20558 },
+	-- Berserking: THE canonical ladder lives in utility_hud.lua
+	-- (UH.BERSERKING_IDS, loaded before this file via the TOC) - one
+	-- definition site for UH slot + aura racial list (audit G9). The literal
+	-- fallback only serves standalone loads where utility_hud is absent
+	-- (offline suites); tests/aura_icons_state.lua pins it to the same set.
+	Troll = (type(st.utility_hud) == "table" and st.utility_hud.BERSERKING_IDS)
+		or { 20554, 26297, 26635, 20555, 20557, 20558 },
 	Draenei = { 28880 },
 	BloodElf = { 28730 },
-	Human = { 20600, 1259719, 59752 },
+	Human = { 20600, 1259719, 59752 }, -- 1259719/59752 UNCONFIRMED (audit G4): aura candidates only
 	Dwarf = { 20594, 1259813 },
-	Gnome = { 20589, 1259812, 1259823 },
-	Undead = { 7744, 1259821 },
+	Gnome = { 20589, 1259812, 1259823 }, -- 1259823 UNCONFIRMED (audit G1): aura candidate; UH primary is 1259812 on Forever
+	Undead = { 7744, 1259821 }, -- 1259821 name<->id UNCONFIRMED (audit G3): aura candidate
 	Scourge = { 7744, 1259821 },
 	Tauren = { 20549 },
 	NightElf = { 58984, 20580, 1259799 }, -- Shadowmeld + Forever Elune's Light (1259799)
 	["Night Elf"] = { 58984, 20580, 1259799 },
+	-- Skyborne ids are aura-row CANDIDATES (house convention above: a set
+	-- member the client paints only if such an aura actually applies, so an
+	-- UNCONFIRMED id here can never fake-ready the way a UH primary could).
+	-- Read Leyline 1259705: name corpus-confirmed, name<->id UNCONFIRMED
+	-- (audit G5). Skysight 1259686 / Walk on Air 1259416: ids + kind
+	-- UNCONFIRMED, zero corpus hits (audit G6) - omitted from the Utility
+	-- group until probes P2/P3 answer; kept here as candidates only.
 	Skyborne = { 1259705, 1259686, 1259416 }, -- Forever Read Leyline, Skysight, Walk on Air
 	HighOrderSkyborne = { 1259705, 1259416 },
 	["High Order Skyborne"] = { 1259705, 1259416 },
@@ -1457,11 +1471,72 @@ function A.retry_create(ST)
 	return result == true
 end
 
+--=========================================================================================
+-- Race-token rebuild (2026-12-13, audit G13): UnitRace is
+-- SecretWhenUnitIdentityRestricted on Forever (origin/forever
+-- UnitDocumentation.lua:2928), so lists latched at init while the identity
+-- was restricted lack the racial merge all session. Rebuild only on a
+-- token transition INTO readable: current differs from the build-time
+-- snapshot AND current has a readable token. Never rebuild into
+-- secret/nil (a readable-at-init list is kept through combat), and never
+-- churn while stable (snapshot equality short-circuits). OOC only.
+--=========================================================================================
+local function race_rebuild_pending()
+	local prev = A.state.race_tokens
+	if type(prev) ~= "table" then
+		return false
+	end
+	local cur_file, cur_localized = A.player_race_tokens()
+	if cur_file == nil and cur_localized == nil then
+		return false
+	end
+	return prev.file ~= cur_file or prev.localized ~= cur_localized
+end
+A.race_rebuild_pending = race_rebuild_pending
+
+local function rebuild_lists_for_race(ST)
+	if not race_rebuild_pending() then
+		return false
+	end
+	if in_combat() then
+		return false
+	end
+	if type(A.state.lists) ~= "table" then
+		return false
+	end
+	local class = A.state.class or plain_upper(type(ST) == "table" and ST.player_class or nil)
+	if class == nil then
+		return false
+	end
+	local cur_file, cur_localized = A.player_race_tokens()
+	A.state.lists.buffs = A.build_buff_list(class, cur_file, cur_localized)
+	A.state.race_tokens = { file = cur_file, localized = cur_localized }
+	-- includeSpellIDs is securecopied at AddAuraGroup time and the Forever
+	-- API has no RemoveAuraGroup (origin/forever
+	-- Blizzard_CustomAuraContainer.lua:286 - AddAuraGroup asserts the key
+	-- is new): when the buff row already exists, hide + drop its container
+	-- state and rebuild it now (OOC guard above makes creation legal).
+	local row_state = A.state.rows and A.state.rows.buffs
+	if type(row_state) == "table" and row_state.container ~= nil then
+		pcall(row_state.container.Hide, row_state.container)
+		row_state.container = nil
+		row_state.built = false
+		row_state.created = nil
+		row_state.enabled = false
+		row_state.flow_configured = nil
+		A.state.shown.buffs = false
+		build_row(ST, "buffs")
+		A.state.layout = nil
+	end
+	return true
+end
+
 function A.init(ST)
 	if A.available ~= true or A.state.inert == true then
 		return false
 	end
 	if A.state.ready == true then
+		rebuild_lists_for_race(type(ST) == "table" and ST or A.state.addon)
 		return true
 	end
 	if type(ST) == "table" then
@@ -1485,6 +1560,10 @@ function A.init(ST)
 		return false
 	end
 
+	-- Lists built on an earlier deferred attempt may predate readable race
+	-- tokens: rebuild the racial portion before any row is (re)created below.
+	rebuild_lists_for_race(ST)
+
 	if A.state.lists == nil then
 		local class = plain_upper(ST.player_class)
 		-- Fail closed: the row is per-class. A class with no list is never shown another
@@ -1500,6 +1579,7 @@ function A.init(ST)
 			buffs = A.build_buff_list(class, race_token, race_localized),
 			debuffs = A.build_debuff_list(class),
 		}
+		A.state.race_tokens = { file = race_token, localized = race_localized }
 	end
 	if #A.state.lists.buffs == 0 and #A.state.lists.debuffs == 0 then
 		A.state.no_class_list = true
@@ -1556,6 +1636,7 @@ function A.maintain(ST)
 		A.retry_create(ST)
 		return
 	end
+	rebuild_lists_for_race(ST)
 	sync_layout(ST)
 	A.anchor(ST, false)
 	A.update_hawk_badge(ST)

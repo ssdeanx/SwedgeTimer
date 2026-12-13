@@ -57,6 +57,8 @@ local function make_sandbox(opts)
         dur_objs = opts.dur_objs or {},
         item_counts = opts.item_counts or {},
         item_cooldowns = opts.item_cooldowns or {},
+        race_file = opts.race_file,
+        race_localized = opts.race_localized,
         dur_obj_calls = {},
         design_elements = {},
         class_db = opts.class_db or {},
@@ -235,6 +237,7 @@ local function make_sandbox(opts)
     env.UIParent = new_frame("Frame", "UIParent")
     env.CreateFrame = function(kind, name, parent) return new_frame(kind, name, parent) end
     env.InCombatLockdown = function() return sb.in_combat end
+    env.UnitRace = function() return sb.race_localized, sb.race_file end
     env.UnitExists = function(u) return u == "target" and sb.target_attackable end
     env.UnitCanAttack = function() return sb.target_attackable end
     if not opts.omit_canaccess then
@@ -751,6 +754,242 @@ do
         b.sb.item_counts[9421] = 1
         b.UH.driver.scripts.OnEvent(b.UH.driver, "BAG_UPDATE_DELAYED")
         eq(hs:IsShown(), true, "consumable bag: pickup event shows the slot")
+    end
+end
+
+-- 9. Racial slots (2026-12-13 Forever racials): per-family primaries, race-token
+--    gating with secret fail-open-to-legacy, skeleton/candidate hygiene for
+--    UNCONFIRMED ids, Skyborne coverage, canonical Berserking ladder.
+do
+    local function racial_keys(slots)
+        local set = {}
+        for i = 1, #slots do
+            local k = slots[i].key
+            if type(k) == "string" and k:sub(1, 7) == "racial_" then
+                set[k] = true
+            end
+        end
+        return set
+    end
+    local function set_eq(got, want, label)
+        local g, w = {}, {}
+        for _, v in ipairs(got or {}) do g[v] = true end
+        for _, v in ipairs(want or {}) do w[v] = true end
+        local same = true
+        for k in pairs(g) do if not w[k] then same = false end end
+        for k in pairs(w) do if not g[k] then same = false end end
+        eq(same, true, label)
+    end
+    local function id_in(list, id)
+        for i = 1, #(list or {}) do
+            if list[i] == id then return true end
+        end
+        return false
+    end
+
+    -- 9a. Per-family primaries: FOREVER corpus-cast ids primary on Forever,
+    --     classic primaries unchanged; other-family ids never leak across.
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        local sf_f = b.UH.racial_slot_for("racial_stoneform", "FOREVER")
+        eq(sf_f.spell, 1259813, "racials: Stoneform FOREVER primary is 1259813")
+        set_eq(sf_f.ids, { 1259813 }, "racials: Stoneform FOREVER ids are family-only")
+        local sf_c = b.UH.racial_slot_for("racial_stoneform", "CLASSIC")
+        eq(sf_c.spell, 20594, "racials: Stoneform CLASSIC primary stays 20594")
+        local eu_f = b.UH.racial_slot_for("racial_eureka", "FOREVER")
+        eq(eu_f.spell, 1259812, "racials: Eureka FOREVER primary is 1259812 (not 1259823)")
+        set_eq(eu_f.ids, { 1259812 }, "racials: Eureka FOREVER ids exclude unconfirmed 1259823")
+        local eu_c = b.UH.racial_slot_for("racial_eureka", "CLASSIC")
+        eq(eu_c.skeleton, true, "racials: Eureka CLASSIC is a skeleton (no classic Eureka)")
+        eq(eu_c.spell, nil, "racials: Eureka CLASSIC skeleton has no primary spell")
+        local el_f = b.UH.racial_slot_for("racial_elunes_light", "FOREVER")
+        eq(el_f.spell, 1259799, "racials: Elune's Light FOREVER primary 1259799")
+        eq(b.UH.racial_slot_for("racial_elunes_light", "CLASSIC").skeleton, true,
+            "racials: Elune's Light CLASSIC is a skeleton")
+        -- TBC resolves through the CLASSIC bucket (consumable bucket precedent).
+        eq(b.UH.racial_slot_for("racial_stoneform", "TBC").spell, 20594,
+            "racials: TBC bucket resolves to CLASSIC primary")
+    end
+
+    -- 9b. UNCONFIRMED ids never primary-resolved-ready on any family; they
+    --     survive only as template candidates (probe trail).
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        local unconfirmed = { 1259823, 1259821, 1259719, 59752, 1259705, 1259686, 1259416 }
+        for i = 1, #b.UH.RACIAL_SLOTS do
+            local t = b.UH.RACIAL_SLOTS[i]
+            for _, fam in ipairs({ "FOREVER", "CLASSIC" }) do
+                local r = b.UH.resolve_racial_slot(t, fam)
+                for j = 1, #unconfirmed do
+                    local id = unconfirmed[j]
+                    check(r.spell ~= id and not id_in(r.ids, id),
+                        "racials hygiene: " .. t.key .. " " .. fam .. " never resolves unconfirmed " .. id)
+                end
+            end
+        end
+        set_eq(b.UH.racial_slot_for("racial_eureka", "FOREVER").candidates, { 1259823 },
+            "racials: Eureka candidate 1259823 retained for probe P2")
+        set_eq(b.UH.racial_slot_for("racial_wotfs", "FOREVER").candidates, { 1259821 },
+            "racials: WOTF candidate 1259821 retained (primary stays 7744)")
+        eq(b.UH.racial_slot_for("racial_wotfs", "FOREVER").spell, 7744,
+            "racials: WOTF FOREVER primary is classic 7744")
+        local wts = b.UH.racial_slot_for("racial_will_to_survive", "FOREVER")
+        eq(wts.skeleton, true, "racials: Will to Survive FOREVER skeleton (both ids unconfirmed)")
+        eq(b.UH.racial_slot_for("racial_will_to_survive", "CLASSIC").skeleton, true,
+            "racials: Will to Survive CLASSIC skeleton")
+        set_eq(wts.candidates, { 1259719, 59752 }, "racials: WTS candidates retained for probe P2")
+        eq(b.UH.racial_slot_for("racial_read_leyline", "FOREVER").skeleton, true,
+            "racials: Read Leyline FOREVER skeleton (1259705 name<->id unconfirmed)")
+    end
+
+    -- 9c. Skyborne: Read Leyline slot exists (High Order gated skeleton);
+    --     Skysight/Walk on Air omitted from Utility (kind unconfirmed, G6).
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        local found = {}
+        for i = 1, #b.UH.RACIAL_SLOTS do
+            found[b.UH.RACIAL_SLOTS[i].key] = true
+        end
+        eq(found.racial_read_leyline, true, "skyborne: Read Leyline utility slot exists")
+        eq(found.racial_skysight, nil, "skyborne: Skysight omitted from Utility (kind UNCONFIRMED)")
+        eq(found.racial_walk_on_air, nil, "skyborne: Walk on Air omitted from Utility (kind UNCONFIRMED)")
+        eq(#b.UH.RACIAL_SLOTS, 14, "skyborne: 14 racial templates after omission")
+    end
+
+    -- 9d. Canonical Berserking ladder: single source, both families equal.
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        set_eq(b.UH.BERSERKING_IDS, { 20554, 26297, 26635, 20555, 20557, 20558 },
+            "berserking: canonical ladder is the union set")
+        set_eq(b.UH.racial_slot_for("racial_berserking", "FOREVER").ids, b.UH.BERSERKING_IDS,
+            "berserking: FOREVER slot ids equal the canonical ladder")
+        set_eq(b.UH.racial_slot_for("racial_berserking", "CLASSIC").ids, b.UH.BERSERKING_IDS,
+            "berserking: CLASSIC slot ids equal the canonical ladder")
+    end
+
+    -- 9e. Race-token gating: readable token merges ONLY own-race racials;
+    --     consumables unaffected; readable unknown race merges none.
+    do
+        local human = make_sandbox({ class = "HUNTER", race_file = "Human", race_localized = "Human" })
+        local slots = human.UH.get_slots("HUNTER")
+        local rk = racial_keys(slots)
+        eq(rk.racial_will_to_survive, true, "gating: Human merges Will to Survive")
+        eq(rk.racial_perception, true, "gating: Human merges Perception")
+        eq(rk.racial_blood_fury, nil, "gating: Human does NOT merge Blood Fury")
+        eq(rk.racial_stoneform, nil, "gating: Human does NOT merge Stoneform")
+        local has_cons = false
+        for i = 1, #slots do
+            if slots[i].key == "consumable_healthstone" then has_cons = true end
+        end
+        eq(has_cons, true, "gating: consumables unaffected by race gating")
+
+        local dwarf = make_sandbox({ class = "WARRIOR", race_file = "Dwarf", race_localized = "Dwarf" })
+        local drk = racial_keys(dwarf.UH.get_slots("WARRIOR"))
+        eq(drk.racial_stoneform, true, "gating: Dwarf merges Stoneform")
+        eq(drk.racial_blood_fury, nil, "gating: Dwarf does NOT merge Blood Fury")
+
+        -- Localized-only match (file token unknown to the table).
+        local ne = make_sandbox({ class = "DRUID", race_file = "UnknownFile", race_localized = "Night Elf" })
+        local nrk = racial_keys(ne.UH.get_slots("DRUID"))
+        eq(nrk.racial_shadowmeld, true, "gating: localized 'Night Elf' merges Shadowmeld")
+        eq(nrk.racial_elunes_light, true, "gating: localized 'Night Elf' merges Elune's Light")
+
+        local worgen = make_sandbox({ class = "WARRIOR", race_file = "Worgen", race_localized = "Worgen" })
+        local wrk = racial_keys(worgen.UH.get_slots("WARRIOR"))
+        local any = false
+        for _ in pairs(wrk) do any = true end
+        eq(any, false, "gating: readable unknown race merges zero racials")
+
+        -- Skyborne variants gate separately.
+        local ho = make_sandbox({ class = "MAGE", race_file = "HighOrderSkyborne", race_localized = "High Order Skyborne" })
+        eq(ho.UH.get_slots("MAGE"), nil, "gating: unsupported class still nil")
+        local ho2 = make_sandbox({ class = "DRUID", race_file = "HighOrderSkyborne", race_localized = "High Order Skyborne" })
+        eq(racial_keys(ho2.UH.get_slots("DRUID")).racial_read_leyline, true,
+            "gating: High Order Skyborne merges Read Leyline")
+        local ws = make_sandbox({ class = "DRUID", race_file = "WindshaperSkyborne", race_localized = "Windshaper Skyborne" })
+        eq(racial_keys(ws.UH.get_slots("DRUID")).racial_read_leyline, nil,
+            "gating: Windshaper Skyborne does NOT merge Read Leyline")
+    end
+
+    -- 9f. Secret/unreadable token: legacy ungated fallback (never empty).
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        b.sb.race_file, b.sb.race_localized = secret("Orc"), secret("Orc")
+        local slots = b.UH.get_slots("HUNTER")
+        local rk = racial_keys(slots)
+        local n = 0
+        for _ in pairs(rk) do n = n + 1 end
+        eq(n, #b.UH.RACIAL_SLOTS, "gating: secret token falls back to legacy ungated merge")
+        eq(rk.racial_blood_fury, true, "gating: secret fallback includes Blood Fury")
+        eq(b.UH.get_slots("HUNTER"), slots, "gating: stable secret signature reuses the cached table")
+
+        local absent = make_sandbox({ class = "HUNTER" })
+        absent.sb.race_file, absent.sb.race_localized = nil, nil
+        local n2 = 0
+        for _ in pairs(racial_keys(absent.UH.get_slots("HUNTER"))) do n2 = n2 + 1 end
+        eq(n2, #absent.UH.RACIAL_SLOTS, "gating: absent UnitRace falls back to legacy ungated merge")
+    end
+
+    -- 9g. Cache transition: unreadable -> readable rebuilds the merged list;
+    --     readable -> stable reuses it (no churn).
+    do
+        local b = make_sandbox({ class = "HUNTER" })
+        b.sb.race_file, b.sb.race_localized = secret("Orc"), secret("Orc")
+        local before = b.UH.get_slots("HUNTER")
+        eq(racial_keys(before).racial_blood_fury, true, "transition: secret-at-read merges all (legacy)")
+        b.sb.race_file, b.sb.race_localized = "NightElf", "Night Elf"
+        local after = b.UH.get_slots("HUNTER")
+        check(after ~= before, "transition: token becoming readable rebuilds the cache")
+        eq(racial_keys(after).racial_blood_fury, nil, "transition: rebuilt list drops other races")
+        eq(racial_keys(after).racial_elunes_light, true, "transition: rebuilt list has own race")
+        eq(b.UH.get_slots("HUNTER"), after, "transition: stable readable signature reuses cache (no churn)")
+    end
+
+    -- 9h. Skeleton racial: hidden by the known gate even when spells read
+    --     known; forced paint shows the unknown grey face, never ready.
+    do
+        local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 1000, default_known = true })
+        b.UH.init(b.ST)
+        local function find(icons, key)
+            for i = 1, #icons do
+                if icons[i].slot.key == key then return icons[i] end
+            end
+            return nil
+        end
+        local wts = find(b.UH.icons, "racial_will_to_survive")
+        check(wts ~= nil, "skeleton: WTS icon built (enumerates)")
+        eq(wts.slot.skeleton, true, "skeleton: WTS slot is a skeleton on FOREVER")
+        eq(wts:IsShown(), false, "skeleton: known gate hides skeleton despite default_known")
+        wts:Show()
+        b.UH.update(b.ST, 1000)
+        eq(wts.texture.desaturated, true, "skeleton: forced paint is desaturated unknown face")
+        eq(wts.cooldown.shown, false, "skeleton: forced paint shows no cooldown swipe (never ready)")
+    end
+
+    -- 9i. Icon rebuild on race transition (absent at init -> readable):
+    --     PLAYER_REGEN_ENABLED rebuilds icons to own-race only.
+    do
+        local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 1000 })
+        b.UH.init(b.ST)
+        local function has_icon(key)
+            for i = 1, #b.UH.icons do
+                if b.UH.icons[i].slot.key == key then return true end
+            end
+            return false
+        end
+        eq(has_icon("racial_blood_fury"), true, "icon rebuild: ungated icons at init (no race read)")
+        local before_icons = b.UH.icons
+        -- NB: "Orc" was secret()-marked in 9f/9g (shared SECRETS table), so
+        -- use Troll here - a plain "Orc" flip would still read as secret.
+        b.sb.race_file, b.sb.race_localized = "Troll", "Troll"
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        check(b.UH.icons ~= before_icons, "icon rebuild: transition rebuilds the icon set")
+        eq(has_icon("racial_berserking"), true, "icon rebuild: own-race racial kept")
+        eq(has_icon("racial_will_to_survive"), false, "icon rebuild: other-race racial icon gone")
+        -- No churn when the signature is stable.
+        local stable_icons = b.UH.icons
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        eq(b.UH.icons, stable_icons, "icon rebuild: stable signature does not churn icons")
     end
 end
 

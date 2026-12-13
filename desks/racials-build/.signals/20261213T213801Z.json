@@ -1,0 +1,14 @@
+{
+  "agent_name": "racials-build",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T21:38:01Z",
+  "run_id": "racials-build-2026-12-13",
+  "journal_marker": "desks/racials-build/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs + full harness + checkpoint commit. Operator probes P1-P6 (bench/audit228_racials_2026-12-13.md §6) gate skeleton promotions: P2 id names make Will to Survive / Read Leyline buckets live (one-row template edits from candidates); P3 Skyborne file tokens; P4 UnitRace secrecy frequency. Filed follow-ups in bench report: compat UnitRace wrapper shape (not added, off-limits), shaman-weave Berserking convergence (off-lane file), paladin Forever candidate ids (label-only scope here)."
+  },
+  "summary": "Forever racials landed: Stoneform FOREVER primary 1259813 / Eureka 1259812 via per-family resolved slots (classic unchanged); UH race-token gating (readable=own race only, secret=legacy ungated fallback, cache+icon rebuild on transition into readable); aura secret-at-init racial rebuild (snapshot transition, container hide+recreate OOC, no RemoveAuraGroup on origin/forever); Skyborne High-Order-gated Read Leyline skeleton + Skysight/Walk on Air omitted from Utility (brief premise corrected: slots existed); single canonical UH.BERSERKING_IDS shared with aura; all UNCONFIRMED ids demoted to candidates/skeletons (never ready-capable); paladin 20600 label fixed. Focused green: UH 616/0, aura 1107/0, secret_guard 529, dashboard 69/0, templates 209/0, wiring 958/0; luacheck 0/0; 7/7 mutations killed. Full run.sh not run (orchestrator-owned). Parallel combo lane untouched."
+}

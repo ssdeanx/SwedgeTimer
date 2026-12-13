@@ -1002,6 +1002,63 @@ do
     same_set(h2.A.player_racial_ids(), {}, "player racial: a client without UnitRace is harmless")
 end
 
+-- Race-token rebuild (2026-12-13, audit G13): lists latched while UnitRace is
+-- secret/absent gain the racial merge when tokens become readable, with no
+-- churn while stable and never a rebuild INTO secret.
+do
+    local function buffs_set(h)
+        return set_of(h.A.state.lists.buffs)
+    end
+    local function live_buff_ids(h)
+        local container = h.A.state.rows.buffs.container
+        local group = container and container.groups[h.A.ROWS.buffs.group]
+        local filters = group and group.options and group.options.candidateFilters
+        return filters and filters.includeSpellIDs or {}
+    end
+
+    -- Secret at init -> readable: racial ids appear without reload, and the
+    -- rebuilt buff container (hide + recreate; no RemoveAuraGroup exists)
+    -- carries them in its securecopied includeSpellIDs.
+    local h = boot({ race_file = SECRET, race_localized = SECRET })
+    eq(h.inited, true, "race rebuild: secret-at-init still inits (class+shared lists)")
+    eq(buffs_set(h)[20572], nil, "race rebuild: secret-at-init lists lack Blood Fury")
+    eq(h.A.race_rebuild_pending(), false, "race rebuild: no rebuild pending while secret")
+    local old_container = h.A.state.rows.buffs.container
+    local groups_before = count_calls(h, "AddAuraGroup")
+    h.race_file, h.race_localized = "Orc", "Orc"
+    eq(h.A.race_rebuild_pending(), true, "race rebuild: readable transition is pending")
+    h.A.maintain(h.ST)
+    eq(buffs_set(h)[20572], 1, "race rebuild: Blood Fury appears after transition, no reload")
+    eq(live_buff_ids(h)[20572], true, "race rebuild: live container includeSpellIDs carries Blood Fury")
+    check(h.A.state.rows.buffs.container ~= old_container, "race rebuild: buff container recreated")
+    eq(old_container.shown, false, "race rebuild: stale buff container hidden")
+    check(count_calls(h, "AddAuraGroup") > groups_before, "race rebuild: group re-added with new filters")
+    eq(h.A.race_rebuild_pending(), false, "race rebuild: settled after rebuild (no loop)")
+
+    -- Readable at init: no churn on repeated maintain passes.
+    local h2 = boot({ race_file = "Orc", race_localized = "Orc" })
+    eq(buffs_set(h2)[20572], 1, "race rebuild: readable-at-init lists carry Blood Fury")
+    local list_before = h2.A.state.lists.buffs
+    local groups2 = count_calls(h2, "AddAuraGroup")
+    pass(h2)
+    pass(h2)
+    eq(h2.A.state.lists.buffs, list_before, "race rebuild: stable tokens never rebuild (same table)")
+    eq(count_calls(h2, "AddAuraGroup"), groups2, "race rebuild: stable tokens add no aura group")
+
+    -- Readable -> secret (combat identity restriction): keep the built list.
+    h2.race_file, h2.race_localized = SECRET, SECRET
+    pass(h2)
+    eq(buffs_set(h2)[20572], 1, "race rebuild: transitioning INTO secret keeps the readable list")
+    eq(h2.A.race_rebuild_pending(), false, "race rebuild: secret current is never pending")
+
+    -- Canonical Berserking ladder (standalone-load fallback literal here;
+    -- in-game this table IS utility_hud's UH.BERSERKING_IDS - pinned there).
+    same_set(h.A.racial_ids("Troll"), { 20554, 26297, 26635, 20555, 20557, 20558 },
+        "berserking: aura Troll ladder equals the canonical union set")
+    same_set(h.A.racial_ids("WindshaperSkyborne"), { 1259686, 1259416 },
+        "skyborne: aura Windshaper candidates retained (client-timed rows cannot fake-ready)")
+end
+
 -- Fail closed: a class with no list creates NOTHING (not even the driver), and never
 -- shows another class's auras.
 do

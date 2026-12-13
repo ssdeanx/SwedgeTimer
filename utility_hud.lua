@@ -156,23 +156,77 @@ UH.SLOTS = {
     },
 }
 
+--=========================================================================================
+-- Racial Slots (2026-12-13, Forever racials build; spec bench/audit228_racials_2026-12-13.md)
+--
+-- Family-resolved like the consumables below: FOREVER carries the Forever
+-- corpus-cast ids, CLASSIC (every other family, TBC included) carries the
+-- classic-line ids. ids[1] is the primary (icon + cooldown query fallback);
+-- a resolved slot contains ONLY its family's ids, so an id valid on another
+-- family can never paint fake-ready here. An empty bucket is a fail-closed
+-- skeleton (enumerates, known gate hides it, paint shows the unknown face).
+-- `candidates` holds UNCONFIRMED ids (audit section 4 G1-G6): carried on the
+-- template for the probe trail, NEVER copied into a resolved slot's
+-- spell/ids, so they can never be primary-resolved-ready on any family.
+-- `races` gates the merge in UH.get_slots (UnitRace file token or localized
+-- name, mirroring A.RACIAL keys in aura_icons.lua); an unreadable/secret
+-- token falls back to the legacy ungated merge (see get_slots).
+--=========================================================================================
+
+-- THE canonical Berserking ladder (single definition site; audit G9). The
+-- aura row's Troll list references this exact table (aura_icons.lua loads
+-- after this file, SwedgeTimer.toc) and the aura suite pins the fallback
+-- literal there to this set. Union of the two pre-existing ladders so no
+-- consumer loses an id: UH {20554,26297,26635} + aura-only {20555,20557,
+-- 20558} (ranged variants; names UNCONFIRMED offline, probe P2).
+-- [classes/shaman.lua weave set is class-local and off-lane; see bench report.]
+UH.BERSERKING_IDS = { 20554, 26297, 26635, 20555, 20557, 20558 }
+
 UH.RACIAL_SLOTS = {
-    { key = "racial_blood_fury",        title = "Blood Fury",           spell = 20572,   ids = { 20572, 33697, 33702, 23234 }, spell_name = "Blood Fury" },
-    { key = "racial_berserking",        title = "Berserking",           spell = 20554,   ids = { 20554, 26297, 26635 },        spell_name = "Berserking" },
-    { key = "racial_war_stomp",         title = "War Stomp",            spell = 20549,   ids = { 20549 },                      spell_name = "War Stomp" },
-    { key = "racial_wotfs",             title = "Will of the Forsaken", spell = 7744,    ids = { 7744, 1259821 },              spell_name = "Will of the Forsaken" },
-    { key = "racial_stoneform",         title = "Stoneform",            spell = 20594,   ids = { 20594, 1259813 },             spell_name = "Stoneform" },
-    { key = "racial_escape_artist",     title = "Escape Artist",        spell = 20589,   ids = { 20589 },                      spell_name = "Escape Artist" },
-    { key = "racial_eureka",            title = "Eureka!",              spell = 1259823, ids = { 1259823, 1259812 },           spell_name = "Eureka!" },
-    { key = "racial_shadowmeld",        title = "Shadowmeld",           spell = 20580,   ids = { 20580, 58984 },               spell_name = "Shadowmeld" },
-    { key = "racial_elunes_light",      title = "Elune's Light",        spell = 1259799, ids = { 1259799 },                    spell_name = "Elune's Light" },
-    { key = "racial_will_to_survive",   title = "Will to Survive",      spell = 1259719, ids = { 1259719, 59752 },             spell_name = "Will to Survive" },
-    { key = "racial_perception",        title = "Perception",           spell = 20600,   ids = { 20600 },                      spell_name = "Perception" },
-    { key = "racial_gift_of_the_naaru", title = "Gift of the Naaru",    spell = 28880,   ids = { 28880 },                      spell_name = "Gift of the Naaru" },
-    { key = "racial_arcane_torrent",    title = "Arcane Torrent",       spell = 28730,   ids = { 28730 },                      spell_name = "Arcane Torrent" },
-    { key = "racial_read_leyline",      title = "Read Leyline",         spell = 1259705, ids = { 1259705 },                    spell_name = "Read Leyline" },
-    { key = "racial_skysight",          title = "Skysight",             spell = 1259686, ids = { 1259686 },                    spell_name = "Skysight" },
-    { key = "racial_walk_on_air",       title = "Walk on Air",          spell = 1259416, ids = { 1259416 },                    spell_name = "Walk on Air" },
+    { key = "racial_blood_fury",        title = "Blood Fury",           spell_name = "Blood Fury",           races = { "Orc" },
+        ids_by_family = { FOREVER = { 20572, 33697, 33702, 23234 }, CLASSIC = { 20572, 33697, 33702, 23234 } } },
+    { key = "racial_berserking",        title = "Berserking",           spell_name = "Berserking",           races = { "Troll" },
+        ids_by_family = { FOREVER = UH.BERSERKING_IDS, CLASSIC = UH.BERSERKING_IDS } },
+    { key = "racial_war_stomp",         title = "War Stomp",            spell_name = "War Stomp",            races = { "Tauren" },
+        ids_by_family = { FOREVER = { 20549 }, CLASSIC = { 20549 } } },
+    -- Forever id 1259821: cast unnamed in a warlock Orc build (audit section 2) -
+    -- name<->id UNCONFIRMED, so candidate-only; primary stays the classic 7744.
+    { key = "racial_wotfs",             title = "Will of the Forsaken", spell_name = "Will of the Forsaken", races = { "Undead", "Scourge" },
+        ids_by_family = { FOREVER = { 7744 }, CLASSIC = { 7744 } }, candidates = { 1259821 } },
+    -- Forever cast 1259813 in CD: Racials (audit section 2); classic primary 20594.
+    { key = "racial_stoneform",         title = "Stoneform",            spell_name = "Stoneform",            races = { "Dwarf" },
+        ids_by_family = { FOREVER = { 1259813 }, CLASSIC = { 20594 } } },
+    { key = "racial_escape_artist",     title = "Escape Artist",        spell_name = "Escape Artist",        races = { "Gnome" },
+        ids_by_family = { FOREVER = { 20589 }, CLASSIC = { 20589 } } },
+    -- Forever cast 1259812 (rogue/default.apl.json, priest cast eureka); 1259823
+    -- has zero corpus hits (may be the buff id) - candidate-only, never primary.
+    -- No classic Eureka: the classic Gnome racial is Escape Artist above.
+    { key = "racial_eureka",            title = "Eureka!",              spell_name = "Eureka!",              races = { "Gnome" },
+        ids_by_family = { FOREVER = { 1259812 }, CLASSIC = {} }, candidates = { 1259823 } },
+    { key = "racial_shadowmeld",        title = "Shadowmeld",           spell_name = "Shadowmeld",           races = { "NightElf", "Night Elf" },
+        ids_by_family = { FOREVER = { 20580, 58984 }, CLASSIC = { 20580, 58984 } } },
+    { key = "racial_elunes_light",      title = "Elune's Light",        spell_name = "Elune's Light",        races = { "NightElf", "Night Elf" },
+        ids_by_family = { FOREVER = { 1259799 }, CLASSIC = {} } },
+    -- Both ids tree-only with zero corpus hits (audit G4) - skeleton on every
+    -- family until probe P2 names one; candidates keep the probe trail.
+    { key = "racial_will_to_survive",   title = "Will to Survive",      spell_name = "Will to Survive",      races = { "Human" },
+        ids_by_family = { FOREVER = {}, CLASSIC = {} }, candidates = { 1259719, 59752 } },
+    { key = "racial_perception",        title = "Perception",           spell_name = "Perception",           races = { "Human" },
+        ids_by_family = { FOREVER = { 20600 }, CLASSIC = { 20600 } } },
+    { key = "racial_gift_of_the_naaru", title = "Gift of the Naaru",    spell_name = "Gift of the Naaru",    races = { "Draenei" },
+        ids_by_family = { FOREVER = { 28880 }, CLASSIC = { 28880 } } },
+    { key = "racial_arcane_torrent",    title = "Arcane Torrent",       spell_name = "Arcane Torrent",       races = { "BloodElf" },
+        ids_by_family = { FOREVER = { 28730 }, CLASSIC = { 28730 } } },
+    -- Read Leyline: active CD, name corpus-confirmed (cast read_leyline,
+    -- druid/balance/defaults.siml), but 1259705's name<->id link is
+    -- UNCONFIRMED (mage Evocation-group cast, unnamed; audit G5) - skeleton
+    -- until probe P2. High Order Skyborne only (corpus gate).
+    { key = "racial_read_leyline",      title = "Read Leyline",         spell_name = "Read Leyline",         races = { "HighOrderSkyborne", "High Order Skyborne" },
+        ids_by_family = { FOREVER = {}, CLASSIC = {} }, candidates = { 1259705 } },
+    -- Skysight (1259686) and Walk on Air (1259416) deliberately OMITTED from the
+    -- Utility group: kind UNCONFIRMED and zero corpus hits (audit G6) - not
+    -- corpus-cited actives, so no slot until probe P2/P3. They remain aura-row
+    -- candidates in aura_icons.lua (client-timed rows cannot fake-ready).
 }
 
 --=========================================================================================
@@ -283,6 +337,122 @@ function UH.consumable_items_for(key, class, family)
 end
 
 --=========================================================================================
+-- Racial family resolution + race-token read (2026-12-13)
+--=========================================================================================
+local function racial_bucket(family)
+    if family == "FOREVER" then
+        return "FOREVER"
+    end
+    return "CLASSIC"
+end
+
+-- Resolve one RACIAL_SLOTS template for a family into a live slot copy
+-- { key, title, spell_name, races, spell, ids[, skeleton][, candidates] }.
+-- spell = ids[1] of the family's bucket; an empty/absent bucket resolves to
+-- a skeleton (spell=nil, ids={}, skeleton=true) that enumerates but can
+-- never be known/ready. candidates are copied for inspection only - no
+-- consumer reads them as spell/ids. The template is never mutated.
+-- family defaults to the running client's st.family; tests pass it explicitly.
+function UH.resolve_racial_slot(template, family)
+    local bucket = racial_bucket(family or st.family)
+    local src = nil
+    if type(template) == "table" and type(template.ids_by_family) == "table" then
+        src = template.ids_by_family[bucket]
+    end
+    local out = {
+        key = template and template.key,
+        title = template and template.title,
+        spell_name = template and template.spell_name,
+        races = {},
+        ids = {},
+    }
+    if type(template) == "table" and type(template.races) == "table" then
+        for i = 1, #template.races do
+            out.races[i] = template.races[i]
+        end
+    end
+    if type(src) == "table" and #src > 0 then
+        for i = 1, #src do
+            out.ids[i] = src[i]
+        end
+        out.spell = src[1]
+    else
+        out.skeleton = true
+    end
+    if type(template) == "table" and type(template.candidates) == "table" then
+        out.candidates = {}
+        for i = 1, #template.candidates do
+            out.candidates[i] = template.candidates[i]
+        end
+    end
+    return out
+end
+
+-- Resolved racial slot for a key (test/inspection seam; nil = unknown key).
+function UH.racial_slot_for(key, family)
+    for i = 1, #UH.RACIAL_SLOTS do
+        local t = UH.RACIAL_SLOTS[i]
+        if t.key == key then
+            return UH.resolve_racial_slot(t, family)
+        end
+    end
+    return nil
+end
+
+-- Player race tokens via the house rawget seam (aura_icons.lua
+-- A.player_race_tokens, :697-713): compat.lua has NO UnitRace wrapper
+-- (verified by grep; a wrapper is filed in the bench report, not added
+-- here), so UH mirrors the aura read exactly - rawget(_G,"UnitRace")
+-- pcall'd, secret values refused via api.is_secret before any use.
+-- Returns (file_token, localized) or (nil, nil) when unreadable/secret.
+function UH.player_race_tokens()
+    local read = rawget(_G, "UnitRace")
+    if type(read) ~= "function" then
+        return nil, nil
+    end
+    local ok, localized, file_token = pcall(read, "player")
+    if not ok then
+        return nil, nil
+    end
+    local function clean(v)
+        if type(v) ~= "string" then
+            return nil
+        end
+        if type(api.is_secret) == "function" then
+            local sok, secret = pcall(api.is_secret, v)
+            if not sok or secret == true then
+                return nil
+            end
+        end
+        return v
+    end
+    return clean(file_token), clean(localized)
+end
+
+-- Cache/icon signature for the current tokens: nil when unreadable (legacy
+-- ungated merge), else "file|localized" with either side possibly empty.
+function UH.race_signature()
+    local file_token, localized = UH.player_race_tokens()
+    if file_token == nil and localized == nil then
+        return nil
+    end
+    return (file_token or "") .. "|" .. (localized or "")
+end
+
+local function slot_matches_race(template, file_token, localized)
+    local races = type(template) == "table" and template.races or nil
+    if type(races) ~= "table" then
+        return false
+    end
+    for i = 1, #races do
+        if races[i] == file_token or races[i] == localized then
+            return true
+        end
+    end
+    return false
+end
+
+--=========================================================================================
 -- Module State
 --=========================================================================================
 UH.frame = UH.frame or nil
@@ -295,6 +465,7 @@ UH.known_cache = UH.known_cache or {}
 UH.known_names = UH.known_names or {}
 UH.design_registered = UH.design_registered or false
 UH.update_elapsed = 0
+UH.built_race_signature = UH.built_race_signature or "?"
 
 if st.guard and type(st.guard.label) == "function" then
     st.guard.label("utility_hud", "Utility HUD")
@@ -435,6 +606,12 @@ local function compute_spell_known(slot)
     if slot.kind == "item" then
         return compute_item_known(slot)
     end
+    -- Fail-closed skeleton (unresolved family/candidate racial): hidden like
+    -- an unlearned spell, never fail-visible - an unverified id must not
+    -- reach the paint path where an unknown read could paint fake-ready.
+    if slot.skeleton == true then
+        return false
+    end
     local ids = slot.ids
     if type(ids) == "table" and type(api.is_spell_known) == "function" then
         for i = 1, #ids do
@@ -498,25 +675,42 @@ function UH.invalidate_known_cache()
 end
 
 local merged_slots_cache = {}
-function UH.get_slots(class)
+-- Merge base + racials + consumables for (class, family, race). The cache
+-- key carries class|bucket|race-signature, so a token transition
+-- unreadable -> readable (or a race change) rebuilds instead of serving
+-- the stale ungated list, while a stable signature reuses the same table.
+-- Readable race: only that race's racials merge (file token or localized
+-- name against the template's races). Unreadable/secret race: the legacy
+-- ungated merge (fail-open-to-legacy) - never an empty racial section
+-- caused by secrecy alone; the known gate still hides unlearned spells.
+-- family defaults to st.family; tests pass it explicitly.
+function UH.get_slots(class, family)
     if type(class) ~= "string" or not UH.SLOTS[class] then
         return nil
     end
-    if not merged_slots_cache[class] then
+    local bucket = racial_bucket(family or st.family)
+    local file_token, localized = UH.player_race_tokens()
+    local readable = file_token ~= nil or localized ~= nil
+    local sig = readable and ((file_token or "") .. "|" .. (localized or "")) or "?"
+    local cache_key = class .. "|" .. bucket .. "|" .. sig
+    if not merged_slots_cache[cache_key] then
         local out = {}
         local base = UH.SLOTS[class]
         for i = 1, #base do
             out[#out + 1] = base[i]
         end
         for i = 1, #UH.RACIAL_SLOTS do
-            out[#out + 1] = UH.RACIAL_SLOTS[i]
+            local template = UH.RACIAL_SLOTS[i]
+            if not readable or slot_matches_race(template, file_token, localized) then
+                out[#out + 1] = UH.resolve_racial_slot(template, family or st.family)
+            end
         end
         for i = 1, #UH.CONSUMABLE_SLOTS do
             out[#out + 1] = UH.resolve_consumable_slot(UH.CONSUMABLE_SLOTS[i], class)
         end
-        merged_slots_cache[class] = out
+        merged_slots_cache[cache_key] = out
     end
-    return merged_slots_cache[class]
+    return merged_slots_cache[cache_key]
 end
 
 function UH.options_visible(self)
@@ -1137,6 +1331,19 @@ local function paint_live_slot(icon, now, db)
         return
     end
 
+    -- Fail-closed skeleton (unresolved racial): the desaturated unknown
+    -- face if ever forced visible - never a fabricated ready/cooldown.
+    if slot.skeleton == true then
+        release_text_binding(icon)
+        icon.cooldown:Hide()
+        icon.text:Hide()
+        if icon.count_text then
+            icon.count_text:Hide()
+        end
+        icon.texture:SetDesaturated(true)
+        return
+    end
+
     local query = slot_query(slot)
     local start, duration, restricted
     if type(api.GetSpellCooldown) == "function" and query ~= nil then
@@ -1338,6 +1545,46 @@ local function register_design_element()
     UH.design_registered = true
 end
 
+-- Rebuild the icon set when the race signature transitions INTO readable
+-- (secret/absent at init -> readable later, e.g. combat-end on Forever).
+-- Never rebuilds into an unreadable signature: built icons are kept and
+-- the spell-known gate remains the filter, so secrecy alone can neither
+-- churn frames in combat lockdown nor empty the group. OOC only.
+local function maybe_rebuild_for_race(self)
+    local sig = UH.race_signature()
+    if sig == nil or UH.built_race_signature == sig then
+        return false
+    end
+    if UH.frame == nil then
+        return false
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        return false
+    end
+    local slots = UH.get_slots(self and self.player_class)
+    if slots == nil then
+        return false
+    end
+    local db = class_db(self)
+    for i = 1, #UH.icons do
+        local icon = UH.icons[i]
+        if icon then
+            icon:Hide()
+            if icon.cooldown then
+                icon.cooldown:Hide()
+            end
+            release_text_binding(icon)
+        end
+    end
+    UH.icons = {}
+    for i = 1, #slots do
+        UH.icons[i] = create_icon(UH.frame, slots[i], i, db)
+    end
+    UH.built_race_signature = sig
+    UH.invalidate_known_cache()
+    return true
+end
+
 function UH.init(self)
     self = self or ST
     if UH.ready or UH.inert then
@@ -1401,6 +1648,7 @@ function UH.init(self)
     for i = 1, #slots do
         UH.icons[i] = create_icon(frame, slots[i], i, db)
     end
+    UH.built_race_signature = UH.race_signature() or "?"
 
     local driver = CreateFrame("Frame", addon_name .. "UtilityHudDriver", UIParent)
     UH.driver = driver
@@ -1429,7 +1677,14 @@ function UH.init(self)
     driver:SetScript("OnEvent", function(_, event)
         if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
             UH.invalidate_known_cache()
-            UH.layout(self)
+            if maybe_rebuild_for_race(self) then
+                UH.layout(self)
+            end
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            -- Combat end is when a secret race token can become readable.
+            if maybe_rebuild_for_race(self) then
+                UH.layout(self)
+            end
         elseif event == "BAG_UPDATE_DELAYED" then
             UH.layout(self)
         end

@@ -2817,11 +2817,11 @@ local CD_CORE_SLOTS = {
 -- picks the first one the client's spell book actually knows.
 local CD_RACIAL_CANDIDATES = {
     20594,  -- Stoneform (Dwarf)
-    20572,  -- Blood Fury (Orc/Troll)
+    20572,  -- Blood Fury (Orc)
     26297,  -- Berserking (Troll)
     20549,  -- War Stomp (Tauren)
     28730,  -- Arcane Torrent (Blood Elf)
-    20600,  -- Every Man for Himself (Human)
+    20600,  -- Perception (Human; NOT Every Man for Himself - that is the later 59752, audit228_racials section 2)
     28880,  -- Gift of the Naaru (Draenei)
     7744,   -- Will of the Forsaken (Undead)
 }
