@@ -147,6 +147,7 @@ local function build(opts)
     sb.env = env
 
     local st = {}
+    st.family = opts.family
     st.api = {
         get_time = function() return sb.clock end,
         is_secret = function(value) return is_secret_value(value) end,
@@ -457,6 +458,22 @@ base.rows = { { name = "Lightning Shield", spell_id = 325, count = 3 } }
 ST.player_class = "SHAMAN"
 state, detail = S.evaluate(ST)
 eq(state, "lightning_shield", "state: shaman shield resolves")
+
+-- Water Shield id family split (v2.2.8 top-end §10.1): classic sandbox carries
+-- 52127 only; a FOREVER sandbox carries 408510 only (52127 has no Forever DB2
+-- SpellName row) and resolves a 408510 aura row to water_shield.
+eq(S.CLASS_STANCES.SHAMAN[52127], "water_shield", "water shield: the classic bucket carries 52127")
+eq(S.CLASS_STANCES.SHAMAN[408510], nil, "water shield: the classic bucket does not carry 408510")
+local forever_sb = build({ family = "FOREVER", class = "SHAMAN" })
+check(forever_sb.load_ok, "water shield: the Forever sandbox loads the module")
+eq(forever_sb.S.CLASS_STANCES.SHAMAN[408510], "water_shield",
+    "water shield: the Forever bucket carries 408510")
+eq(forever_sb.S.CLASS_STANCES.SHAMAN[52127], nil,
+    "water shield: the Forever bucket drops the absent 52127")
+forever_sb.rows = { { name = "Water Shield", spell_id = 408510 } }
+forever_sb.ST.class_db.stance_icon_enabled = true
+eq(forever_sb.S.evaluate(forever_sb.ST), "water_shield",
+    "water shield: a Forever 408510 aura row resolves the stance")
 eq(detail and detail.count, 3, "detail: the shield's remaining charges ride the count")
 ST.player_class = "ROGUE"
 base.rows = { { name = "Stealth", spell_id = 1784 } }

@@ -6,9 +6,11 @@
 --   * SHAMAN:  4-slot live Totem HUD (Fire / Earth / Water / Air) via api.GetTotemInfo and
 --              Forever secret-safe api.GetTotemDuration -> SetCooldownFromDurationObject.
 --   * HUNTER:  Traps (Freezing / Frost / Immolation / Explosive) with live cooldown +
---              60 s placed-trap tracking, Summon Hawk buff/stacks, and Hunter's Mark.
---   * WARRIOR: Battle Shout, Demoralizing Shout, Thunder Clap, Sunder Armor (with stacks).
---   * PALADIN: Seal of Righteousness, Seal of Command, Seal of Fury, Righteous Fury.
+--              60 s placed-trap tracking.
+--   * WARRIOR: Battle Shout, Demoralizing Shout, Thunder Clap, Sunder Armor (with stacks),
+--              Expose Armor (any-source: shows a rogue's Expose Armor suppressing Sunder).
+--   * PALADIN: Seal of Righteousness, Seal of Command, Seal of Fury, Righteous Fury,
+--              Retribution Aura (permanent identity: present/absent, no countdown).
 --   * DRUID:   Faerie Fire (Feral), Demoralizing Roar, Tiger's Fury, Omen of Clarity.
 --   * ROGUE:   Slice and Dice, Expose Armor, Feint, Distract.
 --
@@ -102,12 +104,22 @@ CTH.SLOTS = {
         { key = "demo_shout",   title = "Demoralizing Shout", kind = "debuff", spell = 1160, ids = { 1160, 6190, 11554, 11555, 11556 },              spell_name = "Demoralizing Shout" },
         { key = "thunder_clap", title = "Thunder Clap",       kind = "debuff", spell = 6343, ids = { 6343, 8198, 8204, 8205, 11580, 11581 },       spell_name = "Thunder Clap", show_cd = true },
         { key = "sunder",       title = "Sunder Armor",       kind = "debuff", spell = 7386, ids = { 7386, 7405, 8380, 11596, 11597 },             spell_name = "Sunder Armor", show_stacks = true },
+        -- Any-source suppressor display (audit228_debuffs_topend §7): a rogue's Expose Armor
+        -- suppresses the warrior's Sunder, but the aura row's HARMFUL|PLAYER filter can never
+        -- show it; this HARMFUL any-source scan can. Ladder mirrors the rogue slot plus the
+        -- TBC rank the aura row carries (aura_icons.lua Expose Armor list).
+        { key = "expose_armor", title = "Expose Armor",       kind = "debuff", spell = 8647, ids = { 8647, 8649, 8650, 11197, 11198, 26996 },        spell_name = "Expose Armor", any_source = true },
     },
     PALADIN = {
         { key = "sor", title = "Seal of Righteousness", kind = "buff", spell = 21084, ids = { 21084, 20154, 20287, 20288, 20289, 20290, 20291, 20292, 20293 }, spell_name = "Seal of Righteousness" },
         { key = "soc", title = "Seal of Command",       kind = "buff", spell = 20375, ids = { 20375, 20915, 20918, 20919, 20920 },                          spell_name = "Seal of Command" },
         { key = "sof", title = "Seal of Fury",          kind = "buff", spell = 20423, ids = { 1311649, 1311656, 20163, 20419, 20421, 20422, 20423 },          spell_name = "Seal of Fury" },
         { key = "rf",  title = "Righteous Fury",        kind = "buff", spell = 25780, ids = { 25780, 407627 },                                               spell_name = "Righteous Fury" },
+        -- Permanent aura (DB2 duration -1 ms, audit228_debuffs_topend §2B): the buff row's
+        -- max-duration filter can never paint it, so this identity slot is the only surface.
+        -- The aura painter shows no countdown for a permanent aura (duration 0), so the
+        -- slot is present/absent only, with no duration claim.
+        { key = "retribution_aura", title = "Retribution Aura", kind = "buff", spell = 7294, ids = { 7294, 8990, 10298, 10299, 10300, 10301, 13008 }, spell_name = "Retribution Aura" },
     },
     DRUID = {
         { key = "faerie_fire",     title = "Faerie Fire (Feral)", kind = "debuff", spell = 16857, ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392, 784, 1070, 13424, 13752 }, spell_name = "Faerie Fire (Feral)", alt_names = { "Faerie Fire" }, show_cd = true },
@@ -230,6 +242,13 @@ local function compute_spell_known(slot)
     if type(slot) ~= "table" or slot.kind == "totem" then
         return true
     end
+    if slot.any_source then
+        -- Any-source identity trackers (warrior Expose Armor, applied by a rogue): the
+        -- wearer never learns the spell, so the known gate would hide the slot forever.
+        -- The slot is display-only (the per-ability dashboard switch in layout still
+        -- applies); the aura scan decides its present/absent face.
+        return true
+    end
     local ids = slot.ids
     if type(ids) == "table" and type(api.is_spell_known) == "function" then
         for i = 1, #ids do
@@ -340,7 +359,7 @@ function CTH.should_show(self)
 end
 
 --=========================================================================================
--- Trap & Summon Hawk Guardian Cast Tracking
+-- Trap & Summon Hawk Cast Tracking
 --=========================================================================================
 local function prune_hawks(now)
     local hawks = CTH.active_hawks
@@ -1156,32 +1175,6 @@ local function paint_aura_slot(icon, now, show_text)
     icon.text:Hide()
 end
 
-local function paint_guardian_slot(icon, now, show_text)
-    local slot = icon.slot
-    ensure_icon_texture(icon, nil)
-    local count, rem, start_t, dur = CTH.get_active_hawks(now)
-    if count > 0 then
-        release_text_binding(icon)
-        icon:SetAlpha(1)
-        icon.texture:SetDesaturated(false)
-        local max_active = slot.max_active or HAWK_MAX_ACTIVE
-        set_border_color(icon, count >= max_active and COLOR_GOLD_BORDER or COLOR_ACTIVE_BORDER)
-        icon.count_text:SetText(tostring(count))
-        icon.count_text:Show()
-        if rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
-            icon.cooldown:SetCooldown(start_t, dur)
-            suppress_external_cd_text(icon)
-            icon.cooldown:Show()
-            set_countdown_text(icon, rem, show_text)
-        else
-            icon.cooldown:Hide()
-            icon.text:Hide()
-        end
-        return
-    end
-    paint_aura_slot(icon, now, show_text)
-end
-
 local function paint_spell_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1223,10 +1216,6 @@ local function paint_preview(icon, index, now, show_text)
     icon.texture:SetDesaturated(false)
     if slot.kind == "totem" and slot.totem_slot then
         set_border_color(icon, TOTEM_COLORS[slot.totem_slot] or COLOR_ACTIVE_BORDER)
-    elseif slot.kind == "guardian" then
-        set_border_color(icon, COLOR_GOLD_BORDER)
-        icon.count_text:SetText(tostring(slot.max_active or HAWK_MAX_ACTIVE))
-        icon.count_text:Show()
     elseif slot.kind == "trap" and index == 1 then
         set_border_color(icon, COLOR_GOLD_BORDER)
     else
@@ -1268,8 +1257,6 @@ function CTH.update(self, now)
                 paint_totem_slot(icon, now, show_text)
             elseif icon.slot.kind == "trap" then
                 paint_trap_slot(icon, now, show_text)
-            elseif icon.slot.kind == "guardian" then
-                paint_guardian_slot(icon, now, show_text)
             elseif icon.slot.kind == "buff" or icon.slot.kind == "debuff" then
                 paint_aura_slot(icon, now, show_text)
             else

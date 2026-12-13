@@ -1333,6 +1333,13 @@ do
     out = FG.evaluate("SHAMAN", "enhancement", { target_count = 3, ["Chain Lightning"] = true,
         chain_lightning_remaining = 0, ["Fire Nova"] = true, firenova_remaining = 0 })
     eq(out.action, "firenova", "dec shaman: Fire Nova cues when the CL debuff leg is unproven")
+    -- v2.2.8 producer pin: an explicit false (readable scan, debuff down) also
+    -- skips the CL leg - only == true fires it (the shaman gather producer is
+    -- pinned in shaman_state.lua, "SS producer" block).
+    out = FG.evaluate("SHAMAN", "enhancement", { target_count = 3, ["Chain Lightning"] = true,
+        chain_lightning_remaining = 0, stormstrike_debuff_active = false,
+        ["Fire Nova"] = true, firenova_remaining = 0 })
+    eq(out.action, "firenova", "dec shaman: explicit stormstrike_debuff_active=false skips the CL leg")
 
     -- ST Fire Nova is unconditional (no mana/clearcast gate in the Dec APL).
     out = FG.evaluate("SHAMAN", "enhancement", { ["Flame Shock"] = true, flameshock_active = true,

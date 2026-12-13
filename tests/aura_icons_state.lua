@@ -30,7 +30,10 @@
 --      non-Forever family and wired to apply_settings;
 --  10. config_presets defaults match the module's runtime defaults (one source);
 --  11. single-TOC registration of the module + the suite registry line;
---  12. /tmp mutation proofs are run by the implementation lane, not this suite.
+--  12. entry animation (2.2.8 Study B i1): probe-gated native registration on
+--      the icon child, animate_ui reduced-motion gate, re-style idempotence,
+--      silent no-ops on probeless/raising surfaces (section 15);
+--  13. /tmp mutation proofs are run by the implementation lane, not this suite.
 --
 -- The module is Forever-only by contract: every non-Forever section below proves the
 -- module is COMPLETELY inert there (no frame, no event, no aura read, no option side
@@ -124,6 +127,42 @@ local function new_button()
         count("SetDurationBar")
         self.duration_bar = statusbar
         self.duration_bar_options = options
+    end
+    -- Native entry-animation surface (2.2.8 Study B lane i1), offered only when
+    -- the harness asks for it: the legacy probeless buttons above stay the
+    -- default so every pre-existing section keeps pinning the no-surface path.
+    -- The two halves are independent flags so a missing register surface with
+    -- a present CreateAnimationGroup (and vice versa) is a distinct pin.
+    b.animation_groups = {}
+    b.assigned_animations = {}
+    if H and H.button_anim_create_group == true then
+        function b:CreateAnimationGroup()
+            count("CreateAnimationGroup")
+            if H.button_anim_group_raises then error("injected CreateAnimationGroup failure") end
+            local group = { animations = {}, owner = self }
+            function group.CreateAnimation(g, kind)
+                local a = { kind = kind, target = nil, from_alpha = nil, to_alpha = nil, duration = nil, smoothing = nil }
+                function a.SetTarget(anim, target) anim.target = target; return true end
+                function a.SetFromAlpha(anim, value) anim.from_alpha = value end
+                function a.SetToAlpha(anim, value) anim.to_alpha = value end
+                function a.SetDuration(anim, value) anim.duration = value end
+                function a.SetSmoothing(anim, value) anim.smoothing = value end
+                g.animations[#g.animations + 1] = a
+                return a
+            end
+            self.animation_groups[#self.animation_groups + 1] = group
+            return group
+        end
+    end
+    if H and H.button_anim_register == true then
+        function b:AddAuraAssignedAnimation(group)
+            count("AddAuraAssignedAnimation")
+            self.assigned_animations[#self.assigned_animations + 1] = group
+        end
+        function b:ClearAuraAssignedAnimations()
+            count("ClearAuraAssignedAnimations")
+            self.assigned_animations = {}
+        end
     end
     return b
 end
@@ -321,6 +360,9 @@ local function new_harness(opts)
         unit_race_calls = 0,
         unit_race_raises = false,
         button_icon_raises = false,
+        button_anim_create_group = opts.anim_create_group == true,
+        button_anim_register = opts.anim_register == true,
+        button_anim_group_raises = false,
     }
     H = h
 
@@ -388,6 +430,7 @@ local function new_harness(opts)
         db = { profile = { frame_strata = "MEDIUM" } },
     }
     h.ST.db.profile[class] = h.class_db
+    if opts.animate_ui ~= nil then h.ST.db.profile.animate_ui = opts.animate_ui end
     function h.ST:iter_hands()
         local hands = self.hands
         local index = 0
@@ -527,14 +570,15 @@ local EXPECTED_BUFFS = {
     },
     ROGUE = {
         5171, 6774, 13750, 13877, 14177, 5277, 26669, 2983, 8696, 11305, 1856, 1857, 14179,
-        14183, 14143, 14149, 36554, 31209, 14278, 1329328, 1310703, 1329326, 1329282,
+        14183, 14143, 14149, 36554, 31209, 14278, 1329328, 1310703, 462707, 1329326, 1329282,
         1310711, 1310710, 30918, 11327, 11329, 18461, 5302, 1329283, 399956, 1329256, 1328825,
     },
     HUNTER = {
         19574, 3045, 34692, 34471, 6150, 34949, 35098, 35099, 19263, 24604, 24597, 24603,
         24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 5384, 19615,
         34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 415407, 1242512, 1242688,
-        1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, 1317257, 19306, 1495, 2973,
+        1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, 1310532, 1310726,
+        1317257, 19306, 1495, 2973,
     },
 }
 
@@ -557,7 +601,7 @@ local EXPECTED_DEBUFFS = {
     },
     DRUID = {
         1079, 9492, 9493, 9752, 9894, 9896, 27008, 1822, 1823, 1824, 9904, 27006,
-        1328617, 1328616, 414644, 1235826, 1235827, 770, 778, 9749, 9907, 99, 1735,
+        1328617, 1328616, 414644, 1235826, 1235827, 1299332, 770, 778, 9749, 9907, 99, 1735,
         9490, 9747, 9898, 6795, 5209, 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833,
         9834, 9835, 5570, 24974, 24975, 24976, 24977, 9005, 9823, 9827, 9007, 9824,
         9826, 5211, 6798, 8983, 339, 1062, 5195, 5196, 9852, 9853, 19675, 2637, 18657,
@@ -579,7 +623,7 @@ local EXPECTED_DEBUFFS = {
         14310, 14311, 3355, 14308, 14309, 13809, 13810, 19185, 19503, 19386, 24132, 24133,
         24131, 24134, 24135, 3034, 14279, 14280, 3043, 14275, 14276, 14277, 24394, 20909,
         20910, 19434, 20900, 20901, 20902, 20903, 20904, 1130, 14323, 14324, 14325, 1310533,
-        1265831, 1310536, 1310726, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296,
+        1265831, 1310536, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296,
         19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, 1317257, 19306, 1495,
         2973,
     },
@@ -608,8 +652,8 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 56, PALADIN = 51, SHAMAN = 27, DRUID = 38, ROGUE = 34, HUNTER = 46 },
-    debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 66, ROGUE = 63, HUNTER = 106 },
+    buffs = { WARRIOR = 56, PALADIN = 51, SHAMAN = 27, DRUID = 38, ROGUE = 35, HUNTER = 48 },
+    debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 67, ROGUE = 63, HUNTER = 105 },
 }
 
 -- A representative stance id per class (the reference's single-slot tier; the row must
@@ -1993,7 +2037,20 @@ do
     check(set_of(hu.A.BUFFS.HUNTER)[1242512] == 1, "v2.2.5 hunter buff includes Rapid Recuperation 1242512")
     check(set_of(hu.A.BUFFS.HUNTER)[1310612] == 1, "v2.2.5 hunter buff includes Trickster's Dance 1310612")
     check(set_of(hu.A.DEBUFFS.HUNTER)[1310536] == 1, "v2.2.5 hunter debuff includes Lacerating Strikes triggered 1310536")
-    check(set_of(hu.A.DEBUFFS.HUNTER)[1310726] == 1, "v2.2.5 hunter debuff includes Expose Prey 1310726")
+    -- v2.2.8 top-end (audit228_debuffs_topend §10.7): Expose Prey RE-TIERED to
+    -- buffs - SpellEffect 1.60.1.71091 shows both ids self-target (Target1), so
+    -- the timed aura can never paint on the target HARMFUL row.
+    check(set_of(hu.A.BUFFS.HUNTER)[1310726] == 1, "v2.2.8 hunter buff includes Expose Prey 1310726 (self-target)")
+    check(set_of(hu.A.BUFFS.HUNTER)[1310532] == 1, "v2.2.8 hunter buff includes Expose Prey trigger carrier 1310532")
+    check(set_of(hu.A.DEBUFFS.HUNTER)[1310726] == nil, "v2.2.8 hunter debuff no longer carries Expose Prey 1310726")
+    check(set_of(hu.A.DEBUFFS.HUNTER)[1310532] == nil, "v2.2.8 hunter debuff does not carry Expose Prey carrier 1310532")
+    -- Druid Lacerate union (§10.2): bleed-only 1299332 joins the rank chain.
+    local hd = new_harness({ family = "FOREVER", class = "DRUID" })
+    check(set_of(hd.A.DEBUFFS.DRUID)[1299332] == 1, "v2.2.8 druid debuff includes Lacerate bleed-only 1299332")
+    -- Rogue Cutthroat (§10.7): timed self buff in; different-effect 462708 out.
+    local hr = new_harness({ family = "FOREVER", class = "ROGUE" })
+    check(set_of(hr.A.BUFFS.ROGUE)[462707] == 1, "v2.2.8 rogue buff includes Cutthroat 462707")
+    check(set_of(hr.A.BUFFS.ROGUE)[462708] == nil, "v2.2.8 rogue buff excludes Cutthroat 462708 (Aura4/DurIdx0, not a rank)")
 
     -- Hunter Summon Hawk never overlays a separate frame on top of the buff AuraContainer.
     local active_count, active_rem, active_start = 1, 15, 97
@@ -2008,6 +2065,167 @@ do
     active_count, active_rem, active_start = 2, 3, 85
     eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: does not overlay buff AuraContainer at 2 hawks")
     eq(h.A.state.hawk_badge, nil, "hawk badge: remains uncreated")
+end
+
+--=========================================================================================
+-- 15. Native entry animation (2.2.8, Study B lane i1): probe-gated registration on
+-- the icon child only, reduced-motion gated through `animate_ui`, idempotent
+-- across re-styles, and silent on every probeless/failing surface. Playback is
+-- the client's (assignment); exit fades are proven impossible and not built.
+--=========================================================================================
+do
+    local function all_buttons(harness)
+        local list = {}
+        for _, name in ipairs({ "SwedgeTimerAuraIconsBuffs", "SwedgeTimerAuraIconsDebuffs" }) do
+            local container = find_frame(harness, name)
+            if container ~= nil then
+                for _, kids in pairs(container.children) do
+                    for index = 1, #kids do list[#list + 1] = kids[index] end
+                end
+            end
+        end
+        return list
+    end
+
+    -- Both probes present, animate_ui ABSENT (nil = animate): one registration
+    -- per pooled button with the study shape (Alpha 0->1, 0.25 s, OUT, icon).
+    local h = boot({ anim_create_group = true, anim_register = true })
+    eq(h.inited, true, "entry anim: init succeeds with animation-capable buttons")
+    eq(h.A.ui_animation_enabled(h.ST), true, "entry anim: absent animate_ui animates (nil-safe)")
+    eq(h.A.ENTRY_ANIMATION_DURATION, 0.25, "entry anim: module duration constant is 0.25")
+    check(h.A.ENTRY_ANIMATION_DURATION <= 0.3, "entry anim: duration inside the HUD <=0.3 s budget")
+    eq(h.A.ENTRY_ANIMATION_SMOOTHING, "OUT", "entry anim: module smoothing constant is OUT")
+    local buttons = all_buttons(h)
+    eq(#buttons, 4, "entry anim: two pooled buttons per row were styled")
+    for index, button in ipairs(buttons) do
+        local label = "entry anim button " .. index .. ": "
+        eq(button.calls.CreateAnimationGroup or 0, 1, label .. "one group created")
+        eq(button.calls.ClearAuraAssignedAnimations or 0, 1, label .. "clear-first runs once before registering")
+        eq(button.calls.AddAuraAssignedAnimation or 0, 1, label .. "registered exactly once")
+        eq(#button.assigned_animations, 1, label .. "one assigned group held")
+        check(button.assigned_animations[1] ~= nil
+            and button.assigned_animations[1] == button.animation_groups[1],
+            label .. "the created group is the registered group")
+        eq(button.calls.SetIcon or 0, 1, label .. "icon bound exactly as before")
+        local group = button.animation_groups[1]
+        local anim = group and group.animations[1]
+        check(group ~= nil and #group.animations == 1, label .. "exactly one animation in the group")
+        if anim ~= nil then
+            eq(anim.kind, "Alpha", label .. "the animation is an Alpha fade")
+            check(anim.target == button.icon, label .. "target is the icon child texture")
+            check(anim.target ~= button, label .. "target is NOT the button root")
+            eq(anim.from_alpha, 0, label .. "from-alpha is 0")
+            eq(anim.to_alpha, 1, label .. "to-alpha is 1")
+            eq(anim.duration, 0.25, label .. "mock-recorded duration is exactly 0.25")
+            check(type(anim.duration) == "number" and anim.duration <= 0.3,
+                label .. "mock-recorded duration is within the <=0.3 s budget")
+            eq(anim.smoothing, "OUT", label .. "mock-recorded smoothing is OUT")
+        end
+    end
+
+    -- Re-style idempotence: re-running initializeFrame on a pooled button
+    -- (simulating pooled reuse) must not stack a second group.
+    local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+    local buff_style = buffs and buffs.groups.buffs.options.initializeFrame
+    local pooled = buffs and buffs.children.buffs and buffs.children.buffs[1]
+    check(type(buff_style) == "function" and pooled ~= nil, "entry anim idempotence: pooled button available")
+    if type(buff_style) == "function" and pooled ~= nil then
+        buff_style(pooled)
+        buff_style(pooled)
+        eq(pooled.calls.CreateAnimationGroup or 0, 1, "entry anim idempotence: re-style creates no second group")
+        eq(pooled.calls.AddAuraAssignedAnimation or 0, 1, "entry anim idempotence: re-style registers nothing more")
+        eq(pooled.calls.ClearAuraAssignedAnimations or 0, 1, "entry anim idempotence: re-style does not re-clear")
+        eq(#pooled.assigned_animations, 1, "entry anim idempotence: still exactly one assigned group")
+    end
+
+    -- Reduced motion OFF (animate_ui == false): zero registrations, and the
+    -- probe surfaces are never even touched; styling is otherwise unchanged.
+    local h_off = boot({ anim_create_group = true, anim_register = true, animate_ui = false })
+    eq(h_off.A.ui_animation_enabled(h_off.ST), false, "entry anim reduced motion: animate_ui == false disables")
+    local off_buttons = all_buttons(h_off)
+    eq(#off_buttons, 4, "entry anim reduced motion: buttons were still styled")
+    for index, button in ipairs(off_buttons) do
+        local label = "entry anim reduced motion button " .. index .. ": "
+        eq(button.calls.CreateAnimationGroup or 0, 0, label .. "no group created")
+        eq(button.calls.AddAuraAssignedAnimation or 0, 0, label .. "nothing registered")
+        eq(#button.assigned_animations, 0, label .. "no assigned group held")
+        eq(button.calls.SetIcon or 0, 1, label .. "icon still bound")
+        eq(button.calls.SetDurationText or 0, 1, label .. "duration text still bound")
+    end
+
+    -- Explicit animate_ui == true animates, same as nil.
+    local h_on = boot({ anim_create_group = true, anim_register = true, animate_ui = true })
+    eq(h_on.A.ui_animation_enabled(h_on.ST), true, "entry anim: animate_ui == true animates")
+    local on_buttons = all_buttons(h_on)
+    eq(#on_buttons, 4, "entry anim explicit-on: buttons were styled")
+    for index, button in ipairs(on_buttons) do
+        eq(button.calls.AddAuraAssignedAnimation or 0, 1,
+            "entry anim explicit-on button " .. index .. ": registered once")
+    end
+
+    -- Probe gate, register surface absent: CreateAnimationGroup is offered but
+    -- AddAuraAssignedAnimation is not. The probe must stop the lane BEFORE any
+    -- group creation (this count is what a removed probe breaks).
+    local h_noreg = boot({ anim_create_group = true, anim_register = false })
+    eq(h_noreg.inited, true, "entry anim probe (no register): init succeeds")
+    local noreg_buttons = all_buttons(h_noreg)
+    eq(#noreg_buttons, 4, "entry anim probe (no register): buttons were styled")
+    for index, button in ipairs(noreg_buttons) do
+        eq(button.calls.CreateAnimationGroup or 0, 0,
+            "entry anim probe (no register) button " .. index .. ": probe stops before group creation")
+        eq(button.calls.SetIcon or 0, 1, "entry anim probe (no register) button " .. index .. ": icon still bound")
+        eq(button.calls.SetDurationText or 0, 1,
+            "entry anim probe (no register) button " .. index .. ": styling completes")
+    end
+
+    -- Probe gate, creation surface absent: AddAuraAssignedAnimation is offered
+    -- but CreateAnimationGroup is not. Nothing registers, nothing throws.
+    local h_nocreate = boot({ anim_create_group = false, anim_register = true })
+    eq(h_nocreate.inited, true, "entry anim probe (no create): init succeeds")
+    local nocreate_buttons = all_buttons(h_nocreate)
+    eq(#nocreate_buttons, 4, "entry anim probe (no create): buttons were styled")
+    for index, button in ipairs(nocreate_buttons) do
+        eq(button.calls.AddAuraAssignedAnimation or 0, 0,
+            "entry anim probe (no create) button " .. index .. ": nothing registered")
+        eq(button.calls.SetIcon or 0, 1, "entry anim probe (no create) button " .. index .. ": icon still bound")
+    end
+
+    -- Fully probeless (legacy) buttons: styling completes with no animation
+    -- surface at all - the pre-existing happy-path boots pin this implicitly.
+    local h_plain = boot({})
+    eq(h_plain.inited, true, "entry anim probeless: init succeeds")
+    local plain_buttons = all_buttons(h_plain)
+    eq(#plain_buttons, 4, "entry anim probeless: buttons were styled")
+    for index, button in ipairs(plain_buttons) do
+        eq(button.calls.SetIcon or 0, 1, "entry anim probeless button " .. index .. ": icon bound")
+        eq(#button.assigned_animations, 0, "entry anim probeless button " .. index .. ": nothing assigned")
+    end
+
+    -- A raising CreateAnimationGroup is swallowed by the step's own pcall:
+    -- no registration, and every later styling step still runs.
+    local h_raise = new_harness({ anim_create_group = true, anim_register = true })
+    h_raise.button_anim_group_raises = true
+    eq(h_raise.A.init(h_raise.ST), true, "entry anim raising group: init still succeeds")
+    local raise_buttons = all_buttons(h_raise)
+    eq(#raise_buttons, 4, "entry anim raising group: buttons were styled")
+    for index, button in ipairs(raise_buttons) do
+        local label = "entry anim raising group button " .. index .. ": "
+        eq(button.calls.CreateAnimationGroup or 0, 1, label .. "creation was attempted once")
+        eq(button.calls.AddAuraAssignedAnimation or 0, 0, label .. "nothing registered after the failure")
+        eq(button.calls.SetIcon or 0, 1, label .. "icon bound before the failure")
+        eq(button.calls.SetDurationBar or 0, 1, label .. "later styling steps still ran")
+    end
+
+    -- An unbound icon (SetIcon raises) never reaches registration.
+    local h_icon = boot({ anim_create_group = true, anim_register = true })
+    local icon_buffs = find_frame(h_icon, "SwedgeTimerAuraIconsBuffs")
+    local icon_style = icon_buffs and icon_buffs.groups.buffs.options.initializeFrame
+    h_icon.button_icon_raises = true
+    local victim = new_button()
+    check(pcall(icon_style, victim), "entry anim unbound icon: SetIcon failure never escapes the callback")
+    eq(victim.calls.CreateAnimationGroup or 0, 0, "entry anim unbound icon: no group created")
+    eq(victim.calls.AddAuraAssignedAnimation or 0, 0, "entry anim unbound icon: nothing registered")
+    h_icon.button_icon_raises = false
 end
 
 --=========================================================================================

@@ -2027,6 +2027,7 @@ do
             live_cast = opts.live_cast,
             auras = opts.auras,
             pet_auras = opts.pet_auras,
+            pet_health = opts.pet_health,
             in_range = opts.in_range,
             target_yards = opts.target_yards,
             in_combat = opts.in_combat == true,
@@ -2099,7 +2100,7 @@ do
             [13159] = "Aspect of the Pack", [20043] = "Aspect of the Wild",
             [20190] = "Aspect of the Wild",
             [34074] = "Aspect of the Viper", [13171] = "Aspect of the Beast",
-            [19574] = "Bestial Wrath", [19615] = "Frenzy Effect",
+            [19574] = "Bestial Wrath", [19615] = "Frenzy Effect", [13544] = "Mend Pet",
             [19434] = "Aimed Shot", [1310687] = "Sniper Shot",
         }
         env.GetSpellInfo = function(id)
@@ -2161,6 +2162,20 @@ do
         if opts.mana ~= nil then
             env.UnitPower = function() return opts.mana.cur end
             env.UnitPowerMax = function() return opts.mana.max end
+        end
+        -- Opt-in pet-health fixture for the pet-low badge (compat reads both
+        -- through _G; a nil field answers the nil read compat gives a secret
+        -- value, and sb.secret_marker values degrade to nil through the real
+        -- compat wrapper like a restricted client read). Mutable via sb.
+        if opts.pet_health ~= nil then
+            env.UnitHealth = function(unit)
+                if unit == "pet" and sb.pet_health then return sb.pet_health.cur end
+                return nil
+            end
+            env.UnitHealthMax = function(unit)
+                if unit == "pet" and sb.pet_health then return sb.pet_health.max end
+                return nil
+            end
         end
         if opts.known_spells ~= nil then
             -- The fixture answers either form of the same spell (a real client does):
@@ -3069,6 +3084,113 @@ do
         tui.class_db.hunter_trap_badge_enabled = nil
         tui.ST.HUNTER.on_bar_update(tui.ST, "ranged")
         check(tbadge.shown == false, "trap badge: the toggle off hides the badge")
+    end
+
+    -- Pet-low Mend badge (audit228_debuffs_topend §8): SHIPPED ON nil-safe
+    -- (explicit false hides; nil/true show - deliberate difference from the
+    -- BW/Frenzy == true opt-in siblings, this badge paints only at/below the
+    -- health threshold). Lazy-created on the first low tick (a healthy first
+    -- tick creates nothing, census holds), MEND text + Mend icon + glow while
+    -- low; healthy/no-pet/dead/unknown-secret all hide (the state field
+    -- distinguishes unknown from no-pet even though both paint hidden).
+    do
+        -- Census shape under shipped-on: a healthy first tick creates no widget.
+        local hb = build_ui({ pet_health = { cur = 90, max = 100 } })
+        hb.ST.HUNTER.post_init(hb.ST)
+        hb.ST.HUNTER.on_bar_update(hb.ST, "ranged")
+        eq(hb.st.hunter_ui.pet_low_badge, nil, "pet-low: a healthy shipped-on tick creates no widget (census holds)")
+        eq(hb.st.hunter_ui.pet_low_state, "healthy", "pet-low: nil toggle runs the logic (healthy at 90%)")
+
+        local pb = build_ui({ pet_health = { cur = 40, max = 100 } })
+        pb.ST.HUNTER.post_init(pb.ST)
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        local badge = pb.st.hunter_ui.pet_low_badge
+        check(badge ~= nil, "pet-low: the nil toggle is shipped-on (low tick creates the badge lazily)")
+        if badge then
+            check(badge.shown == true, "pet-low: nil toggle + 40% pet health shows the badge")
+            eq(badge.text.text, "MEND", "pet-low: the badge names the Mend Pet action")
+            eq(badge.tex.texture, "icon_13544", "pet-low: the badge icon is Mend Pet")
+            check(badge.glow.shown == true, "pet-low: the glow shows under threshold")
+        end
+        eq(pb.st.hunter_ui.pet_low_state, "low", "pet-low: nil toggle state is low (active, not off)")
+        near(pb.st.hunter_ui.pet_low_pct, 0.4, "pet-low: pct reads 0.4")
+
+        -- Boundary: exactly at the default 50% threshold is low (at or below).
+        pb.pet_health.cur = 50
+        pb.now = 0.3
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "low", "pet-low: exactly 50% is low (at-or-below)")
+
+        -- Healthy hides.
+        pb.pet_health.cur = 80
+        pb.now = 0.6
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "healthy", "pet-low: 80% reads healthy")
+        check(badge.shown == false, "pet-low: healthy hides the badge")
+        check(badge.glow.shown == false, "pet-low: healthy hides the glow")
+
+        -- Custom threshold: 40% is healthy under a 25% threshold key.
+        pb.pet_health.cur = 40
+        pb.class_db.hunter_pet_low_threshold = 0.25
+        pb.now = 0.9
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "healthy", "pet-low: 40% is healthy under a 0.25 threshold")
+        check(badge.shown == false, "pet-low: custom threshold hides the badge")
+        pb.class_db.hunter_pet_low_threshold = nil
+
+        -- No pet (zero max) hides with the no-pet state, never a Mend cue.
+        pb.pet_health = { cur = 0, max = 0 }
+        pb.now = 1.2
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "no_pet", "pet-low: zero max reads no-pet")
+        check(badge.shown == false, "pet-low: no pet hides the badge")
+
+        -- Dead pet (zero current, positive max) hides: Mend cannot heal it.
+        pb.pet_health = { cur = 0, max = 100 }
+        pb.now = 1.5
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "dead", "pet-low: zero current reads dead")
+        check(badge.shown == false, "pet-low: a dead pet hides the badge")
+
+        -- Unknown (nil reads, the compat secret degradation) hides as unknown,
+        -- distinct from no-pet, and never paints a fake-low badge.
+        pb.pet_health = {}
+        pb.now = 1.8
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "unknown", "pet-low: nil health reads unknown")
+        check(badge.shown == false, "pet-low: unknown hides the badge")
+
+        -- Secret-marker reads degrade through real compat to nil => unknown.
+        local sentinel = {}
+        pb.secret_marker = sentinel
+        pb.pet_health = { cur = 40, max = sentinel }
+        pb.now = 2.1
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "unknown", "pet-low: secret max degrades to unknown via compat")
+        check(badge.shown == false, "pet-low: secret read never paints fake-low")
+        pb.secret_marker = nil
+
+        -- Explicit true is active (the ==true case stays on).
+        pb.pet_health = { cur = 40, max = 100 }
+        pb.class_db.hunter_pet_low_badge_enabled = true
+        pb.now = 2.4
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "low", "pet-low: explicit true reads low (active)")
+        check(badge.shown == true, "pet-low: explicit true shows the badge at low health")
+
+        -- Explicit false is the only off state.
+        pb.pet_health = { cur = 10, max = 100 }
+        pb.class_db.hunter_pet_low_badge_enabled = false
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "off", "pet-low: explicit false reads off")
+        check(badge.shown == false, "pet-low: explicit false hides the badge at low health")
+
+        -- Clearing back to nil re-activates (shipped-on), it does not stay off.
+        pb.class_db.hunter_pet_low_badge_enabled = nil
+        pb.now = 2.7
+        pb.ST.HUNTER.on_bar_update(pb.ST, "ranged")
+        eq(pb.st.hunter_ui.pet_low_state, "low", "pet-low: nil after false re-activates (low)")
+        check(badge.shown == true, "pet-low: nil after false shows the badge again")
     end
 
     -- 14l) Shot cast guard (operator ruling 2026-10-25: NO hunter shot may ever restart
@@ -4787,9 +4909,14 @@ do
     eq(H.SERPENT_STING_IDS[25295], true, "serpent: the later rank 25295 is listed")
     eq(H.SERPENT_STING_IDS[49001], true, "serpent: the Wrath rank 49001 is listed")
     eq(H.SERPENT_STING_IDS[1978], true, "serpent: rank 1 is listed (the shot guard's coverage)")
+    -- Forever ranks (v2.2.8 top-end §10.3; DB2 SpellName 1.60.1.71091).
+    for _, fid in ipairs({ 425728, 425729, 425730, 425732, 425733, 425734, 425735, 425736, 425737 }) do
+        eq(H.SERPENT_STING_IDS[fid], true, "serpent: Forever rank " .. fid .. " is listed")
+    end
+    eq(H.SERPENT_STING_IDS[425731], nil, "serpent: 425731 has no DB2 SpellName row and stays unlisted")
     local serpent_count = 0
     for _ in pairs(H.SERPENT_STING_IDS) do serpent_count = serpent_count + 1 end
-    eq(serpent_count, 4, "serpent: the sourced ranks plus rank 1 are listed")
+    eq(serpent_count, 13, "serpent: the sourced ranks plus rank 1 plus the Forever ranks are listed")
 
     -- Improved Steady Shot: the sourced aura id and the sim's duration.
     eq(H.ISS_AURA_ID, 53220, "ISS: the aura id is the sim's 53220")
@@ -4884,6 +5011,15 @@ do
         duration = 16, expiration = 12 } }
     eq(gather(by_id).serpent_active, true,
         "serpent: a sourced rank id matches without the English name")
+
+    -- The Forever rank leg (v2.2.8 top-end §10.3): a Forever-only rank id on a
+    -- localized client matches by id alone - this fires only because the class
+    -- id table now carries the Forever ranks (425731 excluded: no DB2 row).
+    local forever_id = serpent_client({ unit_exists = function() return true end })
+    forever_id.target_auras = { { name = "Giftnatternbiss", id = 425736, count = 1,
+        duration = 15, expiration = 12 } }
+    eq(gather(forever_id).serpent_active, true,
+        "serpent: a Forever rank id (425736 only) matches without the English name")
 
     -- The scan ran and the sting is not on the target: false (a known-down sting).
     local down = serpent_client({ unit_exists = function() return true end })

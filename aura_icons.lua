@@ -170,6 +170,15 @@ A.HAWK_BADGE_NAME = addon_name .. "AuraIconsHawkBadge"
 A.HAWK_SPELL_ID = 1293241
 A.HAWK_FALLBACK_ICON = "Interface\\Icons\\Ability_Hunter_Pet_Owl"
 A.HAWK_MAX_BORDER_COLOR = { 1.0, 0.78, 0.20, 0.95 }
+-- Native entry fade (2.2.8, bench/audit228_libanimate_taco_2026-12-13 Study B
+-- lane i1): one Alpha animation on the icon texture, played by the client on
+-- aura assignment. 0.25 s is inside the HUD <=0.3 s guardrail budget; the
+-- client stops it on clear, so there is no exit fade (proven impossible:
+-- release hides the button in the same tick).
+A.ENTRY_ANIMATION_DURATION = 0.25
+A.ENTRY_ANIMATION_FROM_ALPHA = 0
+A.ENTRY_ANIMATION_TO_ALPHA = 1
+A.ENTRY_ANIMATION_SMOOTHING = "OUT"
 
 -- One descriptor per row. `group` is the AddAuraGroup key (asserted unique by the
 -- client); `container` the global frame name (unique - a second init reuses the frame).
@@ -226,6 +235,9 @@ A.state = {
 	last_error = nil,
 	anchor_error = nil,
 	layout_error = nil,
+	-- Buttons that already carry a registered entry fade (weak keys: pooled
+	-- buttons are client-owned and must not be pinned by this module).
+	entry_animations = setmetatable({}, { __mode = "k" }),
 }
 
 --=========================================================================================
@@ -330,6 +342,7 @@ A.BUFFS = {
 		31209, -- Cloak of Shadows
 		14278, -- Ghostly Strike (Forever: 7 s)
 		1329328, 1310703, -- Venom ability + triggered buff aura
+		462707, -- Cutthroat (Forever: 10 s self buff, Aura275; 462708 excluded - different effect Aura4/DurIdx0, no rank evidence)
 		1329326, 1329282, 1310711, 1310710, 30918, 11327, 11329, 18461, 5302, -- Ghostly Strike triggered, Quick Getaway, Flawless Execution, Puncturing Wounds, Improved Sprint, Vanish triggered, Riposte/Defensive State
 		1329283, 399956, 1329256, 1328825, -- candidates
 	},
@@ -352,6 +365,7 @@ A.BUFFS = {
 		19577, -- Intimidation
 		136, 3111, 3661, 3662, 13542, 13543, 13544, -- Mend Pet r1-r7
 		415407, 1242512, 1242688, 1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, -- Rapid Killing Forever, Rapid Recuperation, Resourcefulness, Trickster's Dance, Enchanted Flare, Summon Hawk triggered, Heart of the Lion
+		1310532, 1310726, -- Expose Prey (Forever: SELF-target buffs per SpellEffect Target1 - 1310532 Aura42 trigger carrier fires the timed 1310726; moved out of DEBUFFS, where a self aura can never paint)
 		1317257, 19306, 1495, 2973, -- candidates
 	},
 }
@@ -393,7 +407,7 @@ A.DEBUFFS = {
 	DRUID = {
 		1079, 9492, 9493, 9752, 9894, 9896, 27008, -- Rip (Forever: 12 s)
 		1822, 1823, 1824, 9904, 27006, -- Rake (r4 = 9904; 9907 is Faerie Fire)
-		1328617, 1328616, 414644, 1235826, 1235827, -- Lacerate (Forever r1-r5, 15 s / 5)
+		1328617, 1328616, 414644, 1235826, 1235827, 1299332, -- Lacerate (Forever r1-r5, 15 s / 5, SkillLine 134 Supercedes chain; + 1299332 = separate bleed-only Forever Lacerate spell, SkillLine 51, single Aura3 effect, 21 s - union mirrors guide LACERATE ids forever_guide.lua)
 		770, 778, 9749, 9907, -- Faerie Fire (Forever: usable in forms, 40 s)
 		99, 1735, 9490, 9747, 9898, -- Demoralizing Roar (Forever: 30 s)
 		6795, 5209, -- Growl, Challenging Roar
@@ -438,7 +452,7 @@ A.DEBUFFS = {
 		1130, 14323, 14324, 14325, -- Hunter's Mark (Forever ranks 1-4, 120 s)
 		1310533, -- Lacerating Strikes (Forever: 21 s bleed)
 		1265831, -- Savage Rend (Forever pet bleed, 18 s)
-		1310536, 1310726, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296, 19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, -- Lacerating Strikes triggered, Expose Prey triggered, Savage Rend triggered r1-r5, Black Arrow, Improved Concussive, Demoralizing Screech, Scorpid Poison
+		1310536, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296, 19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, -- Lacerating Strikes triggered, Savage Rend triggered r1-r5, Black Arrow, Improved Concussive, Demoralizing Screech, Scorpid Poison (Expose Prey lives in BUFFS: self-target spell, see there)
 		1317257, 19306, 1495, 2973, -- candidates
 	},
 }
@@ -595,6 +609,39 @@ local function class_db(ST)
 		return db
 	end
 	return nil
+end
+
+local function profile_table(ST)
+	ST = ST or A.state.addon
+	if type(ST) ~= "table" then
+		return nil
+	end
+	if type(ST.get_profile_table) == "function" then
+		local ok, profile = pcall(ST.get_profile_table, ST)
+		if ok and type(profile) == "table" then
+			return profile
+		end
+	end
+	local db = ST.db
+	if type(db) == "table" and type(db.profile) == "table" then
+		return db.profile
+	end
+	return nil
+end
+
+-- Reduced-motion read for the native entry fade: the same profile key and
+-- nil-safe contract as ST:animate_ui_enabled in main.lua (`animate_ui`
+-- ~= false animates; absent db/profile animates). Read at registration time
+-- only: buttons already created keep their groups until reload, and buttons
+-- created while it is off stay unanimated until reload (Study B lane i1).
+function A.ui_animation_enabled(ST)
+	local profile = profile_table(ST)
+	if profile == nil then
+		return true
+	end
+	-- rawget: a plain read of an absent top-level key on a real AceDB profile
+	-- creates junk via the '**' trap (see config.lua).
+	return rawget(profile, "animate_ui") ~= false
 end
 
 local function announce(message)
@@ -842,6 +889,56 @@ local function duration_color_curve()
 	return nil
 end
 
+-- Native entry fade (Study B lane i1, FEASIBLE-SAFE): register ONE alpha
+-- AnimationGroup on the button, targeting only our icon texture (a descendant
+-- Region, which the client's own validation accepts), and let the client play
+-- it on aura assignment (origin/forever Blizzard_CustomAuraButton.lua
+-- AddAuraAssignedAnimation / ApplyAuraAssignmentAnimations). No LibAnimate
+-- call ever touches a pooled client button, no exit fade is attempted (the
+-- client stops + hides in the same tick), and no aura data is read. The
+-- pandemic-window pulse (Study B option B) is deferred: it is P2 behind this
+-- channel proving itself in-client (UNVERIFIED #B4 in the study).
+-- Probe-gated and fully pcall-isolated: any missing surface or client error
+-- leaves the button styled exactly as before, with no animation.
+-- This only runs from style_button, which the Forever-only module gate makes
+-- unreachable on every classic family.
+local function register_entry_animation(button, icon)
+	if icon == nil or type(A.state.entry_animations) ~= "table" then
+		return false
+	end
+	if A.state.entry_animations[button] == true then
+		return false
+	end
+	if not A.ui_animation_enabled() then
+		return false
+	end
+	if type(button.CreateAnimationGroup) ~= "function" or type(button.AddAuraAssignedAnimation) ~= "function" then
+		return false
+	end
+	-- Clear-first is best-effort de-duplication for a button that somehow
+	-- already carries assigned groups; the per-button flag above is the
+	-- primary idempotence guard across re-styles of a pooled button.
+	if type(button.ClearAuraAssignedAnimations) == "function" then
+		pcall(button.ClearAuraAssignedAnimations, button)
+	end
+	local ok = pcall(function()
+		local group = button:CreateAnimationGroup()
+		local anim = group:CreateAnimation("Alpha")
+		if anim:SetTarget(icon) == false then
+			error("entry animation target rejected")
+		end
+		anim:SetFromAlpha(A.ENTRY_ANIMATION_FROM_ALPHA)
+		anim:SetToAlpha(A.ENTRY_ANIMATION_TO_ALPHA)
+		anim:SetDuration(A.ENTRY_ANIMATION_DURATION)
+		anim:SetSmoothing(A.ENTRY_ANIMATION_SMOOTHING)
+		button:AddAuraAssignedAnimation(group)
+	end)
+	if ok then
+		A.state.entry_animations[button] = true
+	end
+	return ok
+end
+
 -- The client calls this once per aura button it creates (through securecallfunction, with
 -- the button's object table). Nothing here reads aura data: the icon, duration text,
 -- stacks and bar are all written by the client's own binding afterwards.
@@ -858,12 +955,23 @@ local function style_button(button, with_bar, with_cooldown)
 		-- A button that cannot be sized would render as an unanchored blob; leave it bare.
 		return
 	end
+	local icon_texture = nil
+	local icon_bound = false
 	pcall(function()
 		local icon = button:CreateTexture(nil, "BACKGROUND")
+		icon_texture = icon
 		icon:SetAllPoints(button)
 		icon:SetTexCoord(A.ICON_TEXCOORD[1], A.ICON_TEXCOORD[2], A.ICON_TEXCOORD[3], A.ICON_TEXCOORD[4])
 		button:SetIcon(icon)
+		icon_bound = true
 	end)
+	-- Entry fade on the bound icon child only (never the button root: the
+	-- flow layout re-points the button, an alpha on its texture cannot fight
+	-- anchors). Skipped silently when the client surface or the reduced-
+	-- motion preference does not offer it.
+	if icon_bound then
+		register_entry_animation(button, icon_texture)
+	end
 	if with_cooldown and type(button.SetDurationCooldown) == "function" then
 		pcall(function()
 			local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")

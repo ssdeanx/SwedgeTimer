@@ -1540,6 +1540,7 @@ function ST.SHAMAN.post_init(self)
 	self.weave_fs_label_seconds = nil
 	self.weave_storm_duration = nil
 	self.weave_storm_expires = nil
+	self.weave_storm_active = nil
 	self.weave_storm_glow_on = false
 	self.weave_storm_label_seconds = nil
 	self.weave_ss_seconds = nil
@@ -2029,8 +2030,12 @@ end
 -- scanned; a tick nobody needs performs no aura work at all.
 local function refresh_target_debuffs(self, db, now)
 	local want_fs = db.show_shaman_flame_shock_bar ~= false or db.nextaction_enabled == true
-	local want_ss = db.show_shaman_stormstrike_bar == true
+	-- The Stormstrike scan also serves the Forever guide's AoE Chain Lightning
+	-- leg (forever_guide.lua stormstrike_debuff_active consumer): the guide
+	-- gathers only while nextaction_enabled, mirroring the Flame Shock want.
+	local want_ss = db.show_shaman_stormstrike_bar == true or db.nextaction_enabled == true
 	if not (want_fs or want_ss) then
+		self.weave_storm_active = nil
 		return
 	end
 	if now < (self.weave_fs_scan_at or 0) then
@@ -2045,6 +2050,33 @@ local function refresh_target_debuffs(self, db, now)
 	if want_ss then
 		self.weave_storm_duration = ss_duration
 		self.weave_storm_expires = ss_expiration
+		-- Tri-state producer for the guide gather (published as
+		-- inputs.stormstrike_debuff_active): present only when the scan read
+		-- the debuff. A miss is honest-false ONLY when the client answers
+		-- aura reads - under the secret regime the miss stays nil (unknown),
+		-- never a fabricated "down" (the consumer tests == true either way).
+		if ss_duration ~= nil or ss_expiration ~= nil then
+			self.weave_storm_active = true
+		else
+			local may = nil
+			local specific = api.spell_aura_may_be_secret
+			if type(specific) == "function" then
+				may = specific(WEAVE_STORMSTRIKE_SPELL_ID)
+			end
+			if may == nil then
+				local list_probe = api.auras_may_be_secret
+				if type(list_probe) == "function" then
+					may = list_probe() == true
+				end
+			end
+			if may == true then
+				self.weave_storm_active = nil
+			else
+				self.weave_storm_active = false
+			end
+		end
+	else
+		self.weave_storm_active = nil
 	end
 end
 
@@ -3385,6 +3417,12 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 	inputs.stormstrike_remaining, inputs.stormstrike_duration =
 		get_guide_cooldown(spell_query(WEAVE_STORMSTRIKE_SPELL_ID, WEAVE_STORMSTRIKE_NAME))
 	inputs.stormstrike_known = is_shaman_spell_known(WEAVE_STORMSTRIKE_SPELL_ID, WEAVE_STORMSTRIKE_NAME)
+	-- Stormstrike debuff presence for the Forever guide's AoE Chain Lightning
+	-- leg (forever_guide.lua: stormstrike_debuff_active == true): the tri-state
+	-- stamped by the weave target scan (refresh_target_debuffs). Nil until a
+	-- scan ran or under the secret-aura regime - the consumer gates on == true,
+	-- so nil/unknown skips the leg instead of inventing a debuff state.
+	inputs.stormstrike_debuff_active = self.weave_storm_active
 	-- The swipe's FALLBACK length is per family (S-23 / U-09): the static slot
 	-- descriptor cannot know the family at load time and the SoD build only
 	-- becomes known when the MW rune is observed, so the gather refreshes the

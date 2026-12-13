@@ -565,6 +565,10 @@ local sniper_shot_ids = get_tab({
 -- walk is unchanged by it. CLIENT-UNCONFIRMED: every id still needs an in-client
 -- GetSpellInfo read.
 --
+-- Forever ranks 425728-425737 (DB2 SpellName 1.60.1.71091 names every rank in
+-- that span "Serpent Sting" EXCEPT 425731, which has no SpellName row and is
+-- excluded - the aura row excludes it too, aura_icons.lua HUNTER debuffs).
+--
 -- The DEBUFF (is the sting up on the target?) is read through compat's
 -- api.scan_unit_aura("target", ...) (the unit-generic player scan, BS-1): the scan
 -- is the debuff source - the ids alone cannot answer it. The predicate matches the
@@ -578,6 +582,7 @@ local sniper_shot_ids = get_tab({
 -- read_serpent_active below).
 local serpent_sting_ids = get_tab({
     13554, 25295, 49001, 1978,
+    425728, 425729, 425730, 425732, 425733, 425734, 425735, 425736, 425737, -- Forever ranks (425731: no DB2 row)
 })
 -- The debuff name every Serpent Sting rank shares (the predicate's primary key).
 local SERPENT_STING_NAME = "Serpent Sting"

@@ -9,7 +9,7 @@
 --   * Hunter Traps: Freezing/Frost/Immolation/Explosive cooldowns + 60 s placed-trap timer
 --     armed on UNIT_SPELLCAST_SUCCEEDED, replacement, expiry, Summon Hawk buff+stacks+CD,
 --     and Hunter's Mark target debuff
---   * Warrior (Sunder stacks + Battle/Demo/Thunder Clap), Paladin (Seals + RF + Sof auto-hide),
+--   * Warrior (Sunder stacks + Battle/Demo/Thunder Clap + Expose Armor any-source), Paladin (Seals + RF + Sof auto-hide + Retribution Aura identity),
 --     Druid (Faerie Fire + Demo Roar + Tiger's Fury + Omen of Clarity), Rogue (SnD/Expose/Feint/Distract)
 --   * Design Mode registration (key = "class_tools_hud", save, reset, lock)
 --
@@ -51,6 +51,7 @@ local function make_sandbox(opts)
         known_states = opts.known_states or {},
         secrecy = opts.secrecy or {},
         dur_objs = opts.dur_objs or {},
+        auras_may_be_secret = opts.auras_may_be_secret == true,
         design_elements = {},
         class_db = opts.class_db or {},
         by_name = {},
@@ -208,8 +209,17 @@ local function make_sandbox(opts)
                     or ((unit == "player" and filter == "HELPFUL") and sb.player_auras or {})
                 local row = list[idx]
                 if not row then return nil end
+                if row.secret_row then return nil end -- sanitized absent (compat whole-or-nothing)
                 return row.name, row.icon, row.count or 1, nil, row.duration or 0, row.expires or 0, "player", nil, nil, row.spell_id
             end,
+            UnitAuraRaw = function(unit, idx, filter)
+                local list = (unit == "target" and filter == "HARMFUL") and sb.target_auras
+                    or ((unit == "player" and filter == "HELPFUL") and sb.player_auras or {})
+                local row = list[idx]
+                if not row then return nil end
+                return row.name, row.icon, row.count or 1, nil, row.duration or 0, row.expires or 0, "player", nil, nil, row.spell_id, row.secret_row == true
+            end,
+            auras_may_be_secret = function() return sb.auras_may_be_secret == true end,
             create_duration_text_binding = function()
                 local b = { enabled = false, duration_obj = nil }
                 function b:SetFontString() end
@@ -403,7 +413,7 @@ do
     end
     p.CTH.invalidate_known_cache()
     p.CTH.init(p.ST)
-    eq(#p.CTH.icons, 4, "PALADIN: 4 seal/RF slots")
+    eq(#p.CTH.icons, 5, "PALADIN: 5 slots (4 seals/RF + Retribution Aura identity)")
     eq(p.CTH.icons[3]:IsShown(), false, "PALADIN: unlearned Seal of Fury hides")
 
     local d = make_sandbox({
@@ -466,6 +476,125 @@ do
     b.CTH.layout(b.ST)
     eq(trap:IsShown(), true, "tools switch: == true shows the slot again")
     b.sb.class_db.class_tools_hud_show_explosive_trap = nil
+end
+
+-- Warrior Expose Armor any-source slot + Paladin Retribution Aura identity slot
+-- (audit228_debuffs_topend §7/§2B) and the dead guardian painter removal (§7,
+-- audit228_hud §5): the painter had zero declaring slots, so it and its dispatch
+-- arms are gone; the hawk tracker feeding Utility stays (get_active_hawks).
+do
+    local function find_slot(sandbox, cls, key)
+        for _, slot in ipairs(sandbox.CTH.get_slots(cls) or {}) do
+            if slot.key == key then return slot end
+        end
+        return nil
+    end
+    local probe = make_sandbox({ class = "WARRIOR" })
+    local ea = find_slot(probe, "WARRIOR", "expose_armor")
+    check(ea ~= nil, "WARRIOR: Expose Armor slot declared (any-source suppressor display)")
+    if ea then
+        eq(ea.kind, "debuff", "WARRIOR EA slot: kind is debuff (target HARMFUL scan)")
+        eq(ea.any_source, true, "WARRIOR EA slot: any_source bypasses the spell-known gate")
+        eq(ea.show_cd, nil, "WARRIOR EA slot: no show_cd (identity face, no cast-cd claim)")
+        check(ea._match_ids[8647] == true and ea._match_ids[11198] == true
+            and ea._match_ids[26996] == true, "WARRIOR EA slot: ladder carries 8647/11198/26996")
+    end
+    local ret_decl = find_slot(probe, "PALADIN", "retribution_aura")
+    check(ret_decl ~= nil, "PALADIN: Retribution Aura identity slot declared")
+    if ret_decl then
+        eq(ret_decl.kind, "buff", "PALADIN Retribution slot: kind is buff (player HELPFUL scan)")
+        eq(ret_decl.show_cd, nil, "PALADIN Retribution slot: no show_cd (permanent identity only)")
+        check(ret_decl._match_ids[7294] == true and ret_decl._match_ids[10301] == true
+            and ret_decl._match_ids[13008] == true, "PALADIN Retribution slot: DB2 ladder carried")
+    end
+
+    -- Known-gate bypass: the warrior never learns Expose Armor, so with every EA id
+    -- unknown the slot must still lay out (the scan decides present/absent).
+    local w = make_sandbox({
+        class = "WARRIOR",
+        clock = 300,
+        default_known = false,
+        known = { [6673] = true, [1160] = true, [6343] = true, [7386] = true,
+            [8647] = false, [8649] = false, [8650] = false, [11197] = false, [11198] = false, [26996] = false },
+        target_auras = {
+            [1] = { name = "Expose Armor", spell_id = 11198, duration = 30, expires = 325 },
+        },
+    })
+    w.CTH.init(w.ST)
+    eq(#w.CTH.icons, 5, "WARRIOR: 5 left-side slots (4 upkeep + Expose Armor)")
+    local ea_icon = w.CTH.icons[5]
+    check(ea_icon ~= nil and ea_icon.slot.key == "expose_armor", "WARRIOR: slot 5 is Expose Armor")
+    if ea_icon then
+        eq(ea_icon:IsShown(), true, "WARRIOR EA: slot lays out despite the spell being unknown to a warrior")
+        eq(ea_icon:GetAlpha(), 1, "WARRIOR EA present (readable): active face")
+        check(ea_icon._border_color ~= nil and ea_icon._border_color[2] == 0.90,
+            "WARRIOR EA present (readable): active border")
+        -- Absent: dim identity face, no active claim.
+        w.sb.target_auras = {}
+        w.CTH.update(w.ST, 300)
+        eq(ea_icon:GetAlpha(), 0.55, "WARRIOR EA absent: dim face")
+        check(ea_icon._border_color ~= nil and ea_icon._border_color[1] == 0.08,
+            "WARRIOR EA absent: inactive border")
+        -- Secret row (sanitized UnitAura reports absent; the raw fallback finds the
+        -- identity): active identity face with NO countdown fabricated.
+        w.sb.auras_may_be_secret = true
+        w.sb.target_auras = {
+            [1] = { name = "Expose Armor", spell_id = 11198, duration = 30, expires = 325, secret_row = true },
+        }
+        w.CTH.update(w.ST, 300)
+        eq(ea_icon:GetAlpha(), 1, "WARRIOR EA present (secret row): identity face active via raw fallback")
+        eq(ea_icon.cooldown.shown, false, "WARRIOR EA secret row: no cooldown swipe fabricated")
+        eq(ea_icon.text.shown, false, "WARRIOR EA secret row: no countdown text fabricated")
+        -- Unknown-secret row (name and id both restricted): no identity can be
+        -- proven, so the slot must not claim active.
+        local secret_name, secret_id = {}, {}
+        SECRETS[secret_name] = true
+        SECRETS[secret_id] = true
+        w.sb.target_auras = {
+            [1] = { name = secret_name, spell_id = secret_id, duration = 30, expires = 325, secret_row = true },
+        }
+        w.CTH.update(w.ST, 300)
+        eq(ea_icon:GetAlpha(), 0.55, "WARRIOR EA unknown-secret: dim face (no fake active)")
+        -- The dashboard switch still hides the slot (bypass is layout-gate only).
+        w.sb.target_auras = {}
+        w.sb.class_db.class_tools_hud_show_expose_armor = false
+        w.CTH.layout(w.ST)
+        eq(ea_icon:IsShown(), false, "WARRIOR EA: dashboard switch == false still hides the slot")
+    end
+
+    -- Paladin Retribution Aura: permanent (duration 0) paints identity only.
+    local p = make_sandbox({
+        class = "PALADIN",
+        clock = 300,
+        player_auras = {
+            [1] = { name = "Retribution Aura", spell_id = 10301, duration = 0, expires = 0 },
+        },
+    })
+    p.CTH.init(p.ST)
+    eq(#p.CTH.icons, 5, "PALADIN: 5 slots (4 seals/RF + Retribution Aura identity)")
+    local ret_icon = p.CTH.icons[5]
+    check(ret_icon ~= nil and ret_icon.slot.key == "retribution_aura", "PALADIN: slot 5 is Retribution Aura")
+    if ret_icon then
+        eq(ret_icon:GetAlpha(), 1, "PALADIN Retribution present (permanent): active identity face")
+        eq(ret_icon.cooldown.shown, false, "PALADIN Retribution permanent: no cooldown swipe claimed")
+        eq(ret_icon.text.shown, false, "PALADIN Retribution permanent: no countdown claimed")
+        p.sb.player_auras = {}
+        p.CTH.update(p.ST, 300)
+        eq(ret_icon:GetAlpha(), 0.55, "PALADIN Retribution absent: dim face")
+    end
+
+    -- Dead painter removal: no guardian surface remains in the module text.
+    local fh = io.open(ROOT .. "class_tools_hud.lua", "r")
+    check(fh ~= nil, "CTH source readable for the guardian grep pin")
+    if fh then
+        local text = fh:read("*a"):lower()
+        fh:close()
+        check(text:find("guardian", 1, true) == nil,
+            "CTH: dead guardian painter fully removed (grep-zero, case-insensitive)")
+        check(text:find("paint_guardian", 1, true) == nil, "CTH: paint_guardian_slot gone")
+    end
+    -- The hawk tracker the Utility group reads stays alive.
+    check(probe.CTH.get_active_hawks ~= nil, "CTH: get_active_hawks tracker survives the painter removal")
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

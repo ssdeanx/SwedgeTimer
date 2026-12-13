@@ -134,6 +134,19 @@ local ASPECT_SPELL_IDS = {
 -- badge stays inert there.
 local BW_SPELL_ID = 19574
 local FRENZY_EFFECT_ID = 19615
+-- Mend Pet ladder (as carried on the aura row, aura_icons.lua:353) for the pet-low
+-- reminder badge: the Mend Pet icon with a MEND prompt while the pet's health
+-- fraction sits at or below the threshold (default 50%, audit228_debuffs_topend
+-- §8). Ships ON, unlike its BW/Frenzy siblings (== true opt-in): those paint
+-- whenever their aura is up, but this badge paints only at/below the health
+-- threshold, so on-by-default is harmless when healthy. Consumer gate is
+-- nil-safe shipped-on (preset default true lands via the dashboard lane):
+-- hunter_pet_low_badge_enabled explicit false hides, nil/true shows. The
+-- threshold key is a fraction 0..1, db.hunter_pet_low_threshold, nil/invalid
+-- = the 0.5 default below (unchanged).
+local MEND_PET_SPELL_IDS = { 13544, 13543, 13542, 3662, 3661, 3111, 136 }
+local PET_LOW_DEFAULT_THRESHOLD = 0.5
+local PET_LOW_BADGE_TEXT = "MEND"
 -- Badge geometry and cadence: same 20 px as the aspect icon, aura scans throttled to
 -- the aspect cadence, gold glow inside the final 4 s (the reference glow window,
 -- ClassMods.lua:6363-6372).
@@ -2049,6 +2062,161 @@ function ui.update_trap_badge(self, db, now)
         badge:Show()
     end
 end
+
+--=========================================================================================
+-- Pet-low reminder badge (audit228_debuffs_topend §8: the operator-called-out hole)
+--=========================================================================================
+-- A MEND prompt with the Mend Pet icon while the pet's health fraction is at or
+-- below the threshold. Producer lives here (hunter_ui) on compat api reads only
+-- - no class-file producer. Shipped ON, nil-safe: explicit false on
+-- hunter_pet_low_badge_enabled hides, nil/true shows (preset default true via
+-- the dashboard lane). Deliberate difference from the BW/Frenzy == true
+-- opt-in siblings: this badge paints only when the pet is actually low.
+-- the widget is created lazily on the first low tick (never in build) so the
+-- build-time widget census is untouched until reconcile hoists it - the
+-- OOM/LnL/trap badge pattern. Unknown/no-pet/dead hides: never a false Mend cue.
+local function pet_low_threshold(db)
+    local t = tonumber(db.hunter_pet_low_threshold)
+    if type(t) ~= "number" or t ~= t or t <= 0 or t > 1 then
+        return PET_LOW_DEFAULT_THRESHOLD
+    end
+    return t
+end
+
+-- The health reads are probed exactly like the sanctioned health-fraction
+-- pattern (forever_guide.lua target_hp_fraction_below): numbers only,
+-- canaccessvalue probed, division only on readable values. compat degrades a
+-- secret read to nil, so a restricted read lands on "unknown" - never a
+-- fabricated low or healthy face. "no_pet" is the zero-max answer a client
+-- without a pet gives; "dead" (zero current, positive max) is a pet Mend Pet
+-- cannot heal - Revive Pet is a different action and gets no badge.
+local function pet_low_state(db)
+    if type(api.UnitHealth) ~= "function" or type(api.UnitHealthMax) ~= "function" then
+        return "unknown", nil
+    end
+    local max_hp = api.UnitHealthMax("pet")
+    if type(max_hp) ~= "number" then
+        return "unknown", nil
+    end
+    if canaccessvalue and not canaccessvalue(max_hp) then
+        return "unknown", nil
+    end
+    if max_hp <= 0 then
+        return "no_pet", nil
+    end
+    if type(api.health_max_may_be_secret) == "function"
+        and api.health_max_may_be_secret("pet") == true then
+        return "unknown", nil
+    end
+    local hp = api.UnitHealth("pet")
+    if type(hp) ~= "number" then
+        return "unknown", nil
+    end
+    if canaccessvalue and not canaccessvalue(hp) then
+        return "unknown", nil
+    end
+    if hp < 0 then
+        return "unknown", nil
+    end
+    if hp <= 0 then
+        return "dead", 0
+    end
+    local pct = hp / max_hp
+    if pct <= pet_low_threshold(db) then
+        return "low", pct
+    end
+    return "healthy", pct
+end
+
+local function ensure_pet_low_badge()
+    if ui.pet_low_badge then
+        return ui.pet_low_badge
+    end
+    local badge = create_badge("HunterPetLowBadge", ui.tick_host or ui.ranged_frame)
+    badge.text:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    badge.text:SetJustifyH("CENTER")
+    -- Mend Pet icon, best-effort from the client's own spell data (the BW/Frenzy
+    -- token pattern): the first ladder id the client answers for owns the
+    -- texture; a client answering none leaves a text-only MEND badge.
+    if ui.mend_texture == nil then
+        for i = 1, #MEND_PET_SPELL_IDS do
+            local _, _, icon = api.GetSpellInfo(MEND_PET_SPELL_IDS[i])
+            if icon then
+                ui.mend_texture = icon
+                break
+            end
+        end
+    end
+    if ui.mend_texture then
+        badge.tex:SetTexture(ui.mend_texture)
+    end
+    ui.pet_low_badge = badge
+    return badge
+end
+
+function ui.update_pet_low_badge(self, db, now)
+    local badge = ui.pet_low_badge
+    -- Shipped-on nil-safe gate (see section header): only explicit false hides.
+    if db.hunter_pet_low_badge_enabled == false then
+        ui.pet_low_state = "off"
+        ui.pet_low_pct = nil
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    -- Throttled like the pet badges: the badge holds its last state between polls.
+    if ui.pet_low_scan_at and now < ui.pet_low_scan_at then
+        return
+    end
+    ui.pet_low_scan_at = now + BADGE_SCAN_INTERVAL
+    local state, pct = pet_low_state(db)
+    ui.pet_low_state = state
+    ui.pet_low_pct = pct
+    if state ~= "low" then
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    badge = ensure_pet_low_badge()
+    -- Badge row: left of the trap badge when that is on, else the LnL badge, else
+    -- the OOM badge, else the pet-badge chain (the trap badge's chain extended).
+    local anchor = badge_row_anchor(db)
+    if db.hunter_bw_badge_enabled == true and ui.bw_badge then
+        anchor = ui.bw_badge
+    end
+    if db.hunter_frenzy_stacks_enabled == true and ui.frenzy_badge then
+        anchor = ui.frenzy_badge
+    end
+    if db.hunter_oom_viper_badge_enabled == true and ui.oom_badge then
+        anchor = ui.oom_badge
+    end
+    if db.hunter_lnl_badge_enabled == true and ui.lnl_badge then
+        anchor = ui.lnl_badge
+    end
+    if db.hunter_trap_badge_enabled == true and ui.trap_badge then
+        anchor = ui.trap_badge
+    end
+    if ui.pet_low_anchor ~= anchor then
+        ui.pet_low_anchor = anchor
+        badge:ClearAllPoints()
+        badge:SetPoint("RIGHT", anchor, "LEFT", -2, 0)
+    end
+    if ui.pet_low_text ~= PET_LOW_BADGE_TEXT then
+        ui.pet_low_text = PET_LOW_BADGE_TEXT
+        badge.text:SetText(PET_LOW_BADGE_TEXT)
+    end
+    badge.glow:Show()
+    if not badge.text:IsShown() then
+        badge.text:Show()
+    end
+    if not badge:IsShown() then
+        badge:Show()
+    end
+end
 function ui.update_aspect_icon(self, db, now)
     local icon = ui.aspect_icon
     if db.hunter_aspect_icon_enabled == false then
@@ -2177,10 +2345,14 @@ function ui.hide_all(self, keep_aspect)
     if ui.trap_badge then
         ui.trap_badge:Hide()
     end
+    if ui.pet_low_badge then
+        ui.pet_low_badge:Hide()
+    end
     ui.zone_safe = nil
     ui.oom_scan_at = nil
     ui.lnl_scan_at = nil
     ui.trap_scan_at = nil
+    ui.pet_low_scan_at = nil
 end
 
 function ui.update(self)
@@ -2237,6 +2409,7 @@ function ui.update(self)
     st.guard.run(self, "hunter_ui:oom_viper", ui.update_oom_viper, self, db, now)
     st.guard.run(self, "hunter_ui:lnl_badge", ui.update_lnl_badge, self, db, now)
     st.guard.run(self, "hunter_ui:trap_badge", ui.update_trap_badge, self, db, now)
+    st.guard.run(self, "hunter_ui:pet_low_badge", ui.update_pet_low_badge, self, db, now)
     st.guard.run(self, "hunter_ui:aspect_icon", ui.update_aspect_icon, self, db, now)
 end
 

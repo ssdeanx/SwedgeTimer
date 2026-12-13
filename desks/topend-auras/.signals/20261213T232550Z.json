@@ -1,0 +1,24 @@
+{
+  "agent_name": "topend-auras",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T23:25:50Z",
+  "run_id": "topend-auras-2026-12-13",
+  "journal_marker": "desks/topend-auras/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs (aura/stance/hunter/shaman/forever_guide/druid) + full harness + checkpoint commit. Deviations to ratify: serpent 425731 excluded (no DB2 row); Expose Prey removed from DEBUFFS immediately (SpellEffect Target1 conclusive) instead of audit keep-until-probe. forever_guide.lua untouched by design (read-through bridge)."
+  },
+  "patterns": {
+    "what_worked": "Own DB2 fetches (SpellName/SpellEffect/SpellMisc/SkillLineAbility 1.60.1.71091) settled every ambiguity offline: Lacerate two-spell split via Supercedes chain, Cutthroat 462708 non-rank via Aura/DurIdx divergence, Expose Prey tier via Target1, serpent 425731 gap.",
+    "what_was_hard": "Shaman producer had to respect the file's 200-local ceiling and the shared 0.05s scan throttle; tri-state stamp lives on self, secret-miss mirrors the H4 probe shape so unknown never fabricates 'down'.",
+    "skill_gap": "None blocking."
+  },
+  "self_assessment": {
+    "accuracy": 5,
+    "completeness": 5,
+    "confidence": 5,
+    "intent": 5
+  }
+}

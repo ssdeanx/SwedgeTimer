@@ -160,7 +160,8 @@ S.CLASS_STANCES = {
         [905] = "lightning_shield",
         [325] = "lightning_shield",
         [324] = "lightning_shield",
-        [52127] = "water_shield",
+        -- Water Shield joins below: its id is family-split (52127 is ABSENT from
+        -- Forever DB2 SpellName 1.60.1.71091; Forever answers 408510 instead).
     },
     DRUID = {
         [9634] = "dire_bear_form",
@@ -178,6 +179,17 @@ S.CLASS_STANCES = {
         [1784] = "stealth",
     },
 }
+
+-- Water Shield (shaman): family-split id. Classic answers 52127; Forever DB2
+-- SpellName 1.60.1.71091 has NO 52127 row and names 408510 "Water Shield"
+-- (600 s) - the same id the guide probes (FG.SPELLS.WATER_SHIELD). compat.lua
+-- sets st.family at load (TOC line 26, before this module at line 64); an unset
+-- family reads as classic, preserving the historical bucket off-client.
+if st and st.family == "FOREVER" then
+    S.CLASS_STANCES.SHAMAN[408510] = "water_shield"
+else
+    S.CLASS_STANCES.SHAMAN[52127] = "water_shield"
+end
 
 -- The user-facing label per state key (the report's id provenance table, the options
 -- copy and a future tooltip all read this one source).

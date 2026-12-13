@@ -1,0 +1,14 @@
+{
+  "agent_name": "left-group",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T23:28:51Z",
+  "run_id": "left-group-2026-12-13",
+  "journal_marker": "desks/left-group/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs + full harness + checkpoint commit. Pet-low toggle is consumer-only nil=off (audit §8 sibling gate; shipped-on rejected with rationale in bench report) — options/dashboard widget follow-up R2. Forever pet-health readability R1 probe in bench residual list; badge fails closed (unknown/hidden) until it answers."
+  },
+  "summary": "Left-group lane landed: warrior Expose Armor any-source CTH slot (kind=debuff ladder incl 26996, any_source known-gate bypass, secret-row identity face), paladin Retribution Aura permanent identity slot (DB2 ladder), dead guardian painter+dispatch+preview+header removed grep-zero (hawk tracker kept), hunter pet-low MEND badge (lazy, nil=off, threshold fraction default 0.5, unknown/no-pet/dead fail-closed via compat nil reads), hunter traps-only verdict confirmed sound (no CTH hunter change). Focused green: class_tools_hud 107/0, hunter_state 2309 PASS, dashboard 483/0, forever_templates 595/0, luacheck 0/0. 4/4 mutations killed (pet threshold inverted, EA kind inverted, Retribution slot removed, EA any_source removed). Full run.sh not run (orchestrator-owned). Report: bench/buildout228_left_group_2026-12-13.md."
+}

@@ -1245,6 +1245,34 @@ ST.SHAMAN.on_bar_update(ST, "mainhand")
 eq(visuals_frame.weave_storm_label.text, "3", "S2: the label keeps counting down")
 check(not visuals_frame.weave_storm_glow.hidden, "S2: glow inside the final 4 s")
 
+-- v2.2.8 top-end producer: the same scan stamps the tri-state the Forever
+-- guide's AoE Chain Lightning leg reads (inputs.stormstrike_debuff_active).
+-- Present -> true; a readable empty scan -> false; a secret-regime miss -> nil
+-- (unknown, never a fabricated "down").
+eq(ST.SHAMAN.gather_guide_inputs(ST, {}).stormstrike_debuff_active, true,
+    "SS producer: the scanned Stormstrike debuff publishes true to the guide gather")
+clock = 430
+target_aura_list = {}
+ST.SHAMAN.on_bar_update(ST, "mainhand")
+eq(ST.SHAMAN.gather_guide_inputs(ST, {}).stormstrike_debuff_active, false,
+    "SS producer: a readable scan without the debuff publishes false")
+do
+    local prev_secrets = rawget(_G, "C_Secrets")
+    _G.C_Secrets = {
+        ShouldAurasBeSecret = function() return true end,
+        ShouldSpellAuraBeSecret = function() return true end,
+    }
+    clock = 440
+    ST.SHAMAN.on_bar_update(ST, "mainhand")
+    eq(ST.SHAMAN.gather_guide_inputs(ST, {}).stormstrike_debuff_active, nil,
+        "SS producer: a secret-regime miss publishes nil (unknown), never false")
+    _G.C_Secrets = prev_secrets
+    ST.weave_fs_scan_at = nil -- hand the shared scan gate back unconsumed
+    target_aura_list = {
+        { name = "Stormstrike", spell_id = 17364, source = "player", duration = 12, expiration = clock + 10 },
+    }
+end
+
 -- Another caster's debuff does not qualify.
 clock = 420
 target_aura_list = {
