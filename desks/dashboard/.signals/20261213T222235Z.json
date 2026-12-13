@@ -1,0 +1,24 @@
+{
+  "agent_name": "dashboard",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T22:22:35Z",
+  "run_id": "dashboard-2026-12-13-repair",
+  "journal_marker": "desks/dashboard/journal.md § 2026-12-13 — REPAIR: guarded side-HUD font HashTable",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator full-harness re-run (paladin_state was the sole red step). Repair is confined to the one guarded values call in option_tables.lua; counts unchanged everywhere."
+  },
+  "patterns": {
+    "what_worked": "House precedent (dialogControl + HashTable values) preserved verbatim when LSM is complete; the short-circuit guard only changes behaviour on incomplete LSM hosts. The mutation reproduced the orchestrator's exact crash line, proving the pin path bites.",
+    "what_was_hard": "The copy initially excluded Libs/, making even pristine paladin_state fail there — mutation copies for class suites must include Libs/.",
+    "skill_gap": "None blocking."
+  },
+  "self_assessment": {
+    "accuracy": 5,
+    "completeness": 5,
+    "confidence": 5,
+    "intent": 5
+  }
+}

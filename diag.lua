@@ -78,6 +78,28 @@
 --                                    the Forever GCD object-sink counters (written ONLY
 --                                    by bars.lua note_gcd_diag / the LGC poll path; the
 --                                    report reads present/probe/sink outcomes - U1)
+--   st.hud.icons                     the Main HUD's created icon count (hud creation
+--                                    froze the slot list there; the resolved spec is a
+--                                    creation-time local and is NOT stored, so spec=?
+--                                    until hud.lua records it - see the pane report)
+--   st.aura_icons BUFFS/DEBUFFS/state.lists + MAX_FRAMES/BUFF_MAX_DURATION
+--                                    the Forever aura rows' list sizes and caps
+--   st.utility_hud get_slots/consumable_items_for/race_signature/
+--   built_race_signature             consumable resolved-vs-skeleton counts, racial
+--                                    skeleton counts and the race gating mode
+--   self.combo_points_widget (+ the class db combo keys / class resolver)
+--                                    the 2.2.8 combo-widget lines (rogue + druid)
+--   profile.forever_debuff_bars_228  the one-time Forever debuff-bar dedupe latch
+--                                    (rawget only: a plain read would create it)
+--=========================================================================================
+-- Single-source builder (2.2.8): diag.collect_lines(self, verbose) is THE builder of the
+-- ordered report lines. diag.report prints exactly what collect_lines returns, and the
+-- dashboard Diagnostics pane consumes the same collect_lines output (dashboard.lua calls
+-- st.diag.collect_lines(ST, true)) - there is no second formatter to drift. Each verbose
+-- section is built under its own pcall: a section that throws degrades to its own
+-- "<section>=error" token (new sections) or "<section> unavailable" line (shipped
+-- sections, kept byte-identical) and the builder continues. Every scalar still passes
+-- the secret guards above before it can reach a format/concat/arithmetic operation.
 --=========================================================================================
 local _, st = ...
 
@@ -87,11 +109,13 @@ local diag = st.diag
 -- Hard output cap. The verbose report is the 5 base lines plus the power-bar line (added
 -- 2026-10-28, publish-audit P4) plus the per-hand BAR STATE lines (one per hand the class
 -- owns) plus the guard-quarantine line (P4) plus the gcd line (Forever GCD object-sink
--- counters) plus the ids section (one line per wanted id, truncated with a +N count line
--- when the cap binds) plus the error ring (newest last, same cap rule). Worst case is
--- 5 + 1 + 3 + 1 + 1 + 67 + 8 = 86 lines, so the cap stays 88 and the cap-binding tails
+-- counters) plus the 2.2.8 sections (runtime counters, hud icons, aura lists, combo
+-- widgets, utility consumables/racials, debuff-bar migration latch) plus the ids section
+-- (one line per wanted id, truncated with a +N count line when the cap binds) plus the
+-- error ring (newest last, same cap rule). Worst case is
+-- 5 + 3 + 1 + 1 + 1 + 6 + 67 + 8 = 92 lines, so the cap is 96 and the cap-binding tails
 -- keep their headroom. This stays headroom, never a silent cut.
-local DEFAULT_MAX_LINES = 88
+local DEFAULT_MAX_LINES = 96
 diag.MAX_LINES = DEFAULT_MAX_LINES
 -- Bounded in-memory error ring (no SavedVariables writes; the report reads, the
 -- chained handler writes - same split as diag.tick_sites).
@@ -181,9 +205,14 @@ end
 --=========================================================================================
 -- Nil-safe reads and probes (never throw)
 --=========================================================================================
--- One read, pcall-wrapped so even a hostile metatable cannot escape.
+-- One read, pcall-wrapped so even a hostile metatable cannot escape. Userdata is
+-- accepted alongside tables: WoW frames are userdata, and gating on "table" alone made
+-- every frame read (bar frames, anchors, the combo widget) degrade to nil on the real
+-- client while table-shaped sandbox fixtures kept passing - a silent lie of exactly the
+-- kind this module exists to prevent.
 local function read(root, key)
-    if type(root) ~= "table" then
+    local root_type = type(root)
+    if root_type ~= "table" and root_type ~= "userdata" then
         return nil
     end
     local ok, value = pcall(function() return root[key] end)
@@ -349,7 +378,11 @@ local function guide_state(self, class)
         return "none"
     end
     local profile = read(read(self, "db"), "profile")
-    local db_class = read(profile, class)
+    -- rawget, like profile_hand: AceDB's profile root '**' __index CREATES a
+    -- defaults-filled class row for a missing key, so the plain read this used to do
+    -- wrote through the report (a phantom row that then persisted). rawget keeps the
+    -- report print-only: an absent row is "?", never a created row.
+    local db_class = type(profile) == "table" and rawget(profile, class) or nil
     if type(db_class) ~= "table" then
         return "?"
     end
@@ -456,10 +489,14 @@ end
 -- different answers instead of the same guess.
 -- A wire counter: a whole number, or 0 for a hand with no receipts yet. The counter
 -- table only exists once ST:note_swing_wire has run at least once, so an absent row is a
--- truthful zero (never "?", which would read as unreadable).
+-- truthful zero (never "?", which would read as unreadable). A secret counter renders
+-- "?" instead (string.format would raise on the client and cost the whole flags line).
 local function swing_count(value)
-    if type(value) ~= "number" then
-        return "0"
+    if is_secret_value(value) or type(value) ~= "number" then
+        if value == nil then
+            return "0"
+        end
+        return is_secret_value(value) and "?" or "0"
     end
     return string.format("%d", value)
 end
@@ -529,7 +566,9 @@ end
 -- are stable over every state so /st diag output stays greppable session over session.
 local function ticks_site_value(hand)
     local site = read(diag.tick_sites, hand)
-    if type(site) == "table" and type(site.ticks) == "number" then
+    -- tostring on a secret number raises on the client: degrade to "?" first.
+    if type(site) == "table" and type(site.ticks) == "number"
+        and not is_secret_value(site.ticks) then
         return tostring(site.ticks)
     end
     return "?"
@@ -543,7 +582,10 @@ local function ticks_cpu_value()
     end
     local seconds = nil
     for _, site in pairs(diag.tick_sites) do
-        if type(site) == "table" and type(site.seconds) == "number" then
+        -- A secret seconds value must never reach the addition (it would raise and
+        -- cost the whole ticks line): that site simply does not contribute.
+        if type(site) == "table" and type(site.seconds) == "number"
+            and not is_secret_value(site.seconds) then
             seconds = (seconds or 0) + site.seconds
         end
     end
@@ -764,7 +806,7 @@ end
 
 local function window_text(self, hand)
     local window = call_self(self, "hand_activity_window", hand)
-    if type(window) ~= "number" then
+    if type(window) ~= "number" or is_secret_value(window) then
         return "?"
     end
     return string.format("%.2f", window)
@@ -775,7 +817,8 @@ local function window_left_text(state, window, now)
         return "none"
     end
     local last = read(state, "last_activity_at")
-    if type(window) ~= "number" or type(last) ~= "number" or type(now) ~= "number" then
+    if type(window) ~= "number" or type(last) ~= "number" or type(now) ~= "number"
+        or is_secret_value(window) or is_secret_value(last) or is_secret_value(now) then
         return "?"
     end
     local left = window - (now - last)
@@ -1019,6 +1062,11 @@ local function power_live_text(pb)
     if power_type == nil then
         return "unknown", "unknown", "unknown", "?"
     end
+    if is_secret_value(power_type) then
+        -- A secret power type cannot be tostring'd or divided on the client: name the
+        -- restricted face (the same face the restricted reader below paints).
+        return "?", token or "?", "restricted", "?"
+    end
     local value, max_value = nil, nil
     if type(raw_fn) == "function" then
         -- The secret-SAFE reader: it hands back the raw client values plus a restricted
@@ -1057,6 +1105,9 @@ local function power_live_text(pb)
     local token_text = token or "?"
     if value == nil or max_value == nil then
         return type_text, token_text, "unknown", "?"
+    end
+    if is_secret_value(value) or is_secret_value(max_value) then
+        return tostring(power_type), token or "?", "unknown", "?"
     end
     local fraction = nil
     local fraction_fn = read(pb, "fraction")
@@ -1149,8 +1200,10 @@ local function quarantine_line(self)
         return PREFIX .. " quarantine total=? sites=?"
     end
     local total = read(errors, "count")
-    -- An unreadable count is unknown, never a fake clean zero.
-    local total_text = type(total) == "number" and tostring(total) or "?"
+    -- An unreadable or secret count is unknown, never a fake clean zero (and never
+    -- tostring'd: a secret number raises on the client).
+    local total_text = (type(total) == "number" and not is_secret_value(total))
+        and tostring(total) or "?"
     local by_site = read(errors, "by_site")
     if type(by_site) ~= "table" then
         -- A guard table without its per-site map cannot name anything: say so.
@@ -1162,9 +1215,13 @@ local function quarantine_line(self)
         if type(count) == "number" then
             local is_quarantined = type(quarantined) == "table"
                 and read(quarantined, site) == true
+            -- A secret count renders "?" and sorts as -1: comparing/formatting it
+            -- directly would raise on the client and lose the whole line.
+            local readable = not is_secret_value(count)
             sites[#sites + 1] = {
                 site = tostring(site),
-                count = count,
+                count = readable and count or -1,
+                count_text = readable and tostring(count) or "?",
                 quarantined = is_quarantined,
             }
         end
@@ -1188,7 +1245,7 @@ local function quarantine_line(self)
     end
     for i = 1, shown_count do
         local entry = sites[i]
-        parts[#parts + 1] = entry.site .. "=" .. tostring(entry.count)
+        parts[#parts + 1] = entry.site .. "=" .. entry.count_text
             .. (entry.quarantined and "[q]" or "")
     end
     local tail = ""
@@ -1235,7 +1292,7 @@ local function gcd_line(self)
     local visuals = read(read(read(read(self, "ranged"), "anchor_frame"),
         "bar_frame"), "visuals_frame")
     local latched_text = "?"
-    if type(visuals) == "table" then
+    if visuals ~= nil then
         latched_text = yes_no(read(visuals, "gcd_cooldown_obj") ~= nil)
     end
     local lgc_text = "lgc_polls=? lgc_on_gcd=? lgc_stored=? lgc_nil=? lgc_cleared=? lgc_replaced=?"
@@ -1267,6 +1324,370 @@ local function gcd_line(self)
 end
 
 --=========================================================================================
+-- Runtime counters, HUD/Aura/Combo/Utility/Migration sections (verbose only)
+--=========================================================================================
+-- The 2.2.8 additions: state the new systems already publish on readable tables, read
+-- here and nowhere written. Producers (read-only trace):
+--   runtime   - the same counters main.lua's print_runtime_diag prints (main.lua:4025),
+--               mirrored token-for-token so the pane and /st diag agree; secret/junk
+--               values degrade per-field instead of main's raw tostring.
+--   hud       - st.hud.icons, the created Main HUD icon list (hud.lua:751,771). The
+--               Forever spec is resolved into a creation-time local (hud.lua:705) and
+--               never stored, so spec=? until hud.lua records it (residual, pane report).
+--   auras     - st.aura_icons: BUFFS/DEBUFFS class tables, state.lists merged lists,
+--               MAX_FRAMES cap and BUFF_MAX_DURATION (aura_icons.lua:126,134,1512,1578).
+--   combo     - self.combo_points_widget (bars factory frame fields combo_style /
+--               combo_unknown, bars.lua:2630-2632) + the class db keys, resolved with
+--               the classes' own tri-state (classes/rogue.lua:1737, classes/druid.lua:1703).
+--               The factory's private mode/restricted state is not exposed (residual).
+--   utility   - st.utility_hud inspection seams: consumable_items_for (#items>0 =
+--               resolved, empty = skeleton, utility_hud.lua:329), get_slots merged list
+--               (utility_hud.lua:687) for racial skeleton counts, race_signature gating
+--               mode (utility_hud.lua:434) and built_race_signature (utility_hud.lua:468).
+--               No race-rebuild counter exists on either module (residual).
+--   migration - profile.forever_debuff_bars_228 latch (config.lua:627,653,668), rawget.
+-- Every scalar passes safe_token/the secret-aware renderers before any concat, format
+-- or arithmetic touches it. The caller pcall's each section builder.
+
+-- A display token from a possibly-secret string: the value itself (non-empty), else the
+-- fallback. Concatenating a secret string would raise on the client.
+local function safe_token(value, fallback)
+    if type(value) == "string" and value ~= "" and not is_secret_value(value) then
+        return value
+    end
+    return fallback
+end
+
+-- A whole-number count that is "?" when unreadable/secret (never a fake zero), for the
+-- fields where an absent module field is NOT a truthful zero (unlike counter_text).
+local function strict_count_text(value)
+    if is_secret_value(value) or type(value) ~= "number" then
+        return "?"
+    end
+    return string.format("%d", value)
+end
+
+-- The active class's profile row, rawget only (the AceDB phantom-row rule above).
+local function profile_class_row(self)
+    local profile = read(read(self, "db"), "profile")
+    if type(profile) ~= "table" then
+        return nil
+    end
+    local class = read(self, "player_class")
+    if type(class) ~= "string" then
+        return nil
+    end
+    return rawget(profile, class)
+end
+
+-- The runtime counters line: main.lua's print_runtime_diag token set, one line, so the
+-- dashboard pane (which cannot call that printer) shows the same receipts /st diag does.
+local RUNTIME_ENGINE_NAMES = {
+    ["vendored-lib"] = "vendored-lib(lib)",
+    ["forever-source"] = "swing_source(PLAYER_SWING)",
+    ["inert-standin"] = "inert(no-feed)",
+}
+
+local function runtime_bool_text(value)
+    if is_secret_value(value) then
+        return "?"
+    end
+    if value == true then
+        return "true"
+    end
+    if value == false or value == nil then
+        return "false"
+    end
+    return "?"
+end
+
+local function runtime_line(self)
+    local parts = {}
+    local engine = show(read(self, "swing_engine"))
+    parts[#parts + 1] = "swing_engine=" .. (RUNTIME_ENGINE_NAMES[engine] or engine)
+    local bar = read(self, "bar_hook_errors")
+    parts[#parts + 1] = "bar_hook_errors="
+        .. counter_text(type(bar) == "table" and read(bar, "count") or nil)
+    local callback_total = 0
+    local callback_errors = read(self, "callback_errors")
+    if type(callback_errors) == "table" then
+        for _, count in pairs(callback_errors) do
+            if type(count) == "number" and not is_secret_value(count) then
+                callback_total = callback_total + count
+            end
+        end
+    end
+    parts[#parts + 1] = "callback_errors=" .. string.format("%d", callback_total)
+    local hud_module = read(st, "hud")
+    parts[#parts + 1] = "hud_cleu_register_errors="
+        .. counter_text(type(hud_module) == "table"
+            and read(hud_module, "cleu_register_errors") or nil)
+    local paladin = read(self, "PALADIN")
+    parts[#parts + 1] = "paladin_lcd_register_errors="
+        .. counter_text(type(paladin) == "table"
+            and read(paladin, "lcd_register_errors") or nil)
+    parts[#parts + 1] = "rf_failures=" .. counter_text(read(self, "rf_failure_count"))
+    parts[#parts + 1] = "rf_disabled=" .. runtime_bool_text(read(self, "rf_disabled"))
+    parts[#parts + 1] = "rf_disabled_after_failures="
+        .. runtime_bool_text(read(self, "rf_disabled_after_failures"))
+    parts[#parts + 1] = "rf_heartbeat_errors="
+        .. counter_text(read(self, "rf_heartbeat_errors"))
+    parts[#parts + 1] = "proj=" .. show(rawget(_G, "WOW_PROJECT_ID"))
+    parts[#parts + 1] = "exp=" .. show(rawget(_G, "LE_EXPANSION_LEVEL_CURRENT"))
+    parts[#parts + 1] = "bcc=" .. show(rawget(_G, "WOW_PROJECT_BURNING_CRUSADE_CLASSIC"))
+    local wire = read(self, "swing_wire_counts")
+    for i = 1, #BAR_HANDS do
+        local hand = BAR_HANDS[i]
+        local row = type(wire) == "table" and read(wire, hand) or nil
+        parts[#parts + 1] = "swing_" .. hand .. "="
+            .. swing_count(read(row, "start")) .. "/"
+            .. swing_count(read(row, "update")) .. "/"
+            .. swing_count(read(row, "stop"))
+    end
+    local last = read(self, "swing_wire_last")
+    if type(last) == "table" then
+        local age_text = "?"
+        local last_at = read(last, "t")
+        local now = nil
+        local clock = read(read(st, "api"), "get_time")
+        if type(clock) == "function" then
+            local ok_clock, value = pcall(clock)
+            if ok_clock and type(value) == "number" and not is_secret_value(value) then
+                now = value
+            end
+        end
+        if type(last_at) == "number" and not is_secret_value(last_at) and now ~= nil then
+            age_text = string.format("%.1f", now - last_at)
+        end
+        parts[#parts + 1] = "swing_last=" .. safe_token(read(last, "kind"), "?")
+            .. ":" .. safe_token(read(last, "hand"), "?") .. ":" .. age_text .. "s"
+    else
+        parts[#parts + 1] = "swing_last=none"
+    end
+    local weave = read(st, "weave_range")
+    local weave_fn = read(weave, "diagnostic_text")
+    if type(weave_fn) == "function" then
+        local ok_weave, weave_text = pcall(weave_fn, self)
+        if ok_weave and type(weave_text) == "string" and weave_text ~= ""
+            and not is_secret_value(weave_text) then
+            parts[#parts + 1] = weave_text
+        end
+    end
+    if read(self, "player_class") == "HUNTER" then
+        parts[#parts + 1] = "weave_hunter=retired(left-helper-only,v2.2.2)"
+    end
+    return PREFIX .. " runtime " .. table.concat(parts, " ")
+end
+
+-- The Main HUD creation receipt: how many icons the frozen slot list built. The Forever
+-- resolved spec fed that creation (hud.lua:705-707) but is a local there, so spec=?
+-- until hud.lua stores it on the module (residual producer in the pane report).
+local function hud_line()
+    local hud_module = read(st, "hud")
+    if type(hud_module) ~= "table" then
+        return PREFIX .. " hud module=no"
+    end
+    local icons = read(hud_module, "icons")
+    local icons_text = type(icons) == "table" and tostring(#icons) or "?"
+    return PREFIX .. " hud icons=" .. icons_text .. " spec=?"
+end
+
+-- The Forever aura rows: the built list sizes (state.lists, race-merged) when the rows
+-- were created, else the per-class source tables; the display cap; and the race gating
+-- mode from the token snapshot the lists were built with.
+local function auras_line(self)
+    local aura_module = read(st, "aura_icons")
+    if type(aura_module) ~= "table" then
+        return PREFIX .. " auras module=no"
+    end
+    local class = safe_token(read(self, "player_class"), "?")
+    local function list_count(list)
+        return type(list) == "table" and tostring(#list) or "?"
+    end
+    local state = read(aura_module, "state")
+    local lists = read(state, "lists")
+    local buffs_text, debuffs_text
+    if type(lists) == "table" then
+        buffs_text = list_count(read(lists, "buffs"))
+        debuffs_text = list_count(read(lists, "debuffs"))
+    else
+        local buff_table = read(aura_module, "BUFFS")
+        local debuff_table = read(aura_module, "DEBUFFS")
+        buffs_text = list_count(type(buff_table) == "table" and read(buff_table, class) or nil)
+        debuffs_text = list_count(type(debuff_table) == "table"
+            and read(debuff_table, class) or nil)
+    end
+    local race_tokens = read(state, "race_tokens")
+    local race_text = "?"
+    if type(race_tokens) == "table" then
+        local file_token = safe_token(read(race_tokens, "file"), "")
+        local localized = safe_token(read(race_tokens, "localized"), "")
+        if file_token == "" and localized == "" then
+            race_text = "unreadable"
+        else
+            race_text = file_token .. "|" .. localized
+        end
+    end
+    return PREFIX .. " auras class=" .. class
+        .. " buffs=" .. buffs_text
+        .. " debuffs=" .. debuffs_text
+        .. " cap=" .. strict_count_text(read(aura_module, "MAX_FRAMES"))
+        .. " buffcap=" .. strict_count_text(read(aura_module, "BUFF_MAX_DURATION"))
+        .. " race=" .. race_text
+end
+
+-- The combo-point widgets (rogue + druid, 2.2.8): enablement resolved with the classes'
+-- own tri-state (their resolver when loaded, else the same rawget rules replayed here),
+-- the live style off the created widget frame, and its shown/unknown faces. The factory
+-- keeps its mode/restricted state private (bars.lua state table), so a restricted raw
+-- read is indistinguishable from a readable one here - only the unknown face reads out.
+local COMBO_CLASSES = { ROGUE = true, DRUID = true }
+
+local function combo_line(self)
+    local class = read(self, "player_class")
+    if type(class) ~= "string" or COMBO_CLASSES[class] ~= true then
+        return PREFIX .. " combo na"
+    end
+    local db = profile_class_row(self)
+    local enabled_text = "?"
+    local style_text = "?"
+    if type(db) == "table" then
+        local class_module = read(self, class)
+        local resolver = read(class_module, "combo_points_enabled")
+        if type(resolver) == "function" then
+            local ok_resolver, answer = pcall(resolver, db)
+            if ok_resolver and answer == true then
+                enabled_text = "yes"
+            elseif ok_resolver and answer == false then
+                enabled_text = "no"
+            end
+        else
+            local new_key = rawget(db, "combo_points_enabled")
+            if new_key ~= nil then
+                enabled_text = new_key ~= false and "yes" or "no"
+            elseif class == "DRUID" and rawget(db, "show_druid_pips") ~= nil then
+                enabled_text = rawget(db, "show_druid_pips") == true and "yes" or "no"
+            else
+                enabled_text = "yes"
+            end
+        end
+        style_text = safe_token(rawget(db, "combo_points_style"), "?")
+    end
+    local widget = read(self, "combo_points_widget")
+    local widget_text = widget ~= nil and "yes" or "no"
+    local shown_value = read(self, "combo_points_shown")
+    local unknown_text = "?"
+    if widget ~= nil then
+        local widget_style = safe_token(read(widget, "combo_style"), nil)
+        if widget_style ~= nil then
+            style_text = widget_style
+        end
+        local widget_shown = frame_read(widget, "IsShown")
+        if type(widget_shown) == "boolean" then
+            shown_value = widget_shown
+        end
+        unknown_text = yes_no(read(widget, "combo_unknown"))
+    end
+    return PREFIX .. " combo class=" .. class
+        .. " enabled=" .. enabled_text
+        .. " style=" .. style_text
+        .. " widget=" .. widget_text
+        .. " shown=" .. yes_no(shown_value)
+        .. " unknown=" .. unknown_text
+end
+
+-- Utility HUD: consumable skeleton-vs-resolved counts through the module's own
+-- inspection seam, racial skeleton counts off the merged slot list, and the race gating
+-- mode (readable token signature vs the legacy ungated fallback). The merged-list call
+-- is section-level by design: if get_slots throws, the caller renders utility=error
+-- instead of a half-counted line.
+local function utility_line(self)
+    local utility_hud = read(st, "utility_hud")
+    if type(utility_hud) ~= "table" then
+        return PREFIX .. " utility module=no"
+    end
+    local class = safe_token(read(self, "player_class"), "?")
+    local cons_resolved, cons_skeleton = 0, 0
+    local templates = read(utility_hud, "CONSUMABLE_SLOTS")
+    local items_for = read(utility_hud, "consumable_items_for")
+    if type(templates) == "table" and type(items_for) == "function" then
+        for i = 1, #templates do
+            local template = templates[i]
+            local key = type(template) == "table" and read(template, "key") or nil
+            if type(key) == "string" then
+                local ok_items, items = pcall(items_for, key, class)
+                if ok_items and type(items) == "table" then
+                    if #items > 0 then
+                        cons_resolved = cons_resolved + 1
+                    else
+                        cons_skeleton = cons_skeleton + 1
+                    end
+                end
+            end
+        end
+    end
+    local slots_text = "?"
+    local racial_resolved_text, racial_skeleton_text = "?", "?"
+    local get_slots = read(utility_hud, "get_slots")
+    if type(get_slots) == "function" then
+        local slots = get_slots(class)
+        if type(slots) == "table" then
+            local racial_resolved, racial_skeleton = 0, 0
+            for i = 1, #slots do
+                local slot = slots[i]
+                if type(slot) == "table" then
+                    local key = read(slot, "key")
+                    if type(key) == "string" and string.sub(key, 1, 7) == "racial_" then
+                        if read(slot, "skeleton") == true then
+                            racial_skeleton = racial_skeleton + 1
+                        else
+                            racial_resolved = racial_resolved + 1
+                        end
+                    end
+                end
+            end
+            slots_text = tostring(#slots)
+            racial_resolved_text = tostring(racial_resolved)
+            racial_skeleton_text = tostring(racial_skeleton)
+        end
+    end
+    local race_text = "?"
+    local signature_fn = read(utility_hud, "race_signature")
+    if type(signature_fn) == "function" then
+        local ok_signature, signature = pcall(signature_fn)
+        if ok_signature then
+            if signature == nil then
+                race_text = "fallback"
+            elseif type(signature) == "string" and not is_secret_value(signature) then
+                race_text = "gated:" .. signature
+            end
+        end
+    end
+    return PREFIX .. " utility class=" .. class
+        .. " slots=" .. slots_text
+        .. " cons_resolved=" .. tostring(cons_resolved)
+        .. " cons_skeleton=" .. tostring(cons_skeleton)
+        .. " racial_resolved=" .. racial_resolved_text
+        .. " racial_skeleton=" .. racial_skeleton_text
+        .. " race=" .. race_text
+        .. " built=" .. safe_token(read(utility_hud, "built_race_signature"), "?")
+end
+
+-- The Forever debuff-bar dedupe latch (2.2.8): latched once the one-time pass ran on
+-- this profile (config.lua), pending until then. rawget only, like every profile read.
+local function migration_line(self)
+    local profile = read(read(self, "db"), "profile")
+    if type(profile) ~= "table" then
+        return PREFIX .. " migration debuffbars228=?"
+    end
+    local flag_name = safe_token(read(self, "FOREVER_DEBUFF_BARS_228_FLAG"),
+        "forever_debuff_bars_228")
+    local value = rawget(profile, flag_name)
+    local text = value == true and "yes" or (value == nil and "no" or "?")
+    return PREFIX .. " migration debuffbars228=" .. text
+end
+
+--=========================================================================================
 -- Wanted-id resolution (verbose only; print-only, never writes)
 --=========================================================================================
 -- One line per wanted id through st.api.GetSpellInfo (the cross-client spell probe in
@@ -1282,7 +1703,7 @@ local function ids_one(id, get_info, is_known_fn)
         return PREFIX .. " ids " .. tostring(id) .. "=UNRESOLVED"
     end
     local ok, name, _, icon, cast = pcall(get_info, id)
-    if not ok or type(name) ~= "string" then
+    if not ok or type(name) ~= "string" or is_secret_value(name) then
         return PREFIX .. " ids " .. tostring(id) .. "=UNRESOLVED"
     end
     local known_txt = "?"
@@ -1293,11 +1714,11 @@ local function ids_one(id, get_info, is_known_fn)
         end
     end
     local icon_txt = "?"
-    if type(icon) == "string" or type(icon) == "number" then
+    if (type(icon) == "string" or type(icon) == "number") and not is_secret_value(icon) then
         icon_txt = tostring(icon)
     end
     local cast_txt = "?"
-    if type(cast) == "number" then
+    if type(cast) == "number" and not is_secret_value(cast) then
         cast_txt = tostring(cast)
     end
     return PREFIX .. " ids " .. tostring(id) .. " name=" .. name
@@ -1310,9 +1731,10 @@ local function ids_lines()
     end
     local get_info
     local is_known_fn
-    if type(st.api) == "table" then
-        get_info = st.api.GetSpellInfo
-        is_known_fn = st.api.is_spell_known
+    local api_table = read(st, "api")
+    if type(api_table) == "table" then
+        get_info = read(api_table, "GetSpellInfo")
+        is_known_fn = read(api_table, "is_spell_known")
     end
     local out = {}
     for i = 1, #WANTED_IDS do
@@ -1491,14 +1913,21 @@ end
 --=========================================================================================
 -- Public entry point
 --=========================================================================================
--- st.diag.report(self, verbose): print the report. Never throws, never writes. Each line
--- is built under its own pcall, so one unreadable field can only cost its own line.
+-- st.diag.collect_lines(self, verbose): THE single-source builder of the ordered report
+-- lines. st.diag.report prints exactly what this returns, and the dashboard Diagnostics
+-- pane consumes this same output (dashboard.lua calls st.diag.collect_lines(ST, true)) -
+-- one builder, no second formatter to drift. Never throws, never writes: the whole build
+-- runs under one pcall (a catastrophic build failure returns the single failed line) and
+-- each section under its own, so one unreadable field can only cost its own line.
 -- Verbose adds flags/modules/ticks/secrets plus the power-bar line, the per-hand BAR STATE
 -- section, the guard-quarantine line, the gcd line (Forever GCD object-sink counters), the
--- ids section (wanted-id resolution) and the error ring (newest last); every section
+-- 2.2.8 sections (runtime counters mirroring main.lua's print_runtime_diag tokens, hud
+-- creation receipt, aura lists/caps/race mode, combo widgets, utility consumables/racials,
+-- debuff-bar migration latch - each degrading to "<name>=error" on a throw), the ids
+-- section (wanted-id resolution) and the error ring (newest last); every capped section
 -- respects MAX_LINES with an explicit +N count line when the cap binds. Login
 -- (non-verbose) stays one line.
-function diag.report(self, verbose)
+function diag.collect_lines(self, verbose)
     local ok, lines = pcall(function()
         local out = {}
         local built, line = pcall(config_line, self)
@@ -1543,6 +1972,26 @@ function diag.report(self, verbose)
             local gcd_ok, gcd = pcall(gcd_line, self)
             out[#out + 1] = gcd_ok and gcd
                 or (PREFIX .. " gcd unavailable")
+            -- The 2.2.8 sections, each under its own pcall: a throwing producer costs
+            -- only its own "<name>=error" token and the builder continues.
+            local runtime_ok, runtime = pcall(runtime_line, self)
+            out[#out + 1] = (runtime_ok and type(runtime) == "string") and runtime
+                or (PREFIX .. " runtime=error")
+            local hud_ok, hud_text = pcall(hud_line)
+            out[#out + 1] = (hud_ok and type(hud_text) == "string") and hud_text
+                or (PREFIX .. " hud=error")
+            local auras_ok, auras = pcall(auras_line, self)
+            out[#out + 1] = (auras_ok and type(auras) == "string") and auras
+                or (PREFIX .. " auras=error")
+            local combo_ok, combo = pcall(combo_line, self)
+            out[#out + 1] = (combo_ok and type(combo) == "string") and combo
+                or (PREFIX .. " combo=error")
+            local utility_ok, utility = pcall(utility_line, self)
+            out[#out + 1] = (utility_ok and type(utility) == "string") and utility
+                or (PREFIX .. " utility=error")
+            local migration_ok, migration = pcall(migration_line, self)
+            out[#out + 1] = (migration_ok and type(migration) == "string") and migration
+                or (PREFIX .. " migration=error")
             local ids_ok, ids = pcall(ids_lines)
             if ids_ok and type(ids) == "table" then
                 local ok_app = pcall(append_section, out, ids, cap_inner, "ids")
@@ -1559,6 +2008,17 @@ function diag.report(self, verbose)
         end
         return out
     end)
+    if not ok or type(lines) ~= "table" then
+        return { PREFIX .. " report failed (see the Lua error log)" }
+    end
+    return lines
+end
+
+-- st.diag.report(self, verbose): print collect_lines' output verbatim (capped). The chat
+-- path (/st diag, login) and the dashboard pane both end here or at collect_lines - the
+-- printed lines ARE the builder output, never a re-format of it.
+function diag.report(self, verbose)
+    local ok, lines = pcall(diag.collect_lines, self, verbose)
     if not ok or type(lines) ~= "table" then
         print_line(PREFIX .. " report failed (see the Lua error log)")
         return

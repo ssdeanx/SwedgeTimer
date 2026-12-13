@@ -26,3 +26,4 @@ docs/apls_forever_2026-12-10/*
 docs/apls_tbc_2026-12-10/*
 !docs/apls_tbc_2026-12-10/_MANIFEST.tsv
 !docs/apls_tbc_2026-12-10/_README.md
+.agent-teams/*

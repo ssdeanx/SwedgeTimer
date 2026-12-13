@@ -1,0 +1,24 @@
+{
+  "agent_name": "dashboard",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T22:17:42Z",
+  "run_id": "dashboard-2026-12-13",
+  "journal_marker": "desks/dashboard/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs (dashboard 459/0, options 4140/0, wiring 958/0 already green in-tree) + full harness + commit. Rulings welcome: positional x/y disposition (26 rows), STOP items in bench residuals (dead preset-key removals, dead hunter widgets, ST.outlines dialect fix — all need off-limits files). Diagnostics pane lane: inventory + seams in bench/buildout228_dashboard_2026-12-13.md §Diagnostics."
+  },
+  "patterns": {
+    "what_worked": "Runtime enumeration over static grep for generated surfaces (slot lists are spec-resolved at runtime; the union call in dashboard matches the documented curation contract). The options suite's order/HARDEN pins caught two latent defects the moment the clobbered Behaviour widgets became reachable again.",
+    "what_was_hard": "Three token dialects for outline keys across consumers (bars vs hud/utility/rotation) — verified per consumer instead of assuming one table fits all. 0-1 vs 0-255 colour domains differ per key (practice results, hunter cast bar) and had to be converted on dashboard write.",
+    "skill_gap": "None blocking; bench/desk trail written by the lane itself as briefed."
+  },
+  "self_assessment": {
+    "accuracy": 5,
+    "completeness": 5,
+    "confidence": 4,
+    "intent": 5
+  }
+}

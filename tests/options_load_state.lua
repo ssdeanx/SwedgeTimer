@@ -2925,6 +2925,34 @@ do
         end
         check(n >= 3, "ONBYDEFAULT: the Behaviour panel is populated (" .. n .. " widgets)")
         check(dupes == 0, "ONBYDEFAULT: Behaviour orders are unique (" .. dupes .. " duplicate(s))")
+        -- 2026-12-13 census: the preset-built widgets (latency offsets, strata /
+        -- draw level, delay-on-full) merge back into Behaviour on copies with
+        -- renumbered orders; their consumers (main.lua latency reads, bars.lua
+        -- delay/deadzone reads) previously had no reachable widget at all.
+        for _, key in ipairs({ "gcd_marker_offset_mode", "latency_linear_offset",
+            "frame_strata", "draw_level", "bar_full_delay" }) do
+            local w = bargs[key]
+            check(type(w) == "table" and type(w.type) == "string",
+                "ONBYDEFAULT: Behaviour carries restored preset widget " .. key .. " (got "
+                .. tostring(type(w) == "table" and w.type or nil) .. ")")
+        end
+        -- Side-HUD styling widgets (font/text/border/desaturate) from the shared
+        -- builder: Utility ships desaturate, Class Tools must not grow one.
+        check(type(bargs.utility_hud_font) == "table" and bargs.utility_hud_font.type == "select",
+            "ONBYDEFAULT: Behaviour carries utility_hud_font select")
+        if bsb.st and bsb.st.utility_hud then
+            check(type(bargs.utility_hud_desaturate) == "table" and bargs.utility_hud_desaturate.type == "toggle",
+                "ONBYDEFAULT: Behaviour carries utility_hud_desaturate toggle")
+        else
+            -- This sandbox never loads utility_hud.lua, so the module-gated
+            -- desaturate widget cannot appear; pin the gate in source instead
+            -- (in game the module loads before set_opts runs).
+            local ots_src = assert(io.open(ROOT .. "option_tables.lua")):read("*a")
+            check(ots_src:find('module_default(k("desaturate"))', 1, true) ~= nil,
+                "ONBYDEFAULT: side-HUD builder gates desaturate on the module default (sandbox pin)")
+        end
+        check(bargs.class_tools_hud_desaturate == nil,
+            "ONBYDEFAULT: Class Tools grows no desaturate widget (module ships no such key)")
         local want = { timers_locked = "toggle", enemy_swing_enabled = "toggle",
             diag_tick_counters = "toggle" }
         local handler = (bgroup and bgroup.handler) or bsb.ST.opts_table.handler

@@ -727,6 +727,120 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
         end,
         hidden = hidden,
     }
+    -- Text/border styling (2026-12-13 census): both side HUDs ship these keys
+    -- in their DEFAULTS and read them every paint, but the builder offered no
+    -- widget for them. Desaturate exists only where the module ships it
+    -- (Utility); the gate keeps Class Tools from growing a dead toggle.
+    args[k("font")] = {
+        type = "select",
+        order = base_order + 0.13,
+        name = "Countdown font",
+        desc = "Font of the countdown numbers on icons.",
+        dialogControl = "LSM30_Font",
+        -- Guarded HashTable (2026-12-13 repair): every other font select in
+        -- this file calls LSM:HashTable("font") bare at build time, which
+        -- crashes any host whose LibSharedMedia stub/object lacks the
+        -- method (tests/paladin_state.lua's LSM stub has Fetch only, and
+        -- generate_top_level_options_table reaches this builder). When LSM
+        -- is complete the values table is identical to the house pattern.
+        values = (type(LSM) == "table" and type(LSM.HashTable) == "function")
+            and LSM:HashTable("font") or nil,
+        get = function()
+            local cdb = class_row()
+            local v = cdb and cdb[k("font")] or nil
+            return type(v) == "string" and v or module_default(k("font"), "Expressway")
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("font")] = value
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("text_size")] = {
+        type = "range",
+        order = base_order + 0.14,
+        name = "Countdown text size",
+        desc = "Size of the countdown numbers on icons, in pixels.",
+        min = 8, max = 24, step = 1,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("text_size")])) or module_default(k("text_size"), 13)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("text_size")] = tonumber(value) or 13
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("text_outline")] = {
+        type = "select",
+        order = base_order + 0.15,
+        name = "Countdown outline",
+        desc = "Outline style of the countdown numbers on icons.",
+        values = ST.outlines,
+        sorting = { "_none", "outline", "thick_outline" },
+        get = function()
+            local cdb = class_row()
+            local v = cdb and cdb[k("text_outline")] or nil
+            return type(v) == "string" and v or module_default(k("text_outline"), "outline")
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("text_outline")] = value
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    args[k("border_size")] = {
+        type = "range",
+        order = base_order + 0.16,
+        name = "Border size",
+        desc = "Border thickness around icons, in pixels (0 = none).",
+        min = 0, max = 4, step = 1,
+        get = function()
+            local cdb = class_row()
+            return (cdb and tonumber(cdb[k("border_size")])) or module_default(k("border_size"), 1)
+        end,
+        set = function(_, value)
+            local cdb = class_row()
+            if cdb then
+                cdb[k("border_size")] = tonumber(value) or 1
+                apply()
+            end
+        end,
+        hidden = hidden,
+    }
+    if module_default(k("desaturate")) ~= nil then
+        args[k("desaturate")] = {
+            type = "toggle",
+            order = base_order + 0.17,
+            name = "Desaturate on cooldown",
+            desc = "Grey icons that are on cooldown or unusable.",
+            get = function()
+                local cdb = class_row()
+                if cdb == nil then
+                    return true
+                end
+                return cdb[k("desaturate")] ~= false
+            end,
+            set = function(_, value)
+                local cdb = class_row()
+                if cdb then
+                    cdb[k("desaturate")] = value and true or false
+                    apply()
+                end
+            end,
+            hidden = hidden,
+        }
+    end
     return args
 end
 
@@ -1003,6 +1117,15 @@ function ST:generate_top_level_options_table()
     -- (show_behaviour/show_condition/require_in_range/dim_oor) stays in the hand
     -- panels: those keys live in the per-hand db tables and main.lua
     -- handle_bar_visibility reads them there, so a global copy would orphan.
+    -- Preserve the preset-built behaviour widgets (latency presets, strata /
+    -- draw level, delay-on-full): construct_advanced_settings_table built
+    -- them into ST.behaviour_group earlier in set_opts, and the assignment
+    -- below used to clobber that group, leaving those consumers (main.lua
+    -- latency reads, bars.lua deadzone/delay reads) with no reachable widget.
+    local preset_behaviour_args = nil
+    if type(ST.behaviour_group) == "table" and type(ST.behaviour_group.args) == "table" then
+        preset_behaviour_args = ST.behaviour_group.args
+    end
     ST.behaviour_group = {
         name = "Behaviour",
         type = "group",
@@ -1080,6 +1203,40 @@ function ST:generate_top_level_options_table()
     local class_tools_args = ST:class_tools_hud_options_args()
     for key, widget in pairs(class_tools_args) do
         ST.behaviour_group.args[key] = widget
+    end
+    if preset_behaviour_args then
+        -- Merge on shallow copies: renumber orders into a free range (the
+        -- preset orders collide with the side-HUD builders' 3.x orders) and
+        -- guard disabled predicates that assume a panel argument (the preset
+        -- latency widget indexes panel.db unguarded, which throws when
+        -- AceConfig probes it without one). The preset tables stay untouched.
+        local preset_keys = {}
+        for key in pairs(preset_behaviour_args) do
+            preset_keys[#preset_keys + 1] = key
+        end
+        table.sort(preset_keys)
+        for i = 1, #preset_keys do
+            local key = preset_keys[i]
+            if ST.behaviour_group.args[key] == nil then
+                local widget = preset_behaviour_args[key]
+                if type(widget) == "table" then
+                    local copy = {}
+                    for wk, wv in pairs(widget) do copy[wk] = wv end
+                    copy.order = 9.5 + (i * 0.01)
+                    if type(copy.disabled) == "function" then
+                        local orig_disabled = copy.disabled
+                        copy.disabled = function(...)
+                            local ok, res = pcall(orig_disabled, ...)
+                            if ok then return res end
+                            return true
+                        end
+                    end
+                    ST.behaviour_group.args[key] = copy
+                else
+                    ST.behaviour_group.args[key] = widget
+                end
+            end
+        end
     end
     ST.opts_table.args.behaviour = ST.behaviour_group
 

@@ -333,6 +333,21 @@ local function dashboard_slot_icon(slot)
         end
         return slot.inv_slot == 14 and 133448 or 133450
     end
+    if slot.kind == "item" then
+        -- Consumable slots (Utility HUD): first carried item's icon wins,
+        -- mirroring the HUD-side paint order.
+        local get_icon = api.GetItemIcon
+        local items = slot.items
+        if type(items) == "table" and type(get_icon) == "function" then
+            for i = 1, #items do
+                local ok, tex = pcall(get_icon, items[i])
+                if ok and tex ~= nil and not is_secret(tex) then
+                    return tex
+                end
+            end
+        end
+        return nil
+    end
     local spell = slot.spell
     if spell == nil then
         return nil
@@ -637,6 +652,29 @@ local function create_cycle_card(parent, w, label_text, choices, getter, setter,
     return card
 end
 
+-- LSM-backed cycle choices (textures/fonts/sounds): the AceConfig widgets read
+-- LSM:HashTable(<mediatype>) at build time; the dashboard mirrors that with a
+-- static fallback so a missing LSM (or an offline sandbox) still cycles safely.
+local function lsm_choices(mediatype, fallback)
+    local choices = {}
+    local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+    if LSM and type(LSM.HashTable) == "function" then
+        local ok, hash = pcall(LSM.HashTable, LSM, mediatype)
+        if ok and type(hash) == "table" then
+            local keys = {}
+            for k in pairs(hash) do keys[#keys + 1] = k end
+            table.sort(keys)
+            for i = 1, #keys do
+                choices[#choices + 1] = { value = keys[i], label = tostring(hash[keys[i]] or keys[i]) }
+            end
+        end
+    end
+    if #choices == 0 then
+        return fallback
+    end
+    return choices
+end
+
 local function create_scroll_page(parent, w)
     local sf = CreateFrame("ScrollFrame", nil, parent)
     sf:SetAllPoints(parent)
@@ -702,6 +740,9 @@ local function refresh_hud_ui(ST)
     if st.nextaction_ui and type(st.nextaction_ui.apply_settings) == "function" then
         pcall(st.nextaction_ui.apply_settings, ST)
     end
+    if st.rotation_text and type(st.rotation_text.apply_settings) == "function" then
+        pcall(st.rotation_text.apply_settings, ST)
+    end
 end
 
 local function apply_hud_preset(ST, preset_key)
@@ -714,6 +755,27 @@ local function apply_hud_preset(ST, preset_key)
     local is_forever = st.family == "FOREVER" and type(cls_tbl.HUD_TEMPLATES_FOREVER) == "table"
     local templates = is_forever and cls_tbl.HUD_TEMPLATES_FOREVER or cls_tbl.HUD_TEMPLATES
     local tpl = type(templates) == "table" and templates[preset_key] or nil
+    if tpl == nil and type(templates) == "table" then
+        -- Classic template names differ per class (fury_core, twist_core,
+        -- bleed_core, shot_rotation, full_trinkets, ...): the Overview buttons
+        -- ask for core/full/minimal, which only exist verbatim on Forever (and
+        -- rogue classic). Fall back to the class's equivalent named template
+        -- instead of silently doing nothing on classic clients.
+        local aliases = {
+            core    = { "fury_core", "twist_core", "bleed_core", "shot_rotation" },
+            full    = { "full_trinkets", "full_ret", "full_bm", "full_weave", "full_feral", "full_cds" },
+            minimal = { "minimal_glow" },
+        }
+        local list = aliases[preset_key]
+        if list then
+            for i = 1, #list do
+                if type(templates[list[i]]) == "table" then
+                    tpl = templates[list[i]]
+                    break
+                end
+            end
+        end
+    end
     if type(tpl) ~= "table" or type(tpl.slots) ~= "table" then
         return false
     end
@@ -730,7 +792,9 @@ local function apply_hud_preset(ST, preset_key)
 end
 
 local function apply_bar_theme_preset(ST, theme_key)
-    local themes = ST and ST.theme_presets
+    -- The preset table is ST.THEME_PRESETS (config_presets.lua); a lowercase
+    -- read here silently no-opped every Overview theme button.
+    local themes = ST and ST.THEME_PRESETS
     local tpl = type(themes) == "table" and themes[theme_key] or nil
     if type(tpl) ~= "table" then
         return false
@@ -752,6 +816,11 @@ local function apply_bar_theme_preset(ST, theme_key)
     refresh_bars_ui(ST)
     return true
 end
+
+-- Diagnostics pane auto-refresh throttle (seconds): the pane rebuilds at most this
+-- often, only while the dashboard is shown with Diagnostics active (see the pane's
+-- OnUpdate in create_dashboard). Exposed for the offline pins.
+D.DIAG_PANE_INTERVAL = 0.5
 
 function D.build_diag_text(ST)
     ST = ST or get_addon()
@@ -828,6 +897,13 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             set = function(cur, v) local h = get_hand_db(cur, "ranged"); if h then h.enabled = v; refresh_bars_ui(cur) end end,
         },
         {
+            title = "Power Bar",
+            desc = "Primary resource bar under the swing bars.",
+            tip = "Show or hide the primary-resource bar (power_bar_enabled; nil reads as on).",
+            get = function(cur) local d = get_class_db(cur); return d and d.power_bar_enabled ~= false end,
+            set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_enabled = v; refresh_bars_ui(cur) end end,
+        },
+        {
             title = "Power Bar Value Text",
             desc = "Numeric resource value on the power bar.",
             tip = "Show or hide the numeric power value inside the resource bar.",
@@ -843,10 +919,10 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         },
         {
             title = "Enemy Swing Bar",
-            desc = "Track target NPC/player melee swing.",
-            tip = "Show or hide the enemy swing timer bar.",
-            get = function(cur) local d = get_class_db(cur); return d and d.show_enemy_swing == true end,
-            set = function(cur, v) local d = get_class_db(cur); if d then d.show_enemy_swing = v; refresh_bars_ui(cur) end end,
+            desc = "Track target NPC/player melee swing (profile setting).",
+            tip = "Show or hide the enemy swing timer bar. This is the profile-level enemy_swing_enabled switch enemy_swing.lua reads (classic-line only).",
+            get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.enemy_swing_enabled == true end,
+            set = function(cur, v) if cur and cur.db and cur.db.profile then cur.db.profile.enemy_swing_enabled = v end end,
         },
         {
             title = "GCD Underlay",
@@ -859,7 +935,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "GCD Markers",
             desc = "Show 1.5s / 1.0s GCD tick lines.",
             tip = "Show GCD marker ticks relative to the end of your swing.",
-            get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and h.gcd1a_marker_enabled == true end,
+            get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and (h.gcd1a_marker_enabled == true or h.gcd1b_marker_enabled == true) end,
             set = function(cur, v)
                 local h = get_hand_db(cur, primary_hand_for(cur))
                 if h then
@@ -891,11 +967,78 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             set = function(cur, v) local h = get_hand_db(cur, primary_hand_for(cur)); if h then h.require_in_range = v; refresh_bars_ui(cur) end end,
         },
         {
+            title = "Ranged Distance Bar",
+            desc = "Standalone range bar (hunter: off by shipped migration).",
+            tip = "Show the standalone ranged-distance bar. An explicit pick wins; with none saved, your class's shipped default applies (hunter default ON in presets, migrated OFF for existing hunter profiles).",
+            get = function(cur)
+                local d = get_class_db(cur)
+                if not d then return false end
+                local v = rawget(d, "weave_range_enabled")
+                if v ~= nil then return v == true end
+                if cur and type(cur.weave_range_default_enabled) == "function" and cur.player_class then
+                    return cur.weave_range_default_enabled(cur.player_class) == true
+                end
+                return false
+            end,
+            set = function(cur, v)
+                local d = get_class_db(cur)
+                if d then
+                    d.weave_range_enabled = v
+                    if st.weave_range and type(st.weave_range.update) == "function" then
+                        pcall(st.weave_range.update, cur, 0)
+                    end
+                    refresh_bars_ui(cur)
+                end
+            end,
+        },
+        {
             title = "Hide Blizzard Swing Timer",
-            desc = "Suppress default client swing bar.",
-            tip = "Hide Blizzard's built-in swing timer when SwedgeTimer is active.",
-            get = function(cur) local d = get_class_db(cur); return d and d.hide_default_swing_timer ~= false end,
-            set = function(cur, v) local d = get_class_db(cur); if d then d.hide_default_swing_timer = v; refresh_bars_ui(cur) end end,
+            desc = "Suppress default client swing bar (WoW Forever).",
+            tip = "Hide Blizzard's built-in swing timer on WoW Forever. This is the profile-level hide_blizzard_swing_timer switch main.lua applies.",
+            get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.hide_blizzard_swing_timer == true end,
+            set = function(cur, v)
+                if cur and cur.db and cur.db.profile then
+                    cur.db.profile.hide_blizzard_swing_timer = v
+                    if type(cur.apply_blizzard_swing_timer_visibility) == "function" then
+                        pcall(cur.apply_blizzard_swing_timer_visibility, cur)
+                    end
+                end
+            end,
+        },
+        {
+            title = "Class Module Enabled",
+            desc = "Master switch for this class's features.",
+            tip = "Enable or disable SwedgeTimer features for your active class (class_enabled). The profile-wide Addon Enabled switch on Overview is separate.",
+            get = function(cur) local d = get_class_db(cur); return d and d.class_enabled ~= false end,
+            set = function(cur, v) local d = get_class_db(cur); if d then d.class_enabled = v; refresh_bars_ui(cur); refresh_hud_ui(cur) end end,
+        },
+        {
+            title = "Talent Spec 1",
+            desc = "Show bars under Talent Spec 1.",
+            tip = "Gate the swing bars to Talent Specialization 1 (picking one spec clears the other, like the options panel).",
+            get = function(cur) local d = get_class_db(cur); return d and d.enable_spec1 == true end,
+            set = function(cur, v)
+                local d = get_class_db(cur)
+                if d then
+                    d.enable_spec1 = v
+                    if v then d.enable_spec2 = false end
+                    refresh_bars_ui(cur)
+                end
+            end,
+        },
+        {
+            title = "Talent Spec 2",
+            desc = "Show bars under Talent Spec 2.",
+            tip = "Gate the swing bars to Talent Specialization 2 (picking one spec clears the other, like the options panel).",
+            get = function(cur) local d = get_class_db(cur); return d and d.enable_spec2 == true end,
+            set = function(cur, v)
+                local d = get_class_db(cur)
+                if d then
+                    d.enable_spec2 = v
+                    if v then d.enable_spec1 = false end
+                    refresh_bars_ui(cur)
+                end
+            end,
         },
     }
     local half_w = math.floor((CARD_W - 10) / 2)
@@ -1030,13 +1173,15 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         function()
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            return (d and d.melee_pair_height) or 0
+            -- bars.lua's ST:melee_pair_height reads melee_bar_height (rawget);
+            -- there is deliberately no shipped default for it.
+            return (d and d.melee_bar_height) or 0
         end,
         function(v)
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
             if d then
-                d.melee_pair_height = (v > 0) and v or nil
+                d.melee_bar_height = (v > 0) and v or nil
                 refresh_bars_ui(cur)
             end
         end,
@@ -1087,7 +1232,245 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     hand_cycle:SetPoint("TOPLEFT", x_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = hand_cycle
 
-    p:SetHeight(670)
+    -- Advanced per-hand tuning (2026-12-13 census): consumer keys with
+    -- AceConfig widgets that had no dashboard surface. Every control reads
+    -- and writes the target hand selected above.
+    local tune_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    tune_hdr:SetPoint("TOPLEFT", hand_cycle, "BOTTOMLEFT", 0, -12)
+    tune_hdr:SetText("|cffe836ffAdvanced|r |cffffffffBar Tuning (target hand)|r")
+    local tune_row = 0
+    local last_tune = nil
+    local function tune_place(card)
+        tune_row = tune_row + 1
+        local col = (tune_row - 1) % 2
+        local row = math.floor((tune_row - 1) / 2)
+        card:SetPoint("TOPLEFT", tune_hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+        sync_list[#sync_list + 1] = card
+        last_tune = card
+        return card
+    end
+    local function tune_toggle(title, desc, key, tip)
+        return tune_place(create_toggle_card(p, half_w, title, desc,
+            function()
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                return h and h[key] == true
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                if h then h[key] = v; refresh_bars_ui(cur) end
+            end,
+            tip))
+    end
+    local function tune_cycle(title, key, choices, fallback, tip)
+        return tune_place(create_cycle_card(p, half_w, title, choices,
+            function()
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                return (h and h[key]) or fallback
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                if h then h[key] = v; refresh_bars_ui(cur) end
+            end,
+            tip))
+    end
+    local statusbar_choices = lsm_choices("statusbar", {
+        { value = "Wglass", label = "Wglass" },
+        { value = "Blizzard", label = "Blizzard" },
+        { value = "Solid", label = "Solid" },
+        { value = "Minimalist", label = "Minimalist" },
+        { value = "Flat", label = "Flat" },
+    })
+    tune_toggle("Left Text Hide Inactive", "Hide left text when bar full.", "left_text_hide_inactive", "Hide the left bar text while the swing is full.")
+    tune_toggle("Center Text Hide Inactive", "Hide center text when full.", "center_text_hide_inactive", "Hide the center bar text while the swing is full.")
+    tune_toggle("Right Text Hide Inactive", "Hide right text when full.", "right_text_hide_inactive", "Hide the right bar text while the swing is full.")
+    tune_toggle("GCD 1.5s Marker Hide When Full", "Top GCD marker.", "gcd1a_marker_hide_inactive", "Hide the 1.5s GCD marker tick while the swing is full.")
+    tune_toggle("GCD 1.0s Marker Hide When Full", "Bottom GCD marker.", "gcd1b_marker_hide_inactive", "Hide the 1.0s GCD marker tick while the swing is full.")
+    tune_toggle("Deadzone Hide When Full", "Hide latency deadzone.", "deadzone_hide_inactive", "Hide the latency deadzone overlay while the swing is full.")
+    tune_toggle("GCD 1.5s Marker Swing Wrap", "Wrap at swing start.", "gcd1a_swing_anchor_wrap", "Wrap the 1.5s GCD marker back to the bar start when anchored to the swing.")
+    tune_toggle("GCD 1.0s Marker Swing Wrap", "Wrap at swing start.", "gcd1b_swing_anchor_wrap", "Wrap the 1.0s GCD marker back to the bar start when anchored to the swing.")
+    tune_cycle("Show Behaviour", "show_behaviour",
+        { { value = "always", label = "Always" }, { value = "conditional", label = "Conditionally" } },
+        "conditional", "Whether this bar always shows or only under its show condition.")
+    tune_cycle("Show Condition", "show_condition",
+        { { value = "in_combat", label = "In Combat" }, { value = "has_target", label = "Has target" }, { value = "either", label = "In Combat or target" }, { value = "both", label = "In Combat and target" } },
+        "either", "Condition under which a conditional bar shows.")
+    tune_cycle("Center Text Mode", "center_text_key",
+        { { value = "attack_speed", label = "Attack Speed" }, { value = "swing_timer", label = "Swing Timer" }, { value = "range_finder", label = "Range Finder" } },
+        "range_finder", "What the center text slot displays.")
+    tune_cycle("GCD 1.5s Marker Anchor", "gcd1a_marker_anchor",
+        { { value = "endofswing", label = "End of Swing" }, { value = "swing", label = "Swing" } },
+        "endofswing", "Anchor point for the 1.5s GCD marker.")
+    tune_cycle("GCD 1.0s Marker Anchor", "gcd1b_marker_anchor",
+        { { value = "endofswing", label = "End of Swing" }, { value = "swing", label = "Swing" } },
+        "endofswing", "Anchor point for the 1.0s GCD marker.")
+    tune_cycle("GCD 1.5s Marker Mode", "gcd1a_marker_mode",
+        { { value = "phys", label = "Physical GCD" }, { value = "spell", label = "Spell GCD" }, { value = "form", label = "Form-dependent (druid)" } },
+        "phys", "Which GCD the 1.5s marker tracks. Form-dependent only affects druids.")
+    tune_cycle("GCD 1.0s Marker Mode", "gcd1b_marker_mode",
+        { { value = "phys", label = "Physical GCD" }, { value = "spell", label = "Spell GCD" }, { value = "form", label = "Form-dependent (druid)" } },
+        "phys", "Which GCD the 1.0s marker tracks. Form-dependent only affects druids.")
+    tune_cycle("Bar Anchor Point", "point",
+        { { value = "CENTER", label = "CENTER" }, { value = "TOPLEFT", label = "TOPLEFT" }, { value = "TOPRIGHT", label = "TOPRIGHT" }, { value = "BOTTOMLEFT", label = "BOTTOMLEFT" }, { value = "BOTTOMRIGHT", label = "BOTTOMRIGHT" }, { value = "TOP", label = "TOP" }, { value = "BOTTOM", label = "BOTTOM" }, { value = "LEFT", label = "LEFT" }, { value = "RIGHT", label = "RIGHT" } },
+        "CENTER", "Screen anchor point of this bar frame.")
+    tune_cycle("Background Texture", "background_texture_key", statusbar_choices, "Solid", "Texture of the bar backdrop.")
+    tune_cycle("Border Texture", "border_texture_key",
+        lsm_choices("border", { { value = "Square Full White", label = "Square Full White" }, { value = "Solid", label = "Solid" }, { value = "None", label = "None" } }),
+        "Square Full White", "Texture of the bar border.")
+    tune_cycle("GCD Underlay Texture", "gcd_texture_key", statusbar_choices, "Wglass", "Texture of the GCD underlay fill.")
+    tune_cycle("Deadzone Texture", "deadzone_texture_key", statusbar_choices, "Solid", "Texture of the latency deadzone overlay.")
+    tune_cycle("Bar Text Font", "text_font",
+        lsm_choices("font", { { value = "Expressway", label = "Expressway" }, { value = "Friz Quadrata TT", label = "Friz Quadrata TT" } }),
+        "Expressway", "Font of the swing bar texts.")
+    local function tune_slider(title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display)
+        return tune_place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
+            function()
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                local v = (h and tonumber(h[key])) or fallback
+                if to_display then v = to_display(v) end
+                return v
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                if h then
+                    h[key] = from_display and from_display(v) or v
+                    refresh_bars_ui(cur)
+                end
+            end,
+            tip))
+    end
+    tune_slider("Flash Duration", "flash_duration", 0, 1, 0.05, "%0.2f s", 0.15, "How long the bar-end flash pulse lasts.")
+    tune_slider("Left Text X Offset %", "left_text_x_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Left text horizontal offset, percent of bar width.")
+    tune_slider("Left Text Y Offset %", "left_text_y_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Left text vertical offset, percent of bar width.")
+    tune_slider("Center Text X Offset %", "center_text_x_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Center text horizontal offset, percent of bar width.")
+    tune_slider("Center Text Y Offset %", "center_text_y_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Center text vertical offset, percent of bar width.")
+    tune_slider("Right Text X Offset %", "right_text_x_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Right text horizontal offset, percent of bar width.")
+    tune_slider("Right Text Y Offset %", "right_text_y_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Right text vertical offset, percent of bar width.")
+    tune_slider("GCD 1.5s Marker Width", "gcd1a_marker_width", 1, 6, 1, "%d px", 2, "Width of the 1.5s GCD marker tick.")
+    tune_slider("GCD 1.0s Marker Width", "gcd1b_marker_width", 1, 6, 1, "%d px", 2, "Width of the 1.0s GCD marker tick.")
+    tune_slider("GCD 1.5s Marker Height", "gcd1a_marker_fractional_height", 1, 100, 1, "%d%%", 0.25, "Height of the 1.5s GCD marker as a percent of the bar.",
+        function(v) return v * 100 end, function(v) return v / 100 end)
+    tune_slider("GCD 1.0s Marker Height", "gcd1b_marker_fractional_height", 1, 100, 1, "%d%%", 0.25, "Height of the 1.0s GCD marker as a percent of the bar.",
+        function(v) return v * 100 end, function(v) return v / 100 end)
+    local function tune_color(title, desc, key)
+        return tune_place(create_color_swatch_card(p, half_w, title, desc,
+            function()
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                return (h and h[key]) or { 255, 255, 255, 1 }
+            end,
+            function(new_col)
+                local cur = frame.ST or get_addon()
+                local h = get_hand_db(cur, target_hand(cur))
+                if h then h[key] = new_col; refresh_bars_ui(cur) end
+            end,
+            "Click to customize " .. title .. "."))
+    end
+    tune_color("GCD 1.5s Marker Color", "Top GCD marker tick color.", "gcd1a_marker_color")
+    tune_color("GCD 1.0s Marker Color", "Bottom GCD marker tick color.", "gcd1b_marker_color")
+
+    -- Global latency / strata / class-module controls (2026-12-13 census):
+    -- profile-level keys whose AceConfig widgets sat in preset tables that
+    -- generate_top_level_options_table overwrites (see option_tables.lua),
+    -- leaving consumers with no reachable surface. All read/write
+    -- cur.db.profile; setters re-run the same refresh calls the options
+    -- latency/strata setters make.
+    local glob_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    glob_hdr:SetPoint("TOPLEFT", last_tune or tune_hdr, "BOTTOMLEFT", 0, -14)
+    glob_hdr:SetText("|cffe836ffGlobal|r |cffffffffLatency, Strata & Class Module|r")
+    local glob_row = 0
+    local function glob_place(card)
+        glob_row = glob_row + 1
+        local col = (glob_row - 1) % 2
+        local row = math.floor((glob_row - 1) / 2)
+        card:SetPoint("TOPLEFT", glob_hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+        sync_list[#sync_list + 1] = card
+        return card
+    end
+    local function profile_db(cur)
+        return cur and cur.db and cur.db.profile or nil
+    end
+    local function refresh_latency(cur)
+        if cur then
+            if type(cur.set_adjusted_latencies) == "function" then pcall(cur.set_adjusted_latencies, cur) end
+            if type(cur.set_gcd_times_before_swing_seconds) == "function" then pcall(cur.set_gcd_times_before_swing_seconds, cur) end
+        end
+        refresh_bars_ui(cur)
+    end
+    local function refresh_strata(cur)
+        if cur and type(cur.configure_frame_strata) == "function" then
+            for _, hn in ipairs({ "mainhand", "offhand", "ranged" }) do
+                pcall(cur.configure_frame_strata, cur, hn)
+            end
+        end
+    end
+    local function glob_cycle(title, key, choices, fallback, tip, on_set)
+        return glob_place(create_cycle_card(p, half_w, title, choices,
+            function()
+                local prof = profile_db(frame.ST or get_addon())
+                return (prof and prof[key]) or fallback
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local prof = profile_db(cur)
+                if prof then
+                    prof[key] = v
+                    if on_set then on_set(cur) else refresh_bars_ui(cur) end
+                end
+            end,
+            tip))
+    end
+    local function glob_slider(title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display, on_set)
+        return glob_place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
+            function()
+                local prof = profile_db(frame.ST or get_addon())
+                local v = (prof and tonumber(prof[key])) or fallback
+                if to_display then v = to_display(v) end
+                return v
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local prof = profile_db(cur)
+                if prof then
+                    prof[key] = from_display and from_display(v) or v
+                    if on_set then on_set(cur) else refresh_bars_ui(cur) end
+                end
+            end,
+            tip))
+    end
+    glob_cycle("Class Module", "class_activation", {
+        { value = "Auto", label = "Auto (your class)" },
+        { value = "DRUID", label = "Druid" }, { value = "HUNTER", label = "Hunter" },
+        { value = "PALADIN", label = "Paladin" }, { value = "ROGUE", label = "Rogue" },
+        { value = "SHAMAN", label = "Shaman" }, { value = "WARRIOR", label = "Warrior" },
+    }, "Auto", "Which class module activates. Applies at the next login or reload.", function() end)
+    glob_cycle("GCD Marker Offset Mode", "gcd_marker_offset_mode", {
+        { value = "None", label = "None" }, { value = "Fixed", label = "Fixed" },
+        { value = "Dynamic", label = "Dynamic" }, { value = "Calibrated", label = "Calibrated" },
+    }, "None", "Fixed applies the ms offset below; Dynamic scales with latency; Calibrated combines both.", refresh_latency)
+    glob_cycle("Frame Strata", "frame_strata", {
+        { value = "BACKGROUND", label = "BACKGROUND" }, { value = "LOW", label = "LOW" }, { value = "MEDIUM", label = "MEDIUM" },
+    }, "MEDIUM", "Frame strata for the addon's timers. Anything above MEDIUM is not offered.", refresh_strata)
+    glob_slider("Bar Full Delay", "bar_full_delay", 0, 1000, 10, "%d ms", 0.05,
+        "Delay before a filled bar flips to its inactive state (smooths latency flicker).",
+        function(v) return v * 1000 end, function(v) return v / 1000 end, refresh_bars_ui)
+    glob_slider("Fixed Latency Offset", "latency_linear_offset", 0, 200, 1, "%d ms", 0,
+        "Fixed millisecond offset added to latency marker positions.", nil, nil, refresh_latency)
+    glob_slider("Latency Scale", "latency_scale_factor", 50, 200, 5, "%d%%", 1,
+        "Scale factor applied to measured latency.",
+        function(v) return v * 100 end, function(v) return v / 100 end, refresh_latency)
+    glob_slider("Deadzone Scale", "deadzone_scale_factor", 50, 200, 5, "%d%%", 1.1,
+        "Scale factor for the latency deadzone width.",
+        function(v) return v * 100 end, function(v) return v / 100 end, refresh_bars_ui)
+    glob_slider("Draw Level", "draw_level", 1, 100, 1, "%d", 10,
+        "Draw level of the timer frames within their strata.", nil, nil, refresh_strata)
+
+    p:SetHeight(670 + (math.ceil(tune_row / 2) * 54) + 30 + (math.ceil(glob_row / 2) * 54))
 
     refresh_hooks[#refresh_hooks + 1] = function()
         for i = 1, #sync_list do sync_list[i]:Sync() end
@@ -1164,6 +1547,12 @@ local function build_appearance_page(frame, p, CARD_W, refresh_hooks)
             desc = "Font color for speed, range, and timer text.",
             tip = "Click to customize the swing bar text color.",
             key = "text_color",
+        },
+        {
+            title = "Bar Flash Color",
+            desc = "Color of the bar-end flash pulse.",
+            tip = "Click to customize the swing-end flash pulse color.",
+            key = "flash_color",
         },
     }
     for i = 1, #color_specs do
@@ -1303,9 +1692,12 @@ local function build_appearance_page(frame, p, CARD_W, refresh_hooks)
 
     local out_cycle = create_cycle_card(p, half_w, "Font Outline",
         {
-            { value = "outline", label = "Outline" },
-            { value = "thick",   label = "Thick Outline" },
-            { value = "none",    label = "None" },
+            -- bars.lua's outline map keys are none/outline/thickoutline/
+            -- monochrome; this cycle used to write "thick", which maps to nil.
+            { value = "outline",      label = "Outline" },
+            { value = "thickoutline", label = "Thick Outline" },
+            { value = "none",         label = "None" },
+            { value = "monochrome",   label = "Monochrome" },
         },
         function()
             local cur = frame.ST or get_addon()
@@ -1431,8 +1823,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             title = "Zoomed / Borderless Icons",
             desc = "Trim inner icon borders on HUD.",
             tip = "Crop Blizzard's outer icon edge on the Main Cooldown HUD.",
-            get = function(cur) local d = get_class_db(cur); return d and d.hud_zoom_icons ~= false end,
-            set = function(cur, v) local d = get_class_db(cur); if d then d.hud_zoom_icons = v; refresh_hud_ui(cur) end end,
+            get = function(cur) local d = get_class_db(cur); return d and d.hud_zoom ~= false end,
+            set = function(cur, v) local d = get_class_db(cur); if d then d.hud_zoom = v; refresh_hud_ui(cur) end end,
         },
     }
     local half_w = math.floor((CARD_W - 10) / 2)
@@ -1819,7 +2211,174 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
         tools_slots, "class_tools_hud_show_", true, "Show on Class Tools HUD",
         " on your Class Tools HUD.")
 
-    p:SetHeight(650 + (total_slot_rows * 48))
+    -- HUD styling, side-HUD text/style, and the rotation label (2026-12-13
+    -- census): consumer keys with AceConfig widgets that had no dashboard
+    -- surface. Reads use rawget like ability_section ('**' trap); every key
+    -- here ships a class_defaults value, so materialised profiles answer
+    -- exactly. Frame positions (x/y) stay with Design Mode drag.
+    local extra_rows = 0
+    local extra_anchor = section_anchor
+    local function begin_section(text)
+        local hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        hdr:SetPoint("TOPLEFT", extra_anchor, "BOTTOMLEFT", 0, -14)
+        hdr:SetText(text)
+        extra_anchor = hdr
+        local n = 0
+        return function(card)
+            n = n + 1
+            local col = (n - 1) % 2
+            local row = math.floor((n - 1) / 2)
+            card:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+            if col == 0 then
+                extra_rows = extra_rows + 1
+                extra_anchor = card
+            end
+            sync_list[#sync_list + 1] = card
+            return card
+        end
+    end
+    local function style_toggle(place, title, desc, key, nil_means_on, tip)
+        return place(create_toggle_card(p, half_w, title, desc,
+            function()
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if not d then return false end
+                if nil_means_on then return rawget(d, key) ~= false end
+                return rawget(d, key) == true
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if d then d[key] = v; refresh_hud_ui(cur) end
+            end,
+            tip))
+    end
+    local function style_cycle(place, title, key, cycle_choices, fallback, tip)
+        return place(create_cycle_card(p, half_w, title, cycle_choices,
+            function()
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                return (d and d[key]) or fallback
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if d then d[key] = v; refresh_hud_ui(cur) end
+            end,
+            tip))
+    end
+    local function style_slider(place, title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display)
+        return place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
+            function()
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                local v = (d and tonumber(d[key])) or fallback
+                if to_display then v = to_display(v) end
+                return v
+            end,
+            function(v)
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if d then
+                    d[key] = from_display and from_display(v) or v
+                    refresh_hud_ui(cur)
+                end
+            end,
+            tip))
+    end
+    local function style_color(place, title, desc, key)
+        return place(create_color_swatch_card(p, half_w, title, desc,
+            function()
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                return (d and d[key]) or { 255, 255, 255, 1 }
+            end,
+            function(new_col)
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if d then d[key] = new_col; refresh_hud_ui(cur) end
+            end,
+            "Click to customize " .. title .. "."))
+    end
+    local outline_choices = {
+        { value = "_none", label = "None" },
+        { value = "outline", label = "Outline" },
+        { value = "thick_outline", label = "Thick Outline" },
+    }
+    local font_choices = lsm_choices("font", {
+        { value = "Expressway", label = "Expressway" },
+        { value = "Friz Quadrata TT", label = "Friz Quadrata TT" },
+    })
+    local visibility_choices = {
+        { value = "always", label = "Always" },
+        { value = "in_combat", label = "In Combat" },
+    }
+    local visibility3_choices = {
+        { value = "always", label = "Always" },
+        { value = "in_combat", label = "In Combat" },
+        { value = "in_combat_or_target", label = "In Combat or Target" },
+    }
+    local orientation_choices = {
+        { value = "grid", label = "Grid" },
+        { value = "horizontal", label = "Horizontal" },
+        { value = "vertical", label = "Vertical" },
+    }
+
+    local style_place = begin_section("|cffe836ffHUD|r |cffffffffStyling|r")
+    style_toggle(style_place, "Countdown Text", "Show remaining-time numbers on Main HUD icons.", "hud_show_text", true, "Show the remaining-time text on Main Cooldown HUD icons.")
+    style_toggle(style_place, "Match Bar Width", "Stretch the row to the swing bar width.", "hud_match_bar_width", false, "Make the horizontal Main HUD row match your swing bar width.")
+    style_toggle(style_place, "Proc Glow", "Glow icons while their proc is up.", "hud_glow_enabled", true, "Glow Main HUD icons while their proc/glow state is active.")
+    style_toggle(style_place, "Desaturate Ready Icons", "Grey icons on cooldown or unusable.", "hud_desaturate", true, "Desaturate Main HUD icons that are on cooldown or unusable.")
+    style_toggle(style_place, "Mana Tint", "Tint icons when out of mana.", "hud_mana_tint", true, "Apply the mana tint to Main HUD icons you cannot afford.")
+    style_toggle(style_place, "Range Tint", "Tint icons when out of range.", "hud_range_tint", true, "Apply the range tint to Main HUD icons out of range.")
+    style_cycle(style_place, "Main HUD Visibility", "hud_visibility_key", visibility3_choices, "always", "When the Main Cooldown HUD is visible.")
+    style_cycle(style_place, "Countdown Font", "hud_font", font_choices, "Expressway", "Font of the Main HUD countdown numbers.")
+    style_cycle(style_place, "Countdown Outline", "hud_text_outline", outline_choices, "outline", "Outline style of the Main HUD countdown numbers.")
+    style_slider(style_place, "Countdown Text Size", "hud_text_size", 8, 40, 1, "%d px", 16, "Size of the Main HUD countdown numbers.")
+    style_slider(style_place, "Main HUD Border Size", "hud_border_size", 0, 8, 1, "%d px", 2, "Border thickness around Main HUD icons.")
+    style_color(style_place, "Countdown Text Color", "Remaining-time number color.", "hud_text_color")
+    style_color(style_place, "Countdown Warn Color", "Number color when about to fire.", "hud_text_warn_color")
+    style_color(style_place, "Main HUD Border Color", "Border around Main HUD icons.", "hud_border_color")
+
+    local side_place = begin_section("|cffe836ffSide HUDs|r |cffffffffText & Style|r")
+    style_toggle(side_place, "Utility Countdown Text", "Show remaining-time numbers on Utility icons.", "utility_hud_show_text", true, "Show countdown numbers on the Right Utility HUD.")
+    style_toggle(side_place, "Tools Countdown Text", "Show remaining-time numbers on Tools icons.", "class_tools_hud_show_text", true, "Show countdown numbers on the Left Class Tools HUD.")
+    style_toggle(side_place, "Utility Desaturate", "Grey Utility icons on cooldown.", "utility_hud_desaturate", true, "Desaturate Right Utility HUD icons that are on cooldown.")
+    style_cycle(side_place, "Utility Visibility", "utility_hud_visibility_key", visibility_choices, "always", "When the Right Utility HUD is visible.")
+    style_cycle(side_place, "Tools Visibility", "class_tools_hud_visibility_key", visibility_choices, "always", "When the Left Class Tools HUD is visible.")
+    style_cycle(side_place, "Utility Layout", "utility_hud_orientation", orientation_choices, "grid", "Icon arrangement of the Right Utility HUD.")
+    style_cycle(side_place, "Tools Layout", "class_tools_hud_orientation", orientation_choices, "horizontal", "Icon arrangement of the Left Class Tools HUD.")
+    style_cycle(side_place, "Utility Font", "utility_hud_font", font_choices, "Expressway", "Font of the Right Utility HUD countdown numbers.")
+    style_cycle(side_place, "Tools Font", "class_tools_hud_font", font_choices, "Expressway", "Font of the Left Class Tools HUD countdown numbers.")
+    style_cycle(side_place, "Utility Text Outline", "utility_hud_text_outline", outline_choices, "outline", "Outline style of the Right Utility HUD countdown numbers.")
+    style_cycle(side_place, "Tools Text Outline", "class_tools_hud_text_outline", outline_choices, "outline", "Outline style of the Left Class Tools HUD countdown numbers.")
+    style_slider(side_place, "Utility Text Size", "utility_hud_text_size", 8, 24, 1, "%d px", 13, "Size of the Right Utility HUD countdown numbers.")
+    style_slider(side_place, "Tools Text Size", "class_tools_hud_text_size", 8, 24, 1, "%d px", 13, "Size of the Left Class Tools HUD countdown numbers.")
+    style_slider(side_place, "Tools Bar Scale", "class_tools_hud_scale", 50, 200, 5, "%d%%", 1, "Scale of the Left Class Tools HUD.",
+        function(v) return v * 100 end, function(v) return v / 100 end)
+    style_slider(side_place, "Tools Icons Per Row", "class_tools_hud_cols", 1, 8, 1, "%d", 4, "Icons per row in the Left Class Tools HUD grid layout.")
+    style_slider(side_place, "Tools Border Size", "class_tools_hud_border_size", 0, 4, 1, "%d px", 1, "Border thickness around Class Tools icons.")
+    style_slider(side_place, "Utility Icon Spacing", "utility_hud_spacing", 0, 12, 1, "%d px", 3, "Gap between Right Utility HUD icons.")
+    style_slider(side_place, "Tools Icon Spacing", "class_tools_hud_spacing", 0, 12, 1, "%d px", 3, "Gap between Left Class Tools HUD icons.")
+
+    local rot_place = begin_section("|cffe836ffRotation Label|r |cffffffffText|r")
+    style_toggle(rot_place, "Rotation Label", "Show the rotation text label.", "rotation_label_enabled", true, "Show the rotation label (e.g. 2/3) under the bar. Position it by dragging in Design Mode.")
+    style_toggle(rot_place, "Lock Rotation Label", "Click-through when locked.", "rotation_label_locked", true, "Lock the rotation label against accidental drags.")
+    style_cycle(rot_place, "Label Visibility", "rotation_label_visibility_key", visibility_choices, "always", "When the rotation label is visible.")
+    style_cycle(rot_place, "Label Format", "rotation_label_format",
+        { { value = "key", label = "2/3" }, { value = "labelled", label = "Rotation: 2/3" }, { value = "steps", label = "CS, Twist, Twist" }, { value = "both", label = "2/3 - Steps" } },
+        "key", "What the rotation label says.")
+    style_cycle(rot_place, "Label Align", "rotation_label_align",
+        { { value = "left", label = "Left" }, { value = "center", label = "Center" }, { value = "right", label = "Right" } },
+        "center", "Which edge of the label anchors at its position.")
+    style_cycle(rot_place, "Label Font", "rotation_label_font", font_choices, "Expressway", "Font of the rotation label.")
+    style_cycle(rot_place, "Label Outline", "rotation_label_outline", outline_choices, "outline", "Outline style of the rotation label.")
+    style_slider(rot_place, "Label Scale", "rotation_label_scale", 50, 200, 5, "%d%%", 1, "Scale of the rotation label.",
+        function(v) return v * 100 end, function(v) return v / 100 end)
+    style_slider(rot_place, "Label Text Size", "rotation_label_size", 8, 40, 1, "%d px", 16, "Font size of the rotation label.")
+    style_color(rot_place, "Label Text Color", "Rotation label font color.", "rotation_label_color")
+
+    p:SetHeight(650 + (total_slot_rows * 48) + 40 + (extra_rows * 54))
 
     refresh_hooks[#refresh_hooks + 1] = function(cur_st)
         for i = 1, #sync_list do sync_list[i]:Sync() end
@@ -1917,6 +2476,16 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "hunter_rapid_fire_bar_enabled", title = "Rapid Fire Aura Bar", desc = "Track Rapid Fire haste.",      tip = "Show the Rapid Fire duration strip." },
             { key = "hunter_aspect_icon_enabled",  title = "Aspect Icon",           desc = "Left-side active aspect.",     tip = "Show the active Hunter Aspect icon beside the bar." },
             { key = "enable_raptor_strike_color",  title = "Raptor Strike Tint",    desc = "Highlight queued Raptor.",     tip = "Tint the melee bar when Raptor Strike is queued." },
+            { key = "enable_steady_shot_color",    title = "Steady Shot Tint",    desc = "Highlight queued Steady.",       tip = "Tint the bar when Steady Shot is queued." },
+            { key = "hunter_bw_badge_enabled",     title = "Bestial Wrath Badge",   desc = "BW ready badge.",              tip = "Show the Bestial Wrath readiness badge." },
+            { key = "hunter_frenzy_stacks_enabled", title = "Frenzy Stacks",        desc = "Pet Frenzy stacks.",           tip = "Show your pet's Frenzy stack count." },
+            { key = "hunter_iss_badge_enabled",    title = "Improved Steady Shot Badge", desc = "ISS proc badge.",         tip = "Show the Improved Steady Shot badge." },
+            { key = "hunter_lnl_badge_enabled",    title = "Lock and Load Badge",   desc = "LnL proc badge.",              tip = "Show the Lock and Load proc badge." },
+            { key = "hunter_oom_viper_badge_enabled", title = "Viper OOM Badge",    desc = "Viper-aspect OOM warning.",    tip = "Warn when Aspect of the Viper is needed for mana." },
+            { key = "hunter_readiness_badge_enabled", title = "Readiness Badge",    desc = "Readiness ready badge.",       tip = "Show the Readiness readiness badge." },
+            { key = "hunter_target_warning_enabled", title = "Target Warning",     desc = "Range/target warnings.",       tip = "Show target/range warnings on the cast bar." },
+            { key = "hunter_weave_prog_enabled",   title = "Melee-Weave Progression", desc = "Weave prog readout.",         tip = "Show the melee-weave progression readout." },
+            { key = "hunter_trap_badge_enabled",   title = "Trap Badge",            desc = "Placed-trap badge.",           tip = "Show the placed-trap badge." },
         },
         PALADIN = {
             { key = "twist_enabled",               title = "Seal Twisting",         desc = "Twist timing & cues.",         tip = "Enable Paladin seal-twisting window and feedback helpers." },
@@ -1925,6 +2494,25 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "seal_icons_enabled",          title = "Seal & Judge Icons",    desc = "Seal/Judgement trackers.",     tip = "Show standalone Seal and Judgement tracker icons." },
             { key = "nextaction_hold_enabled",     title = "HOLD / RIDE Overlay",   desc = "Show twist hold cues.",        tip = "Display HOLD/RIDE twist overlays on the Next-Action Guide." },
             { key = "nextaction_show_fillers",     title = "Filler Suggestions",    desc = "Consecration / Exorcism.",     tip = "Include mana-gated filler spells in the Next-Action Guide." },
+            { key = "twist_feedback_enabled",      title = "Twist Feedback",        desc = "Window timing feedback.",      tip = "Enable seal-twist timing feedback cues." },
+            { key = "twist_success_text_enabled",  title = "Twist Success Text",    desc = "Show success popup text.",     tip = "Show text feedback when a seal twist lands." },
+            { key = "judgement_marker_enabled",    title = "Judgement Marker",      desc = "Judge window marker.",         tip = "Show the Judgement timing marker on the swing bar." },
+            { key = "twist_success_glow_enabled",  title = "Twist Success Glow",    desc = "Flash on landed twist.",       tip = "Flash the bar glow when a seal twist lands." },
+            { key = "twist_sound_enabled",         title = "Twist Window Sound",    desc = "Sound at twist window.",       tip = "Play a sound when the twist window opens." },
+            { key = "twist_success_sound_enabled", title = "Twist Success Sound",   desc = "Sound on landed twist.",       tip = "Play a sound when a seal twist lands." },
+            { key = "lag_detection_enabled",       title = "Impossible-Twist Warning", desc = "Warn when twist cannot land.", tip = "Warn (color) when a twist cannot land within the current swing." },
+            { key = "use_aow_glow",                title = "Art of War Glow",       desc = "Glow on AoW proc.",            tip = "Glow the bar when Art of War procs." },
+            { key = "require_exo_ready",           title = "Exorcism Ready Gate",   desc = "Filler needs Exorcism ready.",  tip = "Only suggest Exorcism filler while Exorcism is ready." },
+            { key = "nextaction_show_rotation_text", title = "Guide Rotation Text",   desc = "Show rotation text in guide.", tip = "Show the rotation-pattern text inside the Next-Action Guide." },
+            { key = "nextaction_show_label",       title = "Guide Spell Label",     desc = "Spell name under icon.",       tip = "Show the suggested spell's name under the Next-Action Guide icon." },
+            { key = "nextaction_show_judgement",   title = "Guide Judgement Slot",  desc = "Show Judgement in guide.",     tip = "Show the Judgement suggestion inside the Next-Action Guide." },
+            { key = "aow_exo_pulse_enabled",       title = "AoW Exorcism Pulse",    desc = "Pulse on AoW Exorcism.",       tip = "Pulse the bar when Art of War makes Exorcism free and usable." },
+            { key = "cd_icons_enabled",            title = "Seal Cooldown Icons",   desc = "Standalone CD icons.",         tip = "Show the standalone seal cooldown icons." },
+            { key = "jotc_bar_enabled",            title = "Judgement of the Crusader Bar", desc = "JotC mini-bar on target.", tip = "Show the Judgement of the Crusader mini-bar (off by default; the Forever aura row tracks JotC)." },
+            { key = "reseal_marker_enabled",       title = "Reseal Marker",         desc = "Reseal timing marker.",        tip = "Show the reseal timing marker on the swing bar." },
+            { key = "twist_score_enabled",         title = "Twist Score Badge",     desc = "Hit-rate badge in combat.",    tip = "Show the twist hit-rate badge while in combat." },
+            { key = "twist_score_persist",         title = "Persist Twist Score",   desc = "Keep hit rate across sessions.", tip = "Restore and mirror the twist hit-rate counts in your profile instead of resetting each session." },
+            { key = "twist_lust_override_enabled", title = "Lust Twist Override",   desc = "Narrow window on Bloodlust.",  tip = "Use the narrower twist window during Bloodlust/Heroism." },
         },
         SHAMAN = {
             { key = "weave_enabled",                 title = "Spell Weaving Assist", desc = "Breakpoint & clip math.",     tip = "Enable Shaman Enhancement spell-weaving breakpoint markers." },
@@ -1933,6 +2521,33 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_shaman_windfury_icd",      title = "Windfury ICD Strip",   desc = "3s internal cooldown.",       tip = "Show the Windfury Weapon internal cooldown bar." },
             { key = "show_shaman_flame_shock_bar",   title = "Flame Shock Bar",      desc = "Target DoT tracker.",         tip = "Show the target Flame Shock duration bar." },
             { key = "show_shaman_shield_charges",    title = "Shield Charge Row",    desc = "Lightning/Water charges.",    tip = "Show active Elemental Shield charge pips." },
+            { key = "show_shaman_cooldown_badges",   title = "Cooldown Badges",      desc = "Stormstrike/Rage badges.",    tip = "Show the Stormstrike / Shamanistic Rage cooldown badges." },
+            { key = "show_shaman_dw_sync",           title = "Down-Rank Sync Cue",   desc = "DW sync indicator.",           tip = "Show the down-rank weave synchronization cue." },
+            { key = "show_shaman_lust_status",       title = "Bloodlust Status",     desc = "Lust ready/up status.",        tip = "Show the Bloodlust/Heroism ready-or-active status." },
+            { key = "show_shaman_rockbiter_badge",   title = "Rockbiter Badge",      desc = "Rockbiter imbue badge.",       tip = "Show the Rockbiter Weapon imbue badge." },
+            { key = "show_shaman_spell_positions",   title = "Spell Weave Positions", desc = "Cast position markers.",      tip = "Show spell-weave position markers (needs Spell Weaving Assist)." },
+            { key = "show_shaman_stormstrike_bar",   title = "Stormstrike Bar",      desc = "Stormstrike cooldown bar.",    tip = "Show the Stormstrike cooldown bar." },
+            { key = "show_shaman_wf_hold_tint",      title = "Windfury Hold Tint",   desc = "Hold-for-WF tint.",            tip = "Tint the bar while holding for the Windfury proc." },
+            { key = "weave_family_LB", title = "Weave: Lightning Bolt", desc = "Track LB breakpoints.",
+                tip = "Track Lightning Bolt weave breakpoints.",
+                get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.LB ~= false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.LB = v and true or false; refresh_class_ui(cur) end end },
+            { key = "weave_family_CL", title = "Weave: Chain Lightning", desc = "Track CL breakpoints.",
+                tip = "Track Chain Lightning weave breakpoints.",
+                get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.CL ~= false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.CL = v and true or false; refresh_class_ui(cur) end end },
+            { key = "weave_family_HW", title = "Weave: Healing Wave", desc = "Track HW breakpoints.",
+                tip = "Track Healing Wave weave breakpoints.",
+                get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.HW ~= false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.HW = v and true or false; refresh_class_ui(cur) end end },
+            { key = "weave_family_LHW", title = "Weave: Lesser Healing Wave", desc = "Track LHW breakpoints.",
+                tip = "Track Lesser Healing Wave weave breakpoints.",
+                get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.LHW ~= false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.LHW = v and true or false; refresh_class_ui(cur) end end },
+            { key = "weave_family_CH", title = "Weave: Chain Heal", desc = "Track CH breakpoints.",
+                tip = "Track Chain Heal weave breakpoints.",
+                get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.CH ~= false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.CH = v and true or false; refresh_class_ui(cur) end end },
         },
         DRUID = {
             { key = "enable_maul_color",       title = "Maul Swing Tint",     desc = "Highlight queued Maul.",       tip = "Tint the swing bar when Maul is queued." },
@@ -1941,6 +2556,33 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_druid_mangle_bar",   title = "Mangle Target Bar",   desc = "Track Mangle debuff.",         tip = "Show the target Mangle debuff bar." },
             { key = "show_druid_rip_bar",      title = "Rip Target Bar",      desc = "Track Rip bleed.",             tip = "Show the target Rip bleed duration bar." },
             { key = "show_druid_rake_bar",     title = "Rake Target Bar",     desc = "Track Rake bleed.",            tip = "Show the target Rake bleed duration bar." },
+            { key = "combo_points_enabled",    title = "Combo Points",        desc = "Show combo points in Cat Form.",
+                tip = "Show the combo-point widget (Cat Form). Ships ON; the class resolver also honours the legacy show_druid_pips key on profiles that predate combo_points_enabled.",
+                get = function(cur)
+                    local d = get_class_db(cur)
+                    local m = cur and cur.player_class and cur[cur.player_class]
+                    if m and type(m.combo_points_enabled) == "function" and type(d) == "table" then
+                        return m.combo_points_enabled(d) == true
+                    end
+                    return d and d.combo_points_enabled ~= false
+                end,
+                set = function(cur, v)
+                    local d = get_class_db(cur)
+                    if d then d.combo_points_enabled = v; refresh_class_ui(cur) end
+                end },
+            { key = "use_form_colors",         title = "Form Colors",         desc = "Tint bar by current form.",     tip = "Tint the swing bar with your current form's color." },
+            { key = "form_vis_normal",         title = "Show In No Form",     desc = "Bar visibility, no form.",      tip = "Show swing bars while shapeshifted into no form." },
+            { key = "form_vis_bear",           title = "Show In Bear Form",   desc = "Bar visibility, Bear/Dire Bear.", tip = "Show swing bars in Bear / Dire Bear form." },
+            { key = "form_vis_cat",            title = "Show In Cat Form",    desc = "Bar visibility, Cat.",          tip = "Show swing bars in Cat form." },
+            { key = "form_vis_moonkin",        title = "Show In Moonkin",     desc = "Bar visibility, Moonkin.",       tip = "Show swing bars in Moonkin form." },
+            { key = "form_vis_tree",           title = "Show In Tree Form",   desc = "Bar visibility, Tree of Life.",  tip = "Show swing bars in Tree of Life form." },
+            { key = "form_vis_travel",         title = "Show In Travel Form", desc = "Bar visibility, Travel.",        tip = "Show swing bars in Travel form." },
+            { key = "form_vis_flight",         title = "Show In Flight Form", desc = "Bar visibility, Flight.",        tip = "Show swing bars in Flight form." },
+            { key = "show_druid_gcd_tick",     title = "GCD Tick Spark",        desc = "GCD-ready tick spark.",        tip = "Show the GCD-ready tick spark in Cat Form." },
+            { key = "show_druid_maul_badge",   title = "Maul Badge",            desc = "Queued Maul badge.",           tip = "Show the queued Maul badge." },
+            { key = "show_druid_omen_glow",    title = "Omen of Clarity Glow",  desc = "Omen proc glow.",              tip = "Glow the bar on Omen of Clarity procs." },
+            { key = "show_druid_shred_countdown", title = "Shred Countdown",     desc = "Shred window countdown.",      tip = "Show the Shred window countdown." },
+            { key = "show_druid_ttd_readout",  title = "Time-To-Die Readout",   desc = "TTD text readout.",            tip = "Show the time-to-die readout in Cat Form." },
         },
         ROGUE = {
             { key = "show_rogue_energy_tick",  title = "Energy Tick Bar",     desc = "2s energy tick spark.",        tip = "Show the Rogue 2-second energy tick spark." },
@@ -1949,6 +2591,20 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_rogue_swap_cue",     title = "Weapon-Swap Cue",     desc = "Swap timing band.",            tip = "Show the weapon-swap timing indicator." },
             { key = "show_rogue_poison_cue",   title = "Poison Reminder",     desc = "Missing MH/OH poison.",        tip = "Warn when mainhand or offhand weapon poison is missing." },
             { key = "rogue_ea_duty",           title = "Expose Armor Duty",   desc = "Guide maintains EA.",          tip = "Tell the Next-Action Guide to prioritize Expose Armor upkeep." },
+            { key = "combo_points_enabled",    title = "Combo Points",        desc = "Show combo points on target.",
+                tip = "Show the combo-point widget. Ships ON.",
+                get = function(cur)
+                    local d = get_class_db(cur)
+                    local m = cur and cur.player_class and cur[cur.player_class]
+                    if m and type(m.combo_points_enabled) == "function" and type(d) == "table" then
+                        return m.combo_points_enabled(d) == true
+                    end
+                    return d and d.combo_points_enabled ~= false
+                end,
+                set = function(cur, v)
+                    local d = get_class_db(cur)
+                    if d then d.combo_points_enabled = v; refresh_class_ui(cur) end
+                end },
         },
         WARRIOR = {
             { key = "enable_hs_color",               title = "Heroic Strike Tint",  desc = "Highlight queued HS.",        tip = "Tint the swing bar when Heroic Strike is queued." },
@@ -1957,6 +2613,19 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_warrior_slam_cast_bar",    title = "Slam Cast Bar",       desc = "Slam swing-pause bar.",       tip = "Show the Warrior Slam cast bar." },
             { key = "show_warrior_overpower_flash",  title = "Overpower Flash",     desc = "Dodge proc alert.",           tip = "Flash when Overpower becomes usable." },
             { key = "show_warrior_shield_block_bar", title = "Shield Block Bar",    desc = "Active block duration.",      tip = "Show the Shield Block duration bar." },
+            { key = "show_warrior_deep_wounds_bar",  title = "Deep Wounds Bar",     desc = "Target Deep Wounds.",         tip = "Show the target Deep Wounds duration bar (off by default on WoW Forever: the aura row owns it)." },
+            { key = "show_warrior_sunder_armor_bar", title = "Sunder Armor Bar",    desc = "Target Sunder stacks.",       tip = "Show the target Sunder Armor bar (off by default on WoW Forever: the aura row owns it)." },
+            { key = "show_warrior_rend_bar",         title = "Rend Bar",            desc = "Target Rend DoT.",            tip = "Show the target Rend duration bar (off by default on WoW Forever: the aura row owns it)." },
+            { key = "show_warrior_thunder_clap_bar", title = "Thunder Clap Bar",    desc = "Target Thunder Clap.",        tip = "Show the target Thunder Clap bar (off by default on WoW Forever: the aura row owns it)." },
+            { key = "show_warrior_demo_shout_bar",   title = "Demoralizing Shout Bar", desc = "Target Demo Shout.",        tip = "Show the target Demoralizing Shout bar (off by default on WoW Forever: the aura row owns it)." },
+            { key = "show_warrior_rampage_badge",    title = "Rampage Badge",       desc = "Rampage proc badge.",         tip = "Show the Rampage proc badge." },
+            { key = "hide_in_tank_spec",             title = "Hide In Tank Spec",   desc = "Hide bars as Protection.",    tip = "Hide the swing bars while in a tank specialization." },
+            { key = "hide_in_arms_spec",             title = "Hide In Arms Spec",   desc = "Hide bars as Arms.",          tip = "Hide the swing bars while in the Arms specialization." },
+            { key = "show_warrior_bank_cue",         title = "Rage Bank Cue",         desc = "Bank-enough cue.",            tip = "Cue when waiting to bank rage before a swing." },
+            { key = "show_warrior_battle_shout_badge", title = "Battle Shout Badge",  desc = "Battle Shout up badge.",      tip = "Show the Battle Shout upkeep badge." },
+            { key = "show_warrior_commanding_suppression", title = "Commanding Suppression", desc = "Cmd Shout suppression.", tip = "Suppress Commanding Shout suggestions while its buff is covered." },
+            { key = "show_warrior_desync_alert",     title = "Desync Alert",          desc = "MH/OH desync warning.",       tip = "Alert when mainhand/offhand swings desynchronize." },
+            { key = "guide_forever_rend_upkeep",     title = "Forever Rend Upkeep",   desc = "Guide keeps Rend up.",         tip = "On WoW Forever, have the Next-Action Guide maintain Rend." },
         },
     }
 
@@ -1967,16 +2636,26 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         PALADIN = {
             { key = "nextaction_cs_max_delay_ms",     label = "CS Max Delay",         min = 0,  max = 1500, step = 50, fmt = "%d ms", tip = "Maximum Crusader Strike delay before delaying for a Seal Twist." },
             { key = "nextaction_reaction_time_ms",    label = "Reaction Time",        min = 0,  max = 300,  step = 10, fmt = "%d ms", tip = "Reaction buffer for Next-Action twist prompts." },
-            { key = "nextaction_consecration_mana_pct", label = "Consecration Mana %", min = 0, max = 100, step = 5, fmt = "%d%%", tip = "Minimum mana % to suggest Consecration." },
-            { key = "nextaction_exorcism_mana_pct",   label = "Exorcism Mana %",     min = 0,  max = 100,  step = 5,  fmt = "%d%%", tip = "Minimum mana % to suggest Exorcism." },
+            { key = "nextaction_filler_mana_consecration", label = "Consecration Mana %", min = 0, max = 100, step = 5, fmt = "%d%%", tip = "Minimum mana % to suggest Consecration." },
+            { key = "nextaction_filler_mana_exorcism",   label = "Exorcism Mana %",     min = 0,  max = 100,  step = 5,  fmt = "%d%%", tip = "Minimum mana % to suggest Exorcism." },
             { key = "twist_mana_threshold_pct",       label = "Twist Mana Floor %",   min = 0,  max = 100,  step = 5,  fmt = "%d%%", tip = "Stop twisting below this mana percentage." },
             { key = "lag_offset",                     label = "Twist Lag Offset",     min = -100, max = 200, step = 5, fmt = "%d ms", tip = "Manual millisecond offset added to latency compensation." },
+            { key = "twist_window_padding_ms",        label = "Twist Window Padding", min = 0,  max = 400, step = 10, fmt = "%d ms", tip = "Padding added to the seal-twist window." },
+            { key = "lag_multiplier",                 label = "Lag Multiplier",       min = 1,  max = 3,   step = 0.1, fmt = "%0.1f", tip = "World latency multiplier for impossible-twist detection calibration." },
+            { key = "twist_success_text_size",        label = "Twist Success Text Size", min = 12, max = 48, step = 1, fmt = "%d px", tip = "Font size of the twist success popup text." },
+            { key = "twist_success_text_duration",    label = "Twist Success Text Time", min = 0.5, max = 5, step = 0.1, fmt = "%0.1f s", tip = "How long the twist success popup stays up." },
+            { key = "aow_glow_nlines",                label = "AoW Glow Lines",       min = 1,  max = 200, step = 1, fmt = "%d", tip = "Number of glow lines in the Art of War glow effect." },
+            { key = "aow_glow_freq",                  label = "AoW Glow Frequency",   min = 0.01, max = 1, step = 0.01, fmt = "%0.2f", tip = "Rotation frequency of the Art of War glow effect." },
+            { key = "aow_glow_line_length",           label = "AoW Glow Line Length", min = 1,  max = 30, step = 1, fmt = "%d px", tip = "Length of the Art of War glow lines." },
+            { key = "twist_success_glow_duration",    label = "Success Glow Duration", min = 0.2, max = 2, step = 0.1, fmt = "%0.1f s", tip = "How long the twist attempt glow stays on screen." },
         },
         SHAMAN = {
             { key = "guide_flameshock_refresh", label = "Flame Shock Refresh", min = 0, max = 6,  step = 1, fmt = "%d s",  tip = "Seconds remaining on Flame Shock before refreshing." },
             { key = "weave_marker_size",        label = "Weave Marker Size",   min = 2, max = 12, step = 1, fmt = "%d px", tip = "Size of the spell-weaving breakpoint markers." },
             { key = "weave_spark_width",        label = "Weave Spark Width",   min = 1, max = 8,  step = 1, fmt = "%d px", tip = "Width of the cast-time weave spark." },
             { key = "weave_spark_height",       label = "Weave Spark Height",  min = 8, max = 28, step = 1, fmt = "%d px", tip = "Height of the cast-time weave spark." },
+            { key = "weave_marker_alpha",       label = "Weave Marker Alpha",  min = 0, max = 1, step = 0.05, fmt = "%0.2f", tip = "Opacity of the breakpoint spell icon (dimmed while the cast would clip)." },
+            { key = "weave_spark_alpha",        label = "Weave Spark Alpha",   min = 0, max = 1, step = 0.05, fmt = "%0.2f", tip = "Opacity of the moving cast spark." },
         },
         DRUID = {
             { key = "guide_rip_min_cp",   label = "Rip Min Combo Pts", min = 1, max = 5, step = 1, fmt = "%d CP", tip = "Minimum combo points required before suggesting Rip." },
@@ -1990,9 +2669,14 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "rogue_rupture_refresh",  label = "Rupture Refresh",     min = 0,  max = 8,  step = 1, fmt = "%d s",  tip = "Seconds remaining on Rupture before refreshing." },
             { key = "rogue_ea_refresh",       label = "Expose Armor Refresh",min = 0,  max = 20, step = 1, fmt = "%d s",  tip = "Seconds remaining on Expose Armor before refreshing." },
             { key = "rogue_tea_energy_max",   label = "Thistle Tea Max E",   min = 10, max = 60, step = 5, fmt = "%d E",  tip = "Drink Thistle Tea when energy is at or below this value." },
+            { key = "rogue_rupture_min_ttd",  label = "Rupture Min TTD",     min = 0, max = 30, step = 1, fmt = "%d s",  tip = "Do not refresh Rupture when time-to-die is at or below this many seconds." },
+            { key = "rogue_shiv_refresh",     label = "Shiv Refresh",        min = 0, max = 10, step = 0.5, fmt = "%0.1f s", tip = "Seconds remaining on Shiv-slowed debuff before refreshing." },
         },
         WARRIOR = {
             { key = "guide_execute_pct", label = "Execute Phase (%)", min = 15, max = 35, step = 1, fmt = "%d%%", tip = "Target health percentage threshold for Execute priority." },
+            { key = "bloodsurge_glow_nlines", label = "Bloodsurge Glow Lines", min = 1, max = 200, step = 1, fmt = "%d", tip = "Number of glow lines in the Bloodsurge glow effect." },
+            { key = "bloodsurge_glow_freq", label = "Bloodsurge Glow Frequency", min = 0.01, max = 1, step = 0.01, fmt = "%0.2f", tip = "Rotation frequency of the Bloodsurge glow effect." },
+            { key = "bloodsurge_glow_line_length", label = "Bloodsurge Glow Line Length", min = 1, max = 30, step = 1, fmt = "%d px", tip = "Length of the Bloodsurge glow lines." },
         },
     }
 
@@ -2000,14 +2684,105 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         HUNTER = {
             { key = "raptor_strike_color", title = "Raptor Strike Color", desc = "Queued Raptor Strike bar tint." },
             { key = "steady_shot_color",   title = "Steady Shot Color",   desc = "Queued Steady Shot bar tint." },
+            { key = "hunter_cast_bar_color", title = "Auto Shot Cast Bar Color", desc = "Cast bar above the ranged bar." },
         },
         DRUID = {
             { key = "maul_color",              title = "Maul Swing Color",      desc = "Queued Maul bar tint." },
             { key = "druid_energy_tick_color", title = "Cat Energy Tick Color", desc = "2s energy tick spark color." },
+            { key = "insufficient_rage_color", title = "Insufficient Rage Color", desc = "Tint when rage is too low." },
+            { key = "druid_mangle_bar_color",  title = "Mangle Bar Color",      desc = "Mangle target bar color." },
+            { key = "druid_rip_bar_color",     title = "Rip Bar Color",         desc = "Rip target bar color." },
+            { key = "druid_rake_bar_color",    title = "Rake Bar Color",        desc = "Rake target bar color." },
+            { key = "form_color_bear",         title = "Bear Form Color",       desc = "Bar tint in Bear form." },
+            { key = "form_color_cat",          title = "Cat Form Color",        desc = "Bar tint in Cat form." },
+            { key = "form_color_moonkin",      title = "Moonkin Form Color",    desc = "Bar tint in Moonkin form." },
+            { key = "form_color_tree",         title = "Tree Form Color",       desc = "Bar tint in Tree of Life." },
+            { key = "form_color_travel",       title = "Travel Form Color",     desc = "Bar tint in Travel form." },
+            { key = "form_color_flight",       title = "Flight Form Color",     desc = "Bar tint in Flight form." },
+        },
+        ROGUE = {
+            { key = "rogue_energy_tick_color", title = "Energy Tick Color", desc = "2s energy tick spark color." },
+            { key = "rogue_pool_tint_color",   title = "Pool Tint Color",   desc = "Energy pooling band tint." },
+            { key = "rogue_ss_color",          title = "Sinister Window Color", desc = "Post-swing SS band tint." },
+            { key = "rogue_swap_color",        title = "Weapon-Swap Cue Color", desc = "Swap timing band tint." },
+            { key = "rogue_poison_color",      title = "Poison Reminder Color", desc = "Missing poison warning tint." },
         },
         WARRIOR = {
             { key = "hs_color",     title = "Heroic Strike Color", desc = "Queued Heroic Strike bar tint." },
             { key = "cleave_color", title = "Cleave Color",        desc = "Queued Cleave bar tint." },
+            { key = "insufficient_rage_color", title = "Insufficient Rage Color", desc = "Tint when rage is too low." },
+            { key = "bloodsurge_glow_color", title = "Bloodsurge Glow Color", desc = "Slam proc glow color." },
+            { key = "warrior_deep_wounds_bar_color", title = "Deep Wounds Bar Color", desc = "Deep Wounds target bar." },
+            { key = "warrior_sunder_armor_bar_color", title = "Sunder Armor Bar Color", desc = "Sunder target bar." },
+            { key = "warrior_rend_bar_color", title = "Rend Bar Color", desc = "Rend target bar." },
+            { key = "warrior_thunder_clap_bar_color", title = "Thunder Clap Bar Color", desc = "Thunder Clap target bar." },
+            { key = "warrior_demo_shout_bar_color", title = "Demo Shout Bar Color", desc = "Demoralizing Shout target bar." },
+            { key = "warrior_shield_block_bar_color", title = "Shield Block Bar Color", desc = "Shield Block duration bar." },
+        },
+        PALADIN = {
+            { key = "soc_color", title = "Seal of Command Color", desc = "Bar tint with Seal of Command." },
+            { key = "sov_color", title = "Seal of Vengeance Color", desc = "Bar tint with Seal of Vengeance." },
+            { key = "sol_color", title = "Seal of Light Color", desc = "Bar tint with Seal of Light." },
+            { key = "sow_color", title = "Seal of Wisdom Color", desc = "Bar tint with Seal of Wisdom." },
+            { key = "sor_color", title = "Seal of Righteousness Color", desc = "Bar tint with Seal of Righteousness." },
+            { key = "soj_color", title = "Seal of Justice Color", desc = "Bar tint with Seal of Justice." },
+            { key = "sob_color", title = "Seal of Blood Color", desc = "Bar tint with Seal of Blood." },
+            { key = "sotc_color", title = "Seal of the Crusader Color", desc = "Bar tint with Seal of the Crusader." },
+            { key = "twist_marker_color", title = "Twist Marker Color", desc = "Twist window marker color." },
+            { key = "twist_color_twisting", title = "Twisting Color", desc = "Bar tint while twisting." },
+            { key = "twist_color_cant", title = "Cannot-Twist Color", desc = "Bar tint when twist cannot land." },
+            { key = "twist_success_text_color", title = "Twist Success Text Color", desc = "Success popup text color." },
+            { key = "twist_success_glow_color", title = "Twist Success Glow Color", desc = "Success glow flash color." },
+            { key = "aow_glow_color", title = "Art of War Glow Color", desc = "AoW proc glow color." },
+        },
+    }
+
+    local sound_choices = lsm_choices("sound", {
+        { value = "pop", label = "Pop" },
+        { value = "TadaFanfare", label = "Tada Fanfare" },
+        { value = "AirHorn", label = "Air Horn" },
+        { value = "ErrorBeep", label = "Error Beep" },
+        { value = "RingingPhone", label = "Ringing Phone" },
+        { value = "RobotBlip", label = "Robot Blip" },
+    })
+    local CLASS_CYCLES = {
+        DRUID = {
+            { key = "combo_points_style", label = "Combo Point Style", choices = {
+                { value = "pips", label = "Pips" }, { value = "segments", label = "Segments" }, { value = "bar", label = "Bar" } },
+                fallback = "segments", tip = "Combo-point widget style: discrete pips, joined segments, or a fill bar." },
+            { key = "druid_spec", label = "Druid Specialization", choices = {
+                { value = "auto", label = "Auto (Form / Talents)" }, { value = "cat", label = "Cat (Feral)" }, { value = "bear", label = "Bear (Tank)" } },
+                fallback = "auto", tip = "Which druid specialization the HUD slots resolve for. Applies on reload." },
+        },
+        ROGUE = {
+            { key = "combo_points_style", label = "Combo Point Style", choices = {
+                { value = "pips", label = "Pips" }, { value = "segments", label = "Segments" }, { value = "bar", label = "Bar" } },
+                fallback = "segments", tip = "Combo-point widget style: discrete pips, joined segments, or a fill bar." },
+        },
+        WARRIOR = {
+            { key = "warrior_spec", label = "Warrior Specialization", choices = {
+                { value = "auto", label = "Auto (Shield / Talents)" }, { value = "protection", label = "Protection" }, { value = "arms", label = "Arms" }, { value = "fury", label = "Fury" } },
+                fallback = "auto", tip = "Which warrior specialization rotation to run. Applies on reload." },
+        },
+        PALADIN = {
+            { key = "paladin_spec", label = "Paladin Specialization", choices = {
+                { value = "auto", label = "Auto (Shield / Talents)" }, { value = "retribution", label = "Retribution" }, { value = "protection", label = "Protection" } },
+                fallback = "auto", tip = "Which paladin specialization rotation to run. Applies on reload." },
+            { key = "twist_padding_mode", label = "Twist Padding Mode", choices = {
+                { value = "None", label = "None" }, { value = "Fixed", label = "Fixed" }, { value = "Dynamic", label = "Dynamic" } },
+                fallback = "None", tip = "How the twist-window padding amount is calculated." },
+            { key = "sound_channel", label = "Sound Channel", choices = {
+                { value = "Master", label = "Master" }, { value = "SFX", label = "SFX" }, { value = "Music", label = "Music" }, { value = "Ambience", label = "Ambience" } },
+                fallback = "Master", tip = "Audio channel for twist sounds." },
+            { key = "twist_sound_choice", label = "Twist Window Sound", choices = sound_choices,
+                fallback = "pop", tip = "Sound played when the twist window opens." },
+            { key = "twist_success_sound_choice", label = "Twist Success Sound", choices = sound_choices,
+                fallback = "TadaFanfare", tip = "Sound played when a seal twist lands." },
+        },
+        SHAMAN = {
+            { key = "guide_filler_shock", label = "Shock Filler", choices = {
+                { value = "earth", label = "Earth Shock" }, { value = "frost", label = "Frost Shock" } },
+                fallback = "earth", tip = "Which shock the guide suggests as the TBC filler shock." },
         },
     }
 
@@ -2031,11 +2806,18 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             local card = create_toggle_card(p, half_w, sp.title, sp.desc,
                 function()
                     local cur = frame.ST or get_addon()
+                    if type(sp.get) == "function" then
+                        return sp.get(cur)
+                    end
                     local d = get_class_db(cur)
                     return d and d[sp.key] == true
                 end,
                 function(v)
                     local cur = frame.ST or get_addon()
+                    if type(sp.set) == "function" then
+                        sp.set(cur, v)
+                        return
+                    end
                     local d = get_class_db(cur)
                     if d then d[sp.key] = v; refresh_class_ui(cur) end
                 end,
@@ -2069,6 +2851,28 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             sync_list[#sync_list + 1] = sl_card
         end
 
+        local cy_list = CLASS_CYCLES[active_cls] or {}
+        for cy_i = 1, #cy_list do
+            local cy = cy_list[cy_i]
+            local cy_card = create_cycle_card(p, half_w, cy.label, cy.choices,
+                function()
+                    local cur = frame.ST or get_addon()
+                    local d = get_class_db(cur)
+                    return (d and d[cy.key]) or cy.fallback
+                end,
+                function(v)
+                    local cur = frame.ST or get_addon()
+                    local d = get_class_db(cur)
+                    if d then d[cy.key] = v; refresh_class_ui(cur) end
+                end,
+                cy.tip)
+            next_idx = next_idx + 1
+            local col = (next_idx - 1) % 2
+            local row = math.floor((next_idx - 1) / 2)
+            cy_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 48))
+            sync_list[#sync_list + 1] = cy_card
+        end
+
         local col_list = CLASS_COLORS[active_cls] or {}
         for c_i = 1, #col_list do
             local cs = col_list[c_i]
@@ -2081,7 +2885,16 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                 function(new_col)
                     local cur = frame.ST or get_addon()
                     local d = get_class_db(cur)
-                    if d then d[cs.key] = new_col; refresh_class_ui(cur) end
+                    if not d then return end
+                    if cs.key == "hunter_cast_bar_color" then
+                        -- hunter_ui.lua reads this key in the 0-1 domain (its
+                        -- options widgets store 0-1); the dashboard picker
+                        -- produces 0-255, so convert on write.
+                        d[cs.key] = { new_col[1] / 255, new_col[2] / 255, new_col[3] / 255, new_col[4] }
+                    else
+                        d[cs.key] = new_col
+                    end
+                    refresh_class_ui(cur)
                 end,
                 "Click to customize " .. cs.title .. ".")
             next_idx = next_idx + 1
@@ -2108,8 +2921,8 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
     d_hdr:SetText("|cffe836ffDesign Mode|r |cffffffffLayout & Snap Grid|r")
 
     local d_toggles = {
-        { key = "design_show_grid",    title = "Show Snap Grid",      desc = "Overlay alignment grid.",     tip = "Show the alignment grid while Design Mode is active." },
-        { key = "design_snap_enabled", title = "Snap to Elements",    desc = "Snap to frames & center.",    tip = "Snap dragged frames to screen center and nearby elements." },
+        { key = "design_grid_enabled", title = "Show Snap Grid",      desc = "Overlay alignment grid.",     tip = "Show the alignment grid while Design Mode is active." },
+        { key = "design_snap",         title = "Snap to Elements",    desc = "Snap to frames & center.",    tip = "Snap dragged frames to screen center and nearby elements." },
         { key = "design_mouse_anchor", title = "Mouse-Anchor Drag",   desc = "Keep cursor offset on drag.", tip = "Anchor dragged frames smoothly to the mouse cursor." },
     }
     for i = 1, #d_toggles do
@@ -2118,6 +2931,10 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             function()
                 local cur = frame.ST or get_addon()
                 local d = get_class_db(cur)
+                if sp.key == "design_mouse_anchor" then
+                    -- designmode.lua gates this one on == true (nil = off).
+                    return d and d[sp.key] == true
+                end
                 return d and d[sp.key] ~= false
             end,
             function(v)
@@ -2132,16 +2949,16 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
         sync_list[#sync_list + 1] = card
     end
 
-    local grid_step = create_slider_card(p, half_w, "Grid Step (px)", 4, 32, 2, "%d px",
+    local grid_step = create_slider_card(p, half_w, "Grid Step (px)", 8, 64, 8, "%d px",
         function()
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            return (d and d.design_grid_step) or 16
+            return (d and d.design_grid) or 24
         end,
         function(v)
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            if d then d.design_grid_step = v end
+            if d then d.design_grid = v end
         end,
         "Spacing between grid lines in Design Mode.")
     grid_step:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", half_w + 10, -54)
@@ -2166,11 +2983,15 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
     p_hdr:SetPoint("TOPLEFT", snap_th, "BOTTOMLEFT", 0, -14)
     p_hdr:SetText("|cffe836ffPractice Gym|r |cffffffffSimulation & Feedback|r")
 
+    -- practice_panel_badge / practice_dst_enabled are the keys practice_ui.lua
+    -- actually reads (badge gate == true, shipped ON; DST seeds the session
+    -- toggle from practice_dst_enabled == true). The rotation/timeline aids
+    -- are in-panel buttons with no db key, so they carry no dashboard toggle.
     local p_toggles = {
-        { key = "practice_show_rotation",    title = "Rotation Display",  desc = "Show live rotation hint.",    tip = "Show the rotation helper during Practice Gym sessions." },
-        { key = "practice_show_timeline",    title = "Fight Timeline",    desc = "Open cast log on finish.",    tip = "Open the WarcraftLogs-style cast timeline after a drill." },
-        { key = "practice_show_level_badge", title = "Practice Badge",    desc = "Show mastery level badge.",   tip = "Display your Practice Gym mastery level badge." },
-        { key = "practice_dst_proc",         title = "Dragonspine Proc",  desc = "Simulate DST haste procs.",   tip = "Include Dragonspine Trophy haste procs in practice drills." },
+        { key = "practice_panel_badge", title = "Practice Badge",    desc = "Show mastery level badge.",   tip = "Display your Practice Gym mastery level badge." },
+        { key = "practice_dst_enabled", title = "Dragonspine Proc",  desc = "Simulate DST haste procs.",   tip = "Include Dragonspine Trophy haste procs in practice drills (seeds the in-panel DST toggle at session start)." },
+        { key = "practice_aw_includes_pot", title = "AW Macro: Haste Pot", desc = "AW macro uses haste pot.", tip = "Paladin practice: the AW macro also activates the haste potion." },
+        { key = "practice_aw_includes_sob", title = "AW Macro: Seal of Blood", desc = "AW macro casts SoB.", tip = "Paladin practice: the AW macro also casts Seal of Blood." },
     }
     for i = 1, #p_toggles do
         local sp = p_toggles[i]
@@ -2192,16 +3013,18 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
         sync_list[#sync_list + 1] = card
     end
 
-    local p_queue = create_slider_card(p, half_w, "Spell Queue Window", 0, 400, 10, "%d ms",
+    local p_queue = create_slider_card(p, half_w, "Spell Queue Window", 0, 1000, 10, "%d ms",
         function()
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            return (d and d.practice_spell_queue_ms) or 150
+            -- practice_ui.lua reads practice_spell_queue_window in SECONDS
+            -- (default 0.4); the slider shows milliseconds like the options widget.
+            return math.floor((((d and tonumber(d.practice_spell_queue_window)) or 0.4) * 1000) + 0.5)
         end,
         function(v)
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            if d then d.practice_spell_queue_ms = v end
+            if d then d.practice_spell_queue_window = v / 1000 end
         end,
         "Spell queue tolerance window in Practice Gym drills.")
     p_queue:SetPoint("TOPLEFT", p_hdr, "BOTTOMLEFT", 0, -104)
@@ -2222,7 +3045,96 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
     p_txtsz:SetPoint("LEFT", p_queue, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = p_txtsz
 
-    p:SetHeight(440)
+    local p_wspeed = create_slider_card(p, half_w, "Practice Weapon Speed", 0, 4, 0.1, "%0.1f s",
+        function()
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            return (d and tonumber(d.practice_weapon_speed)) or 0
+        end,
+        function(v)
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            if d then d.practice_weapon_speed = v end
+        end,
+        "Forced swing base speed for practice drills (0 = your equipped weapon). Read at session start.")
+    p_wspeed:SetPoint("TOPLEFT", p_queue, "BOTTOMLEFT", 0, -6)
+    sync_list[#sync_list + 1] = p_wspeed
+
+    local p_rdur = create_slider_card(p, half_w, "Result Popup Duration", 0.3, 3, 0.1, "%0.1f s",
+        function()
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            return (d and tonumber(d.practice_result_duration)) or 0.8
+        end,
+        function(v)
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            if d then d.practice_result_duration = v end
+        end,
+        "How long the S/A/B/C/D/F grade popup stays on screen.")
+    p_rdur:SetPoint("LEFT", p_wspeed, "RIGHT", 10, 0)
+    sync_list[#sync_list + 1] = p_rdur
+
+    -- Result colors are stored 0-1 (practice_ui feeds them straight to
+    -- SetTextColor); the dashboard picker produces 0-255, so convert on write.
+    local function practice_color(title, desc, key)
+        return create_color_swatch_card(p, half_w, title, desc,
+            function()
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                return (d and d[key]) or { 255, 255, 255, 1 }
+            end,
+            function(new_col)
+                local cur = frame.ST or get_addon()
+                local d = get_class_db(cur)
+                if d then d[key] = { new_col[1] / 255, new_col[2] / 255, new_col[3] / 255, new_col[4] } end
+            end,
+            "Click to customize " .. title .. ".")
+    end
+    local p_chit = practice_color("Result Hit Color", "Popup color on a hit/correct.", "practice_result_color_hit")
+    p_chit:SetPoint("TOPLEFT", p_wspeed, "BOTTOMLEFT", 0, -6)
+    sync_list[#sync_list + 1] = p_chit
+
+    local p_cmiss = practice_color("Result Miss Color", "Popup color on a miss.", "practice_result_color_miss")
+    p_cmiss:SetPoint("TOPLEFT", p_chit, "BOTTOMLEFT", 0, -6)
+    sync_list[#sync_list + 1] = p_cmiss
+
+    local p_mode = create_cycle_card(p, half_w, "Practice Mode",
+        {
+            { value = "class", label = "Class Session" },
+            { value = "scenario", label = "Rotation Scenario" },
+            { value = "drills", label = "Drill List" },
+        },
+        function()
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            return (d and d.practice_mode) or "class"
+        end,
+        function(v)
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            if d then d.practice_mode = v end
+        end,
+        "Which session the Practice Gym Start/Stop toggle runs.")
+    p_mode:SetPoint("TOPLEFT", p_cmiss, "BOTTOMLEFT", 0, -6)
+    sync_list[#sync_list + 1] = p_mode
+
+    local p_bl = create_slider_card(p, half_w, "Bloodlust Delay", 0, 120, 1, "%d s",
+        function()
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            return (d and tonumber(d.practice_bl_delay)) or 0
+        end,
+        function(v)
+            local cur = frame.ST or get_addon()
+            local d = get_class_db(cur)
+            if d then d.practice_bl_delay = v end
+        end,
+        "During a boss fight Bloodlust auto-fires after this many seconds (0 = fight start).")
+    p_bl:SetPoint("LEFT", p_mode, "RIGHT", 10, 0)
+    sync_list[#sync_list + 1] = p_bl
+
+    p:SetHeight(620)
     refresh_hooks[#refresh_hooks + 1] = function()
         for i = 1, #sync_list do sync_list[i]:Sync() end
     end
@@ -2491,9 +3403,9 @@ local function create_dashboard(ST)
             },
             {
                 label = "Tick Counters",
-                tip = "Enable diagnostic swing/event tick counters.",
-                get = function(cur) local d = get_class_db(cur); return d and d.show_tick_counters == true end,
-                set = function(cur, v) local d = get_class_db(cur); if d then d.show_tick_counters = v end end,
+                tip = "Enable diagnostic swing/event tick counters (profile diag_tick_counters; diag.lua decides the gate at init, so it applies on reload).",
+                get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.diag_tick_counters == true end,
+                set = function(cur, v) if cur and cur.db and cur.db.profile then cur.db.profile.diag_tick_counters = v end end,
             },
         }
         local g_btns = {}
@@ -2539,7 +3451,16 @@ local function create_dashboard(ST)
 
     build_design_page(frame, pages.design.body, CARD_W, refresh_hooks)
 
-    -- 5) Diagnostics Page
+    -- 5) Diagnostics Page: the live, copyable pane (2.2.8 diag lane). The text is the
+    -- single-source builder output (D.build_diag_text -> st.diag.collect_lines) held in a
+    -- multiline EditBox: Copy focuses it and selects all, ready for Ctrl+C. WoW exposes
+    -- no clipboard API, so the copy itself is the client's Ctrl+C over the highlight.
+    -- Auto-refresh rebuilds at most D.DIAG_PANE_INTERVAL apart and only while this page
+    -- is the visible one: the tick lives on the page frame's OnUpdate, which the client
+    -- never fires while the page/dashboard is hidden, so a closed dashboard pays zero
+    -- rebuild cost. (There is no pre-existing dashboard tick seam to reuse - RefreshAll
+    -- is interaction-driven only - so the gated page script is the cheapest honest hook.)
+    -- Rebuilds are guard-isolated so a pane fault can never break the dashboard.
     do
         local p = pages.diag
         local box = CreateFrame("Frame", nil, p)
@@ -2547,16 +3468,129 @@ local function create_dashboard(ST)
         box:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 38)
         paint_flat_box(box, DASH_THEME.inputBg, DASH_THEME.borderSubtle)
 
-        local diag_txt = box:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        diag_txt:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
-        diag_txt:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 10)
-        diag_txt:SetJustifyH("LEFT")
-        diag_txt:SetJustifyV("TOP")
+        local scroll = CreateFrame("ScrollFrame", nil, box)
+        scroll:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -6)
+        scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -6, 24)
+        if type(scroll.EnableMouseWheel) == "function" then
+            scroll:EnableMouseWheel(true)
+        end
+        local scroll_child = CreateFrame("Frame", nil, scroll)
+        scroll_child:SetSize(600, 400)
+        if type(scroll.SetScrollChild) == "function" then
+            pcall(scroll.SetScrollChild, scroll, scroll_child)
+        end
+        scroll:SetScript("OnMouseWheel", function(self, delta)
+            if type(self.GetVerticalScroll) ~= "function" or type(self.SetVerticalScroll) ~= "function" then
+                return
+            end
+            local cur = self:GetVerticalScroll() or 0
+            local max_r = (type(self.GetVerticalScrollRange) == "function" and self:GetVerticalScrollRange()) or 0
+            local nxt = cur - (delta * 38)
+            if nxt < 0 then nxt = 0 end
+            if nxt > max_r then nxt = max_r end
+            self:SetVerticalScroll(nxt)
+        end)
+
+        local edit = CreateFrame("EditBox", nil, scroll_child)
+        edit:SetPoint("TOPLEFT", scroll_child, "TOPLEFT", 4, -4)
+        edit:SetPoint("TOPRIGHT", scroll_child, "TOPRIGHT", -4, -4)
+        if type(edit.SetMultiLine) == "function" then
+            pcall(edit.SetMultiLine, edit, true)
+        end
+        if type(edit.SetAutoFocus) == "function" then
+            pcall(edit.SetAutoFocus, edit, false)
+        end
+        local font_obj = rawget(_G, "GameFontHighlightSmall")
+        if type(edit.SetFontObject) == "function" and font_obj ~= nil then
+            pcall(edit.SetFontObject, edit, font_obj)
+        end
+
+        local help_txt = box:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+        help_txt:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 10, 6)
+        help_txt:SetJustifyH("LEFT")
+        help_txt:SetText("Copy selects all text here - press Ctrl+C to copy it (WoW has no clipboard API).")
+
+        local diag_pane = { auto = true, acc = 0, since = 0, stamp_sec = -1 }
+
+        local function select_all_diag()
+            if type(edit.HighlightText) ~= "function" then
+                return
+            end
+            local text = ""
+            if type(edit.GetText) == "function" then
+                local ok_text, got = pcall(edit.GetText, edit)
+                if ok_text and type(got) == "string" then
+                    text = got
+                end
+            end
+            pcall(edit.HighlightText, edit, 0, #text)
+        end
+        edit:SetScript("OnFocusGained", function()
+            select_all_diag()
+        end)
+
+        local function rebuild_diag(cur_override)
+            local cur = cur_override or frame.ST or get_addon()
+            local function apply()
+                local text = D.build_diag_text(cur)
+                edit:SetText(text)
+                local line_count = 1
+                for _ in string.gmatch(text, "\n") do
+                    line_count = line_count + 1
+                end
+                local content_h = line_count * 13 + 16
+                if type(scroll_child.SetHeight) == "function" then
+                    scroll_child:SetHeight(content_h)
+                end
+                if type(edit.SetHeight) == "function" then
+                    edit:SetHeight(content_h)
+                end
+                diag_pane.since = 0
+                diag_pane.stamp_sec = -1
+            end
+            if st.guard and type(st.guard.run) == "function" and type(cur) == "table" then
+                st.guard.run(cur, "dashboard:diag_pane", apply)
+            else
+                pcall(apply)
+            end
+        end
+
+        local stamp = p:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+        stamp:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -2, 8)
+        stamp:SetJustifyH("RIGHT")
+        stamp:SetText("updated 0s ago")
 
         local refresh_btn = create_action_btn(p, 110, 26, "Refresh", "crimson", function()
-            diag_txt:SetText(D.build_diag_text(frame.ST or get_addon()))
-        end, "Refresh Diagnostics", "Re-run live engine, hand, range, and module diagnostics.")
+            rebuild_diag()
+        end, "Refresh Diagnostics", "Re-run live engine, hand, range, and module diagnostics now.")
         refresh_btn:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 0)
+
+        local copy_btn = create_action_btn(p, 96, 26, "Copy", "plain", function()
+            if type(edit.SetFocus) == "function" then
+                pcall(edit.SetFocus, edit)
+            end
+            select_all_diag()
+        end, "Copy Diagnostics", "Selects all diagnostic text; press Ctrl+C to copy it (WoW has no clipboard API).")
+        copy_btn:SetPoint("LEFT", refresh_btn, "RIGHT", 8, 0)
+
+        local auto_box = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
+        auto_box:SetSize(26, 26)
+        if type(auto_box.SetChecked) == "function" then
+            pcall(auto_box.SetChecked, auto_box, true)
+        end
+        attach_tooltip(auto_box, "Auto-refresh",
+            "Rebuild the diagnostics text every 0.5s while this tab is open (uncheck to pause).")
+        auto_box:SetScript("OnClick", function(self)
+            diag_pane.auto = diag_pane.auto ~= true
+            if type(self.SetChecked) == "function" then
+                pcall(self.SetChecked, self, diag_pane.auto)
+            end
+        end)
+        auto_box:SetPoint("LEFT", copy_btn, "RIGHT", 8, 0)
+        local auto_label = p:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        auto_label:SetPoint("LEFT", auto_box, "RIGHT", 2, 0)
+        auto_label:SetJustifyH("LEFT")
+        auto_label:SetText("Auto-refresh")
 
         local chat_btn = create_action_btn(p, 130, 26, "Print to Chat", "plain", function()
             local cur = frame.ST or get_addon()
@@ -2564,11 +3598,49 @@ local function create_dashboard(ST)
                 cur:open_menu("diag")
             end
         end, "Print to Chat", "Print the full verbose diagnostic report to your chat frame.")
-        chat_btn:SetPoint("LEFT", refresh_btn, "RIGHT", 8, 0)
+        chat_btn:SetPoint("LEFT", auto_label, "RIGHT", 10, 0)
+
+        p:SetScript("OnUpdate", function(_, elapsed)
+            local step = type(elapsed) == "number" and elapsed or 0
+            diag_pane.since = diag_pane.since + step
+            local sec = math.floor(diag_pane.since)
+            if sec ~= diag_pane.stamp_sec then
+                diag_pane.stamp_sec = sec
+                stamp:SetText("updated " .. tostring(sec) .. "s ago"
+                    .. (diag_pane.auto and "" or " (paused)"))
+            end
+            if not diag_pane.auto then
+                return
+            end
+            if active_tab ~= "diag" then
+                return
+            end
+            if type(frame.IsShown) == "function" and not frame:IsShown() then
+                return
+            end
+            if type(edit.IsFocused) == "function" then
+                local ok_focus, focused = pcall(edit.IsFocused, edit)
+                if ok_focus and focused == true then
+                    return
+                end
+            end
+            diag_pane.acc = diag_pane.acc + step
+            if diag_pane.acc >= (D.DIAG_PANE_INTERVAL or 0.5) then
+                diag_pane.acc = 0
+                rebuild_diag()
+            end
+        end)
 
         refresh_hooks[#refresh_hooks + 1] = function(cur_st)
-            diag_txt:SetText(D.build_diag_text(cur_st))
+            rebuild_diag(cur_st)
         end
+
+        p.diag_edit = edit
+        p.diag_pane = diag_pane
+        p.diag_stamp = stamp
+        p.diag_copy_btn = copy_btn
+        p.diag_refresh_btn = refresh_btn
+        p.diag_auto_box = auto_box
     end
 
     -- 6) About Page
