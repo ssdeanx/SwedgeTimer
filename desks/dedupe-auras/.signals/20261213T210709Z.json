@@ -1,0 +1,24 @@
+{
+  "agent_name": "dedupe-auras",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T21:07:09Z",
+  "run_id": "dedupe-auras-2026-12-13",
+  "journal_marker": "desks/dedupe-auras/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: focused re-run + full harness. Optional: lift migration call into ST:set_opts (option_tables.lua, off-limits this lane; 3-line shape in bench/buildout228_dedupe_auras_2026-12-13.md residuals). In-client probes (RF duration/paint, Battle Shout paint, JotC Forever length) stay UNVERIFIED offline."
+  },
+  "patterns": {
+    "what_worked": "Cite-verifying every audit claim in-tree first caught three load-bearing discrepancies: strict-> cap semantics (equal durations pass), the :6266 Battle Shout subset omitting the Forever APL id, and paladin jotc having no shipped default at all.",
+    "what_was_hard": "The established migration seam lives in off-limits option_tables.lua; chained into the already-wired sizing pass instead, with the standalone lift filed for reconcile.",
+    "skill_gap": "None blocking; bench/desk trail written by the lane itself as briefed."
+  },
+  "self_assessment": {
+    "accuracy": 5,
+    "completeness": 4,
+    "confidence": 4,
+    "intent": 5
+  }
+}

@@ -1342,6 +1342,51 @@ do
 end
 
 --=========================================================================================
+-- 16b) Rake id 9904 (not Faerie Fire 9907) and the Mangle bar's FOREVER gate (2.2.8)
+--=========================================================================================
+do
+    -- Rake r4 is 9904; 9907 is Faerie Fire. The bar must paint on the Rake aura id
+    -- and must NOT paint on a Faerie Fire aura (the pre-fix table carried 9907).
+    local sb = build({ known = { [9904] = true, [9907] = true } })
+    local ST = sb.ST
+    ST.interfaces_are_initialised = true
+    ST.DRUID.post_init(ST)
+    local bars = sb.visuals.druid_debuff
+
+    sb.clock = 400
+    sb.target_auras = {
+        { name = "localized rake", spell_id = 9904, source = "player", duration = 9, expiration = 406 },
+    }
+    ST.DRUID.on_bar_update(ST, "mainhand")
+    check(not bars.rake.bg.hidden, "rake id: the 9904 Rake aura shows the Rake bar")
+
+    sb.clock = 401
+    sb.target_auras = {
+        { name = "Faerie Fire", spell_id = 9907, source = "player", duration = 40, expiration = 435 },
+    }
+    ST.DRUID.on_bar_update(ST, "mainhand")
+    check(bars.rake.bg.hidden, "rake id: the 9907 Faerie Fire aura does NOT show the Rake bar")
+
+    -- Mangle is removed on WoW Forever (Primal Bite replaces it): even with its
+    -- option on and the debuff up, the bar never paints there. The classic proof
+    -- that it DOES paint off-Forever is section 15 above (WRATH sandbox).
+    local fsb = build({ project = 18, known = { [33983] = true, [27008] = true } })
+    eq(fsb.st.family, "FOREVER", "mangle gate: project 18 reports the FOREVER family")
+    local FST = fsb.ST
+    FST.interfaces_are_initialised = true
+    FST.DRUID.post_init(FST)
+    local ftrackers = fsb.visuals.druid_debuff
+    fsb.clock = 410
+    fsb.target_auras = {
+        { name = "localized mangle", spell_id = 33983, source = "player", duration = 12, expiration = 418 },
+        { name = "localized rip", spell_id = 27008, source = "player", duration = 12, expiration = 418 },
+    }
+    FST.DRUID.on_bar_update(FST, "mainhand")
+    check(ftrackers.mangle.bg.hidden, "mangle gate: the Mangle bar never paints on FOREVER")
+    check(not ftrackers.rip.bg.hidden, "mangle gate: the neighbouring Rip bar still paints on FOREVER")
+end
+
+--=========================================================================================
 -- 17) Config and options wiring: the new keys exist in both directions
 --=========================================================================================
 do
@@ -1371,7 +1416,11 @@ do
     druid_opts = druid_opts or ""
     for i = 1, #new_toggle_keys do
         local key = new_toggle_keys[i]
-        check(druid_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil,
+        -- Rip/Rake ship through the FOREVER_DEDUPED_BARS_OFF conditional (true on
+        -- every classic family, false on FOREVER - runtime-pinned in
+        -- tests/appearance_defaults_state.lua section 9); the rest stay literal.
+        check(druid_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil
+            or druid_defaults:find("%f[%a_]" .. key .. "%s*=%s*not FOREVER_DEDUPED_BARS_OFF") ~= nil,
             key .. " ships true in the DRUID defaults")
         local widget = druid_opts:match("%f[%a_]" .. key .. "%s*=%s*{(.-)\n%s*}")
         check(widget ~= nil and widget:find("type%s*=%s*\"toggle\"") ~= nil,

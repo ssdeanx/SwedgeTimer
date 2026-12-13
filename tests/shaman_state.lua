@@ -1713,7 +1713,11 @@ do
     shaman_opts = shaman_opts or ""
     for i = 1, #new_option_keys do
         local key = new_option_keys[i]
-        check(shaman_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil,
+        -- Flame Shock ships through the FOREVER_DEDUPED_BARS_OFF conditional (true
+        -- on classic families, false on FOREVER - runtime-pinned in
+        -- tests/appearance_defaults_state.lua section 9); the rest stay literal.
+        check(shaman_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil
+            or shaman_defaults:find("%f[%a_]" .. key .. "%s*=%s*not FOREVER_DEDUPED_BARS_OFF") ~= nil,
             key .. " ships true in the SHAMAN defaults")
         local widget = shaman_opts:match("%f[%a_]" .. key .. "%s*=%s*{(.-)\n%s*}")
         check(widget ~= nil and widget:find("type%s*=%s*\"toggle\"") ~= nil,

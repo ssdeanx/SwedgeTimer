@@ -1081,6 +1081,138 @@ do
 end
 
 
+--=========================================================================================
+-- 9) Forever debuff-bar dedupe (2.2.8): fresh defaults + one-time migration
+--=========================================================================================
+-- On WoW FOREVER the aura rows own debuff durations, so the class-internal debuff
+-- bars ship OFF (config_presets FOREVER_DEDUPED_BARS_OFF, evaluated at load with
+-- compat's st.family); classic families keep the shipped ON defaults. Existing
+-- Forever profiles at the old default `true` flip once via
+-- ST.migrate_forever_debuff_bars_228 (chained into the sizing pass set_opts calls).
+-- The paladin JotC bar has no shipped default (nil = off), so a saved true there is
+-- a player pick and must survive untouched on every family.
+do
+    local WARRIOR_KEYS = {
+        "show_warrior_deep_wounds_bar", "show_warrior_sunder_armor_bar",
+        "show_warrior_rend_bar", "show_warrior_thunder_clap_bar",
+        "show_warrior_demo_shout_bar",
+    }
+    -- (a) Classic load (this suite's main sandbox has no family): shipped ON.
+    for _, key in ipairs(WARRIOR_KEYS) do
+        eq(ST.WARRIOR.defaults[key], true, "dedupe classic: " .. key .. " ships true off-Forever")
+    end
+    eq(ST.DRUID.defaults.show_druid_rip_bar, true, "dedupe classic: druid Rip bar ships true")
+    eq(ST.DRUID.defaults.show_druid_rake_bar, true, "dedupe classic: druid Rake bar ships true")
+    eq(ST.SHAMAN.defaults.show_shaman_flame_shock_bar, true, "dedupe classic: shaman Flame Shock bar ships true")
+    eq(rawget(ST.PALADIN.defaults, "jotc_bar_enabled"), nil,
+        "dedupe classic: jotc_bar_enabled has NO shipped default (nil = off)")
+
+    -- (b) Forever load: a second sandbox with st.family preset, the way compat.lua
+    -- sets it before config_presets loads in the real TOC order.
+    local ST2 = {}
+    for _, token in ipairs(CLASS_TOKENS) do ST2[token] = {} end
+    local st2 = { debug = false, family = "FOREVER", utils = { print_msg = function() end } }
+    local env2 = setmetatable({}, { __index = _G })
+    env2._G = env2
+    env2.LibStub = function()
+        return { GetAddon = function() return ST2 end }
+    end
+    local chunk2 = assert(loadfile(ROOT .. "config_presets.lua"))
+    setfenv(chunk2, env2)
+    local ok2, err2 = pcall(chunk2, "SwedgeTimer", st2)
+    check(ok2, "dedupe forever: config_presets loads under a FOREVER family" .. (ok2 and "" or ": " .. tostring(err2)))
+    if ok2 then
+        for _, key in ipairs(WARRIOR_KEYS) do
+            eq(ST2.WARRIOR.defaults[key], false, "dedupe forever: " .. key .. " ships false on FOREVER")
+        end
+        eq(ST2.DRUID.defaults.show_druid_rip_bar, false, "dedupe forever: druid Rip bar ships false")
+        eq(ST2.DRUID.defaults.show_druid_rake_bar, false, "dedupe forever: druid Rake bar ships false")
+        eq(ST2.SHAMAN.defaults.show_shaman_flame_shock_bar, false, "dedupe forever: shaman Flame Shock bar ships false")
+        eq(ST2.WARRIOR.defaults.show_warrior_shield_block_bar, true,
+            "dedupe forever: the neighbouring Shield Block bar keeps its true default")
+        eq(ST2.DRUID.defaults.show_druid_mangle_bar, true,
+            "dedupe forever: the Mangle default is unchanged (its Forever off-gate lives in classes/druid.lua)")
+        eq(rawget(ST2.PALADIN.defaults, "jotc_bar_enabled"), nil,
+            "dedupe forever: jotc_bar_enabled still has no shipped default")
+    end
+
+    -- (c) Migration over shaped profiles. The suite sandbox st is the very table
+    -- config.lua's closure reads, so flipping its family drives the family gate.
+    check(type(ST.migrate_forever_debuff_bars_228) == "function",
+        "dedupe migration: config.lua defines ST.migrate_forever_debuff_bars_228")
+    eq(ST.FOREVER_DEBUFF_BARS_228_FLAG, "forever_debuff_bars_228",
+        "dedupe migration: the flag is the versioned profile key")
+    local DEDUPE_FLAG = ST.FOREVER_DEBUFF_BARS_228_FLAG
+    local function dedupe_profile()
+        return {
+            WARRIOR = {
+                show_warrior_deep_wounds_bar = true,
+                show_warrior_sunder_armor_bar = true,
+                show_warrior_rend_bar = true,
+                show_warrior_thunder_clap_bar = true,
+                show_warrior_demo_shout_bar = true,
+                show_warrior_shield_block_bar = true,
+            },
+            DRUID = { show_druid_rip_bar = true, show_druid_rake_bar = true },
+            SHAMAN = { show_shaman_flame_shock_bar = true },
+            PALADIN = { jotc_bar_enabled = true },
+        }
+    end
+
+    st.family = "FOREVER"
+    local prof = dedupe_profile()
+    eq(ST.migrate_forever_debuff_bars_228(prof), 8,
+        "dedupe migration: FOREVER old-default true flips on all eight deduped keys")
+    for _, key in ipairs(WARRIOR_KEYS) do
+        eq(prof.WARRIOR[key], false, "dedupe migration: " .. key .. " is now false")
+    end
+    eq(prof.DRUID.show_druid_rip_bar, false, "dedupe migration: druid Rip is now false")
+    eq(prof.DRUID.show_druid_rake_bar, false, "dedupe migration: druid Rake is now false")
+    eq(prof.SHAMAN.show_shaman_flame_shock_bar, false, "dedupe migration: shaman Flame Shock is now false")
+    eq(prof.WARRIOR.show_warrior_shield_block_bar, true,
+        "dedupe migration: a neighbouring non-deduped true key is untouched")
+    eq(prof.PALADIN.jotc_bar_enabled, true,
+        "dedupe migration: a deliberate jotc_bar_enabled=true (no shipped default) is untouched")
+    eq(rawget(prof, DEDUPE_FLAG), true, "dedupe migration: the flag latches")
+    eq(ST.migrate_forever_debuff_bars_228(prof), 0, "dedupe migration: a second run changes nothing")
+
+    local deliberate = dedupe_profile()
+    deliberate.WARRIOR.show_warrior_rend_bar = false
+    deliberate.DRUID.show_druid_rip_bar = false
+    eq(ST.migrate_forever_debuff_bars_228(deliberate), 6,
+        "dedupe migration: deliberate false values are not counted or flipped")
+    eq(deliberate.WARRIOR.show_warrior_rend_bar, false, "dedupe migration: deliberate false stays false")
+    eq(rawget(deliberate, DEDUPE_FLAG), true, "dedupe migration: the flag latches even with deliberate falses")
+
+    local no_rows = {}
+    eq(ST.migrate_forever_debuff_bars_228(no_rows), 0, "dedupe migration: absent class rows migrate nothing")
+    eq(rawget(no_rows, "WARRIOR"), nil, "dedupe migration: an absent WARRIOR row is NOT created")
+    check(pcall(ST.migrate_forever_debuff_bars_228, false), "dedupe migration: a non-table profile does not throw")
+
+    -- (d) Classic family: nothing flips, nothing latches.
+    st.family = "ERA"
+    local classic = dedupe_profile()
+    eq(ST.migrate_forever_debuff_bars_228(classic), 0, "dedupe migration: a classic profile changes nothing")
+    eq(classic.WARRIOR.show_warrior_rend_bar, true, "dedupe migration: classic true stays true")
+    eq(rawget(classic, DEDUPE_FLAG), nil, "dedupe migration: classic runs do not latch the flag")
+
+    -- (e) The chain: set_opts reaches the pass through migrate_sizing_defaults_226.
+    st.family = "FOREVER"
+    local chained = { WARRIOR = { show_warrior_rend_bar = true } }
+    eq(ST.migrate_sizing_defaults_226(chained), 1,
+        "dedupe chain: the sizing pass carries the dedupe flip on FOREVER")
+    eq(chained.WARRIOR.show_warrior_rend_bar, false, "dedupe chain: the Rend bar flipped through the chain")
+    eq(rawget(chained, DEDUPE_FLAG), true, "dedupe chain: the dedupe flag latched through the chain")
+
+    st.family = "ERA"
+    local chained_classic = { WARRIOR = { show_warrior_rend_bar = true } }
+    eq(ST.migrate_sizing_defaults_226(chained_classic), 0,
+        "dedupe chain: the sizing pass changes nothing classic for deduped keys")
+    eq(chained_classic.WARRIOR.show_warrior_rend_bar, true, "dedupe chain: classic Rend stays true")
+    st.family = nil
+end
+
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 os.exit(0)

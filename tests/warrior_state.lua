@@ -1963,7 +1963,11 @@ do
     warrior_opts = warrior_opts or ""
     for i = 1, #new_toggle_keys do
         local key = new_toggle_keys[i]
-        check(warrior_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil,
+        -- The five debuff bars ship through the FOREVER_DEDUPED_BARS_OFF conditional
+        -- (true on classic families, false on FOREVER - runtime-pinned in
+        -- tests/appearance_defaults_state.lua section 9); the rest stay literal.
+        check(warrior_defaults:find("%f[%a_]" .. key .. "%s*=%s*true") ~= nil
+            or warrior_defaults:find("%f[%a_]" .. key .. "%s*=%s*not FOREVER_DEDUPED_BARS_OFF") ~= nil,
             key .. " ships true in the WARRIOR defaults")
         local widget = warrior_opts:match("%f[%a_]" .. key .. "%s*=%s*{(.-)\n%s*}")
         check(widget ~= nil and widget:find("type%s*=%s*\"toggle\"") ~= nil,

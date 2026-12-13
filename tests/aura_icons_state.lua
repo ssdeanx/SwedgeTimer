@@ -502,7 +502,8 @@ local EXPECTED_BUFFS = {
     WARRIOR = {
         7384, 7887, 11584, 11585, 2565, 12319, 12320, 12966, 12967, 12968, 12969, 12970,
         12292, 1719, 12328, 20230, 871, 12975, 23920, 18499, 30033, 2687, 29131, 12317,
-        12880, 14201, 14202, 14203, 14204, 23881, 23892, 23893, 23894, 1329555,
+        12880, 14201, 14202, 14203, 14204, 23881, 23892, 23893, 23894,
+        6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436, 1329555,
         1289681, 1289682, 1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966,
         402927, 1310222, 1240193,
     },
@@ -511,7 +512,7 @@ local EXPECTED_BUFFS = {
         20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 1311015, 54149,
         1311703, 1311704, 437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033,
         456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912,
-        1311591, 1311593, 1311596, 1311597, 1280353, 679, 1311606,
+        1311591, 1311593, 1311596, 1311597, 1280353, 679, 1311606, 25780,
     },
     SHAMAN = {
         30823, 16280, 16257, 16277, 16278, 16279, 16256, 29180, 30165, 29177, 29178, 29179,
@@ -520,7 +521,7 @@ local EXPECTED_BUFFS = {
     },
     DRUID = {
         16870, 5217, 6793, 9845, 9846, 22842, 22895, 22896, 22812, 16689, 16810, 16811,
-        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 417141, 1322605,
+        16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 9913, 417141, 1322605,
         408255, 16886, 1328829, 1330763, 408120, 1238214, 1238215, 17080, 17081, 417053,
         407995, 16958, 1223246, 417051,
     },
@@ -539,19 +540,19 @@ local EXPECTED_BUFFS = {
 
 local EXPECTED_DEBUFFS = {
     WARRIOR = {
-        772, 6546, 6547, 6548, 11572, 11573, 11574, 12721, 12834, 7386, 7405, 8380,
+        772, 6546, 6547, 6548, 11572, 11573, 11574, 25208, 47465, 12721, 12834, 7386, 7405, 8380,
         11596, 11597, 25225, 6343, 8198, 8204, 8205, 11580, 11581, 1160, 6190, 11554,
         11555, 11556, 12294, 21551, 21552, 21553, 355, 1161, 694, 7400, 7402, 20559,
         20560, 1715, 7372, 7373, 12162, 412609, 676, 12809, 12323, 23694, 5246, 20511,
         20253, 20614, 20615, 402927, 1310222, 1240193,
     },
     PALADIN = {
-        20188, 20300, 20301, 20302, 20303, 20185, 20344, 20345, 20346, 20186, 20354,
+        21183, 20188, 20300, 20301, 20302, 20303, 20185, 20344, 20345, 20346, 20186, 20354,
         20355, 20183, 20411, 20412, 20413, 20414, 20184, 440667, 853, 5588, 5589, 10308,
         20066, 679, 1311606,
     },
     SHAMAN = {
-        8050, 8052, 8053, 10447, 10448, 29228, 17364, 8056, 8058, 10472, 10473, 8042,
+        8050, 8052, 8053, 10447, 10448, 29228, 25457, 17364, 8056, 8058, 10472, 10473, 8042,
         8044, 8045, 8046, 10412, 10413, 10414, 425339, 3600, 1238289, 408341,
     },
     DRUID = {
@@ -564,7 +565,7 @@ local EXPECTED_DEBUFFS = {
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, 8647, 8649, 8650, 11197,
-        11198, 26996, 16511, 1325756, 1325757, 1329549, 703, 8631, 8632, 8633, 11289,
+        11198, 26996, 16511, 1316709, 1325756, 1325757, 1325758, 1329549, 703, 8631, 8632, 8633, 11289,
         11290, 2818, 2819, 11353, 11354, 25349, 408, 8643, 1833, 1776, 1777, 8629,
         11285, 11286, 1310697, 18425, 2094, 6770, 2070, 11297, 13218, 13222, 13223,
         13224, 3409, 11201, 5760, 8692, 11398, 439473, 439472, 458820, 1214170, 439471,
@@ -603,8 +604,8 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 47, PALADIN = 50, SHAMAN = 27, DRUID = 37, ROGUE = 34, HUNTER = 46 },
-    debuffs = { WARRIOR = 54, PALADIN = 26, SHAMAN = 22, DRUID = 66, ROGUE = 61, HUNTER = 106 },
+    buffs = { WARRIOR = 56, PALADIN = 51, SHAMAN = 27, DRUID = 38, ROGUE = 34, HUNTER = 46 },
+    debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 66, ROGUE = 63, HUNTER = 106 },
 }
 
 -- A representative stance id per class (the reference's single-slot tier; the row must
@@ -704,7 +705,7 @@ local function assert_happy_path(h, label)
     check(type(buff_options.candidateFilters) == "table", label .. ": the buff group carries candidateFilters")
     check(type(buff_options.initializeFrame) == "function", label .. ": the buff group has an initializeFrame")
     check(type(debuff_options.initializeFrame) == "function", label .. ": the debuff group has an initializeFrame")
-    eq(buff_options.candidateFilters.maxDuration, 180, label .. ": buff maxDuration is 180 (hides permanent auras)")
+    eq(buff_options.candidateFilters.maxDuration, 181, label .. ": buff maxDuration is 181 (hides permanent auras; >180 so the 180 s Forever Battle Shout paints)")
     eq(debuff_options.candidateFilters.maxDuration, nil, label .. ": the debuff group has NO maxDuration")
     check(type(buff_options.candidateFilters.includeSpellIDs) == "table", label .. ": buff includeSpellIDs is a set")
     check(buff_options.candidateFilters.includeSpellIDs[7384] == true, label .. ": buff includeSpellIDs is keyed by id")
@@ -810,6 +811,32 @@ do
         same_set(h.A.DEBUFFS[class], EXPECTED_DEBUFFS[class],
             "lists: " .. class .. " debuff ids are exactly the reference's")
     end
+end
+
+-- 2.2.8 P1 ids (bench/buildout228_dedupe_auras_2026-12-13.md): each id sits in the
+-- correct class+tier row. The exact-set pins above already entail these; the named
+-- checks keep a future drift readable. Battle Shout rides the buff cap: the client
+-- filter excludes `duration > maxDuration or duration == 0` (origin/forever
+-- Blizzard_AuraContainerUtil.lua), so a non-nil cap keeps permanent talent records
+-- hidden at any value and 181 admits the 180 s Forever shout with margin.
+do
+    local h = new_harness({})
+    local function has(list, id) return (set_of(list))[id] == 1 end
+    check(has(h.A.DEBUFFS.ROGUE, 1325758), "P1: Death Mark r4 aura 1325758 is a rogue debuff")
+    check(has(h.A.DEBUFFS.ROGUE, 1316709), "P1: Death Mark talent record 1316709 is a rogue debuff (harmless if not an aura)")
+    check(has(h.A.BUFFS.DRUID, 9913), "P1: Prowl 9913 is a druid buff")
+    check(has(h.A.BUFFS.PALADIN, 25780), "P1: Righteous Fury 25780 is a paladin buff")
+    check(has(h.A.DEBUFFS.PALADIN, 21183), "P1: JotC max rank 21183 is a paladin debuff")
+    for _, id in ipairs({ 6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436 }) do
+        check(has(h.A.BUFFS.WARRIOR, id), "P1: Battle Shout id " .. id .. " is a warrior buff")
+    end
+    check(has(h.A.DEBUFFS.WARRIOR, 25208) and has(h.A.DEBUFFS.WARRIOR, 47465),
+        "P1 coverage: the class Rend ranks 25208/47465 are warrior debuffs")
+    check(has(h.A.DEBUFFS.SHAMAN, 25457), "P1 coverage: the class Flame Shock rank 25457 is a shaman debuff")
+    eq(h.A.BUFF_MAX_DURATION, 181, "P1 cap: BUFF_MAX_DURATION is 181")
+    check(h.A.BUFF_MAX_DURATION > 180, "P1 cap: the cap exceeds the 180 s Forever Battle Shout duration")
+    eq(h.A.ROWS.buffs.max_duration, h.A.BUFF_MAX_DURATION, "P1 cap: the buff row carries the cap (non-nil keeps permanents hidden)")
+    eq(h.A.ROWS.debuffs.max_duration, nil, "P1 cap: the debuff row stays uncapped")
 end
 
 -- 27019 (the TBC Serpent Sting rank) is excluded everywhere; 25295 is the Forever rank.

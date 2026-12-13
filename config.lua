@@ -32,6 +32,8 @@ local addon_name, st = ...
 ---@field HUNTER_AUTOSHOT_MIGRATION_FLAG string
 ---@field migrate_hunter_autoshot_defaults fun(profile: table): number
 ---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
+---@field FOREVER_DEBUFF_BARS_228_FLAG string
+---@field migrate_forever_debuff_bars_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -524,6 +526,16 @@ function ST.migrate_sizing_defaults_226(profile)
 		return 0
 	end
 	local changed = 0
+	-- 2.2.8 Forever debuff-bar dedupe chained at the top (see
+	-- migrate_forever_debuff_bars_228 below): ST:set_opts already calls THIS pass
+	-- last on every login (option_tables.lua), and this lane may not edit that
+	-- file, so the dedupe rides this call instead of a new set_opts line. The
+	-- chained pass is family-gated (FOREVER only) and flag-gated (one-time), so
+	-- classic profiles pay one rawget per login and sizing counts are unchanged
+	-- off-Forever.
+	if type(ST.migrate_forever_debuff_bars_228) == "function" then
+		changed = changed + ST.migrate_forever_debuff_bars_228(profile)
+	end
 	if rawget(profile, ST.UTILITY_COLS_226_FLAG) ~= true then
 		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 			local class_db = rawget(profile, token)
@@ -576,6 +588,84 @@ function ST.migrate_sizing_defaults_226(profile)
 		end
 	end
 	rawset(profile, ST.SIZING_226_MIGRATION_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time Forever debuff-bar dedupe (2.2.8, operator order 2026-12-13)
+--=========================================================================================
+-- Operator order: "class debuff bars should be off and it should be using the
+-- auras" - on WoW Forever the native aura rows (aura_icons.lua) own debuff duration
+-- display, so the class-internal bars duplicate them. Fresh Forever defaults ship
+-- false (config_presets.lua FOREVER_DEDUPED_BARS_OFF); classic families unchanged.
+--
+-- EXISTING PROFILES: AceDB never overwrites a saved key, so a Forever profile saved
+-- under the old shipped default `true` keeps showing the duplicate bar unless it is
+-- migrated. This pass flips ONLY an exact saved `true` on the deduped keys to
+-- `false` (the same exact-match discipline as every pass above), FOREVER family
+-- only (st.family, set by compat.lua before config.lua loads). A deliberate `false`
+-- stays false; a nil (never saved) stays nil and reads through the new shipped
+-- default; neighbouring true-valued keys are never touched.
+--
+-- RESIDUAL (accepted, same shape as the appearance pass): a player who deliberately
+-- ticked one of these bars ON Forever is byte-identical to an untouched old default
+-- - no per-key touched-tracking exists to tell them apart - so their pick flips off
+-- once and can be re-ticked in the options (the toggle itself is unchanged).
+--
+-- PALADIN JotC mini-bar: deliberately NOT in the key list. jotc_bar_enabled has no
+-- shipped default anywhere (nil = off; the paint gate is `== true`,
+-- classes/paladin.lua), so a saved `true` there is provably a player pick, never an
+-- old default - and the bar already ships off by default on every family.
+--
+-- WIRING: chained at the top of migrate_sizing_defaults_226 (called last by
+-- ST:set_opts on every login), because this lane may not edit option_tables.lua.
+-- The pass is standalone: lifting the call into set_opts needs only
+-- `pcall(self.migrate_forever_debuff_bars_228, profile)` after the sizing call.
+-- Class rows are addressed by rawget(profile, token) with literal tokens - never
+-- ST.<CLASS> tables (the class-isolation guard) and never a plain read, which on a
+-- real AceDB profile would CREATE the absent row (see migrate_appearance_defaults).
+ST.FOREVER_DEBUFF_BARS_228_FLAG = "forever_debuff_bars_228"
+
+local FOREVER_DEDUPED_BAR_KEYS = {
+	WARRIOR = {
+		"show_warrior_deep_wounds_bar",
+		"show_warrior_sunder_armor_bar",
+		"show_warrior_rend_bar",
+		"show_warrior_thunder_clap_bar",
+		"show_warrior_demo_shout_bar",
+	},
+	DRUID = {
+		"show_druid_rip_bar",
+		"show_druid_rake_bar",
+	},
+	SHAMAN = {
+		"show_shaman_flame_shock_bar",
+	},
+}
+
+function ST.migrate_forever_debuff_bars_228(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if not st or st.family ~= "FOREVER" then
+		return 0
+	end
+	if rawget(profile, ST.FOREVER_DEBUFF_BARS_228_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	for token, keys in pairs(FOREVER_DEDUPED_BAR_KEYS) do
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			for _, key in ipairs(keys) do
+				if rawget(class_db, key) == true then
+					class_db[key] = false
+					changed = changed + 1
+				end
+			end
+		end
+	end
+	rawset(profile, ST.FOREVER_DEBUFF_BARS_228_FLAG, true)
 	return changed
 end
 

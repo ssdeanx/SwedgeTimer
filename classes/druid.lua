@@ -988,7 +988,7 @@ local DRUID_TTD_STACK_OFFSET = DRUID_BOTTOM_TEXT_GAP
 -- and a client without any of the spells (Mangle on Classic Era) keeps the bar inert.
 local druid_mangle_ids = get_tab({ 33983, 33987 })
 local druid_rip_ids = get_tab({ 1079, 9492, 9493, 9752, 9894, 9896, 27008 })
-local druid_rake_ids = get_tab({ 1822, 1823, 1824, 9907, 27006 })
+local druid_rake_ids = get_tab({ 1822, 1823, 1824, 9904, 27006 }) -- 9904 = Rake r4 (aura_icons.lua DRUID debuffs; Forever rake row below); 9907 is Faerie Fire, never Rake
 
 -- Tiger's Fury ranks (rank-dependent across the classic families - bench/verify_bank.md
 -- §2: 9845/9846 on Classic Era, 5217/6793/9845/9846 on TBC, +50213 on WotLK). The
@@ -1826,7 +1826,13 @@ local function update_druid_debuff_bars(self, vf, db, now, w)
     for i = 1, #druid_debuff_defs do
         local def = druid_debuff_defs[i]
         local bar = bars[def.key]
-        if db[def.option] == false or druid_debuff_found[def.key] ~= true then
+        -- Mangle does not exist on WoW Forever (removed; Primal Bite replaces it -
+        -- the FOREVER rake/mangle rows below), so its bar can never paint there even
+        -- with the option on. Paint seam only: the shared scan above still runs (it
+        -- also feeds the guide inputs), and classic families are unchanged.
+        if db[def.option] == false
+            or (st.family == "FOREVER" and def.key == "mangle")
+            or druid_debuff_found[def.key] ~= true then
             bar.glow_on = nil
             bar.bg:Hide()
             bar.fill:Hide()

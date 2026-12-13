@@ -125,8 +125,13 @@ A.RETRY_INTERVAL = 0.5
 -- A row shows at most 16 icons (the reference's min(spellCount, 16)); one line.
 A.MAX_FRAMES = 16
 -- Any non-nil maxDuration implicitly hides permanent auras, so passive/talent record ids
--- in the lists below can never paint a permanent icon. 180 s = the reference's value.
-A.BUFF_MAX_DURATION = 180
+-- in the lists below can never paint a permanent icon. The client filter is strict:
+-- origin/forever Blizzard_AuraContainerUtil.lua DoesAuraPassCandidateFilters excludes an
+-- aura when `duration > maxDuration or duration == 0`, so permanent (0 s) exclusion holds
+-- for ANY non-nil cap and an aura at exactly the cap still paints. 181 (was the reference's
+-- 180) keeps Forever Battle Shout - listed at 180 s (classes/warrior.lua
+-- WARRIOR_BATTLE_SHOUT_FOREVER_FALLBACK) - painting with margin instead of on the edge.
+A.BUFF_MAX_DURATION = 181
 -- Space from the top bar's top edge to the debuff icons' bottom edge. It also has to
 -- clear the 3 px duration bar + 2 px gap that hang below a debuff icon (5 px total).
 A.BAR_GAP = 6
@@ -253,6 +258,7 @@ A.BUFFS = {
 		2687, 29131, -- Bloodrage cast + buff aura
 		12317, 12880, 14201, 14202, 14203, 14204, -- Enrage talent + r1-r5 buff auras
 		23881, 23892, 23893, 23894, -- Bloodthirst r1-r4 (Forever: new 10 s self buff)
+		6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436, -- Battle Shout r1-r7 + TBC/WotLK r8 (Forever APL casts/ranks 11551, alt 25289; class ladder classes/warrior.lua WARRIOR_BATTLE_SHOUT_IDS + sim ladder there)
 		1329555, -- Reckless Swings (Forever: new, 8 s)
 		1289681, 1289682, -- Bloodthrill (Forever)
 		1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966, -- Bloodthrill/Offensive State triggered, Gore Drinker, Blood Craze, Last Stand buff, Victory Rush proc, Shield Spec, Lingering Rage
@@ -273,6 +279,7 @@ A.BUFFS = {
 		54149, -- Infusion of Light
 		1311703, 1311704, -- Echo of Command / Echo of Righteousness (Forever)
 		437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033, 456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912, 1311591, 1311593, 1311596, 1311597, 1280353, -- Infusion of Light Forever, Echo Fury/Justice/Light/Wisdom, Redoubt, Reckoning, Iron Creed, Shieldsworn, Shield Spec, Oath/Vigil, Consecrated Ground
+		25780, -- Righteous Fury (Forever prot prepull; class has_rf scan classes/paladin.lua)
 		679, 1311606, -- candidates
 	},
 	SHAMAN = {
@@ -300,6 +307,7 @@ A.BUFFS = {
 		1850, 9821, -- Dash r1-r2
 		5229, -- Enrage
 		29166, -- Innervate
+		9913, -- Prowl (Forever feral opener; class FOREVER prowl def classes/druid.lua)
 		417141, -- Berserk (Forever 31-pt Feral talent, 15 s)
 		1322605, -- Shifting Power (Forever Feral)
 		408255, 16886, 1328829, 1330763, 408120, 1238214, 1238215, 17080, 17081, 417053, -- Eclipse, Nature's Grace, Poised, Wild Growth, Improved Enrage, Natural Reaction triggered
@@ -348,7 +356,7 @@ A.BUFFS = {
 
 A.DEBUFFS = {
 	WARRIOR = {
-		772, 6546, 6547, 6548, 11572, 11573, 11574, -- Rend (Forever: unchanged)
+		772, 6546, 6547, 6548, 11572, 11573, 11574, 25208, 47465, -- Rend (Forever: unchanged; 25208/47465 = class rend_ids TBC/WotLK ranks)
 		12721, 12834, -- Deep Wounds aura + talent candidate
 		7386, 7405, 8380, 11596, 11597, 25225, -- Sunder Armor (unchanged, 5 stacks)
 		6343, 8198, 8204, 8205, 11580, 11581, -- Thunder Clap (10 s, 20% slow)
@@ -362,7 +370,7 @@ A.DEBUFFS = {
 		402927, 1310222, 1240193, -- candidates (merged into both tiers)
 	},
 	PALADIN = {
-		20188, 20300, 20301, 20302, 20303, -- Judgement of the Crusader r2-r6 (Forever: 40 s)
+		21183, 20188, 20300, 20301, 20302, 20303, -- Judgement of the Crusader (21183 = max rank; class full length 20 s, JOTC_MAX_RANK_FULL classes/paladin.lua - the row is client-timed, no Forever length asserted)
 		20185, 20344, 20345, 20346, -- Judgement of Light r1-r4 (Forever: 40 s)
 		20186, 20354, 20355, -- Judgement of Wisdom r1-r3 (Forever: 40 s)
 		20183, 20411, 20412, 20413, 20414, -- Judgement of Fury r3-r7 (Forever: new 3 s taunt)
@@ -372,7 +380,7 @@ A.DEBUFFS = {
 		-- Seal of Vengeance / Seal of Corruption do not exist in Forever: never add them.
 	},
 	SHAMAN = {
-		8050, 8052, 8053, 10447, 10448, 29228, -- Flame Shock (Forever: 12 s)
+		8050, 8052, 8053, 10447, 10448, 29228, 25457, -- Flame Shock (Forever: 12 s; 25457 = class WEAVE_FLAME_SHOCK_IDS TBC rank)
 		17364, -- Stormstrike (Forever: 12 s)
 		8056, 8058, 10472, 10473, -- Frost Shock (Forever: 8 s slow)
 		8042, 8044, 8045, 8046, 10412, 10413, 10414, -- Earth Shock r1-r7
@@ -396,7 +404,7 @@ A.DEBUFFS = {
 		1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, -- Rupture (Forever r6 = 11275)
 		8647, 8649, 8650, 11197, 11198, 26996, -- Expose Armor (Forever: 30 s)
 		16511, -- Hemorrhage (Forever: 15 s)
-		1325756, 1325757, -- Death Mark (Forever Assassination)
+		1316709, 1325756, 1325757, 1325758, -- Death Mark (1325758 = Forever r4 aura, APL cast; 1316709 = talent record per guide DEATH_MARK ids, harmless if not an aura - the 408498 buff-row precedent)
 		1329549, -- Shank higher rank (Forever)
 		703, 8631, 8632, 8633, 11289, 11290, -- Garrote r1-r6
 		2818, 2819, 11353, 11354, 25349, -- Deadly Poison r1-r5

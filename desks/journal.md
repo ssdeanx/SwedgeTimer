@@ -2590,3 +2590,23 @@ Headline results:
 - Ranked P1/P2/P3 plan + 6 in-client probes + 5 operator decisions in synthesis §7–§9
   (commit-wave-first?, dedupe bars-vs-row, combo default, consumables HU-12, 6-class
   scope confirm). Audit lane rows above → done.
+
+## Operator decisions + commit + build lanes (2026-12-13)
+
+Operator rulings (this session): (1) commit first — DONE `3711230` "feat: land
+Dec 12-13 wave + v2.2.8 prep audit" (59 files; gates 64/0 + luacheck 0/0 re-run
+pre-commit; excluded = unadopted `Libs/RGX-Framework` + `LibRangeCheck-3.0` and logo
+strays, left on disk untracked). (2) class debuff bars OFF, aura rows own durations.
+(3) combo points ON by default for rogue+druid, multiple selectable styles per class.
+(4) consumables YES in utility group. (5) stay 6-class. Then: dashboard completeness +
+live copyable diag pane, and diag hardening — after the build lanes land.
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| dedupe-auras | debuff bars off on FOREVER (defaults+migration), aura P1 ids (Death Mark/Prowl/RF/JotC/BattleShout+cap), druid Rake 9904 + Mangle Forever gate; owns aura_icons/config_presets/config/druid.lua | done — reconciled by orchestrator: full harness 64/0 + luacheck 0/0 re-run; 6/6 mutations killed (lane); cap correction verified vs origin/forever `Blizzard_AuraContainerUtil.lua:159` (strict `>`: 180s passes at cap 180; lane raised to 181 for margin — audit §3 "would hide" was wrong at equality); paladin JotC already default-off (nil, `== true` gate) so saved-true left as deliberate pick; migration chained into `migrate_sizing_defaults_226` (set_opts seam lives in option_tables.lua, off-limits that lane) — bench/buildout228_dedupe_auras_2026-12-13.md | ses_d8ecadcb1ffeiNr156MgpA0nSy |
+| consumables | potion/healthstone utility slots (sequential after dedupe-auras: config_presets overlap) | running | ses_d8ec2a75cffezi7rMABWoCNoWW |
+| combo-points | rogue+druid combo widgets, styles, on-by-default (sequential: druid/config overlap) | queued | — |
+| dashboard-diag | dashboard settings completeness + live diag pane; diag hardening (after builds) | queued | — |
+
+Sequencing rule: one writer at a time on config_presets.lua / classes/druid.lua —
+lanes run sequentially, orchestrator reconciles + full harness between/after.

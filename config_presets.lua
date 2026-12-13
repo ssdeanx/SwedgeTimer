@@ -22,6 +22,17 @@ local addon_name, st = ...
 ---@field WARRIOR table
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
+-- WoW Forever debuff-bar dedupe (2.2.8, operator order 2026-12-13): on FOREVER the
+-- native aura rows (aura_icons.lua) own debuff durations, so the class-internal
+-- debuff-bar defaults below ship OFF there; every other family keeps its shipped ON
+-- default. Evaluated at load - compat.lua runs before this file in the TOC and sets
+-- st.family. A nil family (offline sandboxes that load this file without compat)
+-- reads as NOT Forever, preserving the classic defaults exactly. Existing Forever
+-- profiles are handled by ST.migrate_forever_debuff_bars_228 (config.lua); the
+-- paladin JotC mini-bar has no shipped default (nil = off, gate `== true`), so it
+-- needs neither branch here nor a migration flip.
+local FOREVER_DEDUPED_BARS_OFF = st ~= nil and st.family == "FOREVER"
+
 -- Default progress-fill colour per class (using the raid class color API)
 local function get_default_class_color(class_filename, alpha)
     if st and st.api and type(st.api.get_class_color_table) == "function" then
@@ -439,7 +450,8 @@ ST.DRUID.defaults = {
 
     -- Druid trackers (reference SuperSwingTimer_ClassMods.lua druid block 4514-5524):
     -- the cat-form energy tick bar, the mainhand form label and the Mangle/Rip/Rake
-    -- target debuff bars. All default on. Colours are 0-255 RGB + 0-1 alpha like the
+    -- target debuff bars. All default on - except Rip/Rake on WoW FOREVER, where the
+    -- aura row owns the duration (FOREVER_DEDUPED_BARS_OFF above). Colours are 0-255 RGB + 0-1 alpha like the
     -- other class colours (converted through the same convert_color path); the tree
     -- defaults mirror the reference's fills (ClassMods.lua:4814, 4946, 5091 and the
     -- druidEnergyTick colour, Constants.lua:982).
@@ -448,9 +460,9 @@ ST.DRUID.defaults = {
     show_druid_form_label = true,
     show_druid_mangle_bar = true,
     druid_mangle_bar_color = {230, 153, 26, 0.90},
-    show_druid_rip_bar = true,
+    show_druid_rip_bar = not FOREVER_DEDUPED_BARS_OFF,
     druid_rip_bar_color = {51, 191, 51, 0.90},
-    show_druid_rake_bar = true,
+    show_druid_rake_bar = not FOREVER_DEDUPED_BARS_OFF,
     druid_rake_bar_color = {217, 102, 26, 0.90},
 
     -- Next Action Guide (the shared nextaction_ui frame driven by ST.DRUID.guide in
@@ -1542,10 +1554,10 @@ ST.SHAMAN.defaults = {
     -- Enhancement trackers (ported from the reference's shaman block): the reference
     -- breakpoint markers + offhand spark mirror, the Windfury Weapon ICD strip, the
     -- Flame Shock target bar, the Stormstrike / Shamanistic Rage badges and the shield
-    -- charge row. All default on.
+    -- charge row. All default on - except Flame Shock on WoW FOREVER (aura row owns it).
     show_shaman_breakpoint_markers = true,
     show_shaman_windfury_icd = true,
-    show_shaman_flame_shock_bar = true,
+    show_shaman_flame_shock_bar = not FOREVER_DEDUPED_BARS_OFF,
     show_shaman_cooldown_badges = true,
     show_shaman_shield_charges = true,
 
@@ -1776,19 +1788,20 @@ ST.WARRIOR.defaults = {
     -- Warrior trackers (reference SuperSwingTimer_ClassMods.lua warrior block 1689-3333):
     -- the Shield Block bar, the Slam cast bar, the Overpower proc flash and the Deep
     -- Wounds / Sunder Armor / Rend / Thunder Clap / Demo Shout target debuff bars. All
-    -- default on. Colours are 0-255 RGB + 0-1 alpha like the other class colours
+    -- default on - except those five debuff bars on WoW FOREVER (aura row owns them).
+    -- Colours are 0-255 RGB + 0-1 alpha like the other class colours
     -- (converted through the same convert_color path); the fills mirror the reference's
     -- (ClassMods.lua:2273, 2413, 2565, 2705, 2844 and the shieldBlockBar colour,
     -- Constants.lua:1006).
-    show_warrior_deep_wounds_bar = true,
+    show_warrior_deep_wounds_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_deep_wounds_bar_color = {179, 38, 38, 0.90},
-    show_warrior_sunder_armor_bar = true,
+    show_warrior_sunder_armor_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_sunder_armor_bar_color = {140, 89, 38, 0.90},
-    show_warrior_rend_bar = true,
+    show_warrior_rend_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_rend_bar_color = {217, 38, 26, 0.90},
-    show_warrior_thunder_clap_bar = true,
+    show_warrior_thunder_clap_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_thunder_clap_bar_color = {89, 140, 191, 0.90},
-    show_warrior_demo_shout_bar = true,
+    show_warrior_demo_shout_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_demo_shout_bar_color = {166, 128, 77, 0.90},
     show_warrior_shield_block_bar = true,
     warrior_shield_block_bar_color = {51, 140, 255, 0.90},
