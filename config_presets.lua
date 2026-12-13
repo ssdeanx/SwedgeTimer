@@ -141,6 +141,13 @@ ST.class_defaults = {
     power_bar_enabled = true,
     power_bar_height = 14,
     power_bar_text_enabled = true,
+    -- Spell-cost segment (power_bar.lua pb.costseg_enabled_for, gate == true
+    -- on the per-class table): ships ON because the segment only ever paints
+    -- during an actual cast (or queued-ability preview) and paints nothing
+    -- otherwise, so default-on can never clutter an idle bar. A dashboard
+    -- false hides it; nil (pre-key profiles) reads false until AceDB fills
+    -- this shipped default.
+    power_bar_costseg_enabled = true,
 
     -- Stance icon (stance_icon.lua): ONE left-side icon showing the active aspect /
     -- stance / seal / shield / form / stealth, visible in AND out of combat. ON by
@@ -843,6 +850,14 @@ ST.HUNTER.defaults = {
     practice_result_color_miss = {1, 0.2, 0.2, 1},
     practice_panel_x = 0,
     practice_panel_y = 0,
+
+    -- Pet-low Mend reminder (hunter_ui.lua): ships ON unlike the nil-off
+    -- badge keys below, because it only ever paints when pet health is
+    -- actually at or below the threshold (hidden when healthy, unknown,
+    -- dead or no pet), so default-on can never nag a healthy pet. The
+    -- threshold key (hunter_pet_low_threshold) stays unshipped: the
+    -- consumer falls back to 0.5 for nil/invalid values.
+    hunter_pet_low_badge_enabled = true,
 
     -- Nil-off keys (no entry ships: nil stays off, read with == true in
     -- classes/hunter.lua and hunter_ui.lua): hunter_target_warning_enabled, hunter_bw_badge_enabled,

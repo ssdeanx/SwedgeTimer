@@ -98,6 +98,13 @@ local function get_hand_db(ST, hand)
     return nil
 end
 
+local function get_profile(ST)
+    if not ST or type(ST) ~= "table" or type(ST.db) ~= "table" or type(ST.db.profile) ~= "table" then
+        return nil
+    end
+    return ST.db.profile
+end
+
 local function family_label()
     return FAMILY_LABELS[st.family] or tostring(st.family or "Unknown")
 end
@@ -433,7 +440,54 @@ local function create_ability_toggle_card(parent, w, title_text, desc_text, gett
     return card
 end
 
-local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, unit_fmt, getter, setter, tip_text)
+-- Section header (TacoTip addSectionHeader pattern, dashboard.lua:3150 in the
+-- TacoTip tree): a presence band with a crimson accent pill, the header text,
+-- a rule to the band's right edge, and a one-line description under the band
+-- grouping the controls that follow. Returns (band, desc_fontstring); callers
+-- anchor their first row to the DESC (so the band never overlaps the row) and
+-- the next section to the last row/desc exactly like the old bare FontString
+-- headers did. Paint-only: placer offsets stay in the callers.
+local function create_section_header(parent, anchor, y_off, title_text, desc_text, width, anchor_point)
+    local band = CreateFrame("Frame", nil, parent)
+    band:SetPoint("TOPLEFT", anchor, anchor_point or "BOTTOMLEFT", 0, y_off)
+    if type(width) == "number" then
+        band:SetSize(width, 22)
+    else
+        band:SetHeight(22)
+    end
+    paint_flat_box(band, { 0.140, 0.060, 0.170, 0.90 }, DASH_THEME.borderSubtle)
+    band._section_header = true
+    band._section_title = title_text
+    band._section_desc = desc_text or ""
+
+    local pill = band:CreateTexture(nil, "ARTWORK")
+    pill:SetTexture(WHITE8X8)
+    pill:SetSize(4, 16)
+    pill:SetPoint("TOPLEFT", band, "TOPLEFT", 6, -3)
+    set_tex_color(pill, DASH_THEME.borderCrimson)
+
+    local title = band:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    title:SetPoint("TOPLEFT", pill, "TOPRIGHT", 6, 1)
+    title:SetText(title_text)
+    band._title_fs = title
+
+    local rule = band:CreateTexture(nil, "ARTWORK")
+    rule:SetTexture(WHITE8X8)
+    rule:SetPoint("LEFT", title, "RIGHT", 8, -1)
+    rule:SetPoint("RIGHT", band, "RIGHT", -6, -1)
+    rule:SetHeight(1)
+    set_tex_color(rule, DASH_THEME.borderSubtle)
+
+    local desc = band:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    desc:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 12, -3)
+    desc:SetPoint("RIGHT", band, "RIGHT", -8, -3)
+    desc:SetJustifyH("LEFT")
+    desc:SetText(desc_text or "")
+    band._desc_fs = desc
+    return band, desc
+end
+
+local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, unit_fmt, getter, setter, tip_text, default_v)
     slider_seq = slider_seq + 1
     local card = CreateFrame("Frame", nil, parent)
     card:SetSize(w, 48)
@@ -443,8 +497,36 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     lbl:SetPoint("TOPLEFT", card, "TOPLEFT", 12, -7)
     lbl:SetText(title_text)
 
-    local val_txt = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    val_txt:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -7)
+    -- Inline numeric entry (TacoTip createDashboardSlider pattern): a small
+    -- EditBox replaces the old read-only value text. Typed values parse
+    -- sanitised (unit suffixes stripped), clamp + snap like the drag path,
+    -- and commit on Enter; Escape / focus-loss revert to the stored value.
+    -- Sync never overwrites the box while it has focus (TacoTip HasFocus
+    -- guard), so typing is never clobbered by a refresh.
+    local val_edit = CreateFrame("EditBox", nil, card)
+    val_edit:SetSize(64, 18)
+    val_edit:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -5)
+    if type(val_edit.SetAutoFocus) == "function" then val_edit:SetAutoFocus(false) end
+    if type(val_edit.SetMaxLetters) == "function" then val_edit:SetMaxLetters(12) end
+    local val_font = rawget(_G, "GameFontHighlightSmall")
+    if type(val_edit.SetFontObject) == "function" and val_font ~= nil then
+        val_edit:SetFontObject(val_font)
+    end
+    card.val_edit = val_edit
+    -- Back-compat alias: older pins read the value widget under this name.
+    card.val_txt = val_edit
+
+    -- Modified-from-default dot (only on sliders wired with a default).
+    local reset_dot = nil
+    if default_v ~= nil then
+        reset_dot = card:CreateTexture(nil, "ARTWORK")
+        reset_dot:SetTexture(WHITE8X8)
+        reset_dot:SetSize(6, 6)
+        reset_dot:SetPoint("TOPRIGHT", card, "TOPRIGHT", -82, -10)
+        set_tex_color(reset_dot, DASH_THEME.borderCrimson)
+        reset_dot:Hide()
+        card._reset_dot = reset_dot
+    end
 
     local sl = CreateFrame("Slider", "SwedgeTimerDashSlider" .. slider_seq, card)
     sl:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -5)
@@ -456,12 +538,17 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     if type(sl.SetObeyStepOnDrag) == "function" then sl:SetObeyStepOnDrag(true) end
     paint_flat_box(sl, DASH_THEME.trackBg, DASH_THEME.borderSubtle)
 
-    local fill = sl:CreateTexture(nil, "ARTWORK")
-    fill:SetTexture(WHITE8X8)
+    -- Progress-bar fill as a real StatusBar widget (TacoTip's fillBar): the
+    -- client drives the fill width from min/max/value, replacing the old
+    -- manual `track_w * frac` texture width that assumed the card width.
+    local fill = CreateFrame("StatusBar", nil, sl)
     fill:SetPoint("TOPLEFT", sl, "TOPLEFT", 1, -1)
-    fill:SetPoint("BOTTOMLEFT", sl, "BOTTOMLEFT", 1, 1)
-    fill:SetWidth(1)
-    fill:SetVertexColor(DASH_THEME.crimson[1], DASH_THEME.crimson[2], DASH_THEME.crimson[3], 0.85)
+    fill:SetPoint("BOTTOMRIGHT", sl, "BOTTOMRIGHT", -1, 1)
+    if type(fill.SetMinMaxValues) == "function" then fill:SetMinMaxValues(min_v, max_v) end
+    if type(fill.SetStatusBarTexture) == "function" then fill:SetStatusBarTexture(WHITE8X8) end
+    if type(fill.SetStatusBarColor) == "function" then
+        fill:SetStatusBarColor(DASH_THEME.crimson[1], DASH_THEME.crimson[2], DASH_THEME.crimson[3], 0.85)
+    end
     sl.fill = fill
 
     if type(sl.SetThumbTexture) == "function" then
@@ -472,12 +559,39 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
         sl:SetThumbTexture(thumb)
     end
 
+    local function snap_value(v)
+        local snapped = math.floor(((v - min_v) / step_v) + 0.5) * step_v + min_v
+        if snapped < min_v then snapped = min_v end
+        if snapped > max_v then snapped = max_v end
+        return snapped
+    end
+
     local function update_visual(v)
-        local span = math.max(0.0001, max_v - min_v)
-        local frac = math.max(0, math.min(1, (v - min_v) / span))
-        local track_w = math.max(20, (w - 26))
-        fill:SetWidth(math.max(1, track_w * frac))
-        val_txt:SetText("|cffff9b54" .. string.format(unit_fmt or "%d", v) .. "|r")
+        local snapped = snap_value(v)
+        if type(fill.SetValue) == "function" then fill:SetValue(snapped) end
+        local focused = type(val_edit.IsFocused) == "function" and val_edit:IsFocused() == true
+        if not focused and type(val_edit.SetText) == "function" then
+            val_edit:SetText(string.format(unit_fmt or "%d", snapped))
+        end
+        if reset_dot then
+            if math.abs(snapped - default_v) > 0.000001 then
+                if type(reset_dot.Show) == "function" then reset_dot:Show() end
+            else
+                if type(reset_dot.Hide) == "function" then reset_dot:Hide() end
+            end
+        end
+    end
+
+    -- Shared commit path for wheel / reset / typed entry: move the thumb
+    -- under the _syncing guard (so OnValueChanged does not double-write),
+    -- then write through the setter exactly once.
+    local function commit_value(v)
+        local snapped = snap_value(v)
+        sl._syncing = true
+        if type(sl.SetValue) == "function" then sl:SetValue(snapped) end
+        sl._syncing = false
+        setter(snapped)
+        update_visual(snapped)
     end
 
     sl._syncing = false
@@ -492,17 +606,61 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     end
 
     sl:SetScript("OnValueChanged", function(_, val)
-        local snapped = math.floor(((val - min_v) / step_v) + 0.5) * step_v + min_v
-        if snapped < min_v then snapped = min_v end
-        if snapped > max_v then snapped = max_v end
+        local snapped = snap_value(val)
         update_visual(snapped)
         if not sl._syncing then
             setter(snapped)
         end
     end)
 
-    attach_tooltip(card, title_text, tip_text)
-    attach_tooltip(sl, title_text, tip_text)
+    -- Typed entry: sanitising parse (keep digits, dot, minus), then the same
+    -- clamp/snap/commit as the drag. Unparseable text reverts via Sync.
+    val_edit:SetScript("OnEnterPressed", function(self)
+        local raw = ""
+        if type(self.GetText) == "function" then raw = self:GetText() or "" end
+        local num = tonumber((string.gsub(raw, "[^0-9.%-]", "")))
+        if num ~= nil then
+            commit_value(num)
+        else
+            card:Sync()
+        end
+        if type(self.ClearFocus) == "function" then self:ClearFocus() end
+    end)
+    val_edit:SetScript("OnEscapePressed", function(self)
+        card:Sync()
+        if type(self.ClearFocus) == "function" then self:ClearFocus() end
+    end)
+    val_edit:SetScript("OnEditFocusLost", function()
+        card:Sync()
+    end)
+
+    -- Mouse-wheel stepping over the track (Shift = 5 steps, TacoTip pattern).
+    if type(sl.EnableMouseWheel) == "function" then sl:EnableMouseWheel(true) end
+    sl:SetScript("OnMouseWheel", function(_, delta)
+        if type(delta) ~= "number" or delta == 0 then return end
+        local shift_fn = rawget(_G, "IsShiftKeyDown")
+        local mult = (type(shift_fn) == "function" and shift_fn() == true) and 5 or 1
+        local cur = tonumber(getter()) or min_v
+        commit_value(cur + ((delta > 0) and step_v or -step_v) * mult)
+    end)
+
+    -- Right-click reset to the wired default (sliders without a default_v
+    -- simply have no reset handler).
+    if default_v ~= nil then
+        sl:SetScript("OnMouseButtonUp", function(_, button)
+            if button == "RightButton" then
+                commit_value(default_v)
+            end
+        end)
+    end
+
+    local eff_tip = tip_text
+    if default_v ~= nil and type(tip_text) == "string" and tip_text ~= "" then
+        eff_tip = tip_text .. "\nRight-click the slider to reset it to its default."
+    end
+    attach_tooltip(card, title_text, eff_tip)
+    attach_tooltip(sl, title_text, eff_tip)
+    attach_tooltip(val_edit, title_text, eff_tip)
     card.slider = sl
     card:Sync()
     return card
@@ -911,6 +1069,13 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_text_enabled = v; refresh_bars_ui(cur) end end,
         },
         {
+            title = "Spell Cost Segment",
+            desc = "Power the current cast will consume.",
+            tip = "Show how much power the current cast will consume, as a segment of the power bar (a live cast wins over the queued-ability preview). Paints nothing outside casts/queues.",
+            get = function(cur) local d = get_class_db(cur); return d and d.power_bar_costseg_enabled == true end,
+            set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_costseg_enabled = v; refresh_bars_ui(cur) end end,
+        },
+        {
             title = "Stance / Seal / Shield Icon",
             desc = "Left-side active stance/form/seal icon.",
             tip = "Show or hide the left-side active stance, seal, form, or shield icon.",
@@ -1066,7 +1231,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local h = get_hand_db(cur, primary_hand_for(cur))
             if h then h.bar_width = v; refresh_bars_ui(cur) end
         end,
-        "Adjust the width (in pixels) of your primary swing bar.")
+        "Adjust the width (in pixels) of your primary swing bar.", 275)
     w_slider:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -(toggle_rows * 48) - 4)
     sync_list[#sync_list + 1] = w_slider
 
@@ -1081,7 +1246,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local h = get_hand_db(cur, primary_hand_for(cur))
             if h then h.bar_height = v; refresh_bars_ui(cur) end
         end,
-        "Adjust the height (in pixels) of your primary swing bar.")
+        "Adjust the height (in pixels) of your primary swing bar.", 20)
     h_slider:SetPoint("LEFT", w_slider, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = h_slider
 
@@ -1096,7 +1261,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local d = get_class_db(cur)
             if d then d.power_bar_height = v; refresh_bars_ui(cur) end
         end,
-        "Adjust the height of the primary resource bar.")
+        "Adjust the height of the primary resource bar.", 14)
     ph_slider:SetPoint("TOPLEFT", w_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = ph_slider
 
@@ -1114,7 +1279,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end
             refresh_bars_ui(cur)
         end,
-        "Adjust the font size of the attack speed, range, and swing timer text.")
+        "Adjust the font size of the attack speed, range, and swing timer text.", 14)
     sw_slider:SetPoint("LEFT", ph_slider, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = sw_slider
 
@@ -1132,7 +1297,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end
             refresh_bars_ui(cur)
         end,
-        "Set bar opacity percentage when target is out of weapon range.")
+        "Set bar opacity percentage when target is out of weapon range.", 60)
     oor_slider:SetPoint("TOPLEFT", ph_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = oor_slider
 
@@ -1150,7 +1315,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end
             refresh_bars_ui(cur)
         end,
-        "Adjust the width of the leading-edge swing spark slice.")
+        "Adjust the width of the leading-edge swing spark slice.", 2)
     spk_slider:SetPoint("LEFT", oor_slider, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = spk_slider
 
@@ -1165,7 +1330,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local h = get_hand_db(cur, target_hand(cur))
             if h then h.scale = v / 100; refresh_bars_ui(cur) end
         end,
-        "Scale the selected swing bar (50% to 200%).")
+        "Scale the selected swing bar (50% to 200%).", 100)
     scale_slider:SetPoint("TOPLEFT", oor_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = scale_slider
 
@@ -1185,7 +1350,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
                 refresh_bars_ui(cur)
             end
         end,
-        "Force both Mainhand and Offhand bars to share one height (0 = use each hand's height).")
+        "Force both Mainhand and Offhand bars to share one height (0 = use each hand's height).", 0)
     pair_slider:SetPoint("LEFT", scale_slider, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = pair_slider
 
@@ -1200,7 +1365,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local h = get_hand_db(cur, target_hand(cur))
             if h then h.x = v; refresh_bars_ui(cur) end
         end,
-        "Horizontal offset of the selected swing bar.")
+        "Horizontal offset of the selected swing bar.", 0)
     x_slider:SetPoint("TOPLEFT", scale_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = x_slider
 
@@ -1215,7 +1380,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             local h = get_hand_db(cur, target_hand(cur))
             if h then h.y = v; refresh_bars_ui(cur) end
         end,
-        "Vertical offset of the selected swing bar.")
+        "Vertical offset of the selected swing bar.", -120)
     y_slider:SetPoint("LEFT", x_slider, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = y_slider
 
@@ -1235,16 +1400,16 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     -- Advanced per-hand tuning (2026-12-13 census): consumer keys with
     -- AceConfig widgets that had no dashboard surface. Every control reads
     -- and writes the target hand selected above.
-    local tune_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    tune_hdr:SetPoint("TOPLEFT", hand_cycle, "BOTTOMLEFT", 0, -12)
-    tune_hdr:SetText("|cffe836ffAdvanced|r |cffffffffBar Tuning (target hand)|r")
+    local _, tune_hdr = create_section_header(p, hand_cycle, -12,
+        "|cffe836ffAdvanced|r |cffffffffBar Tuning (target hand)|r",
+        "Per-hand tuning for the swing bar selected above.", CARD_W)
     local tune_row = 0
     local last_tune = nil
     local function tune_place(card)
         tune_row = tune_row + 1
         local col = (tune_row - 1) % 2
         local row = math.floor((tune_row - 1) / 2)
-        card:SetPoint("TOPLEFT", tune_hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+        card:SetPoint("TOPLEFT", tune_hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 54))
         sync_list[#sync_list + 1] = card
         last_tune = card
         return card
@@ -1342,7 +1507,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
                     refresh_bars_ui(cur)
                 end
             end,
-            tip))
+            tip, to_display and to_display(fallback) or fallback))
     end
     tune_slider("Flash Duration", "flash_duration", 0, 1, 0.05, "%0.2f s", 0.15, "How long the bar-end flash pulse lasts.")
     tune_slider("Left Text X Offset %", "left_text_x_percent_offset", -100, 100, 0.5, "%0.1f%%", 0, "Left text horizontal offset, percent of bar width.")
@@ -1380,15 +1545,15 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     -- leaving consumers with no reachable surface. All read/write
     -- cur.db.profile; setters re-run the same refresh calls the options
     -- latency/strata setters make.
-    local glob_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    glob_hdr:SetPoint("TOPLEFT", last_tune or tune_hdr, "BOTTOMLEFT", 0, -14)
-    glob_hdr:SetText("|cffe836ffGlobal|r |cffffffffLatency, Strata & Class Module|r")
+    local _, glob_hdr = create_section_header(p, last_tune or tune_hdr, -14,
+        "|cffe836ffGlobal|r |cffffffffLatency, Strata & Class Module|r",
+        "Profile-wide latency, frame strata and class-module settings.", CARD_W)
     local glob_row = 0
     local function glob_place(card)
         glob_row = glob_row + 1
         local col = (glob_row - 1) % 2
         local row = math.floor((glob_row - 1) / 2)
-        card:SetPoint("TOPLEFT", glob_hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+        card:SetPoint("TOPLEFT", glob_hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 54))
         sync_list[#sync_list + 1] = card
         return card
     end
@@ -1441,7 +1606,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
                     if on_set then on_set(cur) else refresh_bars_ui(cur) end
                 end
             end,
-            tip))
+            tip, to_display and to_display(fallback) or fallback))
     end
     glob_cycle("Class Module", "class_activation", {
         { value = "Auto", label = "Auto (your class)" },
@@ -1470,7 +1635,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     glob_slider("Draw Level", "draw_level", 1, 100, 1, "%d", 10,
         "Draw level of the timer frames within their strata.", nil, nil, refresh_strata)
 
-    p:SetHeight(670 + (math.ceil(tune_row / 2) * 54) + 30 + (math.ceil(glob_row / 2) * 54))
+    p:SetHeight(670 + (math.ceil(tune_row / 2) * 54) + 30 + (math.ceil(glob_row / 2) * 54) + 42)
 
     refresh_hooks[#refresh_hooks + 1] = function()
         for i = 1, #sync_list do sync_list[i]:Sync() end
@@ -2114,10 +2279,10 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
         return {}
     end
 
-    local function ability_section(header_text, slots, prefix, nil_means_on, desc_text, tip_suffix)
-        local hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        hdr:SetPoint("TOPLEFT", section_anchor, "BOTTOMLEFT", 0, -10)
-        hdr:SetText(header_text)
+    local header_count = 0
+    local function ability_section(header_text, slots, prefix, nil_means_on, desc_text, tip_suffix, section_desc)
+        local _, hdr = create_section_header(p, section_anchor, -10, header_text, section_desc, CARD_W)
+        header_count = header_count + 1
         local count = 0
         local last_row_first = nil
         if type(slots) == "table" then
@@ -2151,7 +2316,7 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
                         end)
                     local col = (count - 1) % 2
                     local row = math.floor((count - 1) / 2)
-                    scard:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10), -6 - (row * 48))
+                    scard:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -6 - (row * 48))
                     if col == 0 then
                         last_row_first = scard
                     end
@@ -2185,7 +2350,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     end
     ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffMain HUD Slots|r",
         main_slots, main_prefix, false, "Show on Main HUD",
-        " on your Main Cooldown HUD.")
+        " on your Main Cooldown HUD.",
+        "Cooldown icons shown on the Main HUD strip.")
 
     -- Utility HUD slots (new per-ability keys; consumers gate in layout).
     local uh_mod = st.utility_hud
@@ -2197,7 +2363,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     end
     ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffUtility HUD Slots|r",
         utility_slots, "utility_hud_show_", true, "Show on Utility HUD",
-        " on your Utility HUD.")
+        " on your Utility HUD.",
+        "Defensives, interrupts and consumables on the right Utility HUD.")
 
     -- Class Tools HUD slots (new per-ability keys; consumers gate in layout).
     local cth_mod = st.class_tools_hud
@@ -2209,7 +2376,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     end
     ability_section("|cffe836ff" .. active_cls .. "|r |cffffffffClass Tools HUD Slots|r",
         tools_slots, "class_tools_hud_show_", true, "Show on Class Tools HUD",
-        " on your Class Tools HUD.")
+        " on your Class Tools HUD.",
+        "Traps, totems and class tools on the left Class Tools HUD.")
 
     -- HUD styling, side-HUD text/style, and the rotation label (2026-12-13
     -- census): consumer keys with AceConfig widgets that had no dashboard
@@ -2218,17 +2386,16 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     -- exactly. Frame positions (x/y) stay with Design Mode drag.
     local extra_rows = 0
     local extra_anchor = section_anchor
-    local function begin_section(text)
-        local hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        hdr:SetPoint("TOPLEFT", extra_anchor, "BOTTOMLEFT", 0, -14)
-        hdr:SetText(text)
+    local function begin_section(text, section_desc)
+        local _, hdr = create_section_header(p, extra_anchor, -14, text, section_desc, CARD_W)
+        header_count = header_count + 1
         extra_anchor = hdr
         local n = 0
         return function(card)
             n = n + 1
             local col = (n - 1) % 2
             local row = math.floor((n - 1) / 2)
-            card:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 54))
+            card:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 54))
             if col == 0 then
                 extra_rows = extra_rows + 1
                 extra_anchor = card
@@ -2284,7 +2451,7 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
                     refresh_hud_ui(cur)
                 end
             end,
-            tip))
+            tip, to_display and to_display(fallback) or fallback))
     end
     local function style_color(place, title, desc, key)
         return place(create_color_swatch_card(p, half_w, title, desc,
@@ -2324,7 +2491,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
         { value = "vertical", label = "Vertical" },
     }
 
-    local style_place = begin_section("|cffe836ffHUD|r |cffffffffStyling|r")
+    local style_place = begin_section("|cffe836ffHUD|r |cffffffffStyling|r",
+        "Countdown text, glow and tints for Main HUD icons.")
     style_toggle(style_place, "Countdown Text", "Show remaining-time numbers on Main HUD icons.", "hud_show_text", true, "Show the remaining-time text on Main Cooldown HUD icons.")
     style_toggle(style_place, "Match Bar Width", "Stretch the row to the swing bar width.", "hud_match_bar_width", false, "Make the horizontal Main HUD row match your swing bar width.")
     style_toggle(style_place, "Proc Glow", "Glow icons while their proc is up.", "hud_glow_enabled", true, "Glow Main HUD icons while their proc/glow state is active.")
@@ -2340,7 +2508,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     style_color(style_place, "Countdown Warn Color", "Number color when about to fire.", "hud_text_warn_color")
     style_color(style_place, "Main HUD Border Color", "Border around Main HUD icons.", "hud_border_color")
 
-    local side_place = begin_section("|cffe836ffSide HUDs|r |cffffffffText & Style|r")
+    local side_place = begin_section("|cffe836ffSide HUDs|r |cffffffffText & Style|r",
+        "Text, layout and spacing for the Utility and Class Tools HUDs.")
     style_toggle(side_place, "Utility Countdown Text", "Show remaining-time numbers on Utility icons.", "utility_hud_show_text", true, "Show countdown numbers on the Right Utility HUD.")
     style_toggle(side_place, "Tools Countdown Text", "Show remaining-time numbers on Tools icons.", "class_tools_hud_show_text", true, "Show countdown numbers on the Left Class Tools HUD.")
     style_toggle(side_place, "Utility Desaturate", "Grey Utility icons on cooldown.", "utility_hud_desaturate", true, "Desaturate Right Utility HUD icons that are on cooldown.")
@@ -2361,7 +2530,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     style_slider(side_place, "Utility Icon Spacing", "utility_hud_spacing", 0, 12, 1, "%d px", 3, "Gap between Right Utility HUD icons.")
     style_slider(side_place, "Tools Icon Spacing", "class_tools_hud_spacing", 0, 12, 1, "%d px", 3, "Gap between Left Class Tools HUD icons.")
 
-    local rot_place = begin_section("|cffe836ffRotation Label|r |cffffffffText|r")
+    local rot_place = begin_section("|cffe836ffRotation Label|r |cffffffffText|r",
+        "The rotation counter text shown under the bars.")
     style_toggle(rot_place, "Rotation Label", "Show the rotation text label.", "rotation_label_enabled", true, "Show the rotation label (e.g. 2/3) under the bar. Position it by dragging in Design Mode.")
     style_toggle(rot_place, "Lock Rotation Label", "Click-through when locked.", "rotation_label_locked", true, "Lock the rotation label against accidental drags.")
     style_cycle(rot_place, "Label Visibility", "rotation_label_visibility_key", visibility_choices, "always", "When the rotation label is visible.")
@@ -2378,7 +2548,7 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     style_slider(rot_place, "Label Text Size", "rotation_label_size", 8, 40, 1, "%d px", 16, "Font size of the rotation label.")
     style_color(rot_place, "Label Text Color", "Rotation label font color.", "rotation_label_color")
 
-    p:SetHeight(650 + (total_slot_rows * 48) + 40 + (extra_rows * 54))
+    p:SetHeight(650 + (total_slot_rows * 48) + 40 + (extra_rows * 54) + (header_count * 30))
 
     refresh_hooks[#refresh_hooks + 1] = function(cur_st)
         for i = 1, #sync_list do sync_list[i]:Sync() end
@@ -2479,6 +2649,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "enable_steady_shot_color",    title = "Steady Shot Tint",    desc = "Highlight queued Steady.",       tip = "Tint the bar when Steady Shot is queued." },
             { key = "hunter_bw_badge_enabled",     title = "Bestial Wrath Badge",   desc = "BW ready badge.",              tip = "Show the Bestial Wrath readiness badge." },
             { key = "hunter_frenzy_stacks_enabled", title = "Frenzy Stacks",        desc = "Pet Frenzy stacks.",           tip = "Show your pet's Frenzy stack count." },
+            { key = "hunter_pet_low_badge_enabled", title = "Pet Low Warning",     desc = "MEND reminder when pet is low.", tip = "Show a MEND reminder badge when pet health falls at or below the Pet Low Threshold; hidden when healthy, unknown, dead or no pet." },
             { key = "hunter_iss_badge_enabled",    title = "Improved Steady Shot Badge", desc = "ISS proc badge.",         tip = "Show the Improved Steady Shot badge." },
             { key = "hunter_lnl_badge_enabled",    title = "Lock and Load Badge",   desc = "LnL proc badge.",              tip = "Show the Lock and Load proc badge." },
             { key = "hunter_oom_viper_badge_enabled", title = "Viper OOM Badge",    desc = "Viper-aspect OOM warning.",    tip = "Warn when Aspect of the Viper is needed for mana." },
@@ -2632,6 +2803,14 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
     local CLASS_SLIDERS = {
         HUNTER = {
             { key = "hunter_cast_bar_height", label = "Hunter Cast Bar Height", min = 8, max = 28, step = 1, fmt = "%d px", tip = "Height of the stacked Hunter cast bar above Auto Shot." },
+            -- Pet-low threshold is stored as a 0..1 fraction (consumer
+            -- hunter_ui.lua pet_low_threshold: valid only in (0,1], else
+            -- 0.5); the slider edits percent and converts both ways, staying
+            -- inside the consumer's valid band (5%-90%).
+            { key = "hunter_pet_low_threshold", label = "Pet Low Threshold", min = 5, max = 90, step = 5, fmt = "%d%%", default = 0.5,
+              to_display = function(v) v = tonumber(v); if type(v) ~= "number" or v ~= v or v <= 0 or v > 1 then return 50 end return v * 100 end,
+              from_display = function(v) return v / 100 end,
+              tip = "Pet health fraction at or below which the MEND reminder badge appears." },
         },
         PALADIN = {
             { key = "nextaction_cs_max_delay_ms",     label = "CS Max Delay",         min = 0,  max = 1500, step = 50, fmt = "%d ms", tip = "Maximum Crusader Strike delay before delaying for a Seal Twist." },
@@ -2786,20 +2965,20 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         },
     }
 
-    local cls_header = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    cls_header:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -104)
-    cls_header:SetText("|cffe836ff" .. active_cls .. "|r |cffffffffClass Settings|r")
+    local _, cls_header = create_section_header(p, p, -104,
+        "|cffe836ff" .. active_cls .. "|r |cffffffffClass Settings|r",
+        "Settings for your active class module.", CARD_W, "TOPLEFT")
 
     local cls_list = CLASS_TOGGLES[active_cls] or {}
     if #cls_list == 0 then
         local empty_card = CreateFrame("Frame", nil, p)
-        empty_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", 0, -8)
+        empty_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", -12, -8)
         empty_card:SetSize(CARD_W, 56)
         paint_flat_box(empty_card, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
         local empty_txt = empty_card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         empty_txt:SetPoint("LEFT", empty_card, "LEFT", 12, 0)
         empty_txt:SetText("No class-specific SwedgeTimer modules exist for " .. tostring(active_cls) .. ".")
-        p:SetHeight(240)
+        p:SetHeight(261)
     else
         for i = 1, #cls_list do
             local sp = cls_list[i]
@@ -2824,7 +3003,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                 sp.tip)
             local col = (i - 1) % 2
             local row = math.floor((i - 1) / 2)
-            card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 48))
+            card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 48))
             sync_list[#sync_list + 1] = card
         end
 
@@ -2832,22 +3011,29 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         local sl_list = CLASS_SLIDERS[active_cls] or {}
         for s_i = 1, #sl_list do
             local sl = sl_list[s_i]
+            local sl_default_display = nil
+            if sl.default ~= nil then
+                sl_default_display = type(sl.to_display) == "function" and sl.to_display(sl.default) or sl.default
+            end
             local sl_card = create_slider_card(p, half_w, sl.label, sl.min, sl.max, sl.step, sl.fmt,
                 function()
                     local cur = frame.ST or get_addon()
                     local d = get_class_db(cur)
-                    return (d and d[sl.key]) or sl.min
+                    local v = (d and d[sl.key]) or sl.default or sl.min
+                    if type(sl.to_display) == "function" then v = sl.to_display(v) end
+                    return v
                 end,
                 function(v)
                     local cur = frame.ST or get_addon()
                     local d = get_class_db(cur)
+                    if type(sl.from_display) == "function" then v = sl.from_display(v) end
                     if d then d[sl.key] = v; refresh_class_ui(cur) end
                 end,
-                sl.tip)
+                sl.tip, sl_default_display)
             next_idx = next_idx + 1
             local col = (next_idx - 1) % 2
             local row = math.floor((next_idx - 1) / 2)
-            sl_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 48))
+            sl_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 48))
             sync_list[#sync_list + 1] = sl_card
         end
 
@@ -2869,7 +3055,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             next_idx = next_idx + 1
             local col = (next_idx - 1) % 2
             local row = math.floor((next_idx - 1) / 2)
-            cy_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 48))
+            cy_card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 48))
             sync_list[#sync_list + 1] = cy_card
         end
 
@@ -2900,11 +3086,11 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             next_idx = next_idx + 1
             local col = (next_idx - 1) % 2
             local row = math.floor((next_idx - 1) / 2)
-            sw:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10), -8 - (row * 48))
+            sw:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 48))
             sync_list[#sync_list + 1] = sw
         end
         local total_rows = math.ceil(next_idx / 2)
-        p:SetHeight(140 + (total_rows * 52))
+        p:SetHeight(161 + (total_rows * 52))
     end
 
     refresh_hooks[#refresh_hooks + 1] = function()
@@ -2916,9 +3102,9 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
     local sync_list = {}
     local half_w = math.floor((CARD_W - 10) / 2)
 
-    local d_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    d_hdr:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
-    d_hdr:SetText("|cffe836ffDesign Mode|r |cffffffffLayout & Snap Grid|r")
+    local _, d_hdr = create_section_header(p, p, 0,
+        "|cffe836ffDesign Mode|r |cffffffffLayout & Snap Grid|r",
+        "Drag-and-drop layout editing and the snap grid.", CARD_W, "TOPLEFT")
 
     local d_toggles = {
         { key = "design_grid_enabled", title = "Show Snap Grid",      desc = "Overlay alignment grid.",     tip = "Show the alignment grid while Design Mode is active." },
@@ -2945,7 +3131,7 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             sp.tip)
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
-        card:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", col * (half_w + 10), -6 - (row * 48))
+        card:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -6 - (row * 48))
         sync_list[#sync_list + 1] = card
     end
 
@@ -2961,7 +3147,7 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             if d then d.design_grid = v end
         end,
         "Spacing between grid lines in Design Mode.")
-    grid_step:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", half_w + 10, -54)
+    grid_step:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", half_w + 10 - 12, -54)
     sync_list[#sync_list + 1] = grid_step
 
     local snap_th = create_slider_card(p, half_w, "Snap Threshold (px)", 2, 24, 1, "%d px",
@@ -2976,12 +3162,12 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             if d then d.design_snap_threshold = v end
         end,
         "Distance in pixels before a dragged frame snaps to a guide.")
-    snap_th:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", 0, -106)
+    snap_th:SetPoint("TOPLEFT", d_hdr, "BOTTOMLEFT", -12, -106)
     sync_list[#sync_list + 1] = snap_th
 
-    local p_hdr = p:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    p_hdr:SetPoint("TOPLEFT", snap_th, "BOTTOMLEFT", 0, -14)
-    p_hdr:SetText("|cffe836ffPractice Gym|r |cffffffffSimulation & Feedback|r")
+    local _, p_hdr = create_section_header(p, snap_th, -14,
+        "|cffe836ffPractice Gym|r |cffffffffSimulation & Feedback|r",
+        "Offline rotation practice: modes, timing and result feedback.", CARD_W)
 
     -- practice_panel_badge / practice_dst_enabled are the keys practice_ui.lua
     -- actually reads (badge gate == true, shipped ON; DST seeds the session
@@ -3009,7 +3195,7 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             sp.tip)
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
-        card:SetPoint("TOPLEFT", p_hdr, "BOTTOMLEFT", col * (half_w + 10), -6 - (row * 48))
+        card:SetPoint("TOPLEFT", p_hdr, "BOTTOMLEFT", col * (half_w + 10) - 12, -6 - (row * 48))
         sync_list[#sync_list + 1] = card
     end
 
@@ -3027,7 +3213,7 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
             if d then d.practice_spell_queue_window = v / 1000 end
         end,
         "Spell queue tolerance window in Practice Gym drills.")
-    p_queue:SetPoint("TOPLEFT", p_hdr, "BOTTOMLEFT", 0, -104)
+    p_queue:SetPoint("TOPLEFT", p_hdr, "BOTTOMLEFT", -12, -104)
     sync_list[#sync_list + 1] = p_queue
 
     local p_txtsz = create_slider_card(p, half_w, "Grade Text Size", 14, 42, 1, "%d px",
@@ -3134,10 +3320,325 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
     p_bl:SetPoint("LEFT", p_mode, "RIGHT", 10, 0)
     sync_list[#sync_list + 1] = p_bl
 
-    p:SetHeight(620)
+    p:SetHeight(662)
     refresh_hooks[#refresh_hooks + 1] = function()
         for i = 1, #sync_list do sync_list[i]:Sync() end
     end
+end
+
+--=========================================================================================
+-- What's New popup (2.2.8): lazy singleton rendered from whats_new.lua's
+-- embedded release table. Structure ported from TacoTip's createWhatsNewPopup
+-- (dashboard.lua:6157 in the TacoTip tree): version chips, hero card, pooled
+-- scrollable item cards, footer auto-show checkbox. Animations go through
+-- ST:animate_frame (its Stop-restore semantics make an exit callback safe
+-- without TacoTip's SetAlpha(1) patch); drag start cancels via the Stop door.
+--=========================================================================================
+local wn_frame = nil
+
+local WN_TAG_COLORS = {
+    NEW = "|cffe836ffNEW|r",
+    ["UI-UX"] = "|cff8f34eaUI/UX|r",
+    FIX = "|cff38d16aFIX|r",
+    PERF = "|cffffb020PERF|r",
+}
+
+local function create_whats_new_popup(ST)
+    local releases = (st.whats_new and st.whats_new.releases) or {}
+    local POP_W, POP_H = 660, 540
+    local frame = CreateFrame("Frame", "SwedgeTimerWhatsNewFrame", UIParent)
+    frame:SetSize(POP_W, POP_H)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    if type(frame.SetClampedToScreen) == "function" then frame:SetClampedToScreen(true) end
+    if type(frame.RegisterForDrag) == "function" then frame:RegisterForDrag("LeftButton") end
+    frame:SetScript("OnDragStart", function(self)
+        local cur = self.ST or get_addon()
+        if cur and type(cur.animate_frame_stop) == "function" then
+            pcall(cur.animate_frame_stop, cur, self)
+        end
+        if type(self.StartMoving) == "function" then self:StartMoving() end
+    end)
+    frame:SetScript("OnDragStop", function(self)
+        if type(self.StopMovingOrSizing) == "function" then self:StopMovingOrSizing() end
+    end)
+    paint_flat_box(frame, DASH_THEME.windowBg, DASH_THEME.borderCrimson)
+    frame:Hide()
+    frame.ST = ST
+
+    local ui_special = rawget(_G, "UISpecialFrames")
+    if type(ui_special) == "table" then
+        ui_special[#ui_special + 1] = "SwedgeTimerWhatsNewFrame"
+    end
+
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+    header:SetHeight(58)
+    paint_flat_box(header, DASH_THEME.headerBg)
+
+    local logo = header:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(36, 36)
+    logo:SetPoint("LEFT", header, "LEFT", 12, 0)
+    logo:SetTexture(LOGO_TEXTURE_PATH)
+
+    local title = header:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
+    title:SetText("What's New")
+
+    local subtitle = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+    subtitle:SetText("|cff9ba3aeSwedgeTimer release notes|r")
+    frame._wn_subtitle = subtitle
+
+    local close_btn = create_action_btn(header, 28, 24, "X", "danger", function()
+        D.hide_whats_new(frame.ST or get_addon())
+    end, "Close", "Close this popup (ESC also works).")
+    close_btn:SetPoint("RIGHT", header, "RIGHT", -12, 0)
+    frame._wn_close_btn = close_btn
+
+    local chips_row = CreateFrame("Frame", nil, frame)
+    chips_row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 12, -8)
+    chips_row:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", -12, -8)
+    chips_row:SetHeight(24)
+    local chips = {}
+
+    local hero = CreateFrame("Frame", nil, frame)
+    hero:SetPoint("TOPLEFT", chips_row, "BOTTOMLEFT", 0, -8)
+    hero:SetPoint("TOPRIGHT", chips_row, "BOTTOMRIGHT", 0, -8)
+    hero:SetHeight(72)
+    paint_flat_box(hero, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+
+    local hero_head = hero:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    hero_head:SetPoint("TOPLEFT", hero, "TOPLEFT", 12, -8)
+    hero_head:SetPoint("RIGHT", hero, "RIGHT", -12, -8)
+    hero_head:SetJustifyH("LEFT")
+
+    local hero_sum = hero:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hero_sum:SetPoint("TOPLEFT", hero_head, "BOTTOMLEFT", 0, -4)
+    hero_sum:SetPoint("BOTTOMRIGHT", hero, "BOTTOMRIGHT", -12, 8)
+    hero_sum:SetJustifyH("LEFT")
+    hero_sum:SetJustifyV("TOP")
+    frame._wn_hero_headline = hero_head
+    frame._wn_hero_summary = hero_sum
+
+    local footer = CreateFrame("Frame", nil, frame)
+    footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+    footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+    footer:SetHeight(42)
+    paint_flat_box(footer, DASH_THEME.headerBg)
+
+    local auto_box = CreateFrame("CheckButton", nil, footer, "UICheckButtonTemplate")
+    auto_box:SetSize(26, 26)
+    auto_box:SetPoint("LEFT", footer, "LEFT", 12, 0)
+    attach_tooltip(auto_box, "Show on login",
+        "Show this popup automatically on the first login after an update (the Overview 'Show What's New' switch).")
+    auto_box:SetScript("OnClick", function(self)
+        local prof = get_profile(frame.ST or get_addon())
+        local nxt = not (prof and rawget(prof, "show_whats_new") ~= false)
+        if prof then prof.show_whats_new = nxt end
+        if type(self.SetChecked) == "function" then self:SetChecked(nxt) end
+    end)
+    local auto_label = footer:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    auto_label:SetPoint("LEFT", auto_box, "RIGHT", 4, 0)
+    auto_label:SetJustifyH("LEFT")
+    auto_label:SetText("Show on login")
+    frame._wn_auto_box = auto_box
+
+    local dash_btn = create_action_btn(footer, 130, 26, "Open Dashboard", "plain", function()
+        D.hide_whats_new(frame.ST or get_addon())
+        D.show(frame.ST or get_addon())
+    end, "Open Dashboard", "Close this popup and open the /st dashboard.")
+    dash_btn:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
+    frame._wn_dash_btn = dash_btn
+
+    local got_btn = create_action_btn(footer, 90, 26, "Got It", "crimson", function()
+        D.hide_whats_new(frame.ST or get_addon())
+    end, "Got It", "Close this popup.")
+    got_btn:SetPoint("RIGHT", dash_btn, "LEFT", -8, 0)
+    frame._wn_got_btn = got_btn
+
+    local useful = CreateFrame("Frame", nil, frame)
+    useful:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 12, 8)
+    useful:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -12, 8)
+    useful:SetHeight(96)
+    paint_flat_box(useful, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+
+    local useful_fs = useful:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    useful_fs:SetPoint("TOPLEFT", useful, "TOPLEFT", 12, -8)
+    useful_fs:SetPoint("BOTTOMRIGHT", useful, "BOTTOMRIGHT", -12, 8)
+    useful_fs:SetJustifyH("LEFT")
+    useful_fs:SetJustifyV("TOP")
+    local useful_lines = (st.whats_new and st.whats_new.useful_lines) or {}
+    useful_fs:SetText("|cffff9b54Useful:|r\n" .. table.concat(useful_lines, "\n"))
+    frame._wn_useful_fs = useful_fs
+
+    local scroll_holder = CreateFrame("Frame", nil, frame)
+    scroll_holder:SetPoint("TOPLEFT", hero, "BOTTOMLEFT", 12, -8)
+    scroll_holder:SetPoint("BOTTOMRIGHT", useful, "TOPRIGHT", -12, 8)
+    local PAGE_W = POP_W - 56
+    local scroll_page = create_scroll_page(scroll_holder, PAGE_W)
+    local body = scroll_page.body
+
+    local max_items = 0
+    for i = 1, #releases do
+        if type(releases[i].items) == "table" and #releases[i].items > max_items then
+            max_items = #releases[i].items
+        end
+    end
+    local pool = {}
+    for i = 1, max_items do
+        local card = CreateFrame("Frame", nil, body)
+        card:SetSize(PAGE_W - 8, 56)
+        paint_flat_box(card, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+        local tag = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        tag:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -7)
+        tag:SetWidth(52)
+        local ttl = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        ttl:SetPoint("TOPLEFT", tag, "TOPRIGHT", 6, 1)
+        ttl:SetPoint("RIGHT", card, "RIGHT", -10, 0)
+        ttl:SetJustifyH("LEFT")
+        local dsc = card:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+        dsc:SetPoint("TOPLEFT", tag, "BOTTOMLEFT", 0, -3)
+        dsc:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -10, 6)
+        dsc:SetJustifyH("LEFT")
+        dsc:SetJustifyV("TOP")
+        card._wn_item = true
+        card.tag_fs = tag
+        card.title_fs = ttl
+        card.desc_fs = dsc
+        card:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -((i - 1) * 64))
+        card:Hide()
+        pool[i] = card
+    end
+    frame._wn_pool = pool
+
+    local function sync_auto_box()
+        local prof = get_profile(frame.ST or get_addon())
+        local on = (prof and rawget(prof, "show_whats_new") ~= false) or false
+        if type(auto_box.SetChecked) == "function" then auto_box:SetChecked(on) end
+    end
+
+    local function render(release)
+        if type(release) ~= "table" then return end
+        hero_head:SetText("|cffe836ff" .. tostring(release.headline or "") .. "|r")
+        hero_sum:SetText(tostring(release.summary or ""))
+        subtitle:SetText("|cff9ba3aeSwedgeTimer v" .. tostring(release.version or "?")
+            .. (release.pending and " · in development" or "") .. "|r")
+        for i = 1, #chips do
+            local chip = chips[i]
+            if chip.release == release then
+                set_flat_colors(chip.btn, DASH_THEME.cardActiveBg, DASH_THEME.borderCrimson)
+            else
+                set_flat_colors(chip.btn, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
+            end
+        end
+        local items = type(release.items) == "table" and release.items or {}
+        for i = 1, #pool do
+            local card = pool[i]
+            local item = items[i]
+            if type(item) == "table" then
+                card:Show()
+                card.tag_fs:SetText(WN_TAG_COLORS[item.tag] or tostring(item.tag or ""))
+                card.title_fs:SetText(tostring(item.title or ""))
+                card.desc_fs:SetText(tostring(item.desc or ""))
+            else
+                card:Hide()
+            end
+        end
+        if type(body.SetHeight) == "function" then
+            body:SetHeight(math.max(200, (#items * 64) + 16))
+        end
+        sync_auto_box()
+    end
+    frame._wn_render = render
+
+    for i = 1, #releases do
+        local release = releases[i]
+        local label = "v" .. tostring(release.version or "?") .. (release.pending and " *" or "")
+        local chip_btn = create_action_btn(chips_row, 104, 24, label, "plain", function()
+            if frame._wn_render then frame._wn_render(release) end
+        end, "SwedgeTimer " .. tostring(release.version or ""), tostring(release.headline or ""))
+        chip_btn:SetPoint("TOPLEFT", chips_row, "TOPLEFT", (i - 1) * 112, 0)
+        chips[i] = { btn = chip_btn, release = release }
+    end
+    frame._wn_chips = chips
+    return frame
+end
+
+function D.get_whats_new_frame()
+    return wn_frame
+end
+
+-- Presents the popup for ST's current version. Non-force runs the
+-- whats_new.lua version gate (toggle off or already-seen => false); force
+-- (footer button / /st whatsnew) bypasses the gate. The seen version is
+-- stamped before the frame shows. Returns true when shown.
+function D.show_whats_new(ST, force)
+    ST = ST or get_addon()
+    if not ST then
+        return false
+    end
+    local wn = st.whats_new
+    if type(wn) ~= "table" then
+        return false
+    end
+    local profile = get_profile(ST)
+    if not force and not wn.should_show(profile, ST.addon_version) then
+        return false
+    end
+    if type(profile) == "table" and type(wn.mark_seen) == "function" then
+        wn.mark_seen(profile, ST.addon_version)
+    end
+    if not wn_frame then
+        wn_frame = create_whats_new_popup(ST)
+    end
+    wn_frame.ST = ST
+    wn_frame._wn_hiding = false
+    if type(ST.animate_frame_stop) == "function" then
+        pcall(ST.animate_frame_stop, ST, wn_frame)
+    end
+    if wn_frame._wn_render then
+        wn_frame._wn_render(wn.resolve_release(ST.addon_version))
+    end
+    if type(wn_frame.SetAlpha) == "function" then
+        wn_frame:SetAlpha(1)
+    end
+    wn_frame:Show()
+    if type(ST.animate_frame) == "function" then
+        ST:animate_frame(wn_frame, "fadeInUp", { duration = 0.24, distance = 18 })
+    end
+    return true
+end
+
+function D.hide_whats_new(ST)
+    if not wn_frame then
+        return false
+    end
+    if type(wn_frame.IsShown) == "function" and not wn_frame:IsShown() then
+        return false
+    end
+    local cur = ST or wn_frame.ST or get_addon()
+    wn_frame._wn_hiding = true
+    local started = false
+    if cur and type(cur.animate_frame) == "function" then
+        started = cur:animate_frame(wn_frame, "fadeOutDown", {
+            duration = 0.16, distance = 14,
+            onFinished = function(f)
+                if f and f._wn_hiding then
+                    f._wn_hiding = false
+                    f:Hide()
+                end
+            end,
+        }) == true
+    end
+    if not started then
+        wn_frame._wn_hiding = false
+        wn_frame:Hide()
+    end
+    return true
 end
 
 local function create_dashboard(ST)
@@ -3158,6 +3659,13 @@ local function create_dashboard(ST)
         frame:RegisterForDrag("LeftButton")
     end
     frame:SetScript("OnDragStart", function(self)
+        -- Sanctioned Stop door (main.lua): a drag starting mid-entrance must
+        -- cancel the animation first, or the frame stays stranded at the
+        -- translated anchor/alpha the tween left behind.
+        local cur = self.ST or get_addon()
+        if cur and type(cur.animate_frame_stop) == "function" then
+            pcall(cur.animate_frame_stop, cur, self)
+        end
         if type(self.StartMoving) == "function" then self:StartMoving() end
     end)
     frame:SetScript("OnDragStop", function(self)
@@ -3195,7 +3703,7 @@ local function create_dashboard(ST)
     frame.subtitle = subtitle
 
     local close = create_action_btn(header, 28, 24, "X", "danger", function()
-        frame:Hide()
+        D.hide(frame.ST or get_addon())
     end, "Close Dashboard", "Close SwedgeTimer Dashboard (ESC also works).")
     close:SetPoint("RIGHT", header, "RIGHT", -12, 0)
 
@@ -3241,6 +3749,13 @@ local function create_dashboard(ST)
     end, "All Settings (/st options)", "Open the full AceConfig tree for advanced per-spell and per-class tuning.")
     all_opts_btn:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
 
+    local whatsnew_btn = create_action_btn(footer, 118, 26, "What's New", "ember", function()
+        if type(D.show_whats_new) == "function" then
+            D.show_whats_new(frame.ST or get_addon(), true)
+        end
+    end, "What's New", "Show the release-notes popup for this version (/st whatsnew).")
+    whatsnew_btn:SetPoint("RIGHT", all_opts_btn, "LEFT", -8, 0)
+
     -- Left Sidebar
     local sidebar = CreateFrame("Frame", nil, frame)
     sidebar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
@@ -3265,6 +3780,15 @@ local function create_dashboard(ST)
                 page:Show()
                 if type(page.SetVerticalScroll) == "function" then
                     page:SetVerticalScroll(0)
+                end
+                -- Tab crossfade (alpha-only: pages are SetAllPoints, so only
+                -- the alpha-only class is anchor-safe). Skipped while the
+                -- dashboard itself is hidden (TacoTip's hidden-frame guard).
+                if frame:IsShown() then
+                    local cur = frame.ST or get_addon()
+                    if cur and type(cur.animate_frame) == "function" then
+                        cur:animate_frame(page, "fadeIn", { duration = 0.15 })
+                    end
                 end
             else
                 page:Hide()
@@ -3420,6 +3944,37 @@ local function create_dashboard(ST)
             g_btns[idx] = { btn = gb, spec = gs }
         end
 
+        -- Interface motion + What's New preferences (2.2.8): profile keys,
+        -- nil-safe ON reads (`~= false`) matching the consumers in main.lua
+        -- (animate_frame gate) and whats_new.lua (popup gate).
+        local ov_half_w = math.floor((CARD_W - 10) / 2)
+        local animate_card = create_toggle_card(p, ov_half_w, "Animate UI",
+            "Fade dashboard, tabs and popups in and out.",
+            function()
+                local prof = get_profile(frame.ST or get_addon())
+                return prof and rawget(prof, "animate_ui") ~= false or false
+            end,
+            function(v)
+                local prof = get_profile(frame.ST or get_addon())
+                if prof then prof.animate_ui = v end
+            end,
+            "Reduced-motion switch: when OFF, ST:animate_frame is a no-op and every animation becomes instant.")
+        animate_card:SetPoint("TOPLEFT", global_card, "BOTTOMLEFT", 0, -10)
+
+        local whatsnew_card = create_toggle_card(p, ov_half_w, "Show What's New",
+            "Release-notes popup on the first login after an update.",
+            function()
+                local prof = get_profile(frame.ST or get_addon())
+                return prof and rawget(prof, "show_whats_new") ~= false or false
+            end,
+            function(v)
+                local prof = get_profile(frame.ST or get_addon())
+                if prof then prof.show_whats_new = v end
+            end,
+            "Show the What's New popup once per release at login. Reopen it any time with the footer button or /st whatsnew.")
+        whatsnew_card:SetPoint("LEFT", animate_card, "RIGHT", 10, 0)
+        frame.overview_toggles = { animate_ui = animate_card, show_whats_new = whatsnew_card }
+
         refresh_hooks[#refresh_hooks + 1] = function(cur_st)
             local cls = cur_st and cur_st.player_class or "?"
             local eng = cur_st and cur_st.swing_engine or "?"
@@ -3438,6 +3993,8 @@ local function create_dashboard(ST)
                     item.btn.txt:SetText("|cff9ba3ae" .. item.spec.label .. ": OFF|r")
                 end
             end
+            animate_card:Sync()
+            whatsnew_card:Sync()
         end
     end
 
@@ -3662,7 +4219,8 @@ local function create_dashboard(ST)
             .. "  /st options      Open full AceConfig Options\n"
             .. "  /st design       Toggle Design Mode layout editor\n"
             .. "  /st practice     Toggle Practice Gym\n"
-            .. "  /st diag         Print verbose runtime diagnostics\n\n"
+            .. "  /st diag         Print verbose runtime diagnostics\n"
+            .. "  /st whatsnew     Show the release-notes popup\n\n"
             .. "|cffff9b54Supported Clients:|r\n"
             .. "  WoW Forever (1.60.1), Classic Era / SoD, TBC Anniversary, Wrath Titanforge\n\n"
             .. "|cff9ba3aeMaintained by AcidBomb (MIT License).|r"
@@ -3691,6 +4249,7 @@ local function create_dashboard(ST)
         practice = practice_btn,
         lock = lock_btn,
         all_opts = all_opts_btn,
+        whats_new = whatsnew_btn,
     }
     frame.select_tab = select_tab
     frame.ST = ST
@@ -3714,6 +4273,13 @@ function D.show(ST, tab)
     elseif dash_frame.RefreshAll then
         dash_frame:RefreshAll()
     end
+    -- Re-entry safety: cancel any in-flight exit fade before showing again
+    -- (the Stop door restores the pre-animation anchor/alpha), and clear the
+    -- hiding flag so a stale exit onFinished can never hide a re-shown frame.
+    if ST and type(ST.animate_frame_stop) == "function" then
+        pcall(ST.animate_frame_stop, ST, dash_frame)
+    end
+    dash_frame._dash_hiding = false
     dash_frame:Show()
     if ST and ST.animate_frame then
         ST:animate_frame(dash_frame, "fadeIn", { duration = 0.25 })
@@ -3721,15 +4287,42 @@ function D.show(ST, tab)
     return dash_frame
 end
 
-function D.hide()
-    if dash_frame then
+-- Exit fade (2.2.8, prior-audit P1): fadeOutDown through the door with
+-- onFinished -> Hide(); the door's Stop-restore runs first, so no stranded
+-- translate/alpha. Falls back to instant Hide() whenever the door cannot
+-- animate (no lib, reduced motion, no anchor). Returns true when the frame
+-- was shown (hide started), false otherwise.
+function D.hide(ST)
+    if not dash_frame then
+        return false
+    end
+    if type(dash_frame.IsShown) == "function" and not dash_frame:IsShown() then
+        return false
+    end
+    local cur = ST or dash_frame.ST or get_addon()
+    dash_frame._dash_hiding = true
+    local started = false
+    if cur and type(cur.animate_frame) == "function" then
+        started = cur:animate_frame(dash_frame, "fadeOutDown", {
+            duration = 0.16, distance = 12,
+            onFinished = function(f)
+                if f and f._dash_hiding then
+                    f._dash_hiding = false
+                    f:Hide()
+                end
+            end,
+        }) == true
+    end
+    if not started then
+        dash_frame._dash_hiding = false
         dash_frame:Hide()
     end
+    return true
 end
 
 function D.toggle(ST, tab)
     if dash_frame and dash_frame:IsShown() then
-        dash_frame:Hide()
+        D.hide(ST)
         return false
     end
     D.show(ST, tab)

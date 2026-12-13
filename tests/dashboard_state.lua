@@ -40,6 +40,14 @@ local function make_widget(kind, name, parent)
     function w:SetMinMaxValues(lo, hi) self.min_v = lo; self.max_v = hi end
     function w:SetValueStep(s) self.step_v = s end
     function w:SetObeyStepOnDrag(v) self.obey = v end
+    function w:GetPoint(n) local pt = self.points[n or 1]; if pt then return unpack(pt) end return nil end
+    function w:SetAlpha(a) self.alpha = a end
+    function w:GetAlpha() return self.alpha or 1 end
+    function w:GetWidth() return self.w or 0 end
+    function w:GetHeight() return self.h or 0 end
+    function w:SetStatusBarTexture(t) self.sb_texture = t end
+    function w:SetStatusBarColor(r, g, b, a) self.sb_color = { r, g, b, a } end
+    function w:SetFrameLevel(l) self.frame_level = l end
     function w:SetValue(v)
         self.value = v
         if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v) end
@@ -257,6 +265,10 @@ local st = {
         collect_lines = function() return { "DIAG_COLLECT_SENTINEL" } end,
     },
 }
+
+local wn_chunk = assert(loadfile(ROOT .. "whats_new.lua"))
+setfenv(wn_chunk, env)
+wn_chunk("SwedgeTimer", st)
 
 local chunk = assert(loadfile(ROOT .. "dashboard.lua"))
 setfenv(chunk, env)
@@ -1234,6 +1246,366 @@ do
         eq(diag_menu_arg, "diag", "diag-pane: Print to Chat still routes open_menu('diag')")
     end
     D.build_diag_text = orig_build
+end
+
+--=========================================================================================
+-- 12) 2.2.8 dash-styling wave: whats_new data + gate controller, section
+-- headers with descriptions, slider progress/edit/wheel/reset deltas, exit
+-- fade + tab crossfade + Stop door, What's New popup E2E, Overview
+-- motion/popup toggles, and main.lua door/trigger source pins (the door
+-- itself lives in main.lua, which this sandbox cannot load; its gate is
+-- pinned by position + the toggle round-trip below).
+--=========================================================================================
+do
+    local WN = st.whats_new
+    check(type(WN) == "table", "whatsnew: whats_new.lua registers st.whats_new")
+    eq(WN.releases[1].version, "2.2.8", "whatsnew data: newest entry is the pending 2.2.8")
+    eq(WN.releases[1].pending, true, "whatsnew data: 2.2.8 entry marked pending/in-development")
+    eq(WN.resolve_release("2.2.7").version, "2.2.7", "whatsnew data: exact version match wins over the pending entry")
+    eq(WN.resolve_release("2.2.8").version, "2.2.8", "whatsnew data: 2.2.8 resolves once shipped")
+    eq(WN.resolve_release("9.9.9").version, "2.2.8", "whatsnew data: unknown version falls back to newest entry")
+    local tag_ok = true
+    local shapes_ok = true
+    for _, rel in ipairs(WN.releases) do
+        if type(rel.headline) ~= "string" or rel.headline == "" or type(rel.summary) ~= "string" or rel.summary == ""
+            or type(rel.items) ~= "table" or #rel.items < 3 then
+            shapes_ok = false
+        end
+        for _, it in ipairs(rel.items or {}) do
+            if it.tag ~= "NEW" and it.tag ~= "UI-UX" and it.tag ~= "FIX" and it.tag ~= "PERF" then tag_ok = false end
+            if type(it.title) ~= "string" or it.title == "" or type(it.desc) ~= "string" or it.desc == "" then
+                shapes_ok = false
+            end
+        end
+    end
+    check(shapes_ok, "whatsnew data: every release has headline/summary and >=3 complete items")
+    check(tag_ok, "whatsnew data: every item tag is inside the popup palette set")
+    check(table.concat(WN.useful_lines, "\n"):find("/st diag", 1, true) ~= nil,
+        "whatsnew data: useful-info lines include /st diag")
+
+    -- Version-gate matrix (pure).
+    local prof = {}
+    eq(WN.should_show(prof, "2.2.7"), true, "whatsnew gate: unseen release shows")
+    eq(WN.should_show(nil, "2.2.7"), false, "whatsnew gate: nil profile never shows")
+    eq(WN.should_show(prof, nil), false, "whatsnew gate: nil version never shows")
+    rawset(prof, "whats_new_seen_version", "2.2.7")
+    eq(WN.should_show(prof, "2.2.7"), false, "whatsnew gate: seen current version suppresses")
+    rawset(prof, "whats_new_seen_version", "2.2.6")
+    eq(WN.should_show(prof, "2.2.7"), true, "whatsnew gate: seen older version shows again")
+    rawset(prof, "show_whats_new", false)
+    eq(WN.should_show(prof, "2.2.7"), false, "whatsnew gate: toggle off suppresses permanently")
+
+    -- Login controller: stamp-before-show, combat deferral + regen flush,
+    -- force semantics (bypasses gate + combat, per TacoTip), session latch.
+    local function fake_owner(profile)
+        return { addon_version = "2.2.7", db = { profile = profile or {} } }
+    end
+    local show_calls, stamped_at_show = 0, nil
+    local function fake_show(s)
+        show_calls = show_calls + 1
+        stamped_at_show = rawget(s.db.profile, "whats_new_seen_version")
+        return true
+    end
+    local combat = false
+    local deps = { in_combat = function() return combat end, show = fake_show }
+    local o1 = fake_owner()
+    eq(WN.try_show(o1, deps), "shown", "whatsnew login: unseen + peaceful shows")
+    eq(stamped_at_show, "2.2.7", "whatsnew login: seen stamped BEFORE show runs")
+    eq(rawget(o1.db.profile, "whats_new_seen_version"), "2.2.7", "whatsnew login: stamp persists after show")
+
+    local o2 = fake_owner()
+    combat = true
+    show_calls = 0
+    eq(WN.try_show(o2, deps), "deferred", "whatsnew login: combat defers instead of dropping")
+    eq(o2._whats_new_pending, true, "whatsnew login: deferral latches pending")
+    eq(rawget(o2.db.profile, "whats_new_seen_version"), nil, "whatsnew login: deferral does NOT stamp")
+    eq(WN.flush_pending(o2, deps), "deferred", "whatsnew login: flush under combat re-defers")
+    combat = false
+    eq(WN.flush_pending(o2, deps), "shown", "whatsnew login: regen flush shows the deferred popup")
+    eq(o2._whats_new_pending, false, "whatsnew login: flush clears pending")
+    eq(show_calls, 1, "whatsnew login: deferred popup shows exactly once")
+    eq(WN.flush_pending(o2, deps), "skipped", "whatsnew login: second flush is a no-op")
+
+    local o3 = fake_owner({ show_whats_new = false })
+    eq(WN.try_show(o3, deps), "skipped", "whatsnew login: toggle off skips auto-show")
+    combat = true
+    eq(WN.try_show(o3, { in_combat = deps.in_combat, show = fake_show, force = true }), "shown",
+        "whatsnew login: force bypasses toggle + combat (manual reopen semantics)")
+    combat = false
+
+    local o4 = fake_owner()
+    local timer_delay, timer_fn = nil, nil
+    local sdeps = {
+        after = function(d, fn) timer_delay = d; timer_fn = fn end,
+        in_combat = function() return false end,
+        show = fake_show,
+    }
+    eq(WN.schedule_login(o4, sdeps), "scheduled", "whatsnew schedule: unseen release schedules the login timer")
+    eq(timer_delay, 2, "whatsnew schedule: 2s deferral after world entry")
+    eq(WN.schedule_login(o4, sdeps), "skipped", "whatsnew schedule: once-per-session latch holds")
+    timer_fn()
+    eq(rawget(o4.db.profile, "whats_new_seen_version"), "2.2.7", "whatsnew schedule: timer fire shows + stamps")
+    eq(WN.schedule_login(fake_owner({ whats_new_seen_version = "2.2.7" }), sdeps), "skipped",
+        "whatsnew schedule: seen current version never schedules")
+    local o6 = fake_owner()
+    eq(WN.schedule_login(o6, {}), "skipped", "whatsnew schedule: missing timer seam skips")
+    eq(o6._whats_new_login_scheduled, nil, "whatsnew schedule: skip leaves the latch unset for a retry")
+
+    -- Section headers (bands + descriptions) where sections exist.
+    local function band_counts(tab)
+        local bands, descs = 0, 0
+        for _, ch in ipairs(page_children(tab)) do
+            if ch._section_header then
+                bands = bands + 1
+                if type(ch._section_desc) == "string" and ch._section_desc ~= "" then descs = descs + 1 end
+            end
+        end
+        return bands, descs
+    end
+    local hb, hd = band_counts("hud")
+    eq(hb, 6, "headers: HUD page sections are bands (3 ability + 3 styling)")
+    eq(hd, 6, "headers: every HUD section band carries a one-line description")
+    local bb, bd = band_counts("bars")
+    eq(bb, 2, "headers: Bars page tuning/global sections are bands")
+    eq(bd, 2, "headers: Bars section bands carry descriptions")
+    local cb = band_counts("class")
+    eq(cb, 1, "headers: Class page section is a band")
+    local db2, dd2 = band_counts("design")
+    eq(db2, 2, "headers: Design page sections are bands")
+    eq(dd2, 2, "headers: Design section bands carry descriptions")
+
+    -- Slider deltas on the Primary Bar Width card (default wired: 275).
+    check(width_card.slider.fill ~= nil and width_card.slider.fill.kind == "StatusBar",
+        "slider: progress fill is a StatusBar widget (not the manual texture strip)")
+    eq(width_card.slider.fill.sb_texture, "Interface\\Buttons\\WHITE8X8", "slider: StatusBar fill texture set")
+    width_card.slider:SetValue(310)
+    eq(class_db.ranged.bar_width, 310, "slider: drag path still writes through the setter")
+    eq(width_card.slider.fill.value, 310, "slider: StatusBar fill value tracks the slider value")
+    check(width_card.val_edit ~= nil, "slider: inline numeric EditBox exists")
+    width_card.val_edit:SetText("400")
+    width_card.val_edit.scripts.OnEnterPressed(width_card.val_edit)
+    eq(class_db.ranged.bar_width, 400, "slider edit: typed 400 commits through the setter")
+    width_card.val_edit:SetText("9999 px")
+    width_card.val_edit.scripts.OnEnterPressed(width_card.val_edit)
+    eq(class_db.ranged.bar_width, 450, "slider edit: typed value clamps to max")
+    width_card.val_edit:SetText("abc")
+    width_card.val_edit.scripts.OnEnterPressed(width_card.val_edit)
+    eq(class_db.ranged.bar_width, 450, "slider edit: unparseable text writes nothing")
+    check(width_card.val_edit.text:find("450", 1, true) ~= nil, "slider edit: unparseable entry reverts to the stored value")
+    width_card.val_edit.focused = true
+    width_card.val_edit:SetText("123")
+    width_card:Sync()
+    eq(width_card.val_edit.text, "123", "slider edit: Sync never overwrites a focused box")
+    width_card.val_edit.focused = false
+    width_card:Sync()
+    eq(width_card.val_edit.text, "450 px", "slider edit: Sync restores the formatted value after blur")
+
+    env.IsShiftKeyDown = function() return false end
+    width_card.slider.scripts.OnMouseWheel(width_card.slider, -1)
+    eq(class_db.ranged.bar_width, 445, "slider wheel: -1 steps down by one step")
+    env.IsShiftKeyDown = function() return true end
+    width_card.slider.scripts.OnMouseWheel(width_card.slider, 1)
+    eq(class_db.ranged.bar_width, 450, "slider wheel: Shift multiplies the step (445+25 clamps to 450)")
+    env.IsShiftKeyDown = function() return false end
+
+    check(width_card._reset_dot ~= nil and width_card._reset_dot.shown == true,
+        "slider dot: modified-from-default shows the dot")
+    width_card.slider.scripts.OnMouseButtonUp(width_card.slider, "RightButton")
+    eq(class_db.ranged.bar_width, 275, "slider reset: right-click restores the wired default")
+    check(width_card._reset_dot.shown == false, "slider dot: value at default hides the dot")
+    local unwired = nil
+    for _, ch in ipairs(page_children("design")) do
+        if ch.slider and ch._tip_title == "Practice Weapon Speed" then unwired = ch end
+    end
+    check(unwired ~= nil and unwired.slider.scripts.OnMouseButtonUp == nil,
+        "slider reset: sliders without a wired default expose no reset handler")
+
+    -- Animations: entrance stop-cancel, tab crossfade, exit fade lifecycle,
+    -- stale-finish immunity, drag-stop, hidden guard, instant fallback.
+    local anim_calls, stop_calls = {}, 0
+    ST.animate_frame = function(_, f, name, opts)
+        anim_calls[#anim_calls + 1] = { frame = f, name = name, opts = opts }
+        return true
+    end
+    ST.animate_frame_stop = function() stop_calls = stop_calls + 1; return true end
+    D.show(ST)
+    check(stop_calls >= 1, "anim: D.show cancels any in-flight animation via the Stop door")
+    eq(anim_calls[#anim_calls].name, "fadeIn", "anim: dashboard entrance still fadeIn 0.25")
+    local n0 = #anim_calls
+    D.select_tab("bars")
+    eq(#anim_calls, n0 + 1, "anim: tab switch fades the incoming page")
+    eq(anim_calls[#anim_calls].name, "fadeIn", "anim: tab crossfade is alpha-only fadeIn")
+    eq(anim_calls[#anim_calls].opts.duration, 0.15, "anim: tab crossfade runs 0.15s")
+    eq(anim_calls[#anim_calls].frame, frame.pages.bars, "anim: tab crossfade targets the incoming page")
+    n0 = #anim_calls
+    eq(D.hide(ST), true, "anim: D.hide starts the exit fade")
+    eq(#anim_calls, n0 + 1, "anim: exit fade recorded")
+    local exit_call = anim_calls[#anim_calls]
+    eq(exit_call.name, "fadeOutDown", "anim: exit uses fadeOutDown")
+    eq(exit_call.opts.duration, 0.16, "anim: exit fade runs 0.16s")
+    check(frame:IsShown(), "anim: frame stays visible until the exit finish")
+    D.show(ST)
+    check(frame:IsShown(), "anim: re-show during exit keeps the frame visible")
+    exit_call.opts.onFinished(frame)
+    check(frame:IsShown(), "anim: stale exit onFinished cannot hide a re-shown frame")
+    eq(D.hide(ST), true, "anim: second hide starts a fresh exit")
+    anim_calls[#anim_calls].opts.onFinished(frame)
+    check(not frame:IsShown(), "anim: exit onFinished hides the frame (no strand)")
+    local stops_before = stop_calls
+    frame.scripts.OnDragStart(frame)
+    check(stop_calls > stops_before, "anim: drag start cancels animation via the Stop door")
+    n0 = #anim_calls
+    D.select_tab("hud")
+    eq(#anim_calls, n0, "anim: hidden dashboard tab switch does not fade (hidden-frame guard)")
+    ST.animate_frame = nil
+    D.show(ST)
+    check(frame:IsShown(), "anim fallback: show works without the door")
+    eq(D.hide(ST), true, "anim fallback: hide reports true")
+    check(not frame:IsShown(), "anim fallback: instant hide when the door cannot animate")
+    ST.animate_frame_stop = nil
+
+    -- What's New popup E2E against the real dashboard builder.
+    ST.db.profile.whats_new_seen_version = nil
+    ST.db.profile.show_whats_new = nil
+    eq(D.get_whats_new_frame(), nil, "whatsnew popup: frame is lazy (absent before first show)")
+    eq(D.show_whats_new(ST, false), true, "whatsnew popup: unseen release shows via the login path")
+    local wn = D.get_whats_new_frame()
+    check(wn ~= nil and wn:IsShown(), "whatsnew popup: frame shown")
+    check(wn._wn_hero_headline.text:find("2.2.7", 1, true) ~= nil,
+        "whatsnew popup: hero renders the CURRENT version entry (2.2.7 fixture)")
+    eq(ST.db.profile.whats_new_seen_version, "2.2.7", "whatsnew popup: seen version stamped on show")
+    local in_special = false
+    for _, n in ipairs(env.UISpecialFrames) do
+        if n == "SwedgeTimerWhatsNewFrame" then in_special = true end
+    end
+    check(in_special, "whatsnew popup: registered in UISpecialFrames (ESC closes)")
+    eq(#wn._wn_chips, 3, "whatsnew popup: one version chip per release entry")
+    check(#wn._wn_pool >= 8, "whatsnew popup: pooled item cards cover the largest entry")
+    check(wn._wn_pool[1]:IsShown() and wn._wn_pool[1].title_fs.text ~= "",
+        "whatsnew popup: first pooled item card renders title text")
+    check(wn._wn_useful_fs.text:find("/st diag", 1, true) ~= nil,
+        "whatsnew popup: useful-info block lists the diag copy hint")
+    eq(D.show_whats_new(ST, false), false, "whatsnew gate: seen version suppresses a second auto-show")
+    eq(D.show_whats_new(ST, true), true, "whatsnew gate: force reopens manually")
+    ST.db.profile.show_whats_new = false
+    ST.db.profile.whats_new_seen_version = "2.2.6"
+    eq(D.show_whats_new(ST, false), false, "whatsnew gate: toggle off suppresses auto-show")
+    eq(D.show_whats_new(ST, true), true, "whatsnew gate: force bypasses the toggle (explicit reopen)")
+    ST.db.profile.show_whats_new = nil
+    wn._wn_chips[1].btn.scripts.OnClick(wn._wn_chips[1].btn)
+    check(wn._wn_hero_headline.text:find("2.2.8", 1, true) ~= nil,
+        "whatsnew popup: chip renders the pending 2.2.8 entry")
+    check(wn._wn_subtitle.text:find("in development", 1, true) ~= nil,
+        "whatsnew popup: pending entry is labelled in development")
+    check(wn._wn_auto_box:GetChecked() == true, "whatsnew popup: footer checkbox reflects profile (nil = on)")
+    wn._wn_auto_box.scripts.OnClick(wn._wn_auto_box)
+    eq(ST.db.profile.show_whats_new, false, "whatsnew popup: footer checkbox writes show_whats_new=false")
+    wn._wn_auto_box.scripts.OnClick(wn._wn_auto_box)
+    eq(ST.db.profile.show_whats_new, true, "whatsnew popup: footer checkbox writes true again")
+    ST.db.profile.show_whats_new = nil
+    wn._wn_got_btn.scripts.OnClick(wn._wn_got_btn)
+    check(not wn:IsShown(), "whatsnew popup: Got It closes the popup")
+    check(frame.footer_btns.whats_new ~= nil, "whatsnew footer: dashboard footer button exists")
+    frame.footer_btns.whats_new.scripts.OnClick(frame.footer_btns.whats_new)
+    check(wn:IsShown(), "whatsnew footer: footer button forces the popup open")
+    wn._wn_dash_btn.scripts.OnClick(wn._wn_dash_btn)
+    check(not wn:IsShown() and frame:IsShown(),
+        "whatsnew popup: Open Dashboard closes the popup and opens the dashboard")
+
+    -- Overview reduced-motion + What's New toggles (profile round-trip).
+    local ov = frame.overview_toggles
+    check(ov ~= nil and ov.animate_ui ~= nil and ov.show_whats_new ~= nil,
+        "overview toggles: Animate UI + Show What's New cards exist")
+    eq(ST.db.profile.animate_ui, nil, "overview: animate_ui starts nil (house default on)")
+    check(ov.animate_ui.state_txt.text:find("38d16aON", 1, true) ~= nil,
+        "overview: Animate UI renders ON while nil")
+    ov.animate_ui.scripts.OnClick(ov.animate_ui)
+    eq(ST.db.profile.animate_ui, false, "overview: Animate UI click writes animate_ui=false")
+    check(ov.animate_ui.state_txt.text:find("8b93a6OFF", 1, true) ~= nil,
+        "overview: Animate UI renders OFF")
+    ov.animate_ui.scripts.OnClick(ov.animate_ui)
+    eq(ST.db.profile.animate_ui, true, "overview: Animate UI second click writes true")
+    ov.show_whats_new.scripts.OnClick(ov.show_whats_new)
+    eq(ST.db.profile.show_whats_new, false, "overview: Show What's New click writes false")
+    ov.show_whats_new.scripts.OnClick(ov.show_whats_new)
+    eq(ST.db.profile.show_whats_new, true, "overview: Show What's New second click restores")
+
+    -- Steer follow-throughs (orchestrator reconcile): the hunter pet-low
+    -- badge + threshold and the power-bar spell-cost segment both shipped
+    -- consumer-first with no reachable surface. Each paints only in its
+    -- trigger state, so both ship default ON; getters mirror the consumer
+    -- gates exactly (pet-low will flip to ~= false with its preset true;
+    -- costseg stays == true).
+    local petlow = find_card_by_title("class", "Pet Low Warning")
+    check(petlow ~= nil, "steer pet-low: dashboard toggle exists beside the BW/Frenzy badges")
+    if petlow then
+        class_db.hunter_pet_low_badge_enabled = true -- materialized shipped default
+        petlow:Sync()
+        check(petlow.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "steer pet-low: shipped default true renders ON")
+        petlow.scripts.OnClick(petlow)
+        eq(class_db.hunter_pet_low_badge_enabled, false,
+            "steer pet-low: click writes hunter_pet_low_badge_enabled=false")
+        petlow.scripts.OnClick(petlow)
+        eq(class_db.hunter_pet_low_badge_enabled, true, "steer pet-low: second click writes true")
+    end
+    local petlow_slider = nil
+    for _, ch in ipairs(page_children("class")) do
+        if ch.slider and ch._tip_title == "Pet Low Threshold" then petlow_slider = ch end
+    end
+    check(petlow_slider ~= nil, "steer pet-low: threshold slider exists on Class & Guide")
+    if petlow_slider then
+        class_db.hunter_pet_low_threshold = 0.25
+        petlow_slider:Sync()
+        eq(petlow_slider.slider.value, 25, "steer pet-low: stored fraction 0.25 displays as 25")
+        petlow_slider.slider:SetValue(30)
+        approx(class_db.hunter_pet_low_threshold, 0.3, "steer pet-low: slider 30 writes fraction 0.3")
+        petlow_slider.slider.scripts.OnMouseButtonUp(petlow_slider.slider, "RightButton")
+        approx(class_db.hunter_pet_low_threshold, 0.5,
+            "steer pet-low: right-click reset restores the 0.5 consumer default")
+        class_db.hunter_pet_low_threshold = nil
+        petlow_slider:Sync()
+        eq(petlow_slider.slider.value, 50, "steer pet-low: absent threshold displays the 0.5 default")
+    end
+    local costseg = find_card_by_title("bars", "Spell Cost Segment")
+    check(costseg ~= nil, "steer costseg: Spell Cost Segment toggle exists beside the power-bar controls")
+    if costseg then
+        class_db.power_bar_costseg_enabled = nil
+        costseg:Sync()
+        check(costseg.state_txt.text:find("8b93a6OFF", 1, true) ~= nil,
+            "steer costseg: unset renders OFF exactly like the == true consumer gate")
+        costseg.scripts.OnClick(costseg)
+        eq(class_db.power_bar_costseg_enabled, true, "steer costseg: click writes power_bar_costseg_enabled=true")
+        costseg.scripts.OnClick(costseg)
+        eq(class_db.power_bar_costseg_enabled, false, "steer costseg: second click writes false (segment hidden)")
+        class_db.power_bar_costseg_enabled = true -- materialized shipped default
+        costseg:Sync()
+        check(costseg.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "steer costseg: shipped default true renders ON")
+    end
+    local presets_src = assert(io.open(ROOT .. "config_presets.lua")):read("*a")
+    check(presets_src:find("hunter_pet_low_badge_enabled = true", 1, true) ~= nil,
+        "steer pet-low: preset ships hunter_pet_low_badge_enabled = true")
+    check(presets_src:find("power_bar_costseg_enabled = true", 1, true) ~= nil,
+        "steer costseg: preset ships power_bar_costseg_enabled = true (shared class_defaults)")
+
+    -- main.lua door/trigger source pins (main.lua is not loadable in this
+    -- sandbox; the gate position + wiring strings are the contract).
+    local main_src = assert(io.open(ROOT .. "main.lua")):read("*a")
+    local gate_pos = main_src:find("if not self:animate_ui_enabled() then", 1, true)
+    local call_pos = main_src:find("pcall(LibAnimate.Animate", 1, true)
+    check(gate_pos ~= nil and call_pos ~= nil and gate_pos < call_pos,
+        "main door: reduced-motion gate runs before any LibAnimate call")
+    check(main_src:find('rawget(profile, "animate_ui")', 1, true) ~= nil,
+        "main door: gate reads animate_ui with rawget (AceDB '**' trap-safe)")
+    check(main_src:find("function ST:animate_frame_stop", 1, true) ~= nil,
+        "main door: sanctioned Stop door exists beside animate_frame")
+    check(main_src:find("schedule_login", 1, true) ~= nil and main_src:find("flush_pending", 1, true) ~= nil,
+        "main trigger: PEW schedules and REGEN_ENABLED flushes the login popup")
+    check(main_src:find('"whatsnew"', 1, true) ~= nil, "main slash: /st whatsnew branch exists")
+    local cfg_src = assert(io.open(ROOT .. "config.lua")):read("*a")
+    check(cfg_src:find("animate_ui = true", 1, true) ~= nil and cfg_src:find("show_whats_new = true", 1, true) ~= nil,
+        "config: animate_ui and show_whats_new ship default true")
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

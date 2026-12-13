@@ -51,6 +51,14 @@ ST.defaults = {
 		-- original OnUpdate handlers untouched).
 		diag_tick_counters = false,
 
+		-- UI animation (LibAnimate door, main.lua) + What's New login popup
+		-- (whats_new.lua). Both ship ON; consumers read nil-safe (`~= false`),
+		-- so a profile that predates these keys behaves exactly like a fresh
+		-- one. whats_new_seen_version is deliberately unshipped: absent reads
+		-- as "unseen" and is stamped with ST.addon_version when the popup shows.
+		animate_ui = true,
+		show_whats_new = true,
+
 		-- Enemy swing bar (enemy_swing.lua). Off by default; the top-level toggle arms
 		-- the hostile-target swing bar on the classic-line families (inert elsewhere).
 		enemy_swing_enabled = false,

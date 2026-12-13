@@ -97,7 +97,23 @@ ST.libanimate = LibAnimate
 ---@param name string
 ---@param opts table?
 ---@return boolean started
+function ST:animate_ui_enabled()
+	local profile = self.db and self.db.profile
+	if type(profile) ~= "table" then
+		return true
+	end
+	-- rawget: a plain read of an absent top-level key on a real AceDB profile
+	-- creates junk via the '**' trap (see config.lua).
+	return rawget(profile, "animate_ui") ~= false
+end
+
 function ST:animate_frame(frame, name, opts)
+	-- Reduced-motion gate (2.2.8): animate_ui == false makes every caller a
+	-- no-op instantly (exit fades fall back to instant Hide, entrances just
+	-- appear). Absent db/profile animates: no dashboard exists pre-init.
+	if not self:animate_ui_enabled() then
+		return false
+	end
     if LibAnimate == nil or frame == nil or name == nil then
         return false
     end
@@ -119,6 +135,46 @@ function ST:animate_frame(frame, name, opts)
     end
     local ok = pcall(LibAnimate.Animate, LibAnimate, frame, name, wrapped)
     return ok == true
+end
+
+--- Stops any running LibAnimate animation on a frame, restoring its
+--- pre-animation alpha/scale/anchor. The sanctioned Stop door beside
+--- animate_frame (adopted from TacoTip's animateFrameStop pattern): drag and
+--- hide takeovers call this instead of touching ST.libanimate directly, so a
+--- mid-entrance drag or a re-show during an exit fade can never strand the
+--- frame at a translated anchor or alpha.
+---@param frame Frame
+---@return boolean stopped
+function ST:animate_frame_stop(frame)
+	if LibAnimate == nil or frame == nil then
+		return false
+	end
+	local ok = pcall(LibAnimate.Stop, LibAnimate, frame)
+	return ok == true
+end
+
+-- What's New login-popup deps (2.2.8): the timer/combat/show seams
+-- whats_new.lua's gate controller consumes. Built per call so the closures
+-- always read the live owner state; every seam is nil-safe (a client or
+-- sandbox without C_Timer simply never schedules).
+local function whats_new_popup_deps(owner)
+	return {
+		after = function(delay, fn)
+			if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+				C_Timer.After(delay, fn)
+			end
+		end,
+		in_combat = function()
+			return owner.in_combat == true
+				or (type(InCombatLockdown) == "function" and InCombatLockdown() == true)
+		end,
+		show = function(s, force)
+			if st.dashboard and type(st.dashboard.show_whats_new) == "function" then
+				return st.dashboard.show_whats_new(s, force)
+			end
+			return false
+		end,
+	}
 end
 
 -- Chat output policy: st.utils.print_msg (utils.lua) is the addon's single chat path
@@ -2253,6 +2309,19 @@ function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 		self.class_tools_hud_world_retry_used = true
 		self:init_class_tools_hud()
 	end
+	-- What's New login popup (2.2.8): schedule once per session when an unseen
+	-- release is waiting (whats_new.lua owns the gate + combat deferral; the
+	-- dashboard owns the frame). Guarded like every login-path call so a popup
+	-- fault can never throw into world entry.
+	if st.whats_new and type(st.whats_new.schedule_login) == "function"
+		and st.dashboard and type(st.dashboard.show_whats_new) == "function" then
+		local deps = whats_new_popup_deps(self)
+		if st.guard and type(st.guard.run) == "function" then
+			st.guard.run(self, "whats_new:login", st.whats_new.schedule_login, self, deps)
+		else
+			pcall(st.whats_new.schedule_login, self, deps)
+		end
+	end
 end
 
 function ST:PLAYER_EQUIPMENT_CHANGED(_event, slot, _has_current)
@@ -2448,6 +2517,16 @@ function ST:PLAYER_REGEN_ENABLED()
 	local class = self[self.player_class]
 	if class and class.on_combat_exit then
 		class.on_combat_exit(self)
+	end
+	-- What's New: flush a login popup that was combat-deferred (queued by
+	-- whats_new.try_show during the PLAYER_ENTERING_WORLD timer window).
+	if self._whats_new_pending and st.whats_new and type(st.whats_new.flush_pending) == "function" then
+		local deps = whats_new_popup_deps(self)
+		if st.guard and type(st.guard.run) == "function" then
+			st.guard.run(self, "whats_new:login", st.whats_new.flush_pending, self, deps)
+		else
+			pcall(st.whats_new.flush_pending, self, deps)
+		end
 	end
 end
 
@@ -4258,10 +4337,18 @@ function ST:open_menu(input)
 		else
 			self:Print("Diagnostics are not available on this client.")
 		end
+	elseif arg == "whatsnew" or arg == "changelog" then
+		if st.dashboard and type(st.dashboard.show_whats_new) == "function" then
+			if not st.dashboard.show_whats_new(self, true) then
+				self:Print("What's New is not available right now.")
+			end
+		else
+			self:Print("What's New is not available on this client.")
+		end
 	else
 		self:Print("Unknown argument '" ..
 		arg ..
-		"'. Usage: /st (dashboard), /st options (full settings), /st design, /st practice, /st diag.")
+		"'. Usage: /st (dashboard), /st options (full settings), /st design, /st practice, /st diag, /st whatsnew.")
 	end
 end
 
