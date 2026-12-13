@@ -748,7 +748,7 @@ eq(ST.DRUID.guide.rotation_names, nil, "no rotation name map is declared")
 
 -- The frame: one icon per slot, in order.
 eq(#ui.icons, 7, "the frame holds one icon per slot")
-eq(sandbox.frames, 19, "frame count: group + 7 icons/borders + 3 cooldowns + hold")
+eq(sandbox.frames, 20, "frame count: group + 7 icons/borders + 3 cooldowns + hold + combo driver (v2.2.8)")
 for i = 1, #slots do
     eq(ui.icons[i].slot, slots[i], "icon " .. i .. " follows the slot declaration order")
     eq(ui.icons[i].icon.texture.texture, expected_icons[i],

@@ -458,6 +458,20 @@ ST.DRUID.defaults = {
     show_druid_energy_tick = true,
     druid_energy_tick_color = {255, 209, 46, 1.0},
     show_druid_form_label = true,
+    -- Combo points (v2.2.8, operator order: ON by default; this explicitly
+    -- overrides the standing nil=off rule for this enable key). Cat form only
+    -- (ST.DRUID.update_combo_points). Style ships "segments": on origin/forever
+    -- UnitPower(4) is SecretWhenUnitPowerRestricted (UnitDocumentation.lua:
+    -- 2732-2734), so the raw-fed segments paint in restricted combat where pips
+    -- arithmetic cannot (bench/buildout228_combo_points_2026-12-13.md Step 1).
+    -- Legacy show_druid_pips is deliberately NOT shipped: the consumer tri-state
+    -- (new key wins, else legacy true/false, else this default) needs its absence
+    -- to mean "never chose". AceDB copyDefaults fills combo_points_enabled=true
+    -- into existing profiles on upgrade, so a legacy deliberate-off flips on once
+    -- (documented nil-flip residual in the bench report); toggling off writes
+    -- combo_points_enabled=false, which wins thereafter.
+    combo_points_enabled = true,
+    combo_points_style = "segments",
     show_druid_mangle_bar = true,
     druid_mangle_bar_color = {230, 153, 26, 0.90},
     show_druid_rip_bar = not FOREVER_DEDUPED_BARS_OFF,
@@ -1328,6 +1342,14 @@ ST.ROGUE.defaults = {
     rogue_swap_color = {89, 140, 191, 0.85},
     show_rogue_poison_cue = false,
     rogue_poison_color = {214, 64, 54, 0.95},
+    -- Combo points (v2.2.8, operator order: ON by default; this explicitly
+    -- overrides the standing nil=off rule for this enable key). Shown whenever
+    -- enabled (in/out of stealth; combo points are player state, no target
+    -- needed). Style ships "segments" for the same Forever secrecy reason as
+    -- the druid key above (UnitPower(4) restricted; raw StatusBar sink).
+    -- No legacy key ever existed for the rogue, so the shipped default applies.
+    combo_points_enabled = true,
+    combo_points_style = "segments",
 
     -- Guide thresholds (the pure rogue_guide defaults; the options ranges tune them).
     -- Each ships the engine's documented default so a profile round-trips its value;

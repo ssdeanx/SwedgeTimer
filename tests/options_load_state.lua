@@ -808,15 +808,18 @@ do
             "show_shaman_rockbiter_badge", "show_shaman_spell_positions",
             "show_shaman_dw_sync", "show_shaman_lust_status" } },
         { pretty = "Druid", token = "DRUID", keys = {
-            "show_druid_pips", "show_druid_shred_countdown", "show_druid_maul_badge",
+            "show_druid_shred_countdown", "show_druid_maul_badge",
             "show_druid_omen_glow", "show_druid_gcd_tick", "show_druid_ttd_readout" } },
     }
     -- Hide-on-false keys: true mirrors the sibling slot toggles and changes no behaviour.
     -- hunter_cast_zone_enabled ships true by operator ruling 2026-10-22 (the red Auto
     -- Shot cast window is the stop reference the hunter rotation is read against).
     local DEFAULT_ON = {
-        { pretty = "Druid", token = "DRUID", keys = { "hud_show_tf", "hud_show_berserk" } },
+        { pretty = "Druid", token = "DRUID", keys = { "hud_show_tf", "hud_show_berserk", "combo_points_enabled" } },
         { pretty = "Hunter", token = "HUNTER", keys = { "hunter_cast_zone_enabled" } },
+        -- v2.2.8 operator order: combo points ship ON for rogue + druid (explicit
+        -- override of the standing nil=off rule for this enable key).
+        { pretty = "Rogue", token = "ROGUE", keys = { "combo_points_enabled" } },
     }
     local f = assert(io.open(ROOT .. "config_presets.lua", "r"))
     local presets_src = f:read("*a")
@@ -2301,9 +2304,9 @@ do
             local hud = args.hud_header
             check(type(hud) == "table" and hud.order == 8.0,
                 "AUDIT D-O1: the HUD still opens at 8.0 (after the guide)")
-            check(type(args.show_druid_pips) == "table"
-                and args.show_druid_pips.name == "Combo-point pips",
-                "AUDIT D-C3: the pips are renamed")
+            check(type(args.combo_points_enabled) == "table"
+                and args.combo_points_enabled.name == "Combo points",
+                "AUDIT D-C3: the pips toggle is the v2.2.8 combo-points toggle")
             check(type(args.show_druid_maul_badge) == "table"
                 and args.show_druid_maul_badge.name == "Rage-cap Maul badge",
                 "AUDIT D-C4: the maul badge is renamed")

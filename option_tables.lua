@@ -6380,13 +6380,42 @@ function ST.class_opts_funcs.DRUID(self)
                 return db.show_druid_rake_bar == false
             end,
         },
-        show_druid_pips = {
+        combo_points_enabled = {
             type = "toggle",
             order = 7.11,
-            name = "Combo-point pips",
-            desc = "Show combo points as pips under the bar in cat form (the row glows at 5).",
+            name = "Combo points",
+            desc = "Show combo points in cat form under the bar. On by default (operator order, v2.2.8). "..
+                "Turning this off writes combo_points_enabled=false, which wins over the old "..
+                "show_druid_pips toggle. Cat form only; no target needed.",
             get = "getter",
             set = "setter",
+        },
+        combo_points_style = {
+            type = "select",
+            order = 7.115,
+            name = "Combo point style",
+            desc = "Segments (default): five mini-bars fed the raw combo read, so they still paint on "..
+                "WoW Forever / mainline-code clients where the read can be restricted (secret) in combat. "..
+                "Pips: five blocks (glow at 5) that need a readable count; when the count is restricted "..
+                "they show a dim unknown face instead of guessing. Bar: one 0-5 bar with a number.",
+            values = {
+                pips = "Pips (readable count only)",
+                segments = "Segments (secret-safe)",
+                bar = "Bar 0-5",
+            },
+            get = function()
+                local db = ST:get_class_table()
+                local value = type(db) == "table" and db.combo_points_style or nil
+                if value == "pips" or value == "segments" or value == "bar" then
+                    return value
+                end
+                return "segments"
+            end,
+            set = "setter",
+            disabled = function()
+                local db = ST:get_class_table()
+                return type(db) == "table" and db.combo_points_enabled == false
+            end,
         },
         show_druid_shred_countdown = {
             type = "toggle",
@@ -7463,6 +7492,41 @@ function ST.class_opts_funcs.ROGUE(self)
             min = 0, max = 100, step = 5,
             get = "getter",
             set = "setter",
+        },
+        combo_points_enabled = {
+            type = "toggle",
+            order = 1.32,
+            name = "Combo points",
+            desc = "Show combo points under the bar, in and out of stealth. On by default (operator order, v2.2.8). Combo points are player state: no target needed.",
+            get = "getter",
+            set = "setter",
+        },
+        combo_points_style = {
+            type = "select",
+            order = 1.33,
+            name = "Combo point style",
+            desc = "Segments (default): five mini-bars fed the raw combo read, so they still paint on "..
+                "WoW Forever / mainline-code clients where the read can be restricted (secret) in combat. "..
+                "Pips: five blocks (glow at 5) that need a readable count; when the count is restricted "..
+                "they show a dim unknown face instead of guessing. Bar: one 0-5 bar with a number.",
+            values = {
+                pips = "Pips (readable count only)",
+                segments = "Segments (secret-safe)",
+                bar = "Bar 0-5",
+            },
+            get = function()
+                local db = ST:get_class_table()
+                local value = type(db) == "table" and db.combo_points_style or nil
+                if value == "pips" or value == "segments" or value == "bar" then
+                    return value
+                end
+                return "segments"
+            end,
+            set = "setter",
+            disabled = function()
+                local db = ST:get_class_table()
+                return type(db) == "table" and db.combo_points_enabled == false
+            end,
         },
 
         duty_header = {

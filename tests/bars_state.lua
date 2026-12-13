@@ -1040,9 +1040,11 @@ local CLASSES = {
       -- energy column (2 texture) + GCD tick marker (1 texture) + Omen glow
       -- (1 texture) + form label (1 fontstring) + D5 shred countdown
       -- (1 fontstring) + D6 maul badge (1 fontstring) + D1 TTD readout
-      -- (1 fontstring) + combo pips (5 texture,
-      -- 1 frame) + 3 debuffs (9 texture, 3 fontstring)
-      textures = 18, fontstrings = 7, lines = 0, extra_frames = 1 },
+      -- (1 fontstring) + combo points (v2.2.8: container + 5 segment bars +
+      -- 1 bar = 7 frames, 5 pips + 5 segment tracks + 1 bar track = 11 textures,
+      -- 1 text fontstring, + driver frame = 8 extra frames) + 3 debuffs
+      -- (9 texture, 3 fontstring)
+      textures = 24, fontstrings = 8, lines = 0, extra_frames = 8 },
     { key = "SHAMAN", hands = { "mainhand", "offhand" },
       built = { "mainhand" },
       -- mainhand: 3 marker textures + spark + windfury (2) + flame shock (3 texture, 1 fontstring)
@@ -1057,7 +1059,9 @@ local CLASSES = {
       -- the guide (nextaction_ui) and HUD suites are not loaded here so no frames
       -- come from them, and the cold spell book resolves nothing (no rogue names
       -- in the fixture client) without erroring.
-      textures = 4, fontstrings = 3, lines = 0, extra_frames = 0 },
+      -- v2.2.8 combo points: +8 frames (container + 5 segments + bar + driver),
+      -- +11 textures (5 pips + 5 segment tracks + 1 bar track), +1 fontstring.
+      textures = 15, fontstrings = 4, lines = 0, extra_frames = 8 },
 }
 
 local function check_hand_regions(b, hand)

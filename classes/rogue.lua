@@ -1720,11 +1720,195 @@ function ST.ROGUE.get_hud_state(self, slot, now)
 end
 
 --=========================================================================================
+-- Combo points (v2.2.8, operator order): the shared three-style widget from
+-- bars.lua (ST:new_combo_points), ON by default, shown whenever enabled (in/out
+-- of stealth; combo points are player state -- no target, no form gate). The
+-- widget parents to the mainhand ANCHOR frame (never hidden, the power-bar
+-- pattern -- NOT the visuals frame, whose hide/freeze flaw stranded the old
+-- druid pips) and ticks from its OWN never-hidden driver frame (the
+-- stance_icon pattern), never from on_bar_update. Enable: combo_points_enabled
+-- present wins (== false hides); nil reads the shipped default true (no legacy
+-- rogue key ever existed). Reads are independent of the guide gather: pips
+-- reads api.UnitPower (nil-on-secret, number-guarded, secret probe first);
+-- segments/bar read api.GetPlayerPower(4) raw into the StatusBar sink with no
+-- Lua arithmetic (Forever UnitPower(4) is SecretWhenUnitPowerRestricted --
+-- bench/buildout228_combo_points_2026-12-13.md Step 1).
+--=========================================================================================
+function ST.ROGUE.combo_points_enabled(db)
+	if type(db) ~= "table" then
+		return false
+	end
+	local new_key = rawget(db, "combo_points_enabled")
+	if new_key ~= nil then
+		return new_key ~= false
+	end
+	return true
+end
+
+function ST.ROGUE.combo_points_anchor(self)
+	if type(self.get_anchor_frame) == "function" then
+		local ok, anchor = pcall(self.get_anchor_frame, self, "mainhand")
+		if ok and anchor ~= nil then
+			return anchor
+		end
+	end
+	if type(self.mainhand) == "table" then
+		return self.mainhand.anchor_frame
+	end
+	return nil
+end
+
+function ST.ROGUE.ensure_combo_points(self)
+	ST.ROGUE.ensure_combo_driver(self)
+	local widget = self.combo_points_widget
+	if widget ~= nil then
+		return widget
+	end
+	local anchor = ST.ROGUE.combo_points_anchor(self)
+	if anchor == nil or type(self.new_combo_points) ~= "function" then
+		return nil
+	end
+	local db = nil
+	if type(self.get_class_table) == "function" then
+		local ok, class_db = pcall(self.get_class_table, self)
+		if ok then db = class_db end
+	end
+	local style = type(db) == "table" and db.combo_points_style or nil
+	local ok, created = pcall(self.new_combo_points, self, anchor, {
+		point = "BOTTOMLEFT",
+		x = 0,
+		y = -18,
+		style = style,
+		design = { key = "rogue_pips", title = "Combo Points" },
+	})
+	if not ok or created == nil then
+		return nil
+	end
+	widget = created
+	self.combo_points_widget = widget
+	return widget
+end
+
+function ST.ROGUE.update_combo_points(self)
+	local db = nil
+	if type(self.get_class_table) == "function" then
+		local ok, class_db = pcall(self.get_class_table, self)
+		if ok then db = class_db end
+	end
+	local widget = self.combo_points_widget
+	if not ST.ROGUE.combo_points_enabled(db) then
+		if widget ~= nil and self.combo_points_shown ~= false then
+			self.combo_points_shown = false
+			widget:Hide()
+		end
+		return widget
+	end
+	widget = ST.ROGUE.ensure_combo_points(self)
+	if widget == nil then
+		return nil
+	end
+	if type(widget.set_style) == "function" and type(db) == "table" then
+		widget:set_style(db.combo_points_style)
+	end
+	if widget.combo_style == "pips" then
+		local n = api.UnitPower("player", 4)
+		local secret = false
+		if type(api.is_secret) == "function" then
+			local ok, answer = pcall(api.is_secret, n)
+			secret = ok and answer == true
+		end
+		if type(n) == "number" and not secret then
+			widget:set_readable(n)
+			if type(widget.glow_full) == "function" then
+				widget:glow_full(n >= 5)
+			end
+		else
+			widget:set_unknown()
+		end
+	else
+		local value, _, restricted = api.GetPlayerPower(4)
+		if value == nil then
+			widget:set_unknown()
+		else
+			widget:set_raw(value, restricted == true)
+		end
+	end
+	if self.combo_points_shown ~= true then
+		self.combo_points_shown = true
+		widget:Show()
+	end
+	return widget
+end
+
+function ST.ROGUE.combo_points_tick(self)
+	if st.guard and type(st.guard.run) == "function" then
+		st.guard.run(self, "rogue:combo_points", function(owner)
+			return ST.ROGUE.update_combo_points(owner)
+		end, self)
+	else
+		pcall(ST.ROGUE.update_combo_points, self)
+	end
+end
+
+-- Own never-hidden driver (stance_icon pattern): UNIT_POWER events carry the
+-- discrete builder/finisher changes; the 0.1 s OnUpdate failsafe only bounds a
+-- missed event (10 Hz worst case, no per-frame cost while idle).
+function ST.ROGUE.ensure_combo_driver(self)
+	if self.combo_points_driver ~= nil then
+		return self.combo_points_driver
+	end
+	if type(CreateFrame) ~= "function" or UIParent == nil then
+		return nil
+	end
+	local driver = CreateFrame("Frame", addon_name .. "RogueComboPointsDriver", UIParent)
+	if driver == nil or type(driver.SetScript) ~= "function" then
+		return nil
+	end
+	self.combo_points_driver = driver
+	driver:SetScript("OnUpdate", function(_, elapsed)
+		self.combo_points_elapsed = (self.combo_points_elapsed or 0)
+			+ (type(elapsed) == "number" and elapsed or 0)
+		if self.combo_points_elapsed >= 0.1 then
+			self.combo_points_elapsed = 0
+			ST.ROGUE.combo_points_tick(self)
+		end
+	end)
+	driver:SetScript("OnEvent", function(_, event, unit)
+		if (event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE")
+			and unit ~= "player" then
+			return
+		end
+		ST.ROGUE.combo_points_tick(self)
+	end)
+	if type(driver.RegisterEvent) == "function" then
+		local events = {
+			"UNIT_POWER_FREQUENT", "UNIT_POWER_UPDATE", "PLAYER_ENTERING_WORLD",
+		}
+		for i = 1, #events do
+			local event = events[i]
+			local valid = true
+			if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
+				local ok, answer = pcall(C_EventUtils.IsEventValid, event)
+				valid = ok and answer == true
+			end
+			if valid then
+				driver:RegisterEvent(event)
+			end
+		end
+	end
+	return driver
+end
+
+--=========================================================================================
 -- Per-frame visuals: tick spark, pooling tint, Era SS window, swap tint, poison reminder
 --=========================================================================================
 -- The mainhand visuals frame (bars.lua's frame) carries every rogue widget. They are
 -- thin textures/texts rather than frames, like the shaman/druid tracker widgets.
+-- Combo points are the exception: anchor-parented with their own driver (above).
 function ST.ROGUE.setup_rogue_visuals(self)
+	-- Combo points: anchor-parented, own driver; creation is idempotent and
+	-- retried by the driver tick, so it runs even when vf is not ready yet.
+	ST.ROGUE.ensure_combo_points(self)
 	local vf = self.get_visuals_frame and self:get_visuals_frame("mainhand")
 	if not vf then
 		return false

@@ -397,6 +397,13 @@ local function build(opts)
         if opts.no_visuals then return nil end
         return visuals
     end
+    -- bars.lua's anchor accessor, mirrored (v2.2.8 combo points parent to the
+    -- never-hidden anchor frame, never the visuals frame).
+    sb.anchor = { anchor_stub = true }
+    ST.get_anchor_frame = function()
+        if opts.no_anchor then return nil end
+        return sb.anchor
+    end
     -- bars.lua's accessor, mirrored: the tracker widgets size against the live bar.
     ST.get_bar_visuals_width_and_height = function() return 100, 20 end
     -- main.lua declares this as a method (ST:convert_color), so the leading self must be
@@ -1606,92 +1613,138 @@ do
 end
 
 --=========================================================================================
--- 23) D3 pips wiring: the installed bars-design factory (ST:new_pips, colon shape)
+-- 23) Combo points wiring (v2.2.8): ST:new_combo_points on the anchor frame,
+-- own driver tick (ST.DRUID.update_combo_points), tri-state enable, cat gate.
 --=========================================================================================
 do
     local sb = build()
     local ST = sb.ST
     local factory_calls = 0
     local widget = {
-        set = function(self, count) self.count = count end,
-        glow_full = function(self, full) self.full = full end,
+        set_style = function(self, style)
+            if style == "pips" or style == "segments" or style == "bar" then
+                self.combo_style = style
+            else
+                self.combo_style = "segments"
+            end
+            self.style_calls = (self.style_calls or 0) + 1
+        end,
+        set_readable = function(self, count)
+            self.count = count
+            self.unknown = false
+            self.full = type(count) == "number" and count >= 5
+            self.readable_calls = (self.readable_calls or 0) + 1
+        end,
+        set_raw = function(self, value, restricted)
+            self.raw_value, self.raw_restricted = value, restricted
+            self.unknown = false
+            self.raw_calls = (self.raw_calls or 0) + 1
+        end,
+        set_unknown = function(self)
+            self.unknown = true
+            self.unknown_calls = (self.unknown_calls or 0) + 1
+        end,
         Show = function(self) self.shown = true end,
         Hide = function(self) self.shown = false end,
     }
-    ST.new_pips = function(self, parent, opts)
+    ST.new_combo_points = function(self, parent, opts)
         factory_calls = factory_calls + 1
         widget.self, widget.parent, widget.opts = self, parent, opts
+        widget.combo_style = opts.style or "segments"
         return widget
     end
     ST.interfaces_are_initialised = true
+    sb.class_db.combo_points_style = "segments"
     ST.DRUID.post_init(ST)
-    eq(factory_calls, 1, "post_init creates the pips through ST:new_pips once")
-    eq(widget.self, ST, "the factory receives the addon as self (the colon shape)")
-    eq(widget.parent, sb.visuals, "the pips parent is the mainhand visuals frame")
-    eq(widget.opts.point, "BOTTOMLEFT", "the construction anchor is the bar's bottom-left")
-    eq(widget.opts.x, 0, "no horizontal offset")
-    eq(widget.opts.y, -18, "the row sits clear of the centred D5/D6 readout")
-    eq(widget.opts.design.key, "druid_pips", "the design target carries a stable key")
-    eq(widget.opts.design.title, "Combo Points", "and a readable title")
-    eq(sb.visuals.druid_pips, widget, "the widget lands on the visuals frame")
+    eq(factory_calls, 1, "combo: post_init creates the widget through ST:new_combo_points once")
+    eq(widget.self, ST, "combo: the factory receives the addon as self (the colon shape)")
+    eq(widget.parent, sb.anchor, "combo: the widget parents to the never-hidden anchor frame")
+    check(widget.parent ~= sb.visuals, "combo: the widget does NOT parent to the visuals frame")
+    eq(ST.combo_points_widget, widget, "combo: the widget is stored on the addon, not on vf")
+    eq(sb.visuals.druid_pips, nil, "combo: nothing is left on the visuals frame")
+    eq(widget.opts.point, "BOTTOMLEFT", "combo: the construction anchor is the bar's bottom-left")
+    eq(widget.opts.x, 0, "combo: no horizontal offset")
+    eq(widget.opts.y, -18, "combo: the row sits clear of the centred D5/D6 readout")
+    eq(widget.opts.design.key, "druid_pips", "combo: the design target keeps its stable key")
+    eq(widget.opts.design.title, "Combo Points", "combo: and a readable title")
     -- Idempotent: a second setup never re-creates.
     ST.DRUID.setup_druid_visuals(ST)
-    eq(factory_calls, 1, "a second setup never re-creates the pips")
-    -- Cat form drives the live combo count; 5 lights the full glow.
+    eq(factory_calls, 1, "combo: a second setup never re-creates the widget")
+    -- Segments (default): the driver tick feeds the RAW read, never armed by
+    -- on_bar_update. on_bar_update must leave the widget untouched.
     local db = sb.class_db
-    db.show_druid_pips = true
+    db.combo_points_enabled = true
     ST.form_index = 3
     sb.power_type = 3
     sb.power = 3
     ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(widget.count, 3, "cat form feeds the live combo count")
-    eq(widget.full, false, "three combo points carry no full glow")
-    eq(widget.shown, true, "the pips show in cat form")
+    eq(widget.raw_calls, nil, "combo: on_bar_update does NOT tick the widget (own driver)")
+    ST.DRUID.update_combo_points(ST)
+    eq(widget.raw_value, 3, "combo: cat form feeds the live combo count raw (segments)")
+    eq(widget.raw_restricted, false, "combo: a readable read feeds restricted=false")
+    eq(widget.shown, true, "combo: the widget shows in cat form")
+    -- Pips style: readable count + full glow at 5.
+    db.combo_points_style = "pips"
     sb.power = 5
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(widget.count, 5, "the fifth combo point feeds through")
-    eq(widget.full, true, "five combo points light the full glow")
-    -- Bear form hides the row.
+    ST.DRUID.update_combo_points(ST)
+    eq(widget.combo_style, "pips", "combo: the style key reaches the widget")
+    eq(widget.count, 5, "combo: the fifth combo point feeds through (pips)")
+    eq(widget.full, true, "combo: five combo points light the full glow")
+    -- Bear form hides the row (the form gate).
     sb.power_type = 1
     sb.power = 50
     ST.form_index = 1
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(widget.shown, false, "bear form hides the pips")
-    -- An unreadable count hides instead of drawing a lie.
+    ST.DRUID.update_combo_points(ST)
+    eq(widget.shown, false, "combo: bear form hides the widget")
+    -- An unreadable pips count shows the UNKNOWN face, never a fake 0 or a hide.
     ST.form_index = 3
     sb.power_type = 3
     sb.power = nil
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(widget.shown, false, "an unreadable combo count hides the pips")
-    -- Toggle off hides and never touches the widget.
-    db.show_druid_pips = nil
+    ST.DRUID.update_combo_points(ST)
+    eq(widget.unknown, true, "combo: an unreadable count paints the unknown face")
+    eq(widget.shown, true, "combo: the unknown face stays visible (never blank-fake-0)")
+    -- Toggle off hides and never feeds the widget.
+    db.combo_points_enabled = false
     sb.power = 2
-    widget.count = nil
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(widget.shown, false, "the toggle off hides the pips")
-    eq(widget.count, nil, "the toggle off never re-sets the widget")
+    local readable_before = widget.readable_calls or 0
+    ST.DRUID.update_combo_points(ST)
+    eq(widget.shown, false, "combo: the toggle off hides the widget")
+    eq(widget.readable_calls, readable_before, "combo: the toggle off never re-sets the widget")
+    -- Legacy tri-state (rawget): new key wins; legacy false stays off; legacy
+    -- true turns on; both nil reads the shipped default on.
+    eq(ST.DRUID.combo_points_enabled({ combo_points_enabled = false, show_druid_pips = true }), false,
+        "combo tri-state: the new key wins over a legacy true")
+    eq(ST.DRUID.combo_points_enabled({ show_druid_pips = false }), false,
+        "combo tri-state: a legacy deliberate-off stays off")
+    eq(ST.DRUID.combo_points_enabled({ show_druid_pips = true }), true,
+        "combo tri-state: a legacy true turns on")
+    eq(ST.DRUID.combo_points_enabled({}), true,
+        "combo tri-state: neither key reads the shipped default (on)")
+    eq(ST.DRUID.combo_points_enabled(nil), false,
+        "combo tri-state: no class table hides (no profile to draw)")
 
     -- No factory (a flavor without bars.lua): the wiring stays inert, no error.
     local bare = build()
     local BST = bare.ST
     BST.interfaces_are_initialised = true
     BST.DRUID.post_init(BST)
-    eq(bare.visuals.druid_pips, nil, "without a factory no widget is created")
-    bare.class_db.show_druid_pips = true
+    eq(bare.visuals.druid_pips, nil, "combo: without a factory no widget is created on vf")
+    eq(BST.combo_points_widget, nil, "combo: without a factory no widget is created")
+    bare.class_db.combo_points_enabled = true
     BST.form_index = 3
     bare.power_type = 3
     bare.power = 4
-    local ok, err = pcall(BST.DRUID.on_bar_update, BST, "mainhand")
-    check(ok, "the factory-less wiring does not error (" .. tostring(err) .. ")")
+    local ok, err = pcall(BST.DRUID.update_combo_points, BST)
+    check(ok, "combo: the factory-less tick does not error (" .. tostring(err) .. ")")
 
     -- A factory that throws degrades to "no widget", never an error.
     local broken = build()
     local XST = broken.ST
-    XST.new_pips = function() error("boom") end
+    XST.new_combo_points = function() error("boom") end
     XST.interfaces_are_initialised = true
     local ok2, err2 = pcall(XST.DRUID.post_init, XST)
-    check(ok2, "a throwing factory does not break post_init (" .. tostring(err2) .. ")")
-    eq(broken.visuals.druid_pips, nil, "a throwing factory leaves no widget")
+    check(ok2, "combo: a throwing factory does not break post_init (" .. tostring(err2) .. ")")
+    eq(XST.combo_points_widget, nil, "combo: a throwing factory leaves no widget")
 end
 
 --=========================================================================================

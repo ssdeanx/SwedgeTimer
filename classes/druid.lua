@@ -10,8 +10,9 @@
 --
 -- Build-out round 1 additions (all nil-safe toggles, default OFF - the options pass
 -- wires the widgets): D2 Tiger's Fury / Berserk HUD slots (name-based lookups; the
--- slots gate themselves per family through the client's spell data), D3 combo-point
--- pips (the installed ST:new_pips factory from the bars-design lane), D4 EMA-smoothed
+-- slots gate themselves per family through the client's spell data), D3 combo points
+-- (v2.2.8: the shared ST:new_combo_points three-style widget on the anchor frame,
+-- own driver, on by default -- see the combo section at update_combo_points), D4 EMA-smoothed
 -- time-to-die feeding the guide's frozen time_to_die input, D5 "Shred in Xs" energy
 -- countdown, D6 Maul-efficiency badge (time at the rage cap per fight), the Omen of
 -- Clarity proc glow (discover #8) and the energy tick bar's GCD tick overlay
@@ -1678,47 +1679,208 @@ local function update_druid_shred_countdown(self, vf, now, enabled, power_type)
     text:Show()
 end
 
--- D3 combo-point pips: the bars-design widget (installed factory; contract in
--- bench/briefs/brief_bars-design_2026-10-17.md) driven from the live cat combo
--- count. Cat form shows the 0-5 row; the row hides outside cat form or when the
--- count is unreadable (a secret value must never draw as 0), and glow_full lights
--- the standard 5-point glow. Without a resolved factory (a flavor without bars.lua)
--- the whole path stays inert: no reads, no error.
-local function update_druid_pips(self, vf, enabled, power_type)
-    local pips = vf.druid_pips
-    if not pips then
-        return
+-- Combo points (v2.2.8, operator order): the shared three-style widget from
+-- bars.lua (ST:new_combo_points), cat form only, ON by default. This replaces
+-- the D3 pips row: the old widget parented to the mainhand VISUALS frame, so it
+-- vanished/froze whenever the swing bar hid (admitted below at its old site),
+-- hid outright on a restricted read, and was opt-in (show_druid_pips == true,
+-- no shipped default). The new widget parents to the hand's never-hidden
+-- ANCHOR frame (the power-bar pattern), ticks from its OWN never-hidden driver
+-- frame (the stance_icon pattern -- never from on_bar_update/vf), and shows an
+-- explicit unknown face instead of hiding when the pips style cannot read.
+-- Enable tri-state (rawget at the consumer, house nil-safe pattern -- no
+-- config.lua migration): the new combo_points_enabled, when present in the
+-- saved table, wins (== false hides); else the legacy show_druid_pips
+-- (true = on, false = deliberate off, preserved); else the shipped default
+-- true. Residual: AceDB copyDefaults fills the shipped true into existing
+-- profiles at login, so a legacy deliberate-off flips on once after upgrade
+-- until the user toggles it off (bench/buildout228_combo_points_2026-12-13.md).
+-- Form gate: the gather's own read, self.form_index == 3 (cat), with the
+-- UnitPowerType == 3 energy fallback only while form_index is not yet a number.
+-- The combo read is independent of the guide gather (the guide may not run):
+-- pips reads api.UnitPower (nil-on-secret, number-guarded); segments/bar read
+-- api.GetPlayerPower(4) raw and feed the StatusBar sink with no Lua arithmetic.
+function ST.DRUID.combo_points_enabled(db)
+    if type(db) ~= "table" then
+        return false
     end
-    if not enabled or power_type ~= 3 then
-        if self.druid_pips_visible ~= false then
-            self.druid_pips_visible = false
-            pips:Hide()
+    local new_key = rawget(db, "combo_points_enabled")
+    if new_key ~= nil then
+        return new_key ~= false
+    end
+    local legacy = rawget(db, "show_druid_pips")
+    if legacy ~= nil then
+        return legacy == true
+    end
+    return true
+end
+
+function ST.DRUID.combo_points_anchor(self)
+    if type(self.get_anchor_frame) == "function" then
+        local ok, anchor = pcall(self.get_anchor_frame, self, "mainhand")
+        if ok and anchor ~= nil then
+            return anchor
         end
-        return
     end
-    local count = api.UnitPower("player", 4)
-    if type(count) ~= "number" then
-        if self.druid_pips_visible ~= false then
-            self.druid_pips_visible = false
-            pips:Hide()
+    if type(self.mainhand) == "table" then
+        return self.mainhand.anchor_frame
+    end
+    return nil
+end
+
+function ST.DRUID.ensure_combo_points(self)
+    ST.DRUID.ensure_combo_driver(self)
+    local widget = self.combo_points_widget
+    if widget ~= nil then
+        return widget
+    end
+    local anchor = ST.DRUID.combo_points_anchor(self)
+    if anchor == nil or type(self.new_combo_points) ~= "function" then
+        return nil
+    end
+    local db = nil
+    if type(self.get_class_table) == "function" then
+        local ok, class_db = pcall(self.get_class_table, self)
+        if ok then db = class_db end
+    end
+    local style = type(db) == "table" and db.combo_points_style or nil
+    local ok, created = pcall(self.new_combo_points, self, anchor, {
+        point = "BOTTOMLEFT",
+        x = 0,
+        y = -DRUID_PIPS_BOTTOM_GAP,
+        style = style,
+        design = { key = "druid_pips", title = "Combo Points" },
+    })
+    if not ok or created == nil then
+        return nil
+    end
+    widget = created
+    self.combo_points_widget = widget
+    return widget
+end
+
+function ST.DRUID.update_combo_points(self)
+    local db = nil
+    if type(self.get_class_table) == "function" then
+        local ok, class_db = pcall(self.get_class_table, self)
+        if ok then db = class_db end
+    end
+    local widget = self.combo_points_widget
+    local cat = false
+    if self.form_index == 3 then
+        cat = true
+    elseif type(self.form_index) ~= "number" and type(api.UnitPowerType) == "function" then
+        local ok, power_type = pcall(api.UnitPowerType, "player")
+        cat = ok and power_type == 3
+    end
+    if not ST.DRUID.combo_points_enabled(db) or not cat then
+        if widget ~= nil and self.combo_points_shown ~= false then
+            self.combo_points_shown = false
+            widget:Hide()
         end
-        return
+        return widget
     end
-    if count < 0 then count = 0 end
-    if count > 5 then count = 5 end
-    if self.druid_pips_count ~= count then
-        self.druid_pips_count = count
-        pips:set(count)
+    widget = ST.DRUID.ensure_combo_points(self)
+    if widget == nil then
+        return nil
     end
-    local full = count >= 5
-    if self.druid_pips_full ~= full then
-        self.druid_pips_full = full
-        pips:glow_full(full)
+    if type(widget.set_style) == "function" and type(db) == "table" then
+        widget:set_style(db.combo_points_style)
     end
-    if self.druid_pips_visible ~= true then
-        self.druid_pips_visible = true
-        pips:Show()
+    if widget.combo_style == "pips" then
+        local n = api.UnitPower("player", 4)
+        local secret = false
+        if type(api.is_secret) == "function" then
+            local ok, answer = pcall(api.is_secret, n)
+            secret = ok and answer == true
+        end
+        if type(n) == "number" and not secret then
+            widget:set_readable(n)
+            if type(widget.glow_full) == "function" then
+                widget:glow_full(n >= 5)
+            end
+        else
+            widget:set_unknown()
+        end
+    else
+        local value, _, restricted = api.GetPlayerPower(4)
+        if value == nil then
+            widget:set_unknown()
+        else
+            widget:set_raw(value, restricted == true)
+        end
     end
+    if self.combo_points_shown ~= true then
+        self.combo_points_shown = true
+        widget:Show()
+    end
+    return widget
+end
+
+-- Guarded tick: st.guard.run quarantines a throwing site for the session; a
+-- client/flavor without guard.lua degrades to a plain pcall. Either way a throw
+-- here can never kill the driver script or the class hook.
+function ST.DRUID.combo_points_tick(self)
+    if st.guard and type(st.guard.run) == "function" then
+        st.guard.run(self, "druid:combo_points", function(owner)
+            return ST.DRUID.update_combo_points(owner)
+        end, self)
+    else
+        pcall(ST.DRUID.update_combo_points, self)
+    end
+end
+
+-- Own never-hidden driver (stance_icon pattern): combo points change on
+-- discrete builder/finisher events, and UNIT_POWER_FREQUENT already fires
+-- often; the 0.1 s OnUpdate failsafe only needs to beat a missed event, so
+-- 10 Hz worst-case latency with no per-frame cost while hidden widgets idle.
+-- The driver frame itself is never hidden, so its OnUpdate cannot freeze with
+-- the swing bar the way the old vf-parented pips did.
+function ST.DRUID.ensure_combo_driver(self)
+    if self.combo_points_driver ~= nil then
+        return self.combo_points_driver
+    end
+    if type(CreateFrame) ~= "function" or UIParent == nil then
+        return nil
+    end
+    local driver = CreateFrame("Frame", addon_name .. "DruidComboPointsDriver", UIParent)
+    if driver == nil or type(driver.SetScript) ~= "function" then
+        return nil
+    end
+    self.combo_points_driver = driver
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        self.combo_points_elapsed = (self.combo_points_elapsed or 0)
+            + (type(elapsed) == "number" and elapsed or 0)
+        if self.combo_points_elapsed >= 0.1 then
+            self.combo_points_elapsed = 0
+            ST.DRUID.combo_points_tick(self)
+        end
+    end)
+    driver:SetScript("OnEvent", function(_, event, unit)
+        if (event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE")
+            and unit ~= "player" then
+            return
+        end
+        ST.DRUID.combo_points_tick(self)
+    end)
+    if type(driver.RegisterEvent) == "function" then
+        local events = {
+            "UNIT_POWER_FREQUENT", "UNIT_POWER_UPDATE",
+            "UPDATE_SHAPESHIFT_FORM", "PLAYER_ENTERING_WORLD",
+        }
+        for i = 1, #events do
+            local event = events[i]
+            local valid = true
+            if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
+                local ok, answer = pcall(C_EventUtils.IsEventValid, event)
+                valid = ok and answer == true
+            end
+            if valid then
+                driver:RegisterEvent(event)
+            end
+        end
+    end
+    return driver
 end
 
 -- D6 badge display: bear form only (the readout is about rage), text refreshed on
@@ -1882,24 +2044,6 @@ local function update_druid_debuff_bars(self, vf, db, now, w)
     end
 end
 
--- D3 pips factory (installed signature confirmed): bars.lua's
--- ST:new_pips(parent, opts) -> frame with :set(count 0-5) and :glow_full(bool)
--- (colon-callable), from the bars-design lane (bench/briefs/brief_bars-design_2026-10-17.md;
--- confirmed against bars.lua and bench/buildout_bars-design_2026-10-17.md §1/§5 - the
--- publication path and call shape are installed, not guessed). The call is
--- pcall-guarded: a flavor without the factory degrades to "no widget", never an
--- error, and the wiring then stays inert (no reads, no visible change).
-local function create_pips_widget(parent, opts)
-    if type(ST.new_pips) ~= "function" then
-        return nil
-    end
-    local ok, widget = pcall(ST.new_pips, ST, parent, opts)
-    if ok then
-        return widget
-    end
-    return nil
-end
-
 -- Creates the tracker widgets on the mainhand visuals frame (called from post_init;
 -- on_bar_update retries if the frame was not ready yet). Thin textures rather than
 -- frames, like the shaman tracker widgets.
@@ -2003,23 +2147,13 @@ function ST.DRUID.setup_druid_visuals(self)
         vf.druid_ttd_text = text
     end
 
-    if vf.druid_pips == nil then
-        -- D3 pips: created through the installed bars-design factory (see
-        -- create_pips_widget above). The construction anchor doubles as the design
-        -- reset anchor (the factory's generic reset re-anchors to it), so the row
-        -- ships at the bar's bottom-left, clear of the centred D5/D6 readout. The
-        -- design target registers with a stable key/title; the persisted save seam
-        -- needs db keys the options pass owns (session-only drop until then).
-        local pips = create_pips_widget(vf, {
-            point = "BOTTOMLEFT",
-            x = 0,
-            y = -DRUID_PIPS_BOTTOM_GAP,
-            design = { key = "druid_pips", title = "Combo Points" },
-        })
-        if pips then
-            vf.druid_pips = pips
-        end
-    end
+    -- Combo points (v2.2.8): created on the never-hidden ANCHOR frame (never vf --
+    -- the old vf-parented pips vanished/froze with the swing bar) and ticked by
+    -- ST.DRUID.ensure_combo_points' own driver. Construction is idempotent and
+    -- pcall-guarded inside ensure; a flavor without the factory or the anchor
+    -- stays inert and the driver tick retries. The design target keeps the
+    -- stable druid_pips key/title.
+    ST.DRUID.ensure_combo_points(self)
 
     if not vf.druid_debuff then
         local bars = {}
@@ -2137,7 +2271,6 @@ function ST.DRUID.on_bar_update(self, hand)
     -- Build-out round 1 toggles: every one nil-safe, nil = off (the options pass
     -- wires the widgets; no default-visible change ships without an explicit gate).
     local show_countdown = db.show_druid_shred_countdown == true
-    local show_pips = db.show_druid_pips == true
     local show_gcd_tick = db.show_druid_gcd_tick == true
     local show_badge = db.show_druid_maul_badge == true
     local show_omen = db.show_druid_omen_glow == true
@@ -2148,7 +2281,7 @@ function ST.DRUID.on_bar_update(self, hand)
     -- happens while at least one of them is on (an all-off configuration reads
     -- nothing).
     local power_type
-    if show_tick or show_label or show_countdown or show_pips or show_gcd_tick
+    if show_tick or show_label or show_countdown or show_gcd_tick
         or show_badge or show_omen then
         power_type = api.UnitPowerType("player")
     end
@@ -2161,7 +2294,9 @@ function ST.DRUID.on_bar_update(self, hand)
     update_druid_form_label(self, vf, show_label, power_type)
     update_druid_gcd_tick(self, vf, now, show_gcd_tick, show_tick, power_type, h)
     update_druid_shred_countdown(self, vf, now, show_countdown, power_type)
-    update_druid_pips(self, vf, show_pips, power_type)
+    -- Combo points deliberately NOT ticked here: their own never-hidden driver
+    -- (ensure_combo_driver) owns the cadence so the widget keeps painting while
+    -- this bar hook cannot run (bar hidden). Setup retry rides setup_druid_visuals.
     update_druid_maul_badge(self, vf, show_badge, now, power_type)
     update_druid_omen_glow(vf, show_omen, show_tick, power_type)
     update_druid_ttd_readout(self, vf, now, show_ttd)

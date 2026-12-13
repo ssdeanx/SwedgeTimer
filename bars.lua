@@ -2286,5 +2286,398 @@ function ST:new_pips(parent, opts)
     return frame
 end
 
+--=========================================================================================
+-- Combo points (v2.2.8, operator order): shared three-style widget for rogue + feral
+-- druid. ONE factory, both classes (classes/rogue.lua + classes/druid.lua supply only
+-- the parent anchor frame, the enable/style keys and their driver ticks).
+--
+--   local widget = ST:new_combo_points(parent, opts)
+--     opts: style ("pips" | "segments" | "bar", default "segments"), size/gap/height,
+--           point/x/y, color/empty_color (0-255), texture, design = { key, title }
+--     methods (colon-callable, self dropped exactly like new_pips):
+--       widget:set(n) / widget:set_readable(n)  readable count; non-number or a
+--           secret-flagged value paints the UNKNOWN face, never a fake 0
+--       widget:set_raw(value, restricted)       segments/bar feed the RAW value to
+--           real StatusBars (the power-bar sink, power_bar.lua paint()); pips treats
+--           restricted as unknown (its arithmetic cannot consume an opaque value)
+--       widget:set_unknown()                    explicit unknown face (dim grey)
+--       widget:set_style(style)                 switch subgroup, repainting last state
+--       widget:glow_full(on)                    pips 5-point glow (readable only)
+--
+-- WHY segments is the default: branch-verified 2026-12-13 (bench/
+-- buildout228_combo_points_2026-12-13.md Step 1). On origin/forever
+-- UnitDocumentation.lua marks UnitPower SecretWhenUnitPowerRestricted (:2732-2734),
+-- UnitPowerMax SecretWhenUnitPowerMaxRestricted (:2801-2803) AND GetComboPoints
+-- SecretWhenUnitPowerRestricted (:91-93) -- there is no verified secret-safe player
+-- combo read, so no compat wrapper was added. A restricted read is opaque: pips:set
+-- arithmetic (floor((tonumber(n) or 0) + 0.5) above) raises on it. StatusBars may
+-- RECEIVE it client-side (SetMinMaxValues/SetValue, BarValue aspect -- the power-bar
+-- contract), so each segment i is a StatusBar with constant min/max (i-1, i) fed the
+-- raw value: the CLIENT fills it, Lua never compares the value. On classic_era the
+-- same entries carry no Secret annotation (UnitDocumentation.lua:1615,1678; no
+-- GetComboPoints entry) and the raw path is a plain readable render.
+--=========================================================================================
+ST.COMBO_POINT_STYLES = {
+    pips = "Pips",
+    segments = "Segments",
+    bar = "Bar",
+}
+ST.COMBO_POINT_STYLE_DEFAULT = "segments"
+ST.COMBO_POINT_COUNT = 5
+
+function ST:new_combo_points(parent, opts)
+    if type(parent) ~= "table" or type(parent.CreateTexture) ~= "function" then
+        return nil
+    end
+    if type(CreateFrame) ~= "function" then
+        return nil
+    end
+    opts = opts or {}
+    local count = ST.COMBO_POINT_COUNT
+    local size = tonumber(opts.size) or PIPS_SIZE
+    local gap = tonumber(opts.gap) or PIPS_GAP
+    local height = tonumber(opts.height) or size
+    if size <= 0 then size = PIPS_SIZE end
+    if height <= 0 then height = size end
+    if gap < 0 then gap = 0 end
+    local total_w = count * size + (count - 1) * gap
+
+    local function normalize_style(style)
+        if style == "pips" or style == "segments" or style == "bar" then
+            return style
+        end
+        return ST.COMBO_POINT_STYLE_DEFAULT
+    end
+
+    local function value_is_secret(value)
+        local api = st.api
+        if api and type(api.is_secret) == "function" then
+            local ok, answer = pcall(api.is_secret, value)
+            if ok and answer == true then
+                return true
+            end
+        end
+        return false
+    end
+
+    -- Colour conversion mirrors new_pips (convert_color returns FOUR values); a
+    -- missing/broken converter degrades to the same gold constants, never nil.
+    local fill_r, fill_g, fill_b, fill_a = 1, 210 / 255, 64 / 255, 1
+    if type(self.convert_color) == "function" then
+        local ok, r, g, b, a = pcall(self.convert_color, self, opts.color or PIPS_COLOR)
+        if ok and type(r) == "number" then
+            fill_r, fill_g, fill_b, fill_a = r, g, b, a or 1
+        end
+    end
+    local empty_r, empty_g, empty_b, empty_a = fill_r, fill_g, fill_b, PIPS_EMPTY_ALPHA
+    if opts.empty_color and type(self.convert_color) == "function" then
+        local ok, r, g, b, a = pcall(self.convert_color, self, opts.empty_color)
+        if ok and type(r) == "number" then
+            empty_r, empty_g, empty_b, empty_a = r, g, b, a or PIPS_EMPTY_ALPHA
+        end
+    end
+    local texture = fetch_statusbar_texture(opts.texture)
+
+    local point = opts.point or "BOTTOMLEFT"
+    local x = tonumber(opts.x) or 0
+    local y = tonumber(opts.y) or 0
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(total_w, height)
+    frame:SetPoint(point, parent, point, x, y)
+    if type(frame.EnableMouse) == "function" then
+        frame:EnableMouse(false)
+    end
+
+    -- Style "pips": five rects, the new_pips geometry and colours.
+    local cells = {}
+    for i = 1, count do
+        local cell = frame:CreateTexture(nil, "ARTWORK")
+        if opts.texture then
+            cell:SetTexture(opts.texture)
+        else
+            cell:SetColorTexture(1, 1, 1, 1)
+        end
+        cell:SetSize(size, size)
+        cell:SetPoint("LEFT", frame, "LEFT", (i - 1) * (size + gap), 0)
+        cells[i] = cell
+    end
+
+    -- Style "segments": five mini StatusBars over dark tracks. Segment i keeps the
+    -- CONSTANT range (i-1, i); the raw combo value is fed to SetValue and the client
+    -- decides full/empty -- no Lua comparison ever touches the value.
+    local segments = {}
+    for i = 1, count do
+        local track = frame:CreateTexture(nil, "BACKGROUND")
+        track:SetColorTexture(0, 0, 0, 0.45)
+        track:SetSize(size, height)
+        track:SetPoint("LEFT", frame, "LEFT", (i - 1) * (size + gap), 0)
+        local seg = CreateFrame("StatusBar", nil, frame)
+        seg:SetSize(size, height)
+        seg:SetPoint("LEFT", frame, "LEFT", (i - 1) * (size + gap), 0)
+        seg:SetStatusBarTexture(texture)
+        seg:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+        seg:SetMinMaxValues(0, 1)
+        seg:SetValue(0)
+        if type(seg.EnableMouse) == "function" then
+            seg:EnableMouse(false)
+        end
+        segments[i] = seg
+    end
+
+    -- Style "bar": one 0-5 StatusBar over a dark track, plus the numeric text.
+    local bar_track = frame:CreateTexture(nil, "BACKGROUND")
+    bar_track:SetColorTexture(0, 0, 0, 0.45)
+    bar_track:SetSize(total_w, height)
+    bar_track:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    local bar = CreateFrame("StatusBar", nil, frame)
+    bar:SetSize(total_w, height)
+    bar:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    bar:SetStatusBarTexture(texture)
+    bar:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+    bar:SetMinMaxValues(0, 5)
+    bar:SetValue(0)
+    if type(bar.EnableMouse) == "function" then
+        bar:EnableMouse(false)
+    end
+    local text = bar:CreateFontString(nil, "OVERLAY")
+    if text and type(st.utils) == "table" and type(st.utils.apply_font) == "function" then
+        pcall(st.utils.apply_font, text, nil, 12, "")
+    end
+    if text and type(text.SetPoint) == "function" then
+        text:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    end
+    if text and type(text.SetJustifyH) == "function" then
+        text:SetJustifyH("CENTER")
+    end
+    if text and type(text.SetTextColor) == "function" then
+        text:SetTextColor(1, 1, 1, 1)
+    end
+
+    local state = {
+        style = normalize_style(opts.style),
+        mode = "unknown", -- "unknown" | "readable" | "raw"
+        n = nil,
+        value = nil,
+        restricted = false,
+        glow_on = false,
+        glowing = false,
+    }
+
+    local function glow_stop()
+        if state.glowing then
+            state.glowing = false
+            if LCG and type(LCG.PixelGlow_Stop) == "function" then
+                pcall(LCG.PixelGlow_Stop, frame)
+            end
+        end
+    end
+
+    local function glow_update()
+        local want = state.glow_on and state.mode == "readable"
+            and type(state.n) == "number" and state.n >= count
+        if want and not state.glowing then
+            state.glowing = true
+            if LCG and type(LCG.PixelGlow_Start) == "function" then
+                pcall(LCG.PixelGlow_Start, frame, { fill_r, fill_g, fill_b, fill_a or 1 },
+                    PIPS_GLOW_LINES, PIPS_GLOW_FREQUENCY, PIPS_GLOW_LENGTH,
+                    PIPS_GLOW_THICKNESS, 0, 0, false)
+            end
+        elseif not want then
+            glow_stop()
+        end
+    end
+
+    -- Unknown face (house convention): dim grey everywhere + "--" on the bar text.
+    -- Distinct from filled (solid gold) and from empty (near-invisible gold), so an
+    -- unreadable/restricted pips read never masquerades as 0.
+    local function paint_unknown()
+        state.mode = "unknown"
+        state.n = nil
+        state.value = nil
+        state.restricted = false
+        frame.combo_unknown = true
+        frame.combo_count = nil
+        for i = 1, count do
+            cells[i]:SetVertexColor(0.55, 0.55, 0.55, 0.5)
+            segments[i]:SetStatusBarColor(0.55, 0.55, 0.55, 0.5)
+            segments[i]:SetMinMaxValues(0, 1)
+            segments[i]:SetValue(0)
+        end
+        bar:SetStatusBarColor(0.55, 0.55, 0.55, 0.5)
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(0)
+        if text then text:SetText("--") end
+        glow_stop()
+    end
+
+    -- Readable paint: n is a proven Lua number (the caller number-guards and the
+    -- secret probe passed), so arithmetic here is the sanctioned readable path.
+    local function paint_readable(n)
+        n = floor(n + 0.5)
+        if n < 0 then n = 0 elseif n > count then n = count end
+        state.mode = "readable"
+        state.n = n
+        state.value = n
+        state.restricted = false
+        frame.combo_unknown = false
+        frame.combo_count = n
+        for i = 1, count do
+            if i <= n then
+                cells[i]:SetVertexColor(fill_r, fill_g, fill_b, fill_a or 1)
+            else
+                cells[i]:SetVertexColor(empty_r, empty_g, empty_b, empty_a or 1)
+            end
+            segments[i]:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+            segments[i]:SetMinMaxValues(i - 1, i)
+            segments[i]:SetValue(n)
+        end
+        bar:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+        bar:SetMinMaxValues(0, count)
+        bar:SetValue(n)
+        if text then text:SetText(format("%d", n)) end
+        glow_update()
+    end
+
+    -- Raw paint (segments/bar styles): the value goes straight to the StatusBar
+    -- sinks and, while restricted, straight to SetText -- exactly the power-bar
+    -- contract. NO comparison, division or format touches a restricted value; the
+    -- ranges are constants. For the pips style a restricted/secret value is the
+    -- unknown face instead (pips arithmetic is the banned pattern there).
+    local function paint_raw(value, restricted)
+        if value == nil then
+            paint_unknown()
+            return
+        end
+        if state.style == "pips" then
+            if restricted == true or type(value) ~= "number" or value_is_secret(value) then
+                paint_unknown()
+            else
+                paint_readable(value)
+            end
+            return
+        end
+        state.mode = "raw"
+        state.value = value
+        state.restricted = restricted == true
+        state.n = nil
+        frame.combo_unknown = false
+        frame.combo_count = nil
+        for i = 1, count do
+            segments[i]:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+            segments[i]:SetMinMaxValues(i - 1, i)
+            segments[i]:SetValue(value)
+        end
+        -- Pips cells ride along only when readable (they are hidden in this style;
+        -- a later style switch repaints from state, so leave them on the last
+        -- readable face rather than computing from a possibly opaque value).
+        bar:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
+        bar:SetMinMaxValues(0, count)
+        bar:SetValue(value)
+        if text then
+            if restricted == true or value_is_secret(value) then
+                text:SetText(value)
+            elseif type(value) == "number" then
+                local n = floor(value + 0.5)
+                if n < 0 then n = 0 elseif n > count then n = count end
+                text:SetText(format("%d", n))
+            else
+                text:SetText(value)
+            end
+        end
+        glow_stop()
+    end
+
+    local function paint_readable_or_unknown(n)
+        if type(n) ~= "number" or value_is_secret(n) then
+            paint_unknown()
+        else
+            paint_readable(n)
+        end
+    end
+
+    local function show_only(style)
+        local show_pips = style == "pips"
+        for i = 1, count do
+            if show_pips then cells[i]:Show() else cells[i]:Hide() end
+            if style == "segments" then segments[i]:Show() else segments[i]:Hide() end
+        end
+        if style == "bar" then
+            bar:Show()
+            bar_track:Show()
+        else
+            bar:Hide()
+            bar_track:Hide()
+        end
+    end
+
+    local function set_style(style)
+        state.style = normalize_style(style)
+        frame.combo_style = state.style
+        show_only(state.style)
+        if state.mode == "readable" then
+            paint_readable(state.n)
+        elseif state.mode == "raw" then
+            paint_raw(state.value, state.restricted)
+        else
+            paint_unknown()
+        end
+    end
+
+    frame.combo_cells = cells
+    frame.combo_segments = segments
+    frame.combo_bar = bar
+    frame.combo_text = text
+    frame.combo_style = state.style
+    frame.combo_unknown = true
+    frame.combo_count = nil
+
+    frame.set = function(_, n) paint_readable_or_unknown(n) end
+    frame.set_readable = function(_, n) paint_readable_or_unknown(n) end
+    frame.set_raw = function(_, value, restricted) paint_raw(value, restricted) end
+    frame.set_unknown = function(_) paint_unknown() end
+    frame.set_style = function(_, style) set_style(style) end
+    frame.glow_full = function(_, on)
+        state.glow_on = on == true
+        glow_update()
+    end
+
+    set_style(state.style)
+
+    -- Design target (same seam as new_pips): opts.design = false opts out; a caller
+    -- table supplies key/title (and optionally its own save/reset). Registration
+    -- prefers DM.register_element, falling back to the registry new_pips uses.
+    local dm = st.designmode
+    local design = opts.design
+    if design ~= false and dm then
+        local dcfg = type(design) == "table" and design or {}
+        local desc = {
+            key = dcfg.key or "combo_points",
+            title = dcfg.title or "Combo Points",
+            get_frame = function() return frame end,
+            save = dcfg.save or function(sx, sy)
+                local scale = frame:GetScale() or 1
+                if scale <= 0 then scale = 1 end
+                frame:ClearAllPoints()
+                frame:SetPoint("CENTER", UIParent, "CENTER", sx / scale, sy / scale)
+            end,
+            reset = dcfg.reset or function()
+                frame:ClearAllPoints()
+                frame:SetPoint(point, parent, point, x, y)
+            end,
+        }
+        if type(dm.register_element) == "function" then
+            -- register_element prints its own one-line notice on refusal.
+            dm.register_element(desc)
+        elseif dm.registry and type(dm.registry.register) == "function" then
+            local _, err = dm.registry:register(desc)
+            if err then
+                st.utils.print_msg("Design mode: combo points element not registered - " .. tostring(err))
+            end
+        end
+    end
+
+    return frame
+end
+
 
 if st.debug then st.utils.print_msg('-- Parsed bars.lua module correctly') end

@@ -1,0 +1,14 @@
+{
+  "agent_name": "combo-points",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T21:35:20Z",
+  "run_id": "combo-points-2026-12-13",
+  "journal_marker": "desks/combo-points/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-run + full harness + checkpoint commit. In-client probes in bench/buildout228_combo_points_2026-12-13.md residuals: Forever ShouldUnitPowerBeSecret(player,4) in combat, restricted segment/bar paint, power-bar stacking visual, UnitPowerMax>5 check, legacy deliberate-off nil-flip."
+  },
+  "summary": "Combo points for rogue + feral druid ON by default, three styles (pips/segments/bar) in one shared bars.lua factory. Probe: Forever UnitPower/GetComboPoints SecretWhenUnitPowerRestricted (UnitDocumentation.lua:91-93,2732-2734) -> no compat wrapper, raw StatusBar sink, segments shipped default, pips unknown-face. Anchor parenting, own guarded 0.1s drivers, druid cat gate. Focused suites green (combo 193/0, druid 1828, rogue 1138, bars 1353, options 4019, wiring 958), luacheck 0/0, 6/6 mutations killed. Full run.sh not run (orchestrator-owned)."
+}
