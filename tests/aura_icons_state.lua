@@ -1020,6 +1020,7 @@ do
     -- rebuilt buff container (hide + recreate; no RemoveAuraGroup exists)
     -- carries them in its securecopied includeSpellIDs.
     local h = boot({ race_file = SECRET, race_localized = SECRET })
+    eq(h.A.state.race_rebuilds, 0, "R4: race_rebuilds starts at 0 (diag producer counts rebuilds only)")
     eq(h.inited, true, "race rebuild: secret-at-init still inits (class+shared lists)")
     eq(buffs_set(h)[20572], nil, "race rebuild: secret-at-init lists lack Blood Fury")
     eq(h.A.race_rebuild_pending(), false, "race rebuild: no rebuild pending while secret")
@@ -1028,6 +1029,7 @@ do
     h.race_file, h.race_localized = "Orc", "Orc"
     eq(h.A.race_rebuild_pending(), true, "race rebuild: readable transition is pending")
     h.A.maintain(h.ST)
+    eq(h.A.state.race_rebuilds, 1, "R4: a successful race rebuild increments race_rebuilds (diag producer)")
     eq(buffs_set(h)[20572], 1, "race rebuild: Blood Fury appears after transition, no reload")
     eq(live_buff_ids(h)[20572], true, "race rebuild: live container includeSpellIDs carries Blood Fury")
     check(h.A.state.rows.buffs.container ~= old_container, "race rebuild: buff container recreated")
@@ -1042,6 +1044,7 @@ do
     local groups2 = count_calls(h2, "AddAuraGroup")
     pass(h2)
     pass(h2)
+    eq(h2.A.state.race_rebuilds, 0, "R4: readable-at-init + stable tokens never count a rebuild")
     eq(h2.A.state.lists.buffs, list_before, "race rebuild: stable tokens never rebuild (same table)")
     eq(count_calls(h2, "AddAuraGroup"), groups2, "race rebuild: stable tokens add no aura group")
 
@@ -1049,6 +1052,7 @@ do
     h2.race_file, h2.race_localized = SECRET, SECRET
     pass(h2)
     eq(buffs_set(h2)[20572], 1, "race rebuild: transitioning INTO secret keeps the readable list")
+    eq(h2.A.state.race_rebuilds, 0, "R4: never rebuilds into secret, so the counter does not move")
     eq(h2.A.race_rebuild_pending(), false, "race rebuild: secret current is never pending")
 
     -- Canonical Berserking ladder (standalone-load fallback literal here;

@@ -2496,6 +2496,8 @@ function ST:new_combo_points(parent, opts)
         state.value = nil
         state.restricted = false
         frame.combo_unknown = true
+        frame.combo_mode = "unknown"
+        frame.combo_restricted = false
         frame.combo_count = nil
         for i = 1, count do
             cells[i]:SetVertexColor(0.55, 0.55, 0.55, 0.5)
@@ -2520,6 +2522,8 @@ function ST:new_combo_points(parent, opts)
         state.value = n
         state.restricted = false
         frame.combo_unknown = false
+        frame.combo_mode = "readable"
+        frame.combo_restricted = false
         frame.combo_count = n
         for i = 1, count do
             if i <= n then
@@ -2561,6 +2565,8 @@ function ST:new_combo_points(parent, opts)
         state.restricted = restricted == true
         state.n = nil
         frame.combo_unknown = false
+        frame.combo_mode = "raw"
+        frame.combo_restricted = state.restricted == true
         frame.combo_count = nil
         for i = 1, count do
             segments[i]:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
@@ -2629,6 +2635,8 @@ function ST:new_combo_points(parent, opts)
     frame.combo_text = text
     frame.combo_style = state.style
     frame.combo_unknown = true
+    frame.combo_mode = "unknown"
+    frame.combo_restricted = false
     frame.combo_count = nil
 
     frame.set = function(_, n) paint_readable_or_unknown(n) end

@@ -978,17 +978,20 @@ do
             return false
         end
         eq(has_icon("racial_blood_fury"), true, "icon rebuild: ungated icons at init (no race read)")
+        eq(b.UH.race_rebuilds, 0, "R5: race_rebuilds starts at 0 (diag producer counts rebuilds only)")
         local before_icons = b.UH.icons
         -- NB: "Orc" was secret()-marked in 9f/9g (shared SECRETS table), so
         -- use Troll here - a plain "Orc" flip would still read as secret.
         b.sb.race_file, b.sb.race_localized = "Troll", "Troll"
         b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        eq(b.UH.race_rebuilds, 1, "R5: a successful race rebuild increments race_rebuilds (diag producer)")
         check(b.UH.icons ~= before_icons, "icon rebuild: transition rebuilds the icon set")
         eq(has_icon("racial_berserking"), true, "icon rebuild: own-race racial kept")
         eq(has_icon("racial_will_to_survive"), false, "icon rebuild: other-race racial icon gone")
         -- No churn when the signature is stable.
         local stable_icons = b.UH.icons
         b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        eq(b.UH.race_rebuilds, 1, "R5: a stable signature rebuilds nothing and does not count")
         eq(b.UH.icons, stable_icons, "icon rebuild: stable signature does not churn icons")
     end
 end

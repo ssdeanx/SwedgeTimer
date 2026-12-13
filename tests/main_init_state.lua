@@ -2992,6 +2992,93 @@ do
         "weave_hunter=retired", "v2.2.2: the hunter diag names the bar retirement")
 end
 
+-- R1 (2026-12-13): ST:build_runtime_diag_lines is the single runtime producer -
+-- the dashboard pane and print_runtime_diag both consume its lines verbatim, with
+-- the swing-source line and Forever spell-resolution lines folded into the same
+-- table, and secret counters degrading per-field instead of raising.
+do
+    local b = boot() -- PALADIN, vendored-lib engine
+    local T, F = b.ST, b.sb
+    check(type(T.build_runtime_diag_lines) == "function",
+        "R1: ST:build_runtime_diag_lines exists (the dashboard pane producer)")
+    local lines = T:build_runtime_diag_lines()
+    check(type(lines) == "table" and #lines >= 1, "R1: the builder returns a lines table")
+    contains(lines[1] or "", "diag runtime swing_engine=vendored-lib(lib)",
+        "R1: builder line 1 is the runtime line")
+    contains(lines[1] or "", "bar_hook_errors=0 callback_errors=0",
+        "R1: builder line 1 carries the hook/callback counters")
+    contains(lines[1] or "", "swing_mainhand=0/0/0", "R1: builder line 1 carries the wire triples")
+    contains(lines[1] or "", "swing_last=none", "R1: builder line 1 carries swing_last")
+    local before = #F.notices
+    T:print_runtime_diag()
+    eq(#F.notices - before, #lines, "R1: print_runtime_diag prints exactly the builder line count")
+    local same = true
+    for i = 1, #lines do
+        if F.notices[before + i] ~= lines[i] then same = false end
+    end
+    check(same, "R1: printed notices ARE the builder output verbatim (single producer)")
+
+    -- The swing-source diagnostic folds into the same table as its own line.
+    b.st.swing_source = {
+        available = true,
+        diagnostic_text = function() return "diag swing_source fake=ok" end,
+    }
+    local lines2 = T:build_runtime_diag_lines()
+    eq(lines2[2], "diag swing_source fake=ok",
+        "R1: the swing-source line folds into the builder table after the runtime line")
+    b.st.swing_source = nil
+
+    -- Forever spell resolution folds in too: one MISSING line per unresolved
+    -- tracked ability, else the all-resolved summary.
+    local orig_gsi = b.st.api.GetSpellInfo
+    local orig_is_secret = b.st.api.is_secret
+    b.st.family = "FOREVER"
+    b.st.forever_guide = { SPELLS_BY_CLASS = { PALADIN = {
+        { name = "Definitely Missing Spell", id = 999001 },
+        { name = "Known Spell", id = 999002 },
+    } } }
+    b.st.api.GetSpellInfo = function(id)
+        if id == 999002 or id == "Known Spell" then return "Known Spell" end
+        return nil
+    end
+    local lines3 = T:build_runtime_diag_lines()
+    local has_missing, has_summary = false, false
+    for i = 1, #lines3 do
+        if lines3[i]:find("diag MISSING spell: 'Definitely Missing Spell' (id=999001)", 1, true) then
+            has_missing = true
+        end
+        if lines3[i]:find("diag spells:", 1, true) then has_summary = true end
+    end
+    check(has_missing, "R1: an unresolved Forever spell folds in as its MISSING line")
+    check(not has_summary, "R1: no all-resolved summary while a spell is missing")
+    b.st.api.GetSpellInfo = function(id) return "Resolved " .. tostring(id) end
+    local lines4 = T:build_runtime_diag_lines()
+    local summary = false
+    for i = 1, #lines4 do
+        if lines4[i] == "diag spells: all 2 tracked abilities for PALADIN resolved cleanly" then
+            summary = true
+        end
+    end
+    check(summary, "R1: the all-resolved Forever summary folds into the builder table")
+    b.st.forever_guide = nil
+    b.st.api.GetSpellInfo = orig_gsi
+
+    -- Secret counters degrade per-field to "?" and never throw.
+    local SECRET_RT = 424242.25
+    b.st.api.is_secret = function(v) return v == SECRET_RT end
+    T.rf_failure_count = SECRET_RT
+    T.swing_wire_counts = { mainhand = { start = SECRET_RT, update = 1, stop = 0 } }
+    local ok_s, lines_s = pcall(function() return T:build_runtime_diag_lines() end)
+    check(ok_s, "R1 secret: the builder does not throw on secret counters")
+    contains((lines_s and lines_s[1]) or "", "rf_failures=?",
+        "R1 secret: a secret failure count renders ?")
+    contains((lines_s and lines_s[1]) or "", "swing_mainhand=?/1/0",
+        "R1 secret: a secret wire count renders ? inside its triple")
+    b.st.api.is_secret = orig_is_secret
+    T.rf_failure_count = nil
+    T.swing_wire_counts = nil
+end
+
 --=========================================================================================
 -- 22) 2026-11-18 layout wave: the pre-Show prepare hook, the class visibility override,
 -- and the stance-icon init seam (Lead integration note)

@@ -3989,6 +3989,34 @@ do
         "hud create: the resolved spec is passed to get_hud_slots")
 end
 
+-- R2 (2026-12-13): HUD.create stores the resolved Forever spec on the module
+-- (HUD.created_spec) so diag's hud line renders the real creation spec instead of
+-- a permanent "?"; classic creation never sets it.
+do
+    local b = build({ project = 18 })
+    local FH, FST, fst = b.st.hud, b.ST, b.st
+    local slot = FST.PALADIN.HUD_SLOTS[1]
+    local seen_spec = "unset"
+    fst.family = "FOREVER"
+    fst.forever_guide = {
+        resolve_hud_spec = function() return "ret_pinned_spec" end,
+        get_hud_slots = function(_, spec)
+            seen_spec = spec
+            return { slot }
+        end,
+        get_hud_state = function() return {} end,
+    }
+    check(FH.init(FST) == true or FH.icons ~= nil, "R2: the Forever HUD builds over the stub guide")
+    eq(seen_spec, "ret_pinned_spec", "R2: get_hud_slots receives the resolved spec")
+    eq(FH.created_spec, "ret_pinned_spec",
+        "R2: HUD.create stores the resolved spec on HUD.created_spec (diag producer)")
+
+    local c = build({})
+    local CH, CST = c.st.hud, c.ST
+    CH.init(CST)
+    eq(CH.created_spec, nil, "R2: classic creation never stores a spec (diag renders ? honestly)")
+end
+
 if failures == 0 then
     print("PASS  hud_state.lua (" .. tostring(checks) .. " checks)")
 else

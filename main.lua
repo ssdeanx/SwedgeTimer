@@ -4022,7 +4022,35 @@ end
 -- Runtime half of /st diag verbose: the counters the guarded call sites write. One
 -- line on every client, plus the Forever engine's payload/speed-read counters when
 -- that engine is the live one (H5). print-only, like diag.lua.
-function ST:print_runtime_diag()
+-- build_runtime_diag_lines is the single producer (R1, 2026-12-13): it returns the
+-- finished LINES (the "diag runtime ..." line first, then the swing-source line and
+-- the Forever spell-resolution lines when they apply) so the dashboard pane and
+-- print_runtime_diag print the exact same bytes - dashboard.lua consumes this name
+-- and renders each element as one line. Secret values degrade per-field to "?"
+-- (rt_value/rt_bool) instead of raising on the client; every non-secret value
+-- renders byte-identically to the pre-split printer.
+function ST:build_runtime_diag_lines()
+	local function rt_secret(value)
+		if api and type(api.is_secret) == "function" then
+			local ok_secret, secret = pcall(api.is_secret, value)
+			if ok_secret and secret then
+				return true
+			end
+		end
+		return false
+	end
+	local function rt_value(value)
+		if rt_secret(value) then
+			return "?"
+		end
+		return tostring(value)
+	end
+	local function rt_bool(value)
+		if rt_secret(value) then
+			return "?"
+		end
+		return tostring(value == true)
+	end
 	local parts = {}
 	-- The active swing engine and why it won (engine-selection ladder in this file's
 	-- header: a shipped vendored library always wins; otherwise the Forever source when
@@ -4033,23 +4061,23 @@ function ST:print_runtime_diag()
 		["forever-source"] = "swing_source(PLAYER_SWING)",
 		["inert-standin"] = "inert(no-feed)",
 	}
-	local engine = tostring(self.swing_engine)
+	local engine = rt_value(self.swing_engine)
 	parts[#parts + 1] = "swing_engine=" .. (engine_names[engine] or engine)
 	local bar = self.bar_hook_errors
 	if type(bar) == "table" then
-		parts[#parts + 1] = "bar_hook_errors=" .. tostring(bar.count or 0)
+		parts[#parts + 1] = "bar_hook_errors=" .. rt_value(bar.count or 0)
 	else
 		parts[#parts + 1] = "bar_hook_errors=0"
 	end
 	local callback_total = 0
 	if type(self.callback_errors) == "table" then
 		for _, count in pairs(self.callback_errors) do
-			if type(count) == "number" then
+			if type(count) == "number" and not rt_secret(count) then
 				callback_total = callback_total + count
 			end
 		end
 	end
-	parts[#parts + 1] = "callback_errors=" .. tostring(callback_total)
+	parts[#parts + 1] = "callback_errors=" .. rt_value(callback_total)
 	-- F5 (deep audit 2026-10-19): the HUD's combat-log registration counter was
 	-- write-only - hud.lua's comment named a /st diag reader that did not exist.
 	-- This runtime line IS that reader: hud.lua counts every failed
@@ -4059,7 +4087,7 @@ function ST:print_runtime_diag()
 	if type(hud) == "table" and type(hud.cleu_register_errors) == "number" then
 		cleu_errors = hud.cleu_register_errors
 	end
-	parts[#parts + 1] = "hud_cleu_register_errors=" .. tostring(cleu_errors)
+	parts[#parts + 1] = "hud_cleu_register_errors=" .. rt_value(cleu_errors)
 	-- JE-1 (deep audit 2026-10-19): the paladin's LibClassicDurations
 	-- registration failure was invisible - the class counts every failed
 	-- LCD.Register (ST.PALADIN.lcd_register_errors) and nothing read it, so a
@@ -4071,23 +4099,23 @@ function ST:print_runtime_diag()
 	if type(paladin) == "table" and type(paladin.lcd_register_errors) == "number" then
 		lcd_errors = paladin.lcd_register_errors
 	end
-	parts[#parts + 1] = "paladin_lcd_register_errors=" .. tostring(lcd_errors)
-	parts[#parts + 1] = "rf_failures=" .. tostring(self.rf_failure_count or 0)
-	parts[#parts + 1] = "rf_disabled=" .. tostring(self.rf_disabled == true)
-	parts[#parts + 1] = "rf_disabled_after_failures=" .. tostring(self.rf_disabled_after_failures == true)
+	parts[#parts + 1] = "paladin_lcd_register_errors=" .. rt_value(lcd_errors)
+	parts[#parts + 1] = "rf_failures=" .. rt_value(self.rf_failure_count or 0)
+	parts[#parts + 1] = "rf_disabled=" .. rt_bool(self.rf_disabled)
+	parts[#parts + 1] = "rf_disabled_after_failures=" .. rt_bool(self.rf_disabled_after_failures)
 	-- A-2/R1 (2026-11-06): the visibility/alpha pass and the shot-guard tick arm are
 	-- isolated from the heartbeat. A non-zero count means the heartbeat survived a throw
 	-- (the pass is skipped for that tick only); the range probe itself is unaffected.
-	parts[#parts + 1] = "rf_heartbeat_errors=" .. tostring(self.rf_heartbeat_errors or 0)
+	parts[#parts + 1] = "rf_heartbeat_errors=" .. rt_value(self.rf_heartbeat_errors or 0)
 	-- Client identity the swing lib's version branches read (Era vs Anniversary,
 	-- 2026-10-21): the vendored engine picks its isClassic/isBCC tables off
 	-- WOW_PROJECT_ID and LE_EXPANSION_LEVEL_CURRENT, compared against the
 	-- WOW_PROJECT_* constants. A nil constant or an unexpected expansion level
 	-- leaves every table empty with no error (melee survives, ranged does not).
 	-- Read-only, nil-tolerant: unknown prints as nil.
-	parts[#parts + 1] = "proj=" .. tostring(WOW_PROJECT_ID)
-	parts[#parts + 1] = "exp=" .. tostring(LE_EXPANSION_LEVEL_CURRENT)
-	parts[#parts + 1] = "bcc=" .. tostring(WOW_PROJECT_BURNING_CRUSADE_CLASSIC)
+	parts[#parts + 1] = "proj=" .. rt_value(WOW_PROJECT_ID)
+	parts[#parts + 1] = "exp=" .. rt_value(LE_EXPANSION_LEVEL_CURRENT)
+	parts[#parts + 1] = "bcc=" .. rt_value(WOW_PROJECT_BURNING_CRUSADE_CLASSIC)
 	-- Swing-wire receipt (TBC hunter ranged bar, 2026-10-21): per-hand
 	-- START/UPDATE/STOP counts plus the last cycle event, in the same shape as
 	-- the counters above. Zeros print as zeros, never as blanks.
@@ -4101,18 +4129,19 @@ function ST:print_runtime_diag()
 			h = { start = 0, update = 0, stop = 0 }
 		end
 		parts[#parts + 1] = "swing_" .. hand .. "="
-			.. tostring(h.start or 0) .. "/"
-			.. tostring(h.update or 0) .. "/"
-			.. tostring(h.stop or 0)
+			.. rt_value(h.start or 0) .. "/"
+			.. rt_value(h.update or 0) .. "/"
+			.. rt_value(h.stop or 0)
 	end
 	local last = self.swing_wire_last
 	if type(last) == "table" then
 		local age = "?"
 		local now = api.get_time()
-		if type(now) == "number" and type(last.t) == "number" then
+		if type(now) == "number" and type(last.t) == "number"
+			and not rt_secret(now) and not rt_secret(last.t) then
 			age = string.format("%.1f", now - last.t)
 		end
-		parts[#parts + 1] = "swing_last=" .. tostring(last.kind) .. ":" .. tostring(last.hand) .. ":" .. age .. "s"
+		parts[#parts + 1] = "swing_last=" .. rt_value(last.kind) .. ":" .. rt_value(last.hand) .. ":" .. age .. "s"
 	else
 		parts[#parts + 1] = "swing_last=none"
 	end
@@ -4122,7 +4151,8 @@ function ST:print_runtime_diag()
 	local weave = st.weave_range
 	if type(weave) == "table" and type(weave.diagnostic_text) == "function" then
 		local ok_weave, weave_text = pcall(weave.diagnostic_text, self)
-		if ok_weave and type(weave_text) == "string" and weave_text ~= "" then
+		if ok_weave and type(weave_text) == "string" and weave_text ~= ""
+			and not rt_secret(weave_text) then
 			parts[#parts + 1] = weave_text
 		end
 	end
@@ -4132,12 +4162,12 @@ function ST:print_runtime_diag()
 	if self.player_class == "HUNTER" then
 		parts[#parts + 1] = "weave_hunter=retired(left-helper-only,v2.2.2)"
 	end
-	self:Print("diag runtime " .. table.concat(parts, " "))
+	local lines = { "diag runtime " .. table.concat(parts, " ") }
 	if st.swing_source and st.swing_source.available
 		and type(st.swing_source.diagnostic_text) == "function" then
 		local ok, text = pcall(st.swing_source.diagnostic_text)
-		if ok and type(text) == "string" then
-			self:Print(text)
+		if ok and type(text) == "string" and not rt_secret(text) then
+			lines[#lines + 1] = text
 		end
 	end
 	if st.family == "FOREVER" and st.forever_guide
@@ -4152,14 +4182,29 @@ function ST:print_runtime_diag()
 					local ok_id, name_by_id = pcall(api.GetSpellInfo, entry.id)
 					if not ok_id or type(name_by_id) ~= "string" then
 						missing_count = missing_count + 1
-						self:Print("diag MISSING spell: '" .. tostring(entry.name) .. "' (id=" .. tostring(entry.id) .. ") -> UNRESOLVED")
+						lines[#lines + 1] = "diag MISSING spell: '" .. rt_value(entry.name) .. "' (id=" .. rt_value(entry.id) .. ") -> UNRESOLVED"
 					end
 				end
 			end
 			if missing_count == 0 then
-				self:Print("diag spells: all " .. tostring(#class_spells) .. " tracked abilities for " .. tostring(self.player_class) .. " resolved cleanly")
+				lines[#lines + 1] = "diag spells: all " .. tostring(#class_spells) .. " tracked abilities for " .. rt_value(self.player_class) .. " resolved cleanly"
 			end
 		end
+	end
+	return lines
+end
+
+-- print_runtime_diag prints build_runtime_diag_lines verbatim, one Print per line:
+-- the chat output is byte-identical to the pre-split printer, and the dashboard
+-- pane (which cannot call this printer) shows the same lines via the builder.
+function ST:print_runtime_diag()
+	local ok, lines = pcall(ST.build_runtime_diag_lines, self)
+	if not ok or type(lines) ~= "table" then
+		self:Print("diag runtime unavailable")
+		return
+	end
+	for i = 1, #lines do
+		self:Print(lines[i])
 	end
 end
 

@@ -466,6 +466,7 @@ UH.known_names = UH.known_names or {}
 UH.design_registered = UH.design_registered or false
 UH.update_elapsed = 0
 UH.built_race_signature = UH.built_race_signature or "?"
+UH.race_rebuilds = UH.race_rebuilds or 0 -- session count of successful race rebuilds (diag receipt; initial build not counted)
 
 if st.guard and type(st.guard.label) == "function" then
     st.guard.label("utility_hud", "Utility HUD")
@@ -1581,6 +1582,7 @@ local function maybe_rebuild_for_race(self)
         UH.icons[i] = create_icon(UH.frame, slots[i], i, db)
     end
     UH.built_race_signature = sig
+    UH.race_rebuilds = (UH.race_rebuilds or 0) + 1
     UH.invalidate_known_cache()
     return true
 end

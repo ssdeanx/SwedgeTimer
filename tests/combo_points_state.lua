@@ -207,7 +207,11 @@ end
 -- Pips: readable paint, glow at 5, restricted/unknown face (never fake 0).
 do
     local w = new_widget("pips")
+    eq(w.combo_mode, "unknown", "R3: a fresh pips widget publishes mode=unknown at creation")
+    eq(w.combo_restricted, false, "R3: a fresh pips widget publishes restricted=false at creation")
     w:set_readable(3)
+    eq(w.combo_mode, "readable", "R3: a readable paint publishes mode=readable (diag producer)")
+    eq(w.combo_restricted, false, "R3: a readable paint publishes restricted=false")
     eq(w.combo_count, 3, "A pips: readable 3 records count 3")
     eq(w.combo_unknown, false, "A pips: readable 3 is not unknown")
     eq(w.combo_cells[1].color[4], 1, "A pips: pip 1 filled")
@@ -224,6 +228,8 @@ do
     local ok, err = pcall(function() w:set_raw(SECRET_CP, true) end)
     check(ok, "A pips: a restricted raw read does not throw (" .. tostring(err) .. ")")
     eq(w.combo_unknown, true, "A pips: a restricted read paints the unknown face")
+    eq(w.combo_mode, "unknown", "R3: a restricted pips read publishes mode=unknown")
+    eq(w.combo_restricted, false, "R3: the unknown face publishes restricted=false (never a fake raw)")
     eq(w.combo_count, nil, "A pips: a restricted read is never fake-0")
     eq(w.combo_cells[1].color[1], 0.55, "A pips: unknown face is dim grey (red channel)")
     eq(w.combo_cells[1].color[4], 0.5, "A pips: unknown face alpha differs from empty")
@@ -243,12 +249,16 @@ do
     local ok, err = pcall(function() w:set_raw(SECRET_CP, true) end)
     check(ok, "A segments: a restricted raw read does not throw (" .. tostring(err) .. ")")
     eq(w.combo_unknown, false, "A segments: a restricted read is painted, not unknown")
+    eq(w.combo_mode, "raw", "R3: a restricted segments read publishes mode=raw (diag producer)")
+    eq(w.combo_restricted, true, "R3: a restricted segments read publishes restricted=true")
     for i = 1, 5 do
         eq(w.combo_segments[i].value, SECRET_CP, "A segments: segment " .. i .. " received the RAW value")
         eq(w.combo_segments[i].min_value, i - 1, "A segments: segment " .. i .. " constant min")
         eq(w.combo_segments[i].max_value, i, "A segments: segment " .. i .. " constant max")
     end
     w:set_readable(3)
+    eq(w.combo_mode, "readable", "R3: a readable segments paint publishes mode=readable")
+    eq(w.combo_restricted, false, "R3: a readable segments paint clears restricted=false")
     for i = 1, 5 do
         eq(w.combo_segments[i].value, 3, "A segments: readable 3 fed to segment " .. i)
     end
@@ -269,12 +279,16 @@ do
     eq(w.combo_bar.min_value, 0, "A bar: constant min 0")
     eq(w.combo_bar.max_value, 5, "A bar: constant max 5")
     eq(w.combo_text.text, SECRET_CP, "A bar: restricted text is the raw pass-through (no format)")
+    eq(w.combo_mode, "raw", "R3: a restricted bar read publishes mode=raw")
+    eq(w.combo_restricted, true, "R3: a restricted bar read publishes restricted=true")
     w:set_readable(4)
     eq(w.combo_bar.value, 4, "A bar: readable 4 reached the StatusBar")
     eq(w.combo_text.text, "4", "A bar: readable text formats the count")
     w:set_unknown()
     eq(w.combo_text.text, "--", "A bar: unknown face text is --")
     eq(w.combo_unknown, true, "A bar: unknown face flag set")
+    eq(w.combo_mode, "unknown", "R3: set_unknown publishes mode=unknown")
+    eq(w.combo_restricted, false, "R3: set_unknown publishes restricted=false")
 end
 
 -- Style switching repaints from the last state.

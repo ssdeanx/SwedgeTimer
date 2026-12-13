@@ -704,6 +704,10 @@ function HUD.create(self)
         if type(st.forever_guide.resolve_hud_spec) == "function" then
             hud_spec = st.forever_guide.resolve_hud_spec(self.player_class)
         end
+        -- Creation receipt for diag (R2, 2026-12-13): the spec this frozen row was
+        -- built with, stored on the module (session-lifetime; nil when the resolver
+        -- could not answer, and never set on classic clients). Observe-only.
+        HUD.created_spec = hud_spec
         slots = st.forever_guide.get_hud_slots(self.player_class, hud_spec)
         has_provider = type(st.forever_guide.get_hud_state) == "function"
     else

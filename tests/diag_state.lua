@@ -445,13 +445,15 @@ do
 
     check(run_report(st, self, true), "verbose: no throw")
     -- 5 base lines + 3 BAR STATE lines (the three-hand fallback: this fixture has no
-    -- class_hands) + 1 power line + 1 quarantine line + 1 gcd line + 6 2.2.8 lines
-    -- (runtime/hud/auras/combo/utility/migration) + 67 ids + 1 errors-none. The
-    -- per-hand section was added 2026-10-28; the power and quarantine lines by the
-    -- publish-audit P4 pass; the gcd line in pass 2; the 2.2.8 sections with the
-    -- single-source collect_lines builder (worst case 5+3+1+1+1+6+67+8 = 92 <= 96).
-    eq(#captured, 85,
-        "verbose: exactly 85 lines (5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 6 new + 67 ids + 1 errors-none)")
+    -- class_hands) + 1 power line + 1 quarantine line + 1 gcd line + 5 2.2.8 lines
+    -- (hud/auras/combo/utility/migration) + 67 ids + 1 errors-none. The runtime
+    -- counters line is NOT built here (R1): main.lua's ST:build_runtime_diag_lines is
+    -- its single producer, so the pane cannot double-print it. The per-hand section
+    -- was added 2026-10-28; the power and quarantine lines by the publish-audit P4
+    -- pass; the gcd line in pass 2; the 2.2.8 sections with the single-source
+    -- collect_lines builder (worst case 5+3+1+1+1+5+67+8 = 91 <= 96).
+    eq(#captured, 84,
+        "verbose: exactly 84 lines (5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 5 new + 67 ids + 1 errors-none)")
     eq(captured[1], login_line, "verbose: line 1 is the same login line")
     eq(captured[2],
         "SwedgeTimer diag: flags stl_ready=true llm_ready=false lrc_ready=true "
@@ -472,11 +474,11 @@ do
     contains(captured[10], "SwedgeTimer diag: quarantine ",
         "the quarantine line follows the power line")
     contains(captured[11], "SwedgeTimer diag: gcd ", "the gcd line follows the quarantine line")
-    contains(captured[12], "SwedgeTimer diag: runtime ", "verbose line 12 opens the 2.2.8 sections (runtime)")
-    contains(captured[18], "SwedgeTimer diag: ids ", "verbose line 18 opens the ids section")
-    contains(captured[84], "SwedgeTimer diag: ids 60052", "verbose: last wanted id (60052) renders")
-    eq(captured[85], "SwedgeTimer diag: errors not observed (no error handler installed)",
-        "verbose line 85 reports that no error handler was installed (F1)")
+    contains(captured[12], "SwedgeTimer diag: hud ", "verbose line 12 opens the 2.2.8 sections (hud; runtime moved to main's builder, R1)")
+    contains(captured[17], "SwedgeTimer diag: ids ", "verbose line 17 opens the ids section")
+    contains(captured[83], "SwedgeTimer diag: ids 60052", "verbose: last wanted id (60052) renders")
+    eq(captured[84], "SwedgeTimer diag: errors not observed (no error handler installed)",
+        "verbose line 84 reports that no error handler was installed (F1)")
 
     -- The swing WIRE counters: the engine-to-handler receipts. This is the link that
     -- separates "the engine was selected but never delivered a cycle" (the frozen-bar
@@ -504,7 +506,7 @@ do
     contains(captured[2], "deadline=fired", "the fired init deadline is reported")
 
     check(run_report(st, {}, true), "verbose over an empty state: no throw")
-    eq(#captured, 85, "verbose over an empty state still prints 85 lines")
+    eq(#captured, 84, "verbose over an empty state still prints 84 lines")
     contains(captured[2], "stl_ready=? llm_ready=? lrc_ready=? lrc_unavailable=?",
         "unset readiness flags render ?")
     contains(captured[2], "deadline=no init=no", "empty state: deadline/init render no")
@@ -531,7 +533,7 @@ do
     contains(captured[6], "+3 more (cap 6)", "the bar section carries the remaining count")
     st.diag.MAX_LINES = "junk"
     run_report(st, healthy_self(), true)
-    eq(#captured, 85, "a non-numeric MAX_LINES falls back to the default cap")
+    eq(#captured, 84, "a non-numeric MAX_LINES falls back to the default cap")
     st.diag.MAX_LINES = 96
 end
 
@@ -542,7 +544,7 @@ do
     -- Absent (every classic client, and the offline harness): api=no, no probes touched.
     local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
     check(run_report(st, healthy_self(), true), "no C_Secrets: verbose does not throw")
-    eq(#captured, 85, "no C_Secrets: verbose still prints 85 lines")
+    eq(#captured, 84, "no C_Secrets: verbose still prints 84 lines")
     eq(captured[5], "SwedgeTimer diag: secrets api=no",
         "no C_Secrets: the secrets line reports api=no")
 
@@ -803,7 +805,7 @@ do
         .. "anchor=CENTER/UIParent/0,-120",
         "a one-hand class prints exactly one BAR STATE line")
     contains(captured[16], "ids ", "the ids section follows the single hand line")
-    eq(#captured, 83, "5 base + 1 bar + power + quarantine + gcd + 6 new + 67 ids + 1 errors-none")
+    eq(#captured, 82, "5 base + 1 bar + power + quarantine + gcd + 5 new + 67 ids + 1 errors-none")
 
     -- A frame that throws from every read must degrade to "?" per field, never throw.
     local st3 = load_diag({ st = healthy_st(), libstub = function() return nil end })
@@ -1242,12 +1244,12 @@ end
 do
     local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
     check(run_report(st, healthy_self(), true), "ids no-api: verbose does not throw")
-    eq(#captured, 85,
-        "ids no-api: 5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 6 new + 67 UNRESOLVED + 1 errors-none")
-    contains(captured[18], "ids 1310785=UNRESOLVED", "ids no-api: first wanted id UNRESOLVED")
-    contains(captured[84], "ids 60052=UNRESOLVED", "ids no-api: last wanted id UNRESOLVED")
+    eq(#captured, 84,
+        "ids no-api: 5 base + 3 bars + 1 power + 1 quarantine + 1 gcd + 5 new + 67 UNRESOLVED + 1 errors-none")
+    contains(captured[17], "ids 1310785=UNRESOLVED", "ids no-api: first wanted id UNRESOLVED")
+    contains(captured[83], "ids 60052=UNRESOLVED", "ids no-api: last wanted id UNRESOLVED")
     check(run_report(st, nil, true), "ids nil-self: verbose does not throw")
-    contains(captured[18], "UNRESOLVED", "ids nil-self still degrades to UNRESOLVED")
+    contains(captured[17], "UNRESOLVED", "ids nil-self still degrades to UNRESOLVED")
 
     local st2 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st2.api = {
@@ -1274,28 +1276,28 @@ do
         end,
     }
     check(run_report(st2, healthy_self(), true), "ids stub-api: verbose does not throw")
-    contains(captured[18], "ids 1310785 name=Sniper Shot", "resolved id renders the name")
-    contains(captured[18], "icon=999", "resolved id renders the icon")
-    contains(captured[18], "cast=1500", "resolved id renders the cast time")
-    contains(captured[18], "known=true", "resolved id renders known=true")
-    contains(captured[25], "ids 34428=UNRESOLVED", "a throwing GetSpellInfo degrades to UNRESOLVED")
-    contains(captured[26], "ids 32216 name=Victorious", "partial probe still renders the name")
-    contains(captured[26], "known=?", "a throwing is_spell_known renders ?")
+    contains(captured[17], "ids 1310785 name=Sniper Shot", "resolved id renders the name")
+    contains(captured[17], "icon=999", "resolved id renders the icon")
+    contains(captured[17], "cast=1500", "resolved id renders the cast time")
+    contains(captured[17], "known=true", "resolved id renders known=true")
+    contains(captured[24], "ids 34428=UNRESOLVED", "a throwing GetSpellInfo degrades to UNRESOLVED")
+    contains(captured[25], "ids 32216 name=Victorious", "partial probe still renders the name")
+    contains(captured[25], "known=?", "a throwing is_spell_known renders ?")
 
     local st3 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st3.api = { GetSpellInfo = "junk", is_spell_known = "junk" }
     check(run_report(st3, healthy_self(), true), "ids junk-api: verbose does not throw")
-    contains(captured[18], "UNRESOLVED", "a non-function GetSpellInfo degrades to UNRESOLVED")
+    contains(captured[17], "UNRESOLVED", "a non-function GetSpellInfo degrades to UNRESOLVED")
 
-    -- The ids tail is what the cap truncates once the fixed block is 17 lines (5 base +
-    -- 3 bars + power + quarantine + gcd + 6 new sections): at cap 19 one id fits and the
+    -- The ids tail is what the cap truncates once the fixed block is 16 lines (5 base +
+    -- 3 bars + power + quarantine + gcd + 5 new sections): at cap 19 two ids fit and the
     -- count line closes it.
     local st4 = load_diag({ st = healthy_st(), libstub = function() return nil end })
     st4.diag.MAX_LINES = 19
     check(run_report(st4, healthy_self(), true), "ids capped: verbose does not throw")
     eq(#captured, 19, "MAX_LINES = 19 caps at nineteen lines")
-    contains(captured[18], "ids 1310785", "the first wanted id fits at cap 19")
-    contains(captured[19], "+66 more (cap 19)", "ids truncation carries the remaining count")
+    contains(captured[17], "ids 1310785", "the first wanted id fits at cap 19")
+    contains(captured[19], "+65 more (cap 19)", "ids truncation carries the remaining count")
     -- Below the fixed block a cap cannot reach the ids at all: the bar section closes with
     -- its own explicit count line instead (pinned at MAX_LINES = 6 in section 9).
     st4.diag.MAX_LINES = 10
@@ -1371,12 +1373,12 @@ do
         st4.diag.record_error("e" .. tostring(i))
     end
     -- The errors tail is what the cap truncates here: 5 base + 3 bars + power + quarantine
-    -- + gcd + 6 new + 67 ids = 84 lines, so at MAX_LINES = 86 the eight-entry ring keeps
-    -- one line plus an explicit count (the arithmetic moves with every added section).
+    -- + gcd + 5 new + 67 ids = 83 lines, so at MAX_LINES = 86 the eight-entry ring keeps
+    -- two lines plus an explicit count (the arithmetic moves with every added section).
     st4.diag.MAX_LINES = 86
     check(run_report(st4, healthy_self(), true), "errors capped: verbose does not throw")
     eq(#captured, 86, "errors truncation respects MAX_LINES")
-    contains(captured[86], "errors +7 more (cap 86)", "errors truncation carries the remaining count")
+    contains(captured[86], "errors +6 more (cap 86)", "errors truncation carries the remaining count")
     st4.diag.MAX_LINES = 96
 end
 
@@ -1602,7 +1604,7 @@ do
 
     local st = load_diag({ st = healthy_st(), libstub = function() return nil end })
     check(type(st.diag.collect_lines) == "function", "collect: st.diag.collect_lines is a function")
-    eq(st.diag.MAX_LINES, 96, "collect: the default cap is 96 (92 worst case + headroom)")
+    eq(st.diag.MAX_LINES, 96, "collect: the default cap is 96 (91 worst case + headroom)")
 
     local self = healthy_self()
     local login = st.diag.collect_lines(self, false)
@@ -1620,15 +1622,13 @@ do
     end
     check(same, "single-source: the chat report IS the builder output, verbatim (no second formatter)")
 
-    eq(find_captured("runtime swing_engine="),
-        "SwedgeTimer diag: runtime swing_engine=vendored-lib(lib) bar_hook_errors=0 "
-        .. "callback_errors=0 hud_cleu_register_errors=0 paladin_lcd_register_errors=0 "
-        .. "rf_failures=0 rf_disabled=false rf_disabled_after_failures=false "
-        .. "rf_heartbeat_errors=0 proj=? exp=? bcc=? swing_mainhand=0/0/0 "
-        .. "swing_offhand=0/0/0 swing_ranged=0/0/0 swing_last=none",
-        "runtime: the healthy line mirrors main.lua's print_runtime_diag tokens")
+    -- R1 single-source: the runtime counters line is main.lua's
+    -- ST:build_runtime_diag_lines (pinned exactly in main_init_state); diag must NOT
+    -- also build it, or the dashboard pane double-prints it.
+    eq(find_captured("runtime swing_engine="), nil,
+        "runtime R1: collect_lines builds no runtime line (main's builder is the single producer)")
     eq(find_captured("hud icons="), "SwedgeTimer diag: hud icons=? spec=?",
-        "hud: an unaudited hud module renders icons=? spec=? (spec is not stored yet)")
+        "hud: an unaudited hud module renders icons=? spec=? (no created_spec stored)")
     eq(find_captured("auras module="), "SwedgeTimer diag: auras module=no",
         "auras: an absent aura module is named, never silently skipped")
     eq(find_captured("combo "), "SwedgeTimer diag: combo na",
@@ -1644,44 +1644,25 @@ do
         "collect: nil self never throws and still returns lines")
     check(pcall(st.diag.collect_lines, "garbage", true), "collect: garbage self never throws")
 
-    -- runtime: a populated fixture renders every counter token exactly.
+    -- runtime (R1): even a fully populated counter fixture renders NO runtime line
+    -- from collect_lines - the tokens live only in main's builder (main_init pins).
     local st_r, env_r = load_diag({ st = healthy_st(), libstub = function() return nil end })
     env_r.WOW_PROJECT_ID = 2
-    env_r.LE_EXPANSION_LEVEL_CURRENT = 3
-    env_r.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5
     st_r.hud = { cleu_register_errors = 4 }
-    st_r.weave_range = { diagnostic_text = function() return "weave_range=on shown=yes" end }
-    st_r.api = { get_time = function() return 105 end }
     local self_r = healthy_self()
     self_r.swing_engine = "forever-source"
-    self_r.bar_hook_errors = { count = 7 }
-    self_r.callback_errors = { a = 2, b = 3 }
-    self_r.PALADIN.lcd_register_errors = 1
     self_r.rf_failure_count = 9
-    self_r.rf_disabled = true
-    self_r.rf_heartbeat_errors = 2
     self_r.swing_wire_counts = { mainhand = { start = 3, update = 12, stop = 3 } }
-    self_r.swing_wire_last = { kind = "START", hand = "mainhand", t = 100 }
-    check(run_report(st_r, self_r, true), "runtime fixture: verbose does not throw")
-    eq(find_captured("runtime swing_engine="),
-        "SwedgeTimer diag: runtime swing_engine=swing_source(PLAYER_SWING) bar_hook_errors=7 "
-        .. "callback_errors=5 hud_cleu_register_errors=4 paladin_lcd_register_errors=1 "
-        .. "rf_failures=9 rf_disabled=true rf_disabled_after_failures=false "
-        .. "rf_heartbeat_errors=2 proj=2 exp=3 bcc=5 swing_mainhand=3/12/3 "
-        .. "swing_offhand=0/0/0 swing_ranged=0/0/0 swing_last=START:mainhand:5.0s "
-        .. "weave_range=on shown=yes",
-        "runtime: every main.lua counter token renders from the same state")
-    self_r.player_class = "HUNTER"
-    run_report(st_r, self_r, true)
-    contains(find_captured("runtime swing_engine="), "weave_hunter=retired(left-helper-only,v2.2.2)",
-        "runtime: the hunter weave retirement token rides along")
+    check(run_report(st_r, self_r, true), "runtime R1 fixture: verbose does not throw")
+    eq(find_captured("runtime swing_engine="), nil,
+        "runtime R1: a populated counter fixture still renders no diag-built runtime line")
 
-    -- hud: the created icon count.
+    -- hud: the created icon count + the stored Forever creation spec (R2).
     local st_h = load_diag({ libstub = function() return nil end })
-    st_h.hud = { icons = { {}, {}, {} } }
+    st_h.hud = { icons = { {}, {}, {} }, created_spec = "fury" }
     check(run_report(st_h, healthy_self(), true), "hud fixture: verbose does not throw")
-    eq(find_captured("hud icons="), "SwedgeTimer diag: hud icons=3 spec=?",
-        "hud: the created icon count renders")
+    eq(find_captured("hud icons="), "SwedgeTimer diag: hud icons=3 spec=fury",
+        "hud: the created icon count and stored spec render (R2 created_spec)")
     local st_h2 = load_diag({ libstub = function() return nil end })
     run_report(st_h2, healthy_self(), true)
     eq(find_captured("hud module="), "SwedgeTimer diag: hud module=no",
@@ -1694,14 +1675,14 @@ do
         DEBUFFS = { ROGUE = { 1, 2 } },
         MAX_FRAMES = 16,
         BUFF_MAX_DURATION = 181,
-        state = { race_tokens = { file = "Orc", localized = "Orc" } },
+        state = { race_tokens = { file = "Orc", localized = "Orc" }, race_rebuilds = 2 },
     }
     local self_a = healthy_self()
     self_a.player_class = "ROGUE"
     check(run_report(st_a, self_a, true), "auras fixture: verbose does not throw")
     eq(find_captured("auras class="),
-        "SwedgeTimer diag: auras class=ROGUE buffs=3 debuffs=2 cap=16 buffcap=181 race=Orc|Orc",
-        "auras: class list sizes, caps and the readable race signature render")
+        "SwedgeTimer diag: auras class=ROGUE buffs=3 debuffs=2 cap=16 buffcap=181 race=Orc|Orc rebuilds=2",
+        "auras: class list sizes, caps, race signature and rebuild count render (R4)")
     st_a.aura_icons.state.lists = { buffs = { 1, 2, 3, 4, 5 }, debuffs = { 1 } }
     run_report(st_a, self_a, true)
     contains(find_captured("auras class="), "buffs=5 debuffs=1",
@@ -1711,8 +1692,8 @@ do
     self_a.player_class = "MAGE"
     run_report(st_a, self_a, true)
     eq(find_captured("auras class="),
-        "SwedgeTimer diag: auras class=MAGE buffs=? debuffs=? cap=16 buffcap=181 race=unreadable",
-        "auras: a class with no lists and no race tokens renders ?/unreadable")
+        "SwedgeTimer diag: auras class=MAGE buffs=? debuffs=? cap=16 buffcap=181 race=unreadable rebuilds=2",
+        "auras: a class with no lists and no race tokens renders ?/unreadable (rebuild count still reads)")
 
     -- combo: resolver path, legacy fallback, absent widget, throwing resolver.
     local st_c = load_diag({ libstub = function() return nil end })
@@ -1724,13 +1705,14 @@ do
     end
     self_c.combo_points_widget = {
         combo_style = "bar", combo_unknown = false,
+        combo_mode = "raw", combo_restricted = true,
         IsShown = function() return true end,
     }
     self_c.combo_points_shown = true
     check(run_report(st_c, self_c, true), "combo rogue fixture: verbose does not throw")
     eq(find_captured("combo class="),
-        "SwedgeTimer diag: combo class=ROGUE enabled=yes style=bar widget=yes shown=yes unknown=no",
-        "combo: the resolver, db style and live widget faces render")
+        "SwedgeTimer diag: combo class=ROGUE enabled=yes style=bar widget=yes shown=yes unknown=no mode=raw restricted=yes",
+        "combo: resolver, db style, widget faces and factory mode/restricted render (R3)")
 
     local st_c2 = load_diag({ libstub = function() return nil end })
     local self_c2 = healthy_self()
@@ -1738,8 +1720,8 @@ do
     self_c2.db.profile.DRUID = { show_druid_pips = true, combo_points_style = "pips" }
     run_report(st_c2, self_c2, true)
     eq(find_captured("combo class="),
-        "SwedgeTimer diag: combo class=DRUID enabled=yes style=pips widget=no shown=? unknown=?",
-        "combo: the druid legacy show_druid_pips tri-state renders when no resolver is loaded")
+        "SwedgeTimer diag: combo class=DRUID enabled=yes style=pips widget=no shown=? unknown=? mode=? restricted=?",
+        "combo: the druid legacy show_druid_pips tri-state renders when no resolver is loaded (absent widget: mode/restricted ?)")
     self_c2.db.profile.DRUID.show_druid_pips = false
     run_report(st_c2, self_c2, true)
     contains(find_captured("combo class="), "enabled=no",
@@ -1773,6 +1755,7 @@ do
             end,
             race_signature = function() return signature end,
             built_race_signature = "Orc|Orc",
+            race_rebuilds = 3,
         }
         local self_u = healthy_self()
         self_u.player_class = "ROGUE"
@@ -1782,8 +1765,8 @@ do
     check(run_report(st_u, self_u, true), "utility fixture: verbose does not throw")
     eq(find_captured("utility class="),
         "SwedgeTimer diag: utility class=ROGUE slots=3 cons_resolved=1 cons_skeleton=2 "
-        .. "racial_resolved=1 racial_skeleton=1 race=gated:Orc|Orc built=Orc|Orc",
-        "utility: resolved/skeleton counts and the gated race mode render")
+        .. "racial_resolved=1 racial_skeleton=1 race=gated:Orc|Orc built=Orc|Orc rebuilds=3",
+        "utility: resolved/skeleton counts, gated race mode and rebuild count render (R5)")
     local st_u2, self_u2 = utility_fixture(nil)
     run_report(st_u2, self_u2, true)
     contains(find_captured("utility class="), "race=fallback",
@@ -1909,6 +1892,45 @@ do
     check(run_report(st_p, healthy_self(), true), "secret power type: verbose does not throw")
     contains(find_captured("power ready="), "type=? token=MANA value=restricted fraction=?",
         "secret power type: the restricted face renders instead of a tostring raise")
+
+    -- R2-R5 fields: secret producer values degrade per-field to "?", never throw,
+    -- never leak into the line (the secret-state snapshot pin for the new tokens).
+    local SECRET_TOKEN = "SECRET_TOKEN_SENTINEL"
+    local st_s = load_diag({ libstub = function() return nil end })
+    st_s.api = {
+        is_secret = function(v) return v == SECRET_NUMBER or v == SECRET_TOKEN end,
+        get_time = function() return 101.3 end,
+    }
+    st_s.hud = { icons = { {} }, created_spec = SECRET_TOKEN }
+    st_s.aura_icons = {
+        BUFFS = {}, DEBUFFS = {}, MAX_FRAMES = 16, BUFF_MAX_DURATION = 181,
+        state = { race_tokens = { file = "Orc", localized = "Orc" }, race_rebuilds = SECRET_NUMBER },
+    }
+    st_s.utility_hud = {
+        CONSUMABLE_SLOTS = {}, consumable_items_for = function() return {} end,
+        get_slots = function() return {} end,
+        race_signature = function() return "Orc|Orc" end,
+        built_race_signature = "Orc|Orc", race_rebuilds = SECRET_NUMBER,
+    }
+    local self_s = healthy_self()
+    self_s.player_class = "ROGUE"
+    self_s.db.profile.ROGUE = { combo_points_enabled = true }
+    self_s.combo_points_widget = {
+        combo_style = "segments", combo_unknown = false,
+        combo_mode = SECRET_TOKEN, combo_restricted = SECRET_TOKEN,
+        IsShown = function() return true end,
+    }
+    check(run_report(st_s, self_s, true), "secret R2-R5: verbose does not throw")
+    contains(find_captured("hud icons="), "spec=?",
+        "secret R2: a secret created_spec renders ?")
+    contains(find_captured("auras class="), "rebuilds=?",
+        "secret R4: a secret race_rebuilds renders ?")
+    contains(find_captured("utility class="), "rebuilds=?",
+        "secret R5: a secret race_rebuilds renders ?")
+    contains(find_captured("combo class="), "mode=? restricted=?",
+        "secret R3: secret combo_mode/combo_restricted render ?")
+    check(find_captured("SECRET_TOKEN_SENTINEL") == nil,
+        "secret R2-R5: no secret token value leaks into any line")
 end
 
 --=========================================================================================

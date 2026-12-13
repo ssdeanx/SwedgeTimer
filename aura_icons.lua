@@ -209,6 +209,7 @@ A.state = {
 	hawk_badge = nil,
 	lists = nil,
 	race_tokens = nil, -- { file=, localized= } snapshot the lists were built with (rebuild seam below)
+	race_rebuilds = 0, -- session count of successful race-token rebuilds (diag receipt; initial build not counted)
 	class = nil,
 	shown = { buffs = false, debuffs = false },
 	layout = nil,
@@ -1528,6 +1529,9 @@ local function rebuild_lists_for_race(ST)
 		build_row(ST, "buffs")
 		A.state.layout = nil
 	end
+	-- Diag receipt (R4, 2026-12-13): count successful rebuilds only (this return-true
+	-- path); the initial list build above never reaches here. Session-lifetime.
+	A.state.race_rebuilds = A.state.race_rebuilds + 1
 	return true
 end
 

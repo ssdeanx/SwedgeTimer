@@ -109,11 +109,14 @@ local diag = st.diag
 -- Hard output cap. The verbose report is the 5 base lines plus the power-bar line (added
 -- 2026-10-28, publish-audit P4) plus the per-hand BAR STATE lines (one per hand the class
 -- owns) plus the guard-quarantine line (P4) plus the gcd line (Forever GCD object-sink
--- counters) plus the 2.2.8 sections (runtime counters, hud icons, aura lists, combo
--- widgets, utility consumables/racials, debuff-bar migration latch) plus the ids section
+-- counters) plus the 2.2.8 sections (hud icons, aura lists, combo widgets, utility
+-- consumables/racials, debuff-bar migration latch) plus the ids section
 -- (one line per wanted id, truncated with a +N count line when the cap binds) plus the
--- error ring (newest last, same cap rule). Worst case is
--- 5 + 3 + 1 + 1 + 1 + 6 + 67 + 8 = 92 lines, so the cap is 96 and the cap-binding tails
+-- error ring (newest last, same cap rule). The runtime counters line is NOT built here:
+-- main.lua's ST:build_runtime_diag_lines is the single producer (R1), consumed by the
+-- dashboard pane directly and printed by print_runtime_diag - building it here too
+-- would double-print it in the pane. Worst case is
+-- 5 + 3 + 1 + 1 + 1 + 5 + 67 + 8 = 91 lines, so the cap is 96 and the cap-binding tails
 -- keep their headroom. This stays headroom, never a silent cut.
 local DEFAULT_MAX_LINES = 96
 diag.MAX_LINES = DEFAULT_MAX_LINES
@@ -1324,28 +1327,32 @@ local function gcd_line(self)
 end
 
 --=========================================================================================
--- Runtime counters, HUD/Aura/Combo/Utility/Migration sections (verbose only)
+-- HUD/Aura/Combo/Utility/Migration sections (verbose only)
 --=========================================================================================
--- The 2.2.8 additions: state the new systems already publish on readable tables, read
--- here and nowhere written. Producers (read-only trace):
---   runtime   - the same counters main.lua's print_runtime_diag prints (main.lua:4025),
---               mirrored token-for-token so the pane and /st diag agree; secret/junk
---               values degrade per-field instead of main's raw tostring.
---   hud       - st.hud.icons, the created Main HUD icon list (hud.lua:751,771). The
---               Forever spec is resolved into a creation-time local (hud.lua:705) and
---               never stored, so spec=? until hud.lua records it (residual, pane report).
+-- The 2.2.8 additions: state the new systems publish on readable tables, read here
+-- and nowhere written. Producers (read-only trace; R2-R5 stores landed 2026-12-13):
+--   hud       - st.hud.icons, the created Main HUD icon list (hud.lua:751,771), and
+--               st.hud.created_spec, the Forever spec HUD.create resolved at creation
+--               (hud.lua Forever branch; nil on classic / unresolved renders "?").
 --   auras     - st.aura_icons: BUFFS/DEBUFFS class tables, state.lists merged lists,
---               MAX_FRAMES cap and BUFF_MAX_DURATION (aura_icons.lua:126,134,1512,1578).
+--               MAX_FRAMES cap and BUFF_MAX_DURATION (aura_icons.lua:126,134,1512,1578),
+--               and state.race_rebuilds (session count of successful race-token
+--               rebuilds in rebuild_lists_for_race; 0 = never rebuilt).
 --   combo     - self.combo_points_widget (bars factory frame fields combo_style /
---               combo_unknown, bars.lua:2630-2632) + the class db keys, resolved with
---               the classes' own tri-state (classes/rogue.lua:1737, classes/druid.lua:1703).
---               The factory's private mode/restricted state is not exposed (residual).
+--               combo_unknown / combo_mode / combo_restricted) + the class db keys,
+--               resolved with the classes' own tri-state (classes/rogue.lua:1737,
+--               classes/druid.lua:1703). mode is the factory paint mode enum
+--               ("unknown"|"readable"|"raw"); restricted is the raw paint's
+--               restricted-read boolean - both observe-only frame fields.
 --   utility   - st.utility_hud inspection seams: consumable_items_for (#items>0 =
 --               resolved, empty = skeleton, utility_hud.lua:329), get_slots merged list
 --               (utility_hud.lua:687) for racial skeleton counts, race_signature gating
---               mode (utility_hud.lua:434) and built_race_signature (utility_hud.lua:468).
---               No race-rebuild counter exists on either module (residual).
+--               mode (utility_hud.lua:434) and built_race_signature (utility_hud.lua:468),
+--               and race_rebuilds (session count of successful maybe_rebuild_for_race
+--               icon rebuilds; the initial build does not count).
 --   migration - profile.forever_debuff_bars_228 latch (config.lua:627,653,668), rawget.
+-- The runtime counters have no section here (R1): main.lua's
+-- ST:build_runtime_diag_lines is their single producer.
 -- Every scalar passes safe_token/the secret-aware renderers before any concat, format
 -- or arithmetic touches it. The caller pcall's each section builder.
 
@@ -1380,108 +1387,9 @@ local function profile_class_row(self)
     return rawget(profile, class)
 end
 
--- The runtime counters line: main.lua's print_runtime_diag token set, one line, so the
--- dashboard pane (which cannot call that printer) shows the same receipts /st diag does.
-local RUNTIME_ENGINE_NAMES = {
-    ["vendored-lib"] = "vendored-lib(lib)",
-    ["forever-source"] = "swing_source(PLAYER_SWING)",
-    ["inert-standin"] = "inert(no-feed)",
-}
-
-local function runtime_bool_text(value)
-    if is_secret_value(value) then
-        return "?"
-    end
-    if value == true then
-        return "true"
-    end
-    if value == false or value == nil then
-        return "false"
-    end
-    return "?"
-end
-
-local function runtime_line(self)
-    local parts = {}
-    local engine = show(read(self, "swing_engine"))
-    parts[#parts + 1] = "swing_engine=" .. (RUNTIME_ENGINE_NAMES[engine] or engine)
-    local bar = read(self, "bar_hook_errors")
-    parts[#parts + 1] = "bar_hook_errors="
-        .. counter_text(type(bar) == "table" and read(bar, "count") or nil)
-    local callback_total = 0
-    local callback_errors = read(self, "callback_errors")
-    if type(callback_errors) == "table" then
-        for _, count in pairs(callback_errors) do
-            if type(count) == "number" and not is_secret_value(count) then
-                callback_total = callback_total + count
-            end
-        end
-    end
-    parts[#parts + 1] = "callback_errors=" .. string.format("%d", callback_total)
-    local hud_module = read(st, "hud")
-    parts[#parts + 1] = "hud_cleu_register_errors="
-        .. counter_text(type(hud_module) == "table"
-            and read(hud_module, "cleu_register_errors") or nil)
-    local paladin = read(self, "PALADIN")
-    parts[#parts + 1] = "paladin_lcd_register_errors="
-        .. counter_text(type(paladin) == "table"
-            and read(paladin, "lcd_register_errors") or nil)
-    parts[#parts + 1] = "rf_failures=" .. counter_text(read(self, "rf_failure_count"))
-    parts[#parts + 1] = "rf_disabled=" .. runtime_bool_text(read(self, "rf_disabled"))
-    parts[#parts + 1] = "rf_disabled_after_failures="
-        .. runtime_bool_text(read(self, "rf_disabled_after_failures"))
-    parts[#parts + 1] = "rf_heartbeat_errors="
-        .. counter_text(read(self, "rf_heartbeat_errors"))
-    parts[#parts + 1] = "proj=" .. show(rawget(_G, "WOW_PROJECT_ID"))
-    parts[#parts + 1] = "exp=" .. show(rawget(_G, "LE_EXPANSION_LEVEL_CURRENT"))
-    parts[#parts + 1] = "bcc=" .. show(rawget(_G, "WOW_PROJECT_BURNING_CRUSADE_CLASSIC"))
-    local wire = read(self, "swing_wire_counts")
-    for i = 1, #BAR_HANDS do
-        local hand = BAR_HANDS[i]
-        local row = type(wire) == "table" and read(wire, hand) or nil
-        parts[#parts + 1] = "swing_" .. hand .. "="
-            .. swing_count(read(row, "start")) .. "/"
-            .. swing_count(read(row, "update")) .. "/"
-            .. swing_count(read(row, "stop"))
-    end
-    local last = read(self, "swing_wire_last")
-    if type(last) == "table" then
-        local age_text = "?"
-        local last_at = read(last, "t")
-        local now = nil
-        local clock = read(read(st, "api"), "get_time")
-        if type(clock) == "function" then
-            local ok_clock, value = pcall(clock)
-            if ok_clock and type(value) == "number" and not is_secret_value(value) then
-                now = value
-            end
-        end
-        if type(last_at) == "number" and not is_secret_value(last_at) and now ~= nil then
-            age_text = string.format("%.1f", now - last_at)
-        end
-        parts[#parts + 1] = "swing_last=" .. safe_token(read(last, "kind"), "?")
-            .. ":" .. safe_token(read(last, "hand"), "?") .. ":" .. age_text .. "s"
-    else
-        parts[#parts + 1] = "swing_last=none"
-    end
-    local weave = read(st, "weave_range")
-    local weave_fn = read(weave, "diagnostic_text")
-    if type(weave_fn) == "function" then
-        local ok_weave, weave_text = pcall(weave_fn, self)
-        if ok_weave and type(weave_text) == "string" and weave_text ~= ""
-            and not is_secret_value(weave_text) then
-            parts[#parts + 1] = weave_text
-        end
-    end
-    if read(self, "player_class") == "HUNTER" then
-        parts[#parts + 1] = "weave_hunter=retired(left-helper-only,v2.2.2)"
-    end
-    return PREFIX .. " runtime " .. table.concat(parts, " ")
-end
-
--- The Main HUD creation receipt: how many icons the frozen slot list built. The Forever
--- resolved spec fed that creation (hud.lua:705-707) but is a local there, so spec=?
--- until hud.lua stores it on the module (residual producer in the pane report).
+-- The Main HUD creation receipt: how many icons the frozen slot list built, and the
+-- Forever spec that creation resolved (HUD.created_spec, hud.lua Forever branch;
+-- nil on classic clients and when the resolver could not answer - honestly "?").
 local function hud_line()
     local hud_module = read(st, "hud")
     if type(hud_module) ~= "table" then
@@ -1489,12 +1397,15 @@ local function hud_line()
     end
     local icons = read(hud_module, "icons")
     local icons_text = type(icons) == "table" and tostring(#icons) or "?"
-    return PREFIX .. " hud icons=" .. icons_text .. " spec=?"
+    return PREFIX .. " hud icons=" .. icons_text
+        .. " spec=" .. safe_token(read(hud_module, "created_spec"), "?")
 end
 
 -- The Forever aura rows: the built list sizes (state.lists, race-merged) when the rows
--- were created, else the per-class source tables; the display cap; and the race gating
--- mode from the token snapshot the lists were built with.
+-- were created, else the per-class source tables; the display cap; the race gating
+-- mode from the token snapshot the lists were built with; and the session race-rebuild
+-- count (state.race_rebuilds, incremented only on a successful token-transition
+-- rebuild - the initial list build does not count; "?" when the field is absent).
 local function auras_line(self)
     local aura_module = read(st, "aura_icons")
     if type(aura_module) ~= "table" then
@@ -1534,13 +1445,15 @@ local function auras_line(self)
         .. " cap=" .. strict_count_text(read(aura_module, "MAX_FRAMES"))
         .. " buffcap=" .. strict_count_text(read(aura_module, "BUFF_MAX_DURATION"))
         .. " race=" .. race_text
+        .. " rebuilds=" .. strict_count_text(read(state, "race_rebuilds"))
 end
 
 -- The combo-point widgets (rogue + druid, 2.2.8): enablement resolved with the classes'
 -- own tri-state (their resolver when loaded, else the same rawget rules replayed here),
 -- the live style off the created widget frame, and its shown/unknown faces. The factory
--- keeps its mode/restricted state private (bars.lua state table), so a restricted raw
--- read is indistinguishable from a readable one here - only the unknown face reads out.
+-- publishes its paint mode + restricted flag on the frame (bars.lua combo_mode /
+-- combo_restricted, observe-only), so a restricted raw read (mode=raw restricted=yes)
+-- is distinguishable from a readable paint here.
 local COMBO_CLASSES = { ROGUE = true, DRUID = true }
 
 local function combo_line(self)
@@ -1577,6 +1490,8 @@ local function combo_line(self)
     local widget_text = widget ~= nil and "yes" or "no"
     local shown_value = read(self, "combo_points_shown")
     local unknown_text = "?"
+    local mode_text = "?"
+    local restricted_text = "?"
     if widget ~= nil then
         local widget_style = safe_token(read(widget, "combo_style"), nil)
         if widget_style ~= nil then
@@ -1587,6 +1502,8 @@ local function combo_line(self)
             shown_value = widget_shown
         end
         unknown_text = yes_no(read(widget, "combo_unknown"))
+        mode_text = safe_token(read(widget, "combo_mode"), "?")
+        restricted_text = yes_no(read(widget, "combo_restricted"))
     end
     return PREFIX .. " combo class=" .. class
         .. " enabled=" .. enabled_text
@@ -1594,11 +1511,15 @@ local function combo_line(self)
         .. " widget=" .. widget_text
         .. " shown=" .. yes_no(shown_value)
         .. " unknown=" .. unknown_text
+        .. " mode=" .. mode_text
+        .. " restricted=" .. restricted_text
 end
 
 -- Utility HUD: consumable skeleton-vs-resolved counts through the module's own
--- inspection seam, racial skeleton counts off the merged slot list, and the race gating
--- mode (readable token signature vs the legacy ungated fallback). The merged-list call
+-- inspection seam, racial skeleton counts off the merged slot list, the race gating
+-- mode (readable token signature vs the legacy ungated fallback), and the session
+-- race-rebuild count (race_rebuilds, incremented only on a successful
+-- maybe_rebuild_for_race icon rebuild - the initial build does not count). The merged-list call
 -- is section-level by design: if get_slots throws, the caller renders utility=error
 -- instead of a half-counted line.
 local function utility_line(self)
@@ -1671,6 +1592,7 @@ local function utility_line(self)
         .. " racial_skeleton=" .. racial_skeleton_text
         .. " race=" .. race_text
         .. " built=" .. safe_token(read(utility_hud, "built_race_signature"), "?")
+        .. " rebuilds=" .. strict_count_text(read(utility_hud, "race_rebuilds"))
 end
 
 -- The Forever debuff-bar dedupe latch (2.2.8): latched once the one-time pass ran on
@@ -1921,8 +1843,9 @@ end
 -- each section under its own, so one unreadable field can only cost its own line.
 -- Verbose adds flags/modules/ticks/secrets plus the power-bar line, the per-hand BAR STATE
 -- section, the guard-quarantine line, the gcd line (Forever GCD object-sink counters), the
--- 2.2.8 sections (runtime counters mirroring main.lua's print_runtime_diag tokens, hud
--- creation receipt, aura lists/caps/race mode, combo widgets, utility consumables/racials,
+-- 2.2.8 sections (hud creation receipt, aura lists/caps/race mode/rebuilds, combo
+-- widgets mode/restricted, utility consumables/racials/rebuilds; the runtime counters
+-- line is main.lua's ST:build_runtime_diag_lines, not built here - R1 single-source),
 -- debuff-bar migration latch - each degrading to "<name>=error" on a throw), the ids
 -- section (wanted-id resolution) and the error ring (newest last); every capped section
 -- respects MAX_LINES with an explicit +N count line when the cap binds. Login
@@ -1973,10 +1896,10 @@ function diag.collect_lines(self, verbose)
             out[#out + 1] = gcd_ok and gcd
                 or (PREFIX .. " gcd unavailable")
             -- The 2.2.8 sections, each under its own pcall: a throwing producer costs
-            -- only its own "<name>=error" token and the builder continues.
-            local runtime_ok, runtime = pcall(runtime_line, self)
-            out[#out + 1] = (runtime_ok and type(runtime) == "string") and runtime
-                or (PREFIX .. " runtime=error")
+            -- only its own "<name>=error" token and the builder continues. No runtime
+            -- section here (R1): the pane adds ST:build_runtime_diag_lines itself and
+            -- /st diag prints it via print_runtime_diag, so building it here too would
+            -- double-print the runtime tokens in the pane.
             local hud_ok, hud_text = pcall(hud_line)
             out[#out + 1] = (hud_ok and type(hud_text) == "string") and hud_text
                 or (PREFIX .. " hud=error")
