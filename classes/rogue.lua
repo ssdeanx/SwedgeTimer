@@ -24,8 +24,9 @@
 --     widening the visual window toward 0.5 s needs in-client proof — filed.
 --   * weapon-swap tint whose copy carries the GCD + swing-reset cost (families from
 --     SWAP_CUE_FAMILIES; Wrath stays off per the recorded conflict, rogue_deep §5.4),
---   * MH/OH poison reminder (api.GetWeaponEnchantInfo presence; charges stay out until the
---     probe shape is confirmed in-client - rogue_deep §5.8),
+--   * MH/OH poison reminder (api.GetWeaponEnchantDetails presence + expiry/charges
+--     when readable, presence-only fallback; the legacy presence wrapper remains
+--     the no-accessor path - bench/audit228_reminders §2),
 --   * family-aware builder identity (Saber Slash > Mutilate > Hemorrhage >
 --     dagger-MH Backstab > Sinister Strike, resolved through the client's own
 --     spell data — audit F1/H12 + BS-6; Hemorrhage is family-gated (TBC/Forever/Era,
@@ -484,6 +485,27 @@ local function utility_aura_present(unit, filter, spell_id)
 		return false
 	end
 	return true
+end
+
+-- Riposte alert latch (alert-group producer, 2026-12-13): the false->true usable
+-- edge stamps the 5 s window - Defensive State (5302) carries DurIdx28 = 5000 ms
+-- in DB2, while the Riposte cast (14251) DurIdx32 = 6000 ms is the TARGET disarm,
+-- never the player window (audit228_procs section 4). A steady usable keeps the
+-- edge stamp (no per-tick re-stamp); a usable drop - the cast consumed the
+-- window, or it lapsed - clears it. The stamp is our own Lua number in the
+-- api.get_time() domain, all alert_group.lua's bar arithmetic ever touches; a
+-- clockless tick stamps nothing (fail-closed, never a guessed deadline).
+ST.ROGUE.RIPOSTE_ALERT_WINDOW = 5
+function ST.ROGUE.update_riposte_alert(self, usable_now, now)
+	if usable_now == true then
+		if self.rogue_riposte_usable_prev ~= true and type(now) == "number" then
+			self.rogue_riposte_alert_until = now + ST.ROGUE.RIPOSTE_ALERT_WINDOW
+		end
+	else
+		self.rogue_riposte_alert_until = nil
+	end
+	self.rogue_riposte_usable_prev = usable_now == true
+	return self.rogue_riposte_alert_until
 end
 
 -- The secret-value guard (the house's shape: classes/warrior.lua, classes/druid.lua).
@@ -1230,6 +1252,10 @@ function ST.ROGUE.gather_guide_inputs(self, out)
 			inputs.riposte_usable = true
 		end
 	end
+	-- Alert-group producer (2026-12-13): latch the usable edge into the stamp
+	-- get_alert_state publishes; the guide RIPOSTE hold above stays the retained
+	-- surface (audit 0B.2).
+	ST.ROGUE.update_riposte_alert(self, inputs.riposte_usable, now)
 
 	-- The APL utility layer's reads (bench/rotation_gap_vs_apl_2026-10-20.md §3 -
 	-- the operator's "a rotation that only carries the damage abilities is not
@@ -2008,30 +2034,74 @@ local function in_post_mh_window(self, now)
 	return true
 end
 
--- The MH/OH poison reminder text, or nil when unknown/nothing to report. The presence
--- booleans come from compat (st.api.GetWeaponEnchantInfo: four values per weapon slot on
--- the client, hasOffHandEnchant the fifth). Charges are deliberately absent (the probe
--- shape is UNCONFIRMED, rogue_deep §5.8): only the presence booleans are consumed, and a
--- non-boolean reading never claims "no poison".
-local function poison_reminder_text()
-	local has_mh, has_oh = api.GetWeaponEnchantInfo()
-	if type(has_mh) ~= "boolean" or type(has_oh) ~= "boolean" then
-		return nil
+-- Per-hand poison detail + the alert-ready producer state (operator-amended
+-- surface, 2026-12-13 rework): the center-screen alert group consumes the
+-- tri-state/expectation fields published by update_rogue_visuals, not this
+-- text. Detail comes from compat (st.api.GetWeaponEnchantDetails, the additive
+-- accessor); without it the legacy presence wrapper synthesizes presence-only
+-- details so the fields still answer tri-state on old clients. Each detail is
+-- { present = true|false } (plus timeLeftMs/charges when readable) or nil =
+-- unknown slot - unknown is never treated as absent anywhere below.
+local function poison_hand_states()
+	if type(api.GetWeaponEnchantDetails) == "function" then
+		return api.GetWeaponEnchantDetails("mainhand"), api.GetWeaponEnchantDetails("offhand")
 	end
-	local mh_item = api.GetInventoryItemID(16)
-	local oh_item = api.GetInventoryItemID(17)
-	local missing_mh = type(mh_item) == "number" and not has_mh
-	local missing_oh = type(oh_item) == "number" and not has_oh
+	local has_mh, has_oh = api.GetWeaponEnchantInfo()
+	local mh_detail, oh_detail = nil, nil
+	if type(has_mh) == "boolean" then mh_detail = { present = has_mh } end
+	if type(has_oh) == "boolean" then oh_detail = { present = has_oh } end
+	return mh_detail, oh_detail
+end
+
+local function poison_expiry_suffix(detail)
+	if type(detail.timeLeftMs) == "number" and detail.timeLeftMs > 0 then
+		if detail.timeLeftMs >= 60000 then
+			return string.format("%dm", math.ceil(detail.timeLeftMs / 60000))
+		end
+		return string.format("%ds", math.ceil(detail.timeLeftMs / 1000))
+	end
+	if type(detail.charges) == "number" and detail.charges >= 0 then
+		return "x" .. tostring(math.floor(detail.charges))
+	end
+	return nil
+end
+
+-- The MH/OH poison reminder text, or nil when unknown/nothing to report. A
+-- definite absent on an equipped weapon reads "no poison: MH/OH" exactly as
+-- the presence-only text did; a present poison with a readable remainder adds
+-- its expiry ("MH 29m", seconds under a minute) or, failing a timeLeft, its
+-- charge count ("MH x17"). A present poison with neither readable stays
+-- silent, so the presence-only fallback is unchanged. Unknown never claims
+-- a missing poison.
+local function poison_reminder_text(mh_detail, oh_detail, mh_item, oh_item)
+	local missing_mh = type(mh_detail) == "table" and mh_detail.present == false
+		and type(mh_item) == "number"
+	local missing_oh = type(oh_detail) == "table" and oh_detail.present == false
+		and type(oh_item) == "number"
 	if missing_mh and missing_oh then
 		return "no poison: MH + OH"
 	end
-	if missing_mh then
-		return "no poison: MH"
+	local parts = {}
+	local function hand_part(detail, missing, hand)
+		if missing then
+			return "no poison: " .. hand
+		end
+		if type(detail) == "table" and detail.present == true then
+			local suffix = poison_expiry_suffix(detail)
+			if suffix ~= nil then
+				return hand .. " " .. suffix
+			end
+		end
+		return nil
 	end
-	if missing_oh then
-		return "no poison: OH"
+	local mh_part = hand_part(mh_detail, missing_mh, "MH")
+	if mh_part ~= nil then parts[#parts + 1] = mh_part end
+	local oh_part = hand_part(oh_detail, missing_oh, "OH")
+	if oh_part ~= nil then parts[#parts + 1] = oh_part end
+	if #parts == 0 then
+		return nil
 	end
-	return nil
+	return table.concat(parts, " · ")
 end
 
 -- One position/size pass for a band texture on the mainhand bar.
@@ -2164,12 +2234,33 @@ function ST.ROGUE.update_rogue_visuals(self)
 		vf.rogue_swap_text:Show()
 	end
 
-	-- Poison reminder ------------------------------------------------------------------
+	-- Poison reminder (+ alert-group producer state) --------------------------
+	-- The cue gate owns the producer too (operator-amended surface): with the
+	-- cue off the missing flags publish false and the tri-state nil, so the
+	-- alert group can never alarm behind the player's back. With it on, the
+	-- fields are expectation-applied exactly like the text: missing needs a
+	-- definite absent (present == false) on an equipped weapon; unknown
+	-- (nil detail) publishes present=nil, missing=false.
 	local poison_text = vf.rogue_poison_text
 	if not want_poison then
+		self.rogue_poison_mh_present = nil
+		self.rogue_poison_oh_present = nil
+		self.rogue_poison_mh_missing = false
+		self.rogue_poison_oh_missing = false
 		poison_text:Hide()
 	else
-		local text = poison_reminder_text()
+		local mh_detail, oh_detail = poison_hand_states()
+		local mh_item = api.GetInventoryItemID(16)
+		local oh_item = api.GetInventoryItemID(17)
+		self.rogue_poison_mh_present = nil
+		self.rogue_poison_oh_present = nil
+		if type(mh_detail) == "table" then self.rogue_poison_mh_present = mh_detail.present end
+		if type(oh_detail) == "table" then self.rogue_poison_oh_present = oh_detail.present end
+		self.rogue_poison_mh_missing = self.rogue_poison_mh_present == false
+			and type(mh_item) == "number"
+		self.rogue_poison_oh_missing = self.rogue_poison_oh_present == false
+			and type(oh_item) == "number"
+		local text = poison_reminder_text(mh_detail, oh_detail, mh_item, oh_item)
 		if text == nil then
 			poison_text:Hide()
 		else
@@ -2185,6 +2276,48 @@ function ST.ROGUE.update_rogue_visuals(self)
 			poison_text:Show()
 		end
 	end
+end
+
+-- Proc-alert group feed (alert_group.lua producer contract, 2026-12-13): Zone T
+-- carries the latched Riposte window (guide hold + HUD glow stay retained), Zone
+-- P carries the definite-missing poison read from the tri-state fields
+-- update_rogue_visuals publishes above - which are expectation-applied (definite
+-- absent on an equipped weapon only) and stay false/nil while
+-- show_rogue_poison_cue is off, so the alert can never widen that shipped-off
+-- opt-in. Unknown (nil tri-state) publishes nothing: never fake-missing.
+function ST.ROGUE.get_alert_state(self, now)
+	local transient = nil
+	local until_at = self.rogue_riposte_alert_until
+	if type(until_at) == "number" and type(now) == "number" and until_at > now then
+		transient = {
+			key = "riposte",
+			label = "RIPOSTE",
+			spell_id = 14251,
+			until_at = until_at,
+			duration = ST.ROGUE.RIPOSTE_ALERT_WINDOW,
+		}
+	end
+	local persistent = nil
+	local mh_missing = self.rogue_poison_mh_missing == true
+	local oh_missing = self.rogue_poison_oh_missing == true
+	if mh_missing or oh_missing then
+		local text = "NO POISON: MH"
+		if mh_missing and oh_missing then
+			text = "NO POISON: MH + OH"
+		elseif oh_missing then
+			text = "NO POISON: OH"
+		end
+		persistent = { {
+			key = "enchant",
+			label = "POISON",
+			text = text,
+			spell_id = 8679,
+		} }
+	end
+	if transient == nil and persistent == nil then
+		return nil
+	end
+	return { transient = transient, persistent = persistent }
 end
 
 --=========================================================================================

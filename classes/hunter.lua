@@ -3960,6 +3960,30 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     inputs.weave_band = ST.HUNTER.get_weave_band(
         self.in_melee_range, self.in_ranged_range,
         self.target_min_range, self.target_max_range)
+    -- Counterattack usable probe (alert-group producer + guide input arm,
+    -- 2026-12-13): the spell is greyed until the dodge proc, then usable for a
+    -- short client-side window - the Mongoose Bite bridge shape
+    -- (forever_guide.lua's mongoose_bite_usable: pcall api.IsSpellUsable by
+    -- name, usable == true only). A client without the spell answers
+    -- nil/false, so this never prompts a spell the hunter does not have.
+    -- Published as the frozen input counterattack_usable AND as
+    -- self.counterattack_usable (the alert/HUD producer state, the warrior
+    -- stamp precedent). The alert row clears on the usable drop / cast - no
+    -- duration is invented (audit228_procs section 0 + section 10 probe 1
+    -- own the window seconds). Row truth for the aura tier: 19306/20909/20910
+    -- are CAST ranks whose 5 s DurIdx is the TARGET immobilise, so the
+    -- aura_icons DEBUFFS entry paints only the landed root, never the cast
+    -- window (its annotation is the aura lane's; noted here so the producer
+    -- and the row can never be conflated).
+    local counterattack_usable = nil
+    if type(api.IsSpellUsable) == "function" then
+        local ca_ok, ca_usable = pcall(api.IsSpellUsable, "Counterattack")
+        if ca_ok and ca_usable == true then
+            counterattack_usable = true
+        end
+    end
+    inputs.counterattack_usable = counterattack_usable
+    self.counterattack_usable = counterattack_usable
     -- Belt and braces (H2/H4/M2): any restricted read this tick makes the advice
     -- unknown instead of silently degrading (the display suppresses on the bit).
     -- v2.2.2 (T9): written UNCONDITIONALLY like every other frozen input. nextaction_ui
@@ -3968,6 +3992,133 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- latch one restricted read into a permanent suppression. Known ticks write false.
     inputs.inputs_unknown = (guide_reads_unknown == true)
     return inputs
+end
+
+--=========================================================================================
+-- Proc-alert group feed (alert_group.lua producer contract, 2026-12-13)
+--=========================================================================================
+-- Zone T: Counterattack while the gather's usable probe holds (held entry, no
+-- invented countdown). Zone P mend row, THREE mutually exclusive states read
+-- from hunter_ui's published pet_low_state/pet_low_pct fields (producer
+-- untouched; the read happens only here):
+--   low at <= 20%    MEND PET + pct. TWO-TIER semantics (operator steer): the
+--                    peripheral badge keeps the slider threshold (default
+--                    50%) as the early heads-up, while the center alert is the
+--                    URGENT tier at a fixed 0.20 (pct <=, the producer's own
+--                    comparison semantics at the boundary; a nil/NaN pct never
+--                    reads low). The badge threshold key is NOT forked here.
+--   no_pet           SUMMON PET (Call Pet 883, DB2 wowf 1.60.1.71091
+--                    SpellName: 883/23498/27639 "Call Pet").
+--   dead             REVIVE PET (Revive Pet 982, DB2: 982/23499/439956).
+-- SUMMON/REVIVE are suppressed when Lone Wolf is AFFIRMATIVELY known, and also
+-- hidden while the verdict is UNKNOWN (fail-closed: a lone-wolf hunter must
+-- never see a false SUMMON alarm). All three follow the pet-low badge master
+-- gate (hunter_pet_low_badge_enabled == false hides; the producer already
+-- publishes "off" then, and the explicit re-check here keeps one toggle
+-- governing both surfaces even if the published fields lag a tick).
+ST.HUNTER.ALERT_PET_URGENT_PCT = 0.20
+-- Lone Wolf passive ids, DB2 wowf 1.60.1.71091 SpellName (all named
+-- "Lone Wolf"): 1310684 (Aura4 passive - the Forever talent), 415370
+-- (Aura79+4 - the SoD rune passive behind Engrave Chest - Lone Wolf
+-- 410122, SkillLineAbility-listed), 409979 / 415372 (further Lone Wolf
+-- passives). None is a spellbook cast, so the verdict reads the tri-state
+-- spell-known seam per id (compat api.is_spell_known_state): ANY "known"
+-- suppresses; unanimous "not_known" is the affirmative not-known; anything
+-- else stays unknown. Known/not_known latch on the module table (the rank
+-- resolvers' shape); unknown retries on a 5 s backoff stamp, never per tick.
+ST.HUNTER.LONE_WOLF_SPELL_IDS = { 1310684, 415370, 409979, 415372 }
+ST.HUNTER.LONE_WOLF_RETRY_SECONDS = 5
+function ST.HUNTER.lone_wolf_verdict(self, now)
+    local latched = ST.HUNTER.lone_wolf_latched
+    if latched == "known" or latched == "not_known" then
+        return latched
+    end
+    if type(now) == "number" and ST.HUNTER.lone_wolf_retry_at ~= nil
+        and now < ST.HUNTER.lone_wolf_retry_at then
+        return "unknown"
+    end
+    local probe = api.is_spell_known_state
+    if type(probe) ~= "function" then
+        return "unknown"
+    end
+    local all_not_known = true
+    for i = 1, #ST.HUNTER.LONE_WOLF_SPELL_IDS do
+        local ok, known, state = pcall(probe, ST.HUNTER.LONE_WOLF_SPELL_IDS[i])
+        if not ok then
+            known, state = nil, "unknown"
+        end
+        if known == true or state == "known" then
+            ST.HUNTER.lone_wolf_latched = "known"
+            ST.HUNTER.lone_wolf_retry_at = nil
+            return "known"
+        end
+        if state ~= "not_known" then
+            all_not_known = false
+        end
+    end
+    if all_not_known then
+        ST.HUNTER.lone_wolf_latched = "not_known"
+        ST.HUNTER.lone_wolf_retry_at = nil
+        return "not_known"
+    end
+    if type(now) == "number" then
+        ST.HUNTER.lone_wolf_retry_at = now + ST.HUNTER.LONE_WOLF_RETRY_SECONDS
+    end
+    return "unknown"
+end
+
+function ST.HUNTER.get_alert_state(self, now)
+    local transient = nil
+    if self.counterattack_usable == true then
+        transient = {
+            key = "counterattack",
+            label = "COUNTERATTACK",
+            spell_id = 19306,
+            held = true,
+        }
+    end
+    local persistent = nil
+    local db = type(self.get_class_table) == "function"
+        and self:get_class_table() or nil
+    if type(db) ~= "table" or db.hunter_pet_low_badge_enabled ~= false then
+        local ui = rawget(st, "hunter_ui")
+        if type(ui) == "table" then
+            local pet_state = ui.pet_low_state
+            local pct = ui.pet_low_pct
+            if pet_state == "low" and type(pct) == "number" and pct == pct
+                and pct <= ST.HUNTER.ALERT_PET_URGENT_PCT then
+                persistent = { {
+                    key = "mend",
+                    label = "MEND PET",
+                    text = string.format("%d%%", math.floor(pct * 100 + 0.5)),
+                    spell_id = 3662,
+                    icon = type(ui.mend_texture) == "string"
+                        and ui.mend_texture or nil,
+                } }
+            elseif (pet_state == "no_pet" or pet_state == "dead")
+                and ST.HUNTER.lone_wolf_verdict(self, now) == "not_known" then
+                if pet_state == "no_pet" then
+                    persistent = { {
+                        key = "summon",
+                        label = "SUMMON PET",
+                        text = "SUMMON PET",
+                        spell_id = 883,
+                    } }
+                else
+                    persistent = { {
+                        key = "revive",
+                        label = "REVIVE PET",
+                        text = "REVIVE PET",
+                        spell_id = 982,
+                    } }
+                end
+            end
+        end
+    end
+    if transient == nil and persistent == nil then
+        return nil
+    end
+    return { transient = transient, persistent = persistent }
 end
 
 ST.HUNTER.guide = {
@@ -4064,6 +4215,13 @@ ST.HUNTER.HUD_SLOTS = {
         spell = SPELL_ID_BY_FAMILY.rapid_fire[st.family] },
     { key = "aimed", title = "Aimed Shot", kind = "spell",
         spell = SPELL_ID_BY_FAMILY.aimed[st.family] },
+    -- Counterattack (alert-group producer + guide arm, 2026-12-13): spell
+    -- 19306 is the producer's single id (get_alert_state spell_id; DB2
+    -- wowf 1.60.1.71091 cast ranks 19306/20909/20910, audit228_procs §0).
+    -- The usable name-probe stays fail-closed on clients without the spell,
+    -- so the slot never glows there; the name read is rank-agnostic.
+    { key = "counterattack", title = "Counterattack", kind = "spell",
+        spell = 19306 },
     { key = "trinket1", title = "Trinket 1", kind = "trinket", inv_slot = 13 },
     { key = "trinket2", title = "Trinket 2", kind = "trinket", inv_slot = 14 },
 }
@@ -4261,6 +4419,13 @@ function ST.HUNTER.get_hud_state(self, slot, now)
 
     if slot.key == "kill_command" then
         s.glow = (remaining <= 0 and self.in_combat == true) or false
+    end
+
+    -- Counterattack glow key (alert-group lane HUD seam, 2026-12-13): the
+    -- "counterattack" HUD_SLOTS slot glows while the gather's usable probe
+    -- holds (the producer publishes self.counterattack_usable every tick).
+    if slot.key == "counterattack" and self.counterattack_usable == true then
+        s.glow = true
     end
 
     -- ISS tint (hunter_open §1): while the Improved Steady Shot proc is banked,

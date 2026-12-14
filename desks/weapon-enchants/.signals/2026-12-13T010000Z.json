@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T01:00:00Z",
+  "run_id": "weapon-enchants-rework-2026-12-13",
+  "agent_name": "weapon-enchants",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Deleting the registration wholesale (helper, hooks, state flags) instead of gating it: the mock still offers AddItemEnchantment, so any re-added call fails by count. Encoding expectation rules in the producer fields (equip-checked missing, rogue cue gate inside the fields) so the alert-group lane reads booleans without re-deriving semantics. Sharing one hand-state read between rogue text and producer fields.",
+    "what_was_hard": "The no-public-remove one-way door: removal is by construction (never register), documented in code; frames from a previous build are session-scoped. Shaman sandbox needed a two-arg GetInventoryItemID stub (compat passes unit first) - caught by the new pins.",
+    "skill_gap": "Alert-group surface/cadence/opt-out belong to the proc-audit/build lanes; producer fields refresh on aura change (shaman) / rogue bar update (rogue) only."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: diff inspection + full harness + checkpoint commits. Alert-group lane: wire from bench REWORK contract (weave_imbue_*_missing, rogue_poison_*_missing, accessor tri-state)."
+  },
+  "journal_marker": "desks/weapon-enchants/journal.md § 2026-12-13 REWORK"
+}

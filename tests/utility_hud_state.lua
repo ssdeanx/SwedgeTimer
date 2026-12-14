@@ -631,6 +631,39 @@ do
         end
     end
 
+    -- 8a-tea. Thistle Tea: rogue-only slot; FOREVER resolves DB2 item 7676,
+    -- CLASSIC/TBC stay skeletons (no classic-family cite), and no other class
+    -- enumerates the slot at all (no dead dashboard card).
+    do
+        local tea_seen = {}
+        for _, cls in ipairs(CLASSES) do
+            local b = make_sandbox({ class = cls, family = "FOREVER" })
+            for i = 1, #b.UH.get_slots(cls) do
+                if b.UH.get_slots(cls)[i].key == "consumable_thistle_tea" then tea_seen[cls] = true end
+            end
+            ids_eq(b.UH.consumable_items_for("consumable_thistle_tea", cls, "FOREVER"),
+                cls == "ROGUE" and { 7676 } or {},
+                cls .. " FOREVER Thistle Tea ids (7676 DB2-verified, rogue-only)")
+            ids_eq(b.UH.consumable_items_for("consumable_thistle_tea", cls, "CLASSIC"), {},
+                cls .. " CLASSIC Thistle Tea stays a skeleton (no cite)")
+            ids_eq(b.UH.consumable_items_for("consumable_thistle_tea", cls, "TBC"), {},
+                cls .. " TBC Thistle Tea stays a skeleton (no cite)")
+        end
+        eq(tea_seen.ROGUE, true, "Thistle Tea enumerates for ROGUE")
+        for _, cls in ipairs(CLASSES) do
+            if cls ~= "ROGUE" then
+                eq(tea_seen[cls], nil, "Thistle Tea never enumerates for " .. cls)
+            end
+        end
+        local rb = make_sandbox({ class = "ROGUE", family = "FOREVER" })
+        local tea_slot = nil
+        for i = 1, #rb.UH.get_slots("ROGUE") do
+            if rb.UH.get_slots("ROGUE")[i].key == "consumable_thistle_tea" then tea_slot = rb.UH.get_slots("ROGUE")[i] end
+        end
+        check(tea_slot ~= nil and tea_slot.kind == "item" and tea_slot.title == "Thistle Tea",
+            "Thistle Tea: kind=item with a dashboard title (derivation enumerates it)")
+    end
+
     -- 8b. Carried DPS potion: shown, item icon, numeric swipe + count text.
     do
         local b = make_sandbox({

@@ -95,7 +95,7 @@ local function build(opts)
         local region = {
             kind = kind, name = name, parent = parent,
             shown = true, width = 0, height = 0, frame_level = 10, strata = nil,
-            points = {}, point_calls = 0, scripts = {}, events = {}, textures = {},
+            points = {}, point_calls = 0, scripts = {}, events = {}, textures = {}, fontstrings = {},
         }
         function region:SetSize(width, height) self.width, self.height = width, height end
         function region:GetWidth() return self.width end
@@ -129,6 +129,30 @@ local function build(opts)
             local texture = setmetatable({ kind = "Texture" }, { __index = TextureProto })
             self.textures[#self.textures + 1] = texture
             return texture
+        end
+        -- Shield-charge count text (2.2.8): a recording fontstring, kept off
+        -- sb.created (a child region, not a frame) so the frame-count pins
+        -- above are untouched.
+        function region:CreateFontString()
+            local fs = { kind = "FontString", shown = true, text = nil, points = {} }
+            -- Dot functions with an explicit region parameter: a colon method
+            -- here would shadow the enclosing region's `self` (luacheck 421).
+            function fs.SetFont(font_region, ...) font_region.font = { ... } end
+            function fs.SetTextColor(font_region, ...) font_region.color = { ... } end
+            function fs.SetShadowColor(font_region, ...) font_region.shadow_color = { ... } end
+            function fs.SetShadowOffset(font_region, x, y) font_region.shadow_offset = { x, y } end
+            function fs.SetJustifyH(font_region, value) font_region.justify = value end
+            function fs.SetPoint(font_region, point, relative, relative_point, x, y)
+                local entry = { point = point, relative = relative,
+                    relative_point = relative_point, x = x, y = y }
+                font_region.points[#font_region.points + 1] = entry
+                font_region.last_point = entry
+            end
+            function fs.SetText(font_region, value) font_region.text = value end
+            function fs.Show(font_region) font_region.shown = true end
+            function fs.Hide(font_region) font_region.shown = false end
+            self.fontstrings[#self.fontstrings + 1] = fs
+            return fs
         end
         sb.created[#sb.created + 1] = region
         if name ~= nil then
@@ -980,7 +1004,90 @@ eq(combat.S.ready, true, "combat: the retry marks the module ready")
 eq(combat.S.update(combat.ST), "battle_stance", "combat: the retried icon paints")
 
 --=========================================================================================
--- 11. TOC / harness registration (the single-TOC contract)
+-- 12. Shield charge count paint (2.2.8, bench/audit228_reminders §4 S-gap,
+-- bench/buildout228_flasks_2026-12-13.md): detail.count was captured but
+-- never painted. Now a readable shield count (>= 1) paints as bottom-right
+-- text on the icon; secret/absent/zero paints nothing (never a fake 0, never
+-- a stale count) and the stance state/identity paint is unchanged. Earth
+-- Shield is not stance-tracked (friendly-target aura) and paints nothing.
+--=========================================================================================
+do
+    local sb = build({ class = "SHAMAN" })
+    check(sb.S.init(sb.ST), "count paint: the shaman sandbox initialises")
+    local sicon = icon_frame(sb)
+    eq(sicon and #sicon.fontstrings, 1, "count paint: exactly one count fontstring is created at init")
+    local ct = sicon and sicon.count_text
+    check(ct ~= nil, "count paint: frame.count_text exists")
+    eq(ct.shown, false, "count paint: the count text starts hidden (no fake count)")
+    eq(ct.text, "", "count paint: the count text starts empty")
+    eq(sb.S.COUNT_FONT_SIZE, 11, "count paint: the count font size constant is 11")
+    check(ct.font ~= nil and ct.font[2] == 11 and ct.font[3] == "OUTLINE",
+        "count paint: the font is set (size + outline) before any text")
+    eq(ct.last_point.point, "BOTTOMRIGHT", "count paint: the text anchors bottom-right (application-count convention)")
+
+    -- Readable Lightning Shield charges paint; a change repaints.
+    sb.rows = { { name = "Lightning Shield", spell_id = 325, count = 3 } }
+    eq(sb.S.update(sb.ST), "lightning_shield", "count paint: lightning shield resolves")
+    eq(sicon.shown, true, "count paint: the icon shows")
+    eq(ct.text, "3", "count paint: 3 charges paint as '3'")
+    eq(ct.shown, true, "count paint: the count text shows with a readable count")
+    sb.rows = { { name = "Lightning Shield", spell_id = 325, count = 1 } }
+    sb.S.update(sb.ST)
+    eq(ct.text, "1", "count paint: a charge spent repaints to '1'")
+
+    -- Secret count: clears (never stale, never a fake 0); identity still shows.
+    sb.rows = { { name = "Lightning Shield", spell_id = 325, count = SECRET_COUNT, restricted = true } }
+    eq(sb.S.update(sb.ST), "lightning_shield", "count paint: a secret-count shield still resolves by id")
+    eq(ct.text, "", "count paint: a secret count paints nothing (no fake 0)")
+    eq(ct.shown, false, "count paint: a secret count hides the text")
+    eq(sicon.shown, true, "count paint: the icon identity still shows with a secret count")
+
+    -- Absent count and zero count: nothing paints, state unchanged.
+    sb.rows = { { name = "Lightning Shield", spell_id = 325 } }
+    eq(sb.S.update(sb.ST), "lightning_shield", "count paint: a count-less shield row still resolves")
+    eq(ct.text, "", "count paint: an absent count paints nothing")
+    eq(ct.shown, false, "count paint: an absent count hides the text")
+    sb.rows = { { name = "Lightning Shield", spell_id = 325, count = 0 } }
+    eq(sb.S.update(sb.ST), "lightning_shield", "count paint: a zero-count row keeps the stance state")
+    eq(ct.text, "", "count paint: zero never paints as '0'")
+
+    -- Water Shield, classic bucket (52127).
+    sb.rows = { { name = "Water Shield", spell_id = 52127, count = 2 } }
+    eq(sb.S.update(sb.ST), "water_shield", "count paint: classic water shield resolves")
+    eq(ct.text, "2", "count paint: water shield charges paint")
+
+    -- Zero-charge shield ABSENT: no aura row at all -> false, icon hides
+    -- (the pre-existing state semantics, unchanged by the count paint).
+    sb.rows = {}
+    eq(sb.S.update(sb.ST), false, "count paint: an absent shield answers false (state unchanged)")
+    eq(sicon.shown, false, "count paint: an absent shield hides the icon")
+
+    -- Water Shield, Forever bucket (408510); Earth Shield stays untracked.
+    local fsb = build({ family = "FOREVER", class = "SHAMAN" })
+    check(fsb.S.init(fsb.ST), "count paint: the Forever shaman sandbox initialises")
+    local ficon = icon_frame(fsb)
+    local fct = ficon and ficon.count_text
+    fsb.rows = { { name = "Water Shield", spell_id = 408510, count = 2 } }
+    eq(fsb.S.update(fsb.ST), "water_shield", "count paint: Forever water shield (408510) resolves")
+    eq(fct.text, "2", "count paint: Forever water shield charges paint")
+    eq(fsb.S.CLASS_STANCES.SHAMAN[408514], nil, "count paint: Earth Shield (408514) is not stance-tracked")
+    fsb.rows = { { name = "Earth Shield", spell_id = 408514, count = 1 } }
+    eq(fsb.S.evaluate(fsb.ST), false, "count paint: an Earth Shield row alone answers false (no self stance)")
+
+    -- A non-shield stance never paints a count, even with a stacks field.
+    local wb = build({})
+    check(wb.S.init(wb.ST), "count paint: the warrior sandbox initialises")
+    local wicon = icon_frame(wb)
+    local wct = wicon and wicon.count_text
+    wb.rows = { { name = "Battle Stance", spell_id = 2457, count = 3 } }
+    eq(wb.S.update(wb.ST), "battle_stance", "count paint: battle stance resolves")
+    eq(wicon.shown, true, "count paint: the stance icon shows")
+    eq(wct.text, "", "count paint: a non-shield stance paints no count")
+    eq(wct.shown, false, "count paint: a non-shield stance hides the count text")
+end
+
+--=========================================================================================
+-- 13. TOC / harness registration (the single-TOC contract)
 --=========================================================================================
 local toc_file = assert(io.open(ROOT .. "SwedgeTimer.toc", "r"))
 local toc_text = toc_file:read("*a")

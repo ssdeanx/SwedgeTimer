@@ -5,10 +5,12 @@
 -- answers false at load, and no frame, event, aura read or option side effect exists
 -- (the option widgets are hidden by the same family check in option_tables.lua).
 --
--- WHAT IT IS. Two native `AuraContainer` frames (the WoW Forever aura-container system,
+-- WHAT IT IS. Three native `AuraContainer` frames (the WoW Forever aura-container system,
 -- `origin/forever`: Blizzard_AuraContainer/Blizzard_CustomAuraContainer.xml, declared
 -- `allowUntaintedCreation="true"` for addons):
---   * a HELPFUL row on unit "player"  - temporary procs / short self buffs
+--   * a HELPFUL row on unit "player"  - temporary procs / short self buffs (cap 181 s)
+--   * a HELPFUL long-buff row on unit "player", above the short buff row - flask/elixir
+--     consumable auras + per-class long self buffs (cap 7200 s; bench/buildout228_flasks_2026-12-13.md)
 --   * a HARMFUL row on unit "target"  - the player's OWN target debuffs ("HARMFUL|PLAYER":
 --     `PLAYER` is the client's own-caster filter, Blizzard_FrameXMLUtil/AuraUtil.lua:274,
 --     which includes the player's pet/vehicle). No combat log and no aura bookkeeping is
@@ -26,10 +28,12 @@
 -- unusable number. The module NEVER measures an aura container. It reserves a fixed band
 -- from the configured icon width/height instead:
 --
+--        +------------------ long-buff row (HELPFUL, player, flasks) -----+
 --        +------------------ buff row (HELPFUL, player) ------------------+
 --        +------------------ debuff row (HARMFUL|PLAYER) -----------------+   bottom = anchor top + BAR_GAP + (hunter anchor ? HUNTER_GAP : 0)
 --        ======================= topmost visible swing bar =====================
 --   buff bottom = anchor top + BAR_GAP + hunter gap + (debuff row visible ? icon height + TEXT_CLEARANCE : 0)
+--   long-buff bottom = buff bottom + (buff row visible ? icon height + TEXT_CLEARANCE : 0)
 --   anchor = topmost of the visible swing bar, hunter cast bar, Rapid Fire bar and target warning
 --
 -- Cosmetic consequence (documented, not a bug): with the debuff row hidden the buff row
@@ -132,6 +136,18 @@ A.MAX_FRAMES = 16
 -- 180) keeps Forever Battle Shout - listed at 180 s (classes/warrior.lua
 -- WARRIOR_BATTLE_SHOUT_FOREVER_FALLBACK) - painting with margin instead of on the edge.
 A.BUFF_MAX_DURATION = 181
+-- Long-buff cap for the separate flask/elixir row (bench/audit228_reminders §3/§8,
+-- bench/buildout228_flasks_2026-12-13.md): the client filter is the same strict
+-- `duration > maxDuration or duration == 0` at any cap (origin/forever
+-- Blizzard_AuraContainerUtil.lua:159, verified), so permanent auras stay hidden
+-- here too and an aura at exactly 7200 s (every flask) still paints. 7200 admits
+-- the 1800-3600 s elixirs and 3600 s blessings/MotW-class durations; the row's
+-- includeSpellIDs are the flask/elixir auras (A.SHARED_LONG) plus the active
+-- class's own long buffs (A.LONG_BUFFS, follow-up), so nothing else can paint
+-- there - short buffs never compete with a flask for the 16-icon cap or the
+-- expiration sort on the 181 s row (the rejected raise-the-main-cap shape,
+-- audit §3(i)).
+A.LONG_BUFF_MAX_DURATION = 7200
 -- Space from the top bar's top edge to the debuff icons' bottom edge. It also has to
 -- clear the 3 px duration bar + 2 px gap that hang below a debuff icon (5 px total).
 A.BAR_GAP = 6
@@ -179,6 +195,16 @@ A.ENTRY_ANIMATION_DURATION = 0.25
 A.ENTRY_ANIMATION_FROM_ALPHA = 0
 A.ENTRY_ANIMATION_TO_ALPHA = 1
 A.ENTRY_ANIMATION_SMOOTHING = "OUT"
+-- Expiry indicators (2.2.8, bench/audit228_auraglow_2026-12-13 ranked #1/#2):
+-- the duration TEXT adopts the class colour inside the absolute <=4 s window
+-- the colour curve already encodes (LOW_DURATION_THRESHOLD), and a 2 px
+-- class-colour edge set is registered as pandemic regions so the client
+-- shows it during its per-spell refresh carry-over window (honest limit:
+-- NOT an absolute 4 s, and absent for auras with no carry-over data). The
+-- red endpoint below is kept only for when no class colour resolves.
+A.LOW_TIME_FALLBACK_COLOR = { 1.0, 0.25, 0.25, 1.0 }
+A.PANDEMIC_GLOW_WIDTH = 2
+A.PANDEMIC_GLOW_ALPHA = 0.95
 
 -- One descriptor per row. `group` is the AddAuraGroup key (asserted unique by the
 -- client); `container` the global frame name (unique - a second init reuses the frame).
@@ -193,6 +219,16 @@ A.ROWS = {
 		with_cooldown = true,
 		max_duration = A.BUFF_MAX_DURATION,
 	},
+	longbuffs = {
+		key = "longbuffs",
+		group = "longbuffs",
+		unit = "player",
+		filter = "HELPFUL",
+		container = addon_name .. "AuraIconsLongBuffs",
+		with_bar = true,
+		with_cooldown = true,
+		max_duration = A.LONG_BUFF_MAX_DURATION,
+	},
 	debuffs = {
 		key = "debuffs",
 		group = "debuffs",
@@ -204,7 +240,7 @@ A.ROWS = {
 	},
 }
 
-local ROW_KEYS = { "buffs", "debuffs" }
+local ROW_KEYS = { "buffs", "longbuffs", "debuffs" }
 
 -- Runtime state (one table; no file-scope mutable locals, so a reload of the file cannot
 -- leave a half-initialised closure behind - and the offline suite can inspect it).
@@ -213,6 +249,7 @@ A.state = {
 	driver = nil,
 	rows = {
 		buffs = { container = nil, built = false, enabled = false },
+		longbuffs = { container = nil, built = false, enabled = false },
 		debuffs = { container = nil, built = false, enabled = false },
 	},
 	hawk_badge = nil,
@@ -220,9 +257,9 @@ A.state = {
 	race_tokens = nil, -- { file=, localized= } snapshot the lists were built with (rebuild seam below)
 	race_rebuilds = 0, -- session count of successful race-token rebuilds (diag receipt; initial build not counted)
 	class = nil,
-	shown = { buffs = false, debuffs = false },
+	shown = { buffs = false, longbuffs = false, debuffs = false },
 	layout = nil,
-	last = { bar = nil, bar_top = nil, buff_offset = nil, debuff_offset = nil },
+	last = { bar = nil, bar_top = nil, buff_offset = nil, longbuff_offset = nil, debuff_offset = nil },
 	ready = false,
 	inert = false,
 	no_class_list = false,
@@ -238,6 +275,9 @@ A.state = {
 	-- Buttons that already carry a registered entry fade (weak keys: pooled
 	-- buttons are client-owned and must not be pinned by this module).
 	entry_animations = setmetatable({}, { __mode = "k" }),
+	-- Buttons that already carry registered pandemic glow regions (weak keys,
+	-- same reason as entry_animations above).
+	pandemic_regions = setmetatable({}, { __mode = "k" }),
 }
 
 --=========================================================================================
@@ -292,8 +332,7 @@ A.BUFFS = {
 		1311015, -- Templar's Bulwark (Forever)
 		54149, -- Infusion of Light
 		1311703, 1311704, -- Echo of Command / Echo of Righteousness (Forever)
-		437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033, 456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912, 1311591, 1311593, 1311596, 1311597, 1280353, -- Infusion of Light Forever, Echo Fury/Justice/Light/Wisdom, Redoubt, Reckoning, Iron Creed, Shieldsworn, Shield Spec, Oath/Vigil, Consecrated Ground
-		25780, -- Righteous Fury (Forever prot prepull; class has_rf scan classes/paladin.lua)
+		437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033, 456544, 1328551, 1310925, 1310911, 1311590, 1311595, 1310909, 1310912, 1311591, 1311593, 1311596, 1311597, 1280353, -- Infusion of Light Forever, Echo Fury/Justice/Light/Wisdom, Redoubt, Reckoning, Iron Creed, Shieldsworn, Shield Spec, Oath/Vigil, Consecrated Ground
 		679, 1311606, -- candidates
 	},
 	SHAMAN = {
@@ -359,7 +398,6 @@ A.BUFFS = {
 		34477, -- Misdirection
 		19552, -- Deadly Aspects (Forever: new, +30% melee haste, 12 s)
 		1293241, 1293525, 1293526, 1293527, -- Summon Hawk r1-r4 (Forever)
-		5384, -- Feign Death
 		19615, -- Frenzy
 		34460, -- Ferocious Inspiration
 		19577, -- Intimidation
@@ -447,7 +485,7 @@ A.DEBUFFS = {
 		3034, 14279, 14280, -- Viper Sting r1-r3
 		3043, 14275, 14276, 14277, -- Scorpid Sting r1-r4
 		24394, -- Intimidation stun
-		20909, 20910, -- Counterattack r2-r3
+		20909, 20910, -- Counterattack r2-r3 cast ranks (landed root only; the cast window is the hunter usable probe, audit228_procs §0)
 		19434, 20900, 20901, 20902, 20903, 20904, -- Aimed Shot healing reduction debuff r1-r6
 		1130, 14323, 14324, 14325, -- Hunter's Mark (Forever ranks 1-4, 120 s)
 		1310533, -- Lacerating Strikes (Forever: 21 s bleed)
@@ -480,6 +518,65 @@ A.SHARED = {
 	24364, -- Living Action Potion
 	1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Potion auras, Minor..Major (30 s; DB2 item->aura chain, see bench/buildout228_forever_ids)
 	1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Potion auras, Minor..Major (30 s)
+}
+
+-- Long-buff row ids (flask/elixir consumable auras ONLY; bench/audit228_reminders
+-- §3 chain-proven table, re-verified this lane against wago wowf DB2
+-- 1.60.1.71091: ItemXItemEffect (item) -> ItemEffect.SpellID is the APPLY_AURA
+-- (Effect 6) self spell named below, SpellMisc.DurationIndex -> SpellDuration
+-- gives the duration; these item-granted auras have no SkillLineAbility row,
+-- which is expected - the item chain is the proof). Disjoint from A.SHARED by
+-- construction: a flask paints on the long row (cap 7200) and never on the
+-- 181 s short row. Shared by every class (consumables are not class-gated) and
+-- never merged with racial ids. Note 28093 above is the Mongoose WEAPON proc,
+-- not Elixir of the Mongoose (17538).
+A.SHARED_LONG = {
+	17628, -- Supreme Power (Flask of Supreme Power 13512; 7200 s)
+	17626, -- Flask of the Titans (item 13510; 7200 s)
+	17627, -- Distilled Wisdom (Flask of Distilled Wisdom 13511; 7200 s)
+	1293741, -- Flask of Natural Aggression (item 274274; 7200 s)
+	17538, -- Elixir of the Mongoose (item 13452; 1800 s)
+	1250931, -- Elixir of Greater Fortitude (item 250335; 1800 s)
+	11405, -- Greater Strength (Elixir of Greater Strength 9206; 3600 s)
+	1250920, -- Elixir of the Phalanx (item 250329; 1800 s)
+	11348, -- Greater Armor (Elixir of Greater Defense 13445; 3600 s)
+	7844, -- Fire Power (Elixir of Fire Power 6373; 1800 s)
+	1250972, -- Elixir of Nature Power (item 250343; 1800 s)
+	11474, -- Shadow Power (Elixir of Shadow Power 9264; 1800 s)
+	1310077, -- Holy Power (Elixir of Holy Power 21546; 1800 s)
+	1250985, -- Elixir of Ferocity (item 250350; 1800 s)
+	17539, -- Greater Arcane Elixir (item 13454; 3600 s)
+	1250948, -- Greater Mageblood Elixir (item 250341; 1800 s)
+	1250940, -- Elixir of the Owl (item 250337; 1800 s)
+	1250941, -- Elixir of Sages (item 250338; 1800 s)
+	11371, -- Gift of Arthas (item 9088; 1800 s; trigger 11374 is not the aura)
+	3223, -- Troll's Blood Elixir (item 3826; 3600 s)
+	1245249, -- Elixir of Minor Force (item 247755; 1800 s)
+}
+
+-- Per-class long buffs (follow-up 2026-12-13, bench/buildout228_flasks
+-- FOLLOW-UP): class self-buff auras whose DB2 duration exceeds the short
+-- row's 181 s cap (wowf 1.60.1.71091 SpellMisc.DurationIndex ->
+-- SpellDuration, census in the bench report). They formerly sat in A.BUFFS
+-- where the client's strict `duration > maxDuration` filter could never
+-- paint them; moved (never copied - one container only, no double-paint)
+-- into the long row's per-class assembly below. Durations: Righteous Fury
+-- 1800 s (DurIdx 30), Feign Death 360 s (DurIdx 41), Oath of Light 300 s
+-- (DurIdx 5). The warrior Oath entry is long-only by design (no short-list
+-- occurrence ever existed for warrior; the paladin dump-line occurrence
+-- moved here). Merged with A.SHARED_LONG at build time only, like the
+-- class/shared merge on the short row; class arrays stay pure.
+A.LONG_BUFFS = {
+	PALADIN = {
+		25780, -- Righteous Fury (1800 s; Forever prot prepull; class has_rf scan classes/paladin.lua; moved from BUFFS.PALADIN)
+		1328548, -- Oath of Light (300 s; moved from BUFFS.PALADIN dump line)
+	},
+	HUNTER = {
+		5384, -- Feign Death (360 s; moved from BUFFS.HUNTER)
+	},
+	WARRIOR = {
+		1328548, -- Oath of Light (300 s; long-row only, no short-list occurrence)
+	},
 }
 
 -- The player's OWN race only; `UnitRace`'s file token is probed first, then the
@@ -668,6 +765,17 @@ function A.option_debuffs(db)
 	return db.aura_icons_show_debuffs ~= false
 end
 
+-- Pandemic glow opt-out (nil = on, == false = off), read at registration
+-- time only; buttons created while off stay off until reload, matching the
+-- entry-fade creation-time caveat. Dashboard/preset wiring is owed by the
+-- options pass (keys ship nil-safe in the class_db, like the aura toggles).
+function A.option_pandemic_glow(db)
+	if type(db) ~= "table" then
+		return true
+	end
+	return db.aura_icons_pandemic_glow ~= false
+end
+
 local function clamped_number(value, fallback, minimum, maximum)
 	local number = tonumber(value)
 	if number == nil then
@@ -754,6 +862,20 @@ function A.build_debuff_list(class_token)
 	local class = plain_upper(class_token)
 	local base = class and A.DEBUFFS[class] or nil
 	return copy_list(base)
+end
+
+-- Build the long-buff row's includeSpellIDs list: the shared flask/elixir auras
+-- plus the active class's own long buffs (A.LONG_BUFFS; classes without an
+-- entry get the shared set only). No racial merge - consumables and these
+-- class buffs are not race-gated. Returns a NEW list; A.SHARED_LONG and
+-- A.LONG_BUFFS are never mutated.
+function A.build_longbuff_list(class_token)
+	local class = plain_upper(class_token)
+	local list = copy_list(A.SHARED_LONG)
+	if class ~= nil then
+		append_unique(list, A.LONG_BUFFS[class])
+	end
+	return list
 end
 
 -- UnitRace returns (localizedName, raceFile). Read both, never index a secret token.
@@ -859,6 +981,37 @@ local function font_path()
 	return A.TEXT_FONT
 end
 
+-- Class colour in the float form (compat.lua api.get_class_color:
+-- RAID_CLASS_COLORS / C_ClassColor / canonical fallback, violet default;
+-- never the 0-255 table form). Returns r,g,b only when every component is a
+-- plain in-range number; any missing/raising/invalid surface returns nil so
+-- callers fall back to LOW_TIME_FALLBACK_COLOR. Reads only our own plain
+-- class token, never aura data.
+local function class_color_floats()
+	local api = st.api
+	if type(api) ~= "table" or type(api.get_class_color) ~= "function" then
+		return nil
+	end
+	local class_token = nil
+	local addon = A.state.addon
+	if type(addon) == "table" and type(addon.player_class) == "string" then
+		class_token = addon.player_class
+	elseif type(st.player_class) == "string" then
+		class_token = st.player_class
+	end
+	local ok, r, g, b = pcall(api.get_class_color, class_token)
+	if not ok then
+		return nil
+	end
+	for _, value in ipairs({ r, g, b }) do
+		if type(value) ~= "number" or value ~= value or is_secret(value)
+			or value < 0 or value > 1 then
+			return nil
+		end
+	end
+	return r, g, b
+end
+
 local function duration_color_curve()
 	if A.state.color_curve ~= nil then
 		return A.state.color_curve
@@ -874,8 +1027,14 @@ local function duration_color_curve()
 		local c = curve_util.CreateColorCurve()
 		local create_color = rawget(_G, "CreateColor")
 		if type(create_color) == "function" and type(c.AddPoint) == "function" then
-			c:AddPoint(0.0, create_color(1.0, 0.25, 0.25, 1.0))
-			c:AddPoint(A.LOW_DURATION_THRESHOLD, create_color(1.0, 0.25, 0.25, 1.0))
+			-- Low-time points (0 s .. the absolute 4 s threshold) carry the
+			-- class colour; resolved once here because the curve is cached.
+			local r, g, b = class_color_floats()
+			local low_r = r or A.LOW_TIME_FALLBACK_COLOR[1]
+			local low_g = g or A.LOW_TIME_FALLBACK_COLOR[2]
+			local low_b = b or A.LOW_TIME_FALLBACK_COLOR[3]
+			c:AddPoint(0.0, create_color(low_r, low_g, low_b, A.LOW_TIME_FALLBACK_COLOR[4]))
+			c:AddPoint(A.LOW_DURATION_THRESHOLD, create_color(low_r, low_g, low_b, A.LOW_TIME_FALLBACK_COLOR[4]))
 			c:AddPoint(A.LOW_DURATION_THRESHOLD + 0.01, create_color(1.0, 1.0, 1.0, 0.95))
 			c:AddPoint(3600.0, create_color(1.0, 1.0, 1.0, 0.95))
 			return { curve = c, property = prop }
@@ -939,6 +1098,73 @@ local function register_entry_animation(button, icon)
 	return ok
 end
 
+-- Pandemic glow border (bench/audit228_auraglow_2026-12-13 ranked #2): four
+-- 2 px OVERLAY edge textures mirroring add_border's geometry, tinted with
+-- the class colour (red fallback when it does not resolve), initially
+-- hidden, each registered via AddPandemicRegion. The client then shows them
+-- only inside its per-spell refresh carry-over window and re-evaluates on
+-- every assignment, so pooled reuse cannot leave a stale glow. Semantics
+-- are the client's carry-over seconds -- NOT an absolute 4 s, and absent
+-- for auras without carry-over data; the absolute-4s warning is the curve
+-- recoloured TEXT above, since no border sink reads remaining seconds.
+-- The static region is not animation and is deliberately NOT gated on the
+-- reduced-motion preference (animate_ui gates animations only); the
+-- pandemic pulse stays deferred (study UNVERIFIED #B4: loop semantics).
+-- Probe-gated and pcall-isolated like register_entry_animation; clear-first
+-- plus the per-button weak-key flag keep re-styles idempotent. Reachable
+-- only from style_button, hence Forever-only by the module gate.
+local function register_pandemic_glow(button)
+	if type(A.state.pandemic_regions) ~= "table" then
+		return false
+	end
+	if A.state.pandemic_regions[button] == true then
+		return false
+	end
+	if type(button.AddPandemicRegion) ~= "function" then
+		return false
+	end
+	if not A.option_pandemic_glow(class_db(A.state.addon)) then
+		return false
+	end
+	if type(button.ClearPandemicRegions) == "function" then
+		pcall(button.ClearPandemicRegions, button)
+	end
+	local r, g, b = class_color_floats()
+	local glow_r = r or A.LOW_TIME_FALLBACK_COLOR[1]
+	local glow_g = g or A.LOW_TIME_FALLBACK_COLOR[2]
+	local glow_b = b or A.LOW_TIME_FALLBACK_COLOR[3]
+	local ok = pcall(function()
+		local edges = {
+			{ "TOPLEFT", "TOPRIGHT", true },
+			{ "BOTTOMLEFT", "BOTTOMRIGHT", true },
+			{ "TOPLEFT", "BOTTOMLEFT", false },
+			{ "TOPRIGHT", "BOTTOMRIGHT", false },
+		}
+		for index = 1, #edges do
+			local edge = edges[index]
+			local line = button:CreateTexture(nil, "OVERLAY")
+			line:SetColorTexture(glow_r, glow_g, glow_b, A.PANDEMIC_GLOW_ALPHA)
+			line:SetPoint(edge[1], button, edge[1], 0, 0)
+			line:SetPoint(edge[2], button, edge[2], 0, 0)
+			if edge[3] then
+				line:SetHeight(A.PANDEMIC_GLOW_WIDTH)
+			else
+				line:SetWidth(A.PANDEMIC_GLOW_WIDTH)
+			end
+			-- Hidden before registration: a texture whose registration fails
+			-- part-way must never paint a glow the client did not ask for.
+			if type(line.Hide) == "function" then
+				line:Hide()
+			end
+			button:AddPandemicRegion(line)
+		end
+	end)
+	if ok then
+		A.state.pandemic_regions[button] = true
+	end
+	return ok
+end
+
 -- The client calls this once per aura button it creates (through securecallfunction, with
 -- the button's object table). Nothing here reads aura data: the icon, duration text,
 -- stacks and bar are all written by the client's own binding afterwards.
@@ -989,6 +1215,9 @@ local function style_button(button, with_bar, with_cooldown)
 		end)
 	end
 	pcall(add_border, button)
+	-- Pandemic glow edges are created after the static border so their
+	-- OVERLAY layering wins; silent when the surface or opt-out says no.
+	register_pandemic_glow(button)
 	pcall(function()
 		local text = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		if type(text.SetFont) == "function" then
@@ -1007,9 +1236,11 @@ local function style_button(button, with_bar, with_cooldown)
 		text:SetJustifyH("CENTER")
 		local curve_info = duration_color_curve()
 		if curve_info ~= nil then
+			-- Branch option shape (origin/forever CustomAuraButtonDurationTextOptions
+			-- / DurationTextBindingColorOptions): the colour config nests under
+			-- textColor as {curve=, property=}; flat keys are silently ignored.
 			local ok_curve = pcall(button.SetDurationText, button, text, {
-				colorCurve = curve_info.curve,
-				colorBindingProperty = curve_info.property,
+				textColor = { curve = curve_info.curve, property = curve_info.property },
 			})
 			if not ok_curve then
 				button:SetDurationText(text)
@@ -1206,6 +1437,22 @@ local function set_row_point(container, bar, offset)
 		container:SetPoint("BOTTOM", bar, "TOP", 0, offset)
 	end))
 end
+
+--=========================================================================================
+-- Weapon-enchant alarms: NOT a buff-row display (operator correction,
+-- 2026-12-13 rework). The always-on native AddItemEnchantment registration
+-- landed earlier this wave was removed: permanent enchant icons are clutter,
+-- and the actionable signal is definite ABSENCE. There is no public
+-- remove/clear for a registered item enchantment on the inbound mixin
+-- (ClearItemEnchantments is private), so the removal is one-way by
+-- construction: this module simply never registers anymore (frames a
+-- previous build created are session-scoped and die with the reload).
+-- The producer side lives with the consumers instead:
+-- compat api.GetWeaponEnchantDetails(slot) tri-state, published expectation-
+-- applied by classes/shaman.lua (weave_imbue_*_missing) and
+-- classes/rogue.lua (rogue_poison_*_missing, behind show_rogue_poison_cue)
+-- for the center-screen alert group to consume.
+--=========================================================================================
 
 -- Push the wanted icon layout to every existing row; returns true when nothing was due.
 local function sync_layout(ST)
@@ -1478,17 +1725,21 @@ function A.anchor(ST, force)
 	end
 
 	local want_buffs = enabled and A.state.rows.buffs.container ~= nil and bar ~= nil
+	local want_longbuffs = enabled and A.state.rows.longbuffs.container ~= nil and bar ~= nil
 	local want_debuffs = enabled and debuffs_on and A.state.rows.debuffs.container ~= nil and bar ~= nil
 	local ok = true
-	if not bar or (not want_buffs and not want_debuffs) then
+	if not bar or (not want_buffs and not want_longbuffs and not want_debuffs) then
 		if A.state.shown.buffs ~= want_buffs then
 			ok = set_shown("buffs", want_buffs) and ok
+		end
+		if A.state.shown.longbuffs ~= want_longbuffs then
+			ok = set_shown("longbuffs", want_longbuffs) and ok
 		end
 		if A.state.shown.debuffs ~= want_debuffs then
 			ok = set_shown("debuffs", want_debuffs) and ok
 		end
 		A.state.last.bar, A.state.last.bar_top = nil, nil
-		A.state.last.buff_offset, A.state.last.debuff_offset = nil, nil
+		A.state.last.buff_offset, A.state.last.longbuff_offset, A.state.last.debuff_offset = nil, nil, nil
 		A.update_hawk_badge(ST)
 		return ok
 	end
@@ -1497,14 +1748,21 @@ function A.anchor(ST, force)
 	-- row sits above a fixed band computed from the configured icon height.
 	local debuff_offset = base_gap
 	local buff_offset = base_gap + (want_debuffs and (height + A.TEXT_CLEARANCE) or 0)
+	-- The long-buff row stacks above the short buff row with the same reserved
+	-- band (icon height + duration-text clearance), so a buff row's duration
+	-- text never collides with a flask icon above it.
+	local longbuff_offset = buff_offset + (want_buffs and (height + A.TEXT_CLEARANCE) or 0)
 	local buffs_shown_changed = A.state.shown.buffs ~= want_buffs
+	local longbuffs_shown_changed = A.state.shown.longbuffs ~= want_longbuffs
 	local debuffs_shown_changed = A.state.shown.debuffs ~= want_debuffs
 	local changed = force == true
 		or A.state.last.bar ~= bar
 		or A.state.last.bar_top ~= bar_top
 		or A.state.last.buff_offset ~= buff_offset
+		or A.state.last.longbuff_offset ~= longbuff_offset
 		or A.state.last.debuff_offset ~= debuff_offset
 		or A.state.last.buffs_container ~= A.state.rows.buffs.container
+		or A.state.last.longbuffs_container ~= A.state.rows.longbuffs.container
 		or A.state.last.debuffs_container ~= A.state.rows.debuffs.container
 	local anchor_ok = true
 	if changed then
@@ -1514,10 +1772,14 @@ function A.anchor(ST, force)
 		if want_buffs then
 			anchor_ok = set_row_point(A.state.rows.buffs.container, bar, buff_offset) and anchor_ok
 		end
+		if want_longbuffs then
+			anchor_ok = set_row_point(A.state.rows.longbuffs.container, bar, longbuff_offset) and anchor_ok
+		end
 		if anchor_ok then
 			A.state.last.bar, A.state.last.bar_top = bar, bar_top
-			A.state.last.buff_offset, A.state.last.debuff_offset = buff_offset, debuff_offset
+			A.state.last.buff_offset, A.state.last.longbuff_offset, A.state.last.debuff_offset = buff_offset, longbuff_offset, debuff_offset
 			A.state.last.buffs_container = A.state.rows.buffs.container
+			A.state.last.longbuffs_container = A.state.rows.longbuffs.container
 			A.state.last.debuffs_container = A.state.rows.debuffs.container
 			A.state.anchor_error = nil
 		else
@@ -1528,11 +1790,17 @@ function A.anchor(ST, force)
 	if buffs_shown_changed then
 		ok = set_shown("buffs", want_buffs) and ok
 	end
+	if longbuffs_shown_changed then
+		ok = set_shown("longbuffs", want_longbuffs) and ok
+	end
 	if debuffs_shown_changed then
 		ok = set_shown("debuffs", want_debuffs) and ok
 	end
 	if force == true or (buffs_shown_changed and want_buffs) then
 		refresh_container_auras(A.state.rows.buffs.container)
+	end
+	if force == true or (longbuffs_shown_changed and want_longbuffs) then
+		refresh_container_auras(A.state.rows.longbuffs.container)
 	end
 	if force == true or (debuffs_shown_changed and want_debuffs) then
 		refresh_container_auras(A.state.rows.debuffs.container)
@@ -1690,6 +1958,7 @@ function A.init(ST)
 		A.state.class = class
 		A.state.lists = {
 			buffs = A.build_buff_list(class, race_token, race_localized),
+			longbuffs = A.build_longbuff_list(class),
 			debuffs = A.build_debuff_list(class),
 		}
 		A.state.race_tokens = { file = race_token, localized = race_localized }
@@ -1718,11 +1987,15 @@ function A.init(ST)
 	if buff_fatal then
 		return false
 	end
+	local longbuff_ok, longbuff_created, longbuff_fatal = build_row(ST, "longbuffs")
+	if longbuff_fatal then
+		return false
+	end
 	local debuff_ok, debuff_created, debuff_fatal = build_row(ST, "debuffs")
 	if debuff_fatal then
 		return false
 	end
-	if not buff_ok and not debuff_ok then
+	if not buff_ok and not longbuff_ok and not debuff_ok then
 		A.state.error = A.state.error or "row"
 		return false
 	end
@@ -1730,7 +2003,7 @@ function A.init(ST)
 	-- A row created in this attempt already received the current layout through
 	-- AddAuraGroup; forcing one explicit push afterwards keeps a container that survived
 	-- an earlier failed attempt in sync with the current settings.
-	if buff_created or debuff_created then
+	if buff_created or longbuff_created or debuff_created then
 		A.state.layout = nil
 	end
 	A.state.ready = true
@@ -1833,10 +2106,13 @@ function A.diagnostics()
 		available = A.available == true,
 		ready = A.state.ready == true,
 		buff = A.state.rows.buffs.container ~= nil,
+		longbuff = A.state.rows.longbuffs.container ~= nil,
 		debuff = A.state.rows.debuffs.container ~= nil,
 		buff_built = A.state.rows.buffs.built == true,
+		longbuff_built = A.state.rows.longbuffs.built == true,
 		debuff_built = A.state.rows.debuffs.built == true,
 		buff_shown = A.state.shown.buffs == true,
+		longbuff_shown = A.state.shown.longbuffs == true,
 		debuff_shown = A.state.shown.debuffs == true,
 		bar = A.state.last.bar ~= nil,
 		attempts = A.state.attempts or 0,

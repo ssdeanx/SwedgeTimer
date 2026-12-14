@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T23:44:11Z",
+  "run_id": "trap-totem-bars-buildout-2026-12-13",
+  "agent_name": "trap-totem-bars",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "Compat's whole-or-nothing secret degradation on api.GetTotemInfo (compat.lua:2334-2338) made the totem secrecy verdict decidable offline: plain-or-nil at the seam, so a guarded Lua fraction is provably safe and the Forever restricted face simply hides the bar while keeping the duration-object swipe. Painting the trap bar before the restricted-CD early return kept the own-clock bar alive on the Forever face with no restructuring.",
+    "what_was_hard": "Raw StatusBar pass-through for totems turned out to still need Lua arithmetic (remaining = start+duration-now); the only arithmetic-free source (GetTotemTimeLeft) has no compat wrapper, so that shape had to be rejected inside this lane's write scope and filed as R4 with the exact wrapper shape.",
+    "skill_gap": "In-client pixel truth (vertical drain direction, strip legibility at small icon sizes, Forever restricted totem face) stays UNCONFIRMED until the operator sea-trial; offline pins prove widget calls and values only."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": null
+  },
+  "journal_marker": "desks/trap-totem-bars/journal.md § 2026-12-13 — Build done"
+}

@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T00:00:00Z",
+  "run_id": "weapon-enchants-buildout-2026-12-13",
+  "agent_name": "weapon-enchants",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Reading the branch validator before choosing option keys: only templateNames/initializeFrame/hidePermanent are validated and unknown keys merge through unread, so the honest registration passes exactly those. Tracing consumers before wiring: forever_guide consumes no imbue inputs (grep 0), so no dead guide inputs were added; the classic-engine WF inputs benefit via weave_windfury_active. Writing the tri-state longhand in the shaman scan (detail and detail.present or nil would collapse a definite false into nil).",
+    "what_was_hard": "build_row never re-runs once ready, so a build-time enchant failure needed a maintain-path retry plus a race-rebuild flag reset (caught by tracing init/maintain, pinned by the raising-registration retry). Helper-before-caller ordering in aura_icons (nil-global at sync_layout) caught by the suite. Mutation copies needed SwedgeTimer.toc + Libs/LibRangeCheck to match in-tree runs.",
+    "skill_gap": "Native enchant paint, layout fit, and the legacy-global CVar question stay UNCONFIRMED until the in-client probes in the bench report run; classic C_Item binding for the new probe is fail-safe but unrecorded."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: diff inspection + full harness + checkpoint commits. Dashboard follow-up steer: enchant opt-out toggle, shaman no-imbue painted cue (tri-state seam live), tea dashboard item icon."
+  },
+  "journal_marker": "desks/weapon-enchants/journal.md § 2026-12-13 Lane complete, handed to orchestrator"
+}

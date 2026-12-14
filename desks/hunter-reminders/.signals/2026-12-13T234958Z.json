@@ -1,0 +1,14 @@
+{
+  "agent_name": "hunter-reminders",
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T23:49:58Z",
+  "run_id": "hunter-reminders-2026-12-13",
+  "journal_marker": "desks/hunter-reminders/journal.md § 2026-12-13 — Build landed (awaiting orchestrator reconcile)",
+  "escalation": {
+    "blocked_on": null,
+    "reason": null,
+    "recommendation": "Orchestrator reconcile: diff inspect + focused re-runs + full harness + checkpoint commit. Surface pass still owed for consumer keys hunter_pet_feed_badge_enabled / hunter_ammo_badge_enabled / hunter_ammo_low_threshold (nil-safe shipped-on here, no preset keys per lane scope). §9.2 (happiness scale/damage sign) and §9.3 (ammo consumption) in-client probes remain open; both badges fail closed (hidden) on unknown reads and ammo copy claims count only."
+  },
+  "summary": "Hunter reminders lane landed: additive compat api.GetPetHappiness (C_PetInfo probe, pcall/secret/finite guards, nil=unknown); FEED badge in hunter_ui mirroring pet-low (lazy, BADGE_SCAN_INTERVAL, paints only happiness 1 Mad, FEED <damage%> client-reported text, Feed Pet icon, glow, shipped-on ==false gate); ammo badge on existing api.GetInventoryItemID(0)+api.GetItemCount seams (18042 fallback only on positive count, plain count text, glow <= hunter_ammo_low_threshold default 100, nil count hidden never fake 0, answered 0 renders low, shipped-on ==false gate). Badge row extends left of pet-low; pet-low untouched. Focused green: hunter_state 2372, secret_guard 537, bars_state 1372 cross-check, luacheck 0/0. 3/3 mutations killed (happiness threshold inverted, ammo nil=>0 fake path, compat secret-guard removed). Full run.sh not run (orchestrator-owned). Report: bench/buildout228_hunter_reminders_2026-12-13.md."
+}

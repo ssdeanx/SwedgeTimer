@@ -1,0 +1,21 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T00:25:48Z",
+  "agent_name": "counterattack",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "The alert lane's published fields (inputs.counterattack_usable + spell_id 19306) dropped straight into both surfaces with no producer change: FG arms consume the strict tri-state, the classic glow arm that already shipped becomes reachable via one descriptor, and Forever slots/templates/defaults all derive from FG.SPELLS_BY_CLASS + HUD_SPEC_ACTIONS, so the template suite validated the core/minimal/defaults equality without a frozen list.",
+    "what_was_hard": "Audit §9 item 6 names no hunter-internal arm order (discrepancy recorded in the bench report); placement follows the §4 Riposte / Overpower pre-emption precedent. Slot addition rippled into frozen family censuses in tests/hunter_state.lua and tests/hud_templates_state.lua (mechanical, disclosed) and the hud fixture needed spell 19306 for the icon-width pins."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: diff-inspect + full harness + checkpoint. Residuals filed in bench/buildout228_counterattack_2026-12-13.md: §10.1 window probe carried, classic guide arm out of scope, classic options-panel hud_show_counterattack widget owed to options owner (dashboard derivation covers the toggle)."
+  }
+}

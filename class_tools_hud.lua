@@ -4,9 +4,10 @@
 -- A separate, movable/lockable icon group anchored to the left of the swing/range bars
 -- (default x = -205, y = -96) tailored for each of the six supported classes:
 --   * SHAMAN:  4-slot live Totem HUD (Fire / Earth / Water / Air) via api.GetTotemInfo and
---              Forever secret-safe api.GetTotemDuration -> SetCooldownFromDurationObject.
+--              Forever secret-safe api.GetTotemDuration -> SetCooldownFromDurationObject,
+--              plus a vertical full->empty duration bar per live totem slot.
 --   * HUNTER:  Traps (Freezing / Frost / Immolation / Explosive) with live cooldown +
---              60 s placed-trap tracking.
+--              60 s placed-trap tracking and a vertical full->empty placed-trap bar.
 --   * WARRIOR: Battle Shout, Demoralizing Shout, Thunder Clap, Sunder Armor (with stacks),
 --              Expose Armor (any-source: shows a rogue's Expose Armor suppressing Sunder).
 --   * PALADIN: Seal of Righteousness, Seal of Command, Seal of Fury, Righteous Fury,
@@ -57,6 +58,13 @@ local COLOR_ACTIVE_BORDER = { 0.25, 0.90, 0.35, 1.0 }
 local COLOR_GOLD_BORDER = { 1.00, 0.78, 0.20, 1.0 }
 local COLOR_TEXT = { 1, 1, 1, 1 }
 local COLOR_WARN_TEXT = { 1, 0.40, 0.42, 1 }
+
+-- Vertical duration bars (trap/totem): flat texture matching power_bar.lua's
+-- STATUS_BAR_TEXTURE precedent; the StatusBar widget paints the fraction.
+local VERT_BAR_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+local VERT_BAR_TRACK_COLOR = { 0, 0, 0, 0.45 }
+local VERT_BAR_MIN_WIDTH = 3
+local VERT_BAR_WIDTH_SCALE = 0.18
 
 local TOTEM_COLORS = {
     [1] = { 0.95, 0.38, 0.18, 1.0 }, -- Fire
@@ -709,6 +717,143 @@ local function layout_icon_borders(icon, border_size)
 end
 
 --=========================================================================================
+-- Vertical Duration Bars (hunter placed trap / shaman live totem)
+--
+-- One lazily-created StatusBar strip per icon (trap/totem painters only, so
+-- other classes never allocate one), anchored inside the icon's LEFT edge:
+-- TOPLEFT+BOTTOMLEFT points make the height follow the icon size option for
+-- free, and the layout pass re-anchors + re-widths on resize. Inside-edge
+-- placement keeps the bar out of the inter-icon spacing (no neighbour
+-- overlap, no layout-flow fight). The bar starts FULL at placement/drop and
+-- drains as the duration expires. Painters pass a PLAIN fraction in [0,1]
+-- only; a secret or malformed fraction hides the bar and keeps the icon
+-- (fail-closed, never fabricated). No per-frame allocation: the bar and its
+-- track texture are created once per icon and reused.
+--=========================================================================================
+local function vertical_bar_width(size)
+    local s = type(size) == "number" and size or CTH.DEFAULTS.class_tools_hud_icon_size
+    if type(api.is_secret) == "function" and api.is_secret(s) then
+        s = CTH.DEFAULTS.class_tools_hud_icon_size
+    end
+    local w = floor(s * VERT_BAR_WIDTH_SCALE)
+    if w < VERT_BAR_MIN_WIDTH then
+        w = VERT_BAR_MIN_WIDTH
+    end
+    return w
+end
+
+local function layout_vertical_bar(icon, size)
+    local bar = icon.vbar
+    if bar == nil then
+        return
+    end
+    local w = vertical_bar_width(size)
+    local objs = { icon.vbar_bg, bar }
+    for i = 1, #objs do
+        local obj = objs[i]
+        if obj ~= nil then
+            obj:ClearAllPoints()
+            obj:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+            obj:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", 0, 0)
+            if type(obj.SetWidth) == "function" then
+                obj:SetWidth(w)
+            end
+        end
+    end
+end
+
+local function ensure_vertical_bar(icon)
+    if icon.vbar ~= nil then
+        return icon.vbar
+    end
+    if type(CreateFrame) ~= "function" then
+        return nil
+    end
+    local bar = CreateFrame("StatusBar", nil, icon)
+    if bar == nil then
+        return nil
+    end
+    bar:SetStatusBarTexture(VERT_BAR_TEXTURE)
+    if type(bar.SetOrientation) == "function" then
+        bar:SetOrientation("VERTICAL")
+    end
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    if type(bar.EnableMouse) == "function" then
+        bar:EnableMouse(false)
+    end
+    if type(icon.GetFrameLevel) == "function" and type(bar.SetFrameLevel) == "function" then
+        bar:SetFrameLevel(icon:GetFrameLevel() + 1)
+    end
+    local bg = icon:CreateTexture(nil, "BACKGROUND")
+    if bg ~= nil then
+        bg:SetColorTexture(VERT_BAR_TRACK_COLOR[1], VERT_BAR_TRACK_COLOR[2],
+            VERT_BAR_TRACK_COLOR[3], VERT_BAR_TRACK_COLOR[4])
+    end
+    icon.vbar = bar
+    icon.vbar_bg = bg
+    local w = nil
+    if type(icon.GetWidth) == "function" then
+        local ok, iw = pcall(icon.GetWidth, icon)
+        if ok then
+            w = iw
+        end
+    end
+    layout_vertical_bar(icon, w)
+    bar:Hide()
+    if bg ~= nil then
+        bg:Hide()
+    end
+    return bar
+end
+
+local function hide_vertical_bar(icon)
+    if icon == nil then
+        return
+    end
+    if icon.vbar ~= nil then
+        icon.vbar:Hide()
+    end
+    if icon.vbar_bg ~= nil then
+        icon.vbar_bg:Hide()
+    end
+end
+
+local function set_vertical_bar(icon, fraction, color)
+    if type(fraction) ~= "number" then
+        hide_vertical_bar(icon)
+        return
+    end
+    if type(api.is_secret) == "function" and api.is_secret(fraction) then
+        hide_vertical_bar(icon)
+        return
+    end
+    local bar = ensure_vertical_bar(icon)
+    if bar == nil then
+        return
+    end
+    local frac = fraction
+    if frac < 0 then
+        frac = 0
+    elseif frac > 1 then
+        frac = 1
+    end
+    local c = color or COLOR_ACTIVE_BORDER
+    local k = icon._vbar_color
+    if k == nil or k[1] ~= c[1] or k[2] ~= c[2] or k[3] ~= c[3] or k[4] ~= c[4] then
+        icon._vbar_color = c
+        if type(bar.SetStatusBarColor) == "function" then
+            bar:SetStatusBarColor(c[1], c[2], c[3], c[4])
+        end
+    end
+    bar:SetValue(frac)
+    bar:Show()
+    if icon.vbar_bg ~= nil then
+        icon.vbar_bg:Show()
+    end
+end
+
+--=========================================================================================
 -- Layout & Settings
 --=========================================================================================
 function CTH.layout(self)
@@ -740,6 +885,7 @@ function CTH.layout(self)
             if icon.cooldown then
                 icon.cooldown:Hide()
             end
+            hide_vertical_bar(icon)
             release_text_binding(icon)
         end
     end
@@ -781,6 +927,7 @@ function CTH.layout(self)
         icon:ClearAllPoints()
         icon:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + spacing), -row * (size + spacing))
         layout_icon_borders(icon, border)
+        layout_vertical_bar(icon, size)
         icon:Show()
     end
 end
@@ -1018,6 +1165,18 @@ local function paint_totem_slot(icon, now, show_text)
         set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
         local st_n = type(start_time) == "number" and start_time or nil
         local dur_n = type(duration) == "number" and duration or nil
+        -- Vertical-bar plain gate: GetTotemInfo is SecretWhenTotemSlotSecret on
+        -- Forever (TotemDocumentation.lua) and compat degrades a secret read to
+        -- nil whole-read, so have_totem==true here is proven plain in-client.
+        -- The is_secret re-guard keeps the bar fail-closed (hidden, icon kept)
+        -- if a secret value ever reaches this seam: secret => NO Lua arithmetic
+        -- on the values, bar hidden below. The restricted Forever face has no
+        -- numeric source at all (duration object) and also hides the bar.
+        local plain = st_n ~= nil and dur_n ~= nil
+        if plain and type(api.is_secret) == "function"
+            and (api.is_secret(start_time) or api.is_secret(duration)) then
+            plain = false
+        end
         if st_n and dur_n and dur_n > 0 and st_n > 0 then
             local rem = (st_n + dur_n) - now
             if rem < 0 then
@@ -1027,9 +1186,15 @@ local function paint_totem_slot(icon, now, show_text)
             suppress_external_cd_text(icon)
             icon.cooldown:Show()
             set_countdown_text(icon, rem, show_text)
+            if plain then
+                set_vertical_bar(icon, rem / dur_n, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
+            else
+                hide_vertical_bar(icon)
+            end
         else
             icon.cooldown:Hide()
             icon.text:Hide()
+            hide_vertical_bar(icon)
         end
         return
     end
@@ -1049,6 +1214,7 @@ local function paint_totem_slot(icon, now, show_text)
             icon:SetAlpha(1)
             icon.texture:SetDesaturated(false)
             set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
+            hide_vertical_bar(icon)
             return
         end
     end
@@ -1060,6 +1226,7 @@ local function paint_totem_slot(icon, now, show_text)
     set_border_color(icon, COLOR_BORDER)
     icon.cooldown:Hide()
     icon.text:Hide()
+    hide_vertical_bar(icon)
 end
 
 local function paint_trap_slot(icon, now, show_text)
@@ -1077,6 +1244,17 @@ local function paint_trap_slot(icon, now, show_text)
         else
             CTH.placed_trap = nil
         end
+    end
+
+    -- Vertical placed-trap bar (own clock: placed timestamps are ours, never
+    -- secret). Painted before the restricted-CD early return below so the bar
+    -- survives the Forever duration-object face; clears with placed_trap.
+    if trap_active and type(placed) == "table"
+        and type(placed.duration) == "number" and placed.duration > 0
+        and type(trap_rem) == "number" then
+        set_vertical_bar(icon, trap_rem / placed.duration, COLOR_GOLD_BORDER)
+    else
+        hide_vertical_bar(icon)
     end
 
     local is_restricted, start_n, dur_n, cd_rem, query = read_spell_cd(slot, now)
@@ -1209,6 +1387,7 @@ end
 
 local function paint_preview(icon, index, now, show_text)
     local slot = icon.slot
+    hide_vertical_bar(icon)
     release_text_binding(icon)
     ensure_icon_texture(icon, nil)
     icon.count_text:Hide()

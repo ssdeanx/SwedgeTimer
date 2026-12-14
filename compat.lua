@@ -2513,6 +2513,161 @@ function api.GetWeaponEnchantInfo()
 	return has_main, has_off
 end
 
+-- Weapon enchant details per slot (additive, 2026-12-13, bench/audit228_reminders
+-- §1/§2): presence plus expiry/charges, which the presence wrapper above discards.
+-- Two client shapes normalise into one per-slot table:
+--   * Forever: C_Item.GetWeaponEnchantInfo(weaponSlot) -> table of
+--     WeaponEnchantInfo {hasEnchant, enchantType, timeLeft, charges, enchantID,
+--     enchantIconID} (ItemDocumentation.lua:1141-1155,1968-1980 on origin/forever;
+--     SecretArguments = AllowedWhenUntainted and NO SecretWhen* predicate - the
+--     registration is predicate-free, verified this lane). weaponSlot is the
+--     WeaponSlot enum {MainHand=0, OffHand=1, Ranged=2} (ItemConstantsDocumentation
+--     .lua:826-828 there). Blizzard's own BuffFrame consumer iterates the table and
+--     divides timeLeft by 1000 (Blizzard_BuffFrame/BuffFrame.lua:766-802), so
+--     timeLeft is milliseconds.
+--   * Classic line: the legacy global's four-values-per-slot groups
+--     (has, expirationMs, charges, enchantID) - the same shape the Forever
+--     Deprecated_12_1_0.lua:44-68 shim rebuilds from
+--     C_PaperDollInfo.GetTemporaryEnchantmentInfo (remainingTimeMs / chargesRemaining),
+--     reachable only behind the loadDeprecationFallbacks CVar there.
+-- Returns { present = true|false, timeLeftMs = number|nil, charges = number|nil }
+-- for slot "mainhand" | "offhand", or nil when the slot is unknown: no probe, a
+-- throwing call, ANY secret field (secret => the whole slot is unknown, never a
+-- guessed absent), a non-boolean presence, or an invalid slot argument. A
+-- permanent enchant (timeLeft 0) reports present with timeLeftMs nil; charges pass
+-- through only as finite numbers >= 0 (NaN/inf are dropped per-field, not guessed).
+-- The modern probe wins where it answers with a table; a throwing/non-table modern
+-- read falls through to the legacy global. The presence wrapper above is unchanged.
+local weapon_enchant_modern_namespace = rawget(_G, "C_Item")
+local get_weapon_enchant_info_modern
+if type(weapon_enchant_modern_namespace) == "table"
+	and type(weapon_enchant_modern_namespace.GetWeaponEnchantInfo) == "function" then
+	get_weapon_enchant_info_modern = weapon_enchant_modern_namespace.GetWeaponEnchantInfo
+end
+
+local function weapon_enchant_detail(has_enchant, time_left_ms, charges)
+	if is_secret(has_enchant) or is_secret(time_left_ms) or is_secret(charges) then
+		return nil
+	end
+	if type(has_enchant) ~= "boolean" then
+		return nil
+	end
+	if has_enchant == false then
+		return { present = false }
+	end
+	local detail = { present = true }
+	if is_finite_number(time_left_ms) and time_left_ms > 0 then
+		detail.timeLeftMs = time_left_ms
+	end
+	if is_finite_number(charges) and charges >= 0 then
+		detail.charges = charges
+	end
+	return detail
+end
+
+local function weapon_enchant_detail_from_modern_table(enchants)
+	-- Secret tables throw on index in a real client; the pcall keeps that inside
+	-- the unknown result instead of propagating. A secret entry or a non-boolean
+	-- hasEnchant anywhere makes the whole slot unknown - skipping it could
+	-- fabricate a definite absent.
+	local ok, detail = pcall(function()
+		if is_secret(enchants) then
+			return nil
+		end
+		for index = 1, #enchants do
+			local entry = enchants[index]
+			if type(entry) ~= "table" or is_secret(entry) then
+				return nil
+			end
+			if is_secret(entry.hasEnchant) then
+				return nil
+			end
+			if entry.hasEnchant == true then
+				return weapon_enchant_detail(entry.hasEnchant, entry.timeLeft, entry.charges)
+			end
+			if entry.hasEnchant ~= false then
+				return nil
+			end
+		end
+		return { present = false }
+	end)
+	if not ok then
+		return nil
+	end
+	return detail
+end
+
+function api.GetWeaponEnchantDetails(slot)
+	local slot_index
+	if slot == "mainhand" then
+		slot_index = 0
+	elseif slot == "offhand" then
+		slot_index = 1
+	else
+		return nil
+	end
+	if get_weapon_enchant_info_modern then
+		local ok, enchants = pcall(get_weapon_enchant_info_modern, slot_index)
+		if ok and type(enchants) == "table" then
+			return weapon_enchant_detail_from_modern_table(enchants)
+		end
+		-- A throwing or non-table modern read is unrecognised: fall through to
+		-- the legacy global below rather than reporting unknown outright.
+	end
+	if get_weapon_enchant_info then
+		local ok, mh_has, mh_ms, mh_charges, _, oh_has, oh_ms, oh_charges =
+			pcall(get_weapon_enchant_info)
+		if not ok then
+			return nil
+		end
+		if slot_index == 0 then
+			return weapon_enchant_detail(mh_has, mh_ms, mh_charges)
+		end
+		return weapon_enchant_detail(oh_has, oh_ms, oh_charges)
+	end
+	return nil
+end
+
+-- Pet happiness (hunter FEED reminder) ----------------------------------------------------
+-- C_PetInfo.GetPetHappiness() returns (happiness, damagePercentage, loyaltyRate) with
+-- MayReturnNothing and NO SecretArguments/SecretWhen predicate on origin/forever
+-- (PetInfoDocumentation.lua:35-46 there; happiness domain 1=Mad/2=Neutral/3=Happy per
+-- Blizzard's own PetHappinessIndicatorMixin, Blizzard_FrameXML/PetHappiness.lua:49-66).
+-- No probe, a throwing call, a restricted (secret) field and a non-number happiness all
+-- report nil - callers must treat nil as unknown (no pet / cannot answer), never as a
+-- happiness reading. damagePercentage/loyaltyRate pass through only as readable numbers
+-- (nil otherwise) so a partial read still answers the happiness half. Read through _G:
+-- the namespace is absent on clients without the mechanic. Additive (2026-12-13,
+-- hunter reminders); the classic-line global is the fallback probe.
+local pet_info_api = rawget(_G, "C_PetInfo")
+local get_pet_happiness_probe
+if type(pet_info_api) == "table" and type(pet_info_api.GetPetHappiness) == "function" then
+	get_pet_happiness_probe = pet_info_api.GetPetHappiness
+else
+	get_pet_happiness_probe = rawget(_G, "GetPetHappiness")
+end
+
+function api.GetPetHappiness()
+	if type(get_pet_happiness_probe) ~= "function" then
+		return nil
+	end
+	local ok, happiness, damage_percentage, loyalty_rate = pcall(get_pet_happiness_probe)
+	if not ok or is_secret(happiness) or is_secret(damage_percentage)
+		or is_secret(loyalty_rate) then
+		return nil
+	end
+	if not is_finite_number(happiness) then
+		return nil
+	end
+	if type(damage_percentage) ~= "number" or not is_finite_number(damage_percentage) then
+		damage_percentage = nil
+	end
+	if type(loyalty_rate) ~= "number" or not is_finite_number(loyalty_rate) then
+		loyalty_rate = nil
+	end
+	return happiness, damage_percentage, loyalty_rate
+end
+
 -- Unit identity --------------------------------------------------------------------------
 -- UnitGUID(unit) exists on every supported client; read through _G for the same
 -- undefined-global reason as above. No probe, a throwing call, a restricted (secret)

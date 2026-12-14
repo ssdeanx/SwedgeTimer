@@ -312,6 +312,17 @@ UH.CONSUMABLE_SLOTS = {
     -- CLASSIC (Era/Wrath/...): no Era-corpus numeric cite in this repo - skeleton.
     { key = "consumable_healthstone", title = "Healthstone", kind = "item",
         items = { FOREVER = { 9421 }, TBC = { 22105, 22788 }, CLASSIC = {} } },
+    -- Thistle Tea (rogue energy restore). FOREVER 7676: wowf DB2 ItemSparse
+    -- 1.60.1.71091 names item 7676 "Thistle Tea" (orchestrator-verified;
+    -- bench/audit228_reminders_2026-12-13 §7 filed gap). Rogue-only: the
+    -- classes gate keeps the slot out of every other class's merged list (and
+    -- its dashboard card). CLASSIC/TBC: no classic-family id cited in the
+    -- audit - skeleton + probe (GetItemInfo(7676) on a classic client; named
+    -- in bench/buildout228_weapon_enchants_2026-12-13.md).
+    { key = "consumable_thistle_tea", title = "Thistle Tea", kind = "item", classes = { ROGUE = true },
+        items_by_class = {
+            ROGUE = { FOREVER = { 7676 }, TBC = {}, CLASSIC = {} },
+        } },
 }
 
 local function consumable_bucket(family)
@@ -738,7 +749,13 @@ function UH.get_slots(class, family)
             end
         end
         for i = 1, #UH.CONSUMABLE_SLOTS do
-            out[#out + 1] = UH.resolve_consumable_slot(UH.CONSUMABLE_SLOTS[i], class)
+            local template = UH.CONSUMABLE_SLOTS[i]
+            -- Class-locked templates (e.g. Thistle Tea, rogue-only) merge only
+            -- for their class: other classes never enumerate a dead skeleton
+            -- card for an item they cannot use.
+            if type(template.classes) ~= "table" or template.classes[class] == true then
+                out[#out + 1] = UH.resolve_consumable_slot(template, class)
+            end
         end
         merged_slots_cache[cache_key] = out
     end

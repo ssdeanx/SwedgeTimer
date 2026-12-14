@@ -147,6 +147,25 @@ local FRENZY_EFFECT_ID = 19615
 local MEND_PET_SPELL_IDS = { 13544, 13543, 13542, 3662, 3661, 3111, 136 }
 local PET_LOW_DEFAULT_THRESHOLD = 0.5
 local PET_LOW_BADGE_TEXT = "MEND"
+-- Pet-happiness FEED reminder (audit228_reminders §5A/§8 #1): paints only at
+-- happiness 1 (Mad - the damage penalty is active; Blizzard's own
+-- PetHappinessIndicatorMixin maps 1/2/3 to Mad/Neutral/Happy on origin/forever).
+-- Feed Pet spell ids for the badge icon (best-effort, the Mend pattern); the
+-- threshold is the Mad state itself, no tunable key. Ships ON nil-safe like
+-- pet-low: hunter_pet_feed_badge_enabled explicit false hides, nil/true shows.
+local FEED_PET_SPELL_IDS = { 1584, 6991 }
+local PET_FEED_BADGE_TEXT = "FEED"
+-- Ammo count readout (audit228_reminders §5B/§8 #4, probe-gated): the equipped
+-- slot-0 item's count via api.GetItemCount (api.GetInventoryItemID(0)), falling
+-- back to Thorium Headed Arrow 18042 - the ammo every Forever hunter sim
+-- specifies - only when slot 0 answers nothing. The badge shows the plain
+-- count (never a derived "shots left"); count <= hunter_ammo_low_threshold
+-- (default below) adds the glow low state. Ships ON nil-safe like pet-low:
+-- hunter_ammo_badge_enabled explicit false hides, nil/true shows. Consumption
+-- on Forever is in-client UNVERIFIED (audit §9.3 probe still owed) - the count
+-- is displayed as a count either way.
+local AMMO_DEFAULT_ITEM_ID = 18042
+local AMMO_LOW_DEFAULT_THRESHOLD = 100
 -- Badge geometry and cadence: same 20 px as the aspect icon, aura scans throttled to
 -- the aspect cadence, gold glow inside the final 4 s (the reference glow window,
 -- ClassMods.lua:6363-6372).
@@ -2077,7 +2096,10 @@ end
 -- OOM/LnL/trap badge pattern. Unknown/no-pet/dead hides: never a false Mend cue.
 local function pet_low_threshold(db)
     local t = tonumber(db.hunter_pet_low_threshold)
-    if type(t) ~= "number" or t ~= t or t <= 0 or t > 1 then
+    if type(t) ~= "number" then
+        return PET_LOW_DEFAULT_THRESHOLD
+    end
+    if t ~= t or t <= 0 or t > 1 then
         return PET_LOW_DEFAULT_THRESHOLD
     end
     return t
@@ -2217,6 +2239,293 @@ function ui.update_pet_low_badge(self, db, now)
         badge:Show()
     end
 end
+
+--=========================================================================================
+-- Pet-happiness FEED reminder badge (audit228_reminders §5A/§8 #1)
+--=========================================================================================
+-- A FEED prompt with the Feed Pet icon while the pet reads happiness 1 (Mad -
+-- the client's damage penalty is active). Producer lives here on the compat
+-- api.GetPetHappiness probe only (C_PetInfo, predicate-free on origin/forever;
+-- a secret/unavailable read degrades to "unknown" and hides - never a fake
+-- FEED cue). Shipped ON, nil-safe: explicit false on
+-- hunter_pet_feed_badge_enabled hides, nil/true shows (the pet-low rationale:
+-- it paints only when the pet is actually unhappy). The widget is created
+-- lazily on the first Mad tick (never in build) so the build-time widget
+-- census is untouched - the pet-low pattern verbatim. Threshold choice: only
+-- Mad (1) paints; Neutral (2) and Happy (3) hide, matching "needs feeding"
+-- urgency (the damage penalty is the Mad state's).
+-- The badge row extends one step left of the pet-low badge (the pet-low
+-- anchor chain is unchanged: feed/ammo sit left of it, never move it).
+local function reminder_row_anchor(db, right)
+    -- The badge chain from the row anchor rightward: BW -> Frenzy -> OOM ->
+    -- LnL -> trap -> pet-low, then the caller's own right neighbour (feed for
+    -- the ammo badge). Enabled-and-created badges only, the sibling pattern.
+    local anchor = badge_row_anchor(db)
+    if db.hunter_bw_badge_enabled == true and ui.bw_badge then
+        anchor = ui.bw_badge
+    end
+    if db.hunter_frenzy_stacks_enabled == true and ui.frenzy_badge then
+        anchor = ui.frenzy_badge
+    end
+    if db.hunter_oom_viper_badge_enabled == true and ui.oom_badge then
+        anchor = ui.oom_badge
+    end
+    if db.hunter_lnl_badge_enabled == true and ui.lnl_badge then
+        anchor = ui.lnl_badge
+    end
+    if db.hunter_trap_badge_enabled == true and ui.trap_badge then
+        anchor = ui.trap_badge
+    end
+    if db.hunter_pet_low_badge_enabled ~= false and ui.pet_low_badge then
+        anchor = ui.pet_low_badge
+    end
+    if right then
+        anchor = right
+    end
+    return anchor
+end
+
+local function pet_feed_state()
+    if type(api.GetPetHappiness) ~= "function" then
+        return "unknown", nil, nil
+    end
+    local happiness, damage_pct = api.GetPetHappiness()
+    if type(happiness) ~= "number" or api.is_secret(happiness) then
+        return "unknown", nil, nil
+    end
+    if happiness ~= 1 and happiness ~= 2 and happiness ~= 3 then
+        return "unknown", happiness, nil
+    end
+    local damage = nil
+    if type(damage_pct) == "number" and not api.is_secret(damage_pct)
+        and damage_pct == damage_pct and damage_pct ~= math.huge
+        and damage_pct ~= -math.huge then
+        damage = damage_pct
+    end
+    if happiness == 1 then
+        return "mad", happiness, damage
+    end
+    return "ok", happiness, damage
+end
+
+local function ensure_pet_feed_badge()
+    if ui.pet_feed_badge then
+        return ui.pet_feed_badge
+    end
+    local badge = create_badge("HunterPetFeedBadge", ui.tick_host or ui.ranged_frame)
+    badge.text:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    badge.text:SetJustifyH("CENTER")
+    -- Feed Pet icon, best-effort from the client's own spell data (the Mend
+    -- pattern): the first ladder id the client answers for owns the texture;
+    -- a client answering none leaves a text-only FEED badge.
+    if ui.feed_texture == nil then
+        for i = 1, #FEED_PET_SPELL_IDS do
+            local _, _, icon = api.GetSpellInfo(FEED_PET_SPELL_IDS[i])
+            if icon then
+                ui.feed_texture = icon
+                break
+            end
+        end
+    end
+    if ui.feed_texture then
+        badge.tex:SetTexture(ui.feed_texture)
+    end
+    ui.pet_feed_badge = badge
+    return badge
+end
+
+function ui.update_pet_feed_badge(self, db, now)
+    local badge = ui.pet_feed_badge
+    -- Shipped-on nil-safe gate (see section header): only explicit false hides.
+    if db.hunter_pet_feed_badge_enabled == false then
+        ui.pet_feed_state = "off"
+        ui.pet_feed_happiness = nil
+        ui.pet_feed_damage = nil
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    -- Throttled like the pet badges: the badge holds its last state between polls.
+    if ui.pet_feed_scan_at and now < ui.pet_feed_scan_at then
+        return
+    end
+    ui.pet_feed_scan_at = now + BADGE_SCAN_INTERVAL
+    local state, happiness, damage = pet_feed_state()
+    ui.pet_feed_state = state
+    ui.pet_feed_happiness = happiness
+    ui.pet_feed_damage = damage
+    if state ~= "mad" then
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    badge = ensure_pet_feed_badge()
+    -- Badge row: left of the pet-low badge when that is on, else the chain.
+    local anchor = reminder_row_anchor(db, nil)
+    if ui.pet_feed_anchor ~= anchor then
+        ui.pet_feed_anchor = anchor
+        badge:ClearAllPoints()
+        badge:SetPoint("RIGHT", anchor, "LEFT", -2, 0)
+    end
+    -- The damage percentage is client-reported when it answers (never
+    -- invented): "FEED -25%" while it is non-zero, plain "FEED" otherwise.
+    local text = PET_FEED_BADGE_TEXT
+    if damage ~= nil and damage ~= 0 then
+        text = string.format("%s %.0f%%", PET_FEED_BADGE_TEXT, damage)
+    end
+    if ui.pet_feed_text ~= text then
+        ui.pet_feed_text = text
+        badge.text:SetText(text)
+    end
+    badge.glow:Show()
+    if not badge.text:IsShown() then
+        badge.text:Show()
+    end
+    if not badge:IsShown() then
+        badge:Show()
+    end
+end
+
+--=========================================================================================
+-- Ammo count badge (audit228_reminders §5B/§8 #4, probe-gated)
+--=========================================================================================
+-- The plain item count of the equipped slot-0 ammo item (api.GetInventoryItemID
+-- (0) -> api.GetItemCount), falling back to Thorium Headed Arrow 18042 only
+-- when slot 0 answers nothing - and only on a positive count there (a zero
+-- for 18042 with no slot-0 item may mean other arrows are equipped, never a
+-- fake low). A zero that the API answers for the equipped item IS a real
+-- count and renders as "0" in the low state; a nil count (no probe / secret /
+-- throwing read) hides as "unknown", never as 0. The count is never derived
+-- into "shots remaining" - consumption itself is the still-owed §9.3 probe.
+-- Shipped ON, nil-safe: explicit false on hunter_ammo_badge_enabled hides,
+-- nil/true shows. Low state: count <= hunter_ammo_low_threshold (nil/invalid
+-- = AMMO_LOW_DEFAULT_THRESHOLD) adds the glow; the count text paints either
+-- way so the readout is readable before it is urgent.
+-- The widget is created lazily on the first ready tick (never in build) so
+-- the build-time widget census is untouched - the pet-low pattern verbatim.
+-- The badge row extends one step left of the FEED badge (or the pet-low badge
+-- when FEED is off/absent).
+local function ammo_low_threshold(db)
+    local t = tonumber(db.hunter_ammo_low_threshold)
+    if type(t) ~= "number" then
+        return AMMO_LOW_DEFAULT_THRESHOLD
+    end
+    if t ~= t or t < 0 then
+        return AMMO_LOW_DEFAULT_THRESHOLD
+    end
+    return math.floor(t)
+end
+
+local function ammo_state()
+    if type(api.GetInventoryItemID) ~= "function"
+        or type(api.GetItemCount) ~= "function" then
+        return "unknown", nil, nil
+    end
+    local item_id = api.GetInventoryItemID(0)
+    if type(item_id) == "number" and not api.is_secret(item_id) then
+        local count = api.GetItemCount(item_id)
+        if type(count) ~= "number" or api.is_secret(count) then
+            return "unknown", nil, item_id
+        end
+        return "ready", count, item_id
+    end
+    local count = api.GetItemCount(AMMO_DEFAULT_ITEM_ID)
+    if type(count) == "number" and not api.is_secret(count) and count > 0 then
+        return "ready", count, AMMO_DEFAULT_ITEM_ID
+    end
+    return "no_ammo", nil, nil
+end
+
+local function ensure_ammo_badge()
+    if ui.ammo_badge then
+        return ui.ammo_badge
+    end
+    local badge = create_badge("HunterAmmoBadge", ui.tick_host or ui.ranged_frame)
+    badge.text:SetPoint("CENTER", badge, "CENTER", 0, 0)
+    badge.text:SetJustifyH("CENTER")
+    ui.ammo_badge = badge
+    return badge
+end
+
+function ui.update_ammo_badge(self, db, now)
+    local badge = ui.ammo_badge
+    -- Shipped-on nil-safe gate (see section header): only explicit false hides.
+    if db.hunter_ammo_badge_enabled == false then
+        ui.ammo_state = "off"
+        ui.ammo_count = nil
+        ui.ammo_low = nil
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    -- Throttled like the pet badges: the badge holds its last state between polls.
+    if ui.ammo_scan_at and now < ui.ammo_scan_at then
+        return
+    end
+    ui.ammo_scan_at = now + BADGE_SCAN_INTERVAL
+    local state, count, item_id = ammo_state()
+    ui.ammo_state = state
+    ui.ammo_count = count
+    local low = false
+    if state == "ready" then
+        low = type(count) == "number" and count <= ammo_low_threshold(db)
+    end
+    ui.ammo_low = low
+    if state ~= "ready" then
+        if badge and badge:IsShown() then
+            badge.glow:Hide()
+            badge:Hide()
+        end
+        return
+    end
+    badge = ensure_ammo_badge()
+    -- Badge icon follows the counted item (slot-0 item, or the 18042 fallback).
+    if ui.ammo_item_id ~= item_id then
+        ui.ammo_item_id = item_id
+        local icon = nil
+        if type(api.GetItemIcon) == "function" then
+            icon = api.GetItemIcon(item_id)
+        end
+        if icon then
+            badge.tex:SetTexture(icon)
+        end
+    end
+    -- Badge row: left of the FEED badge when that is on, else left of the
+    -- pet-low badge, else the chain.
+    local right = nil
+    if db.hunter_pet_feed_badge_enabled ~= false and ui.pet_feed_badge then
+        right = ui.pet_feed_badge
+    end
+    local anchor = reminder_row_anchor(db, right)
+    if ui.ammo_anchor ~= anchor then
+        ui.ammo_anchor = anchor
+        badge:ClearAllPoints()
+        badge:SetPoint("RIGHT", anchor, "LEFT", -2, 0)
+    end
+    local text = string.format("%.0f", count)
+    if ui.ammo_text ~= text then
+        ui.ammo_text = text
+        badge.text:SetText(text)
+    end
+    if low then
+        badge.glow:Show()
+    else
+        badge.glow:Hide()
+    end
+    if not badge.text:IsShown() then
+        badge.text:Show()
+    end
+    if not badge:IsShown() then
+        badge:Show()
+    end
+end
+
 function ui.update_aspect_icon(self, db, now)
     local icon = ui.aspect_icon
     if db.hunter_aspect_icon_enabled == false then
@@ -2348,11 +2657,19 @@ function ui.hide_all(self, keep_aspect)
     if ui.pet_low_badge then
         ui.pet_low_badge:Hide()
     end
+    if ui.pet_feed_badge then
+        ui.pet_feed_badge:Hide()
+    end
+    if ui.ammo_badge then
+        ui.ammo_badge:Hide()
+    end
     ui.zone_safe = nil
     ui.oom_scan_at = nil
     ui.lnl_scan_at = nil
     ui.trap_scan_at = nil
     ui.pet_low_scan_at = nil
+    ui.pet_feed_scan_at = nil
+    ui.ammo_scan_at = nil
 end
 
 function ui.update(self)
@@ -2410,6 +2727,8 @@ function ui.update(self)
     st.guard.run(self, "hunter_ui:lnl_badge", ui.update_lnl_badge, self, db, now)
     st.guard.run(self, "hunter_ui:trap_badge", ui.update_trap_badge, self, db, now)
     st.guard.run(self, "hunter_ui:pet_low_badge", ui.update_pet_low_badge, self, db, now)
+    st.guard.run(self, "hunter_ui:pet_feed_badge", ui.update_pet_feed_badge, self, db, now)
+    st.guard.run(self, "hunter_ui:ammo_badge", ui.update_ammo_badge, self, db, now)
     st.guard.run(self, "hunter_ui:aspect_icon", ui.update_aspect_icon, self, db, now)
 end
 

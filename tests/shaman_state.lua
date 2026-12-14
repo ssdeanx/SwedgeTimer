@@ -50,6 +50,13 @@ local cooldowns = {}
 local spell_usable = {}
 local casting_impl = function() return nil end
 local channel_impl = function() return nil end
+-- Weapon-enchant fixture for the imbue fallback: the classic four-per-slot
+-- groups {mh_has, mh_ms, mh_charges, mh_id, oh_has, oh_ms, oh_charges, oh_id}
+-- served by the env global below (compat captures it at load). nil = definite
+-- absent on both hands; "THROW" models a throwing probe.
+local weapon_enchant_fixture = nil
+-- Equipped-weapon fixture for the imbue expectation rule: {[16]=mh_id, [17]=oh_id}.
+local inventory_fixture = nil
 
 -- Air-slot totem fixture for the twist reconciliation: nil serves MayReturnNothing
 -- (no totem / no client read), otherwise { have, name, start, duration, icon,
@@ -243,6 +250,17 @@ env.UnitAura = function(unit, index, filter)
     if not entry then return nil end
     return entry.name, nil, entry.count, nil, entry.duration, entry.expiration,
         entry.source, nil, nil, entry.spell_id
+end
+env.GetInventoryItemID = function(_, slot)
+    return inventory_fixture and inventory_fixture[slot] or nil
+end
+env.GetWeaponEnchantInfo = function()
+    if weapon_enchant_fixture == "THROW" then error("enchant read failed") end
+    local w = weapon_enchant_fixture
+    if not w then
+        return false, nil, nil, nil, false, nil, nil, nil
+    end
+    return w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
 end
 env.GetSpellCooldown = function(id)
     -- Name-vs-id: TBC queries by NAME, Era by id; both hit the same fixture.
@@ -1507,6 +1525,69 @@ ST.SHAMAN.on_aura_change(ST)
 ST.SHAMAN.on_bar_update(ST, "mainhand")
 check(visuals_frame.weave_rb_text.hidden, "RB: the badge hides when the imbue drops")
 class_db.show_shaman_rockbiter_badge = nil
+
+-- 25b) Weapon-enchant fallback (Forever has no imbue aura): hand presence
+-- feeds the WF boolean / RB badge only on an aura miss, the RB expiry derives
+-- from timeLeftMs, definite absent is tri-state false, and an unknown read
+-- never fabricates an absent.
+clock = 900
+aura_list = {}
+weapon_enchant_fixture = { true, 1800000, nil, 1, true, 600000, nil, 2 }
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_windfury_active, true, "imbue fallback: MH presence lights the WF boolean with no aura up")
+eq(ST.weave_rockbiter_active, true, "imbue fallback: OH presence lights Rockbiter with no aura up")
+eq(ST.weave_imbue_mh_present, true, "imbue fallback: MH tri-state reads present")
+eq(ST.weave_imbue_oh_present, true, "imbue fallback: OH tri-state reads present")
+class_db.show_shaman_rockbiter_badge = true
+ST.SHAMAN.on_bar_update(ST, "mainhand")
+eq(visuals_frame.weave_rb_text.text, "RB 600s", "imbue fallback: the RB badge counts the accessor expiry down")
+class_db.show_shaman_rockbiter_badge = nil
+
+-- Aura-found identity wins over the hand proxy (aura expiry kept verbatim).
+aura_list = { { name = "Rockbiter Weapon", expiration = clock + 300 } }
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_rockbiter_expires, clock + 300, "imbue fallback: an aura-found Rockbiter keeps its aura expiry")
+
+-- Definite absent on both hands: legs dark, tri-state false (not nil).
+aura_list = {}
+weapon_enchant_fixture = nil
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_windfury_active, false, "imbue fallback: definite absent leaves the WF leg dark")
+eq(ST.weave_rockbiter_active, false, "imbue fallback: definite absent leaves the RB leg dark")
+eq(ST.weave_imbue_mh_present, false, "imbue fallback: definite MH absent reads false, not nil")
+eq(ST.weave_imbue_oh_present, false, "imbue fallback: definite OH absent reads false, not nil")
+
+-- Expectation-applied producer flags (alert-group contract, 2026-12-13
+-- rework): missing needs definite absent on an EQUIPPED weapon; a 2H OH
+-- absent is normal and never missing; unknown never counts as missing.
+aura_list = {}
+weapon_enchant_fixture = nil
+inventory_fixture = { [16] = 90001 }
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_imbue_mh_missing, true, "producer: definite MH absent on an equipped MH weapon is missing")
+eq(ST.weave_imbue_oh_missing, false, "producer: 2H has no OH weapon - OH absent is normal, never missing")
+eq(ST.weave_imbue_oh_present, false, "producer: the raw OH tri-state still reads definite absent")
+inventory_fixture = { [16] = 90001, [17] = 90002 }
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_imbue_oh_missing, true, "producer: DW definite OH absent on an equipped OH weapon is missing")
+weapon_enchant_fixture = { true, 1800000, nil, 1, true, 600000, nil, 2 }
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_imbue_mh_missing, false, "producer: a present MH enchant is never missing")
+eq(ST.weave_imbue_oh_missing, false, "producer: a present OH enchant is never missing")
+weapon_enchant_fixture = "THROW"
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_imbue_mh_missing, false, "producer: an unknown MH detail never counts as missing")
+eq(ST.weave_imbue_oh_missing, false, "producer: an unknown OH detail never counts as missing")
+inventory_fixture = nil
+weapon_enchant_fixture = nil
+
+-- Unknown (throwing probe): nothing fabricated, tri-state stays nil.
+weapon_enchant_fixture = "THROW"
+ST.SHAMAN.on_aura_change(ST)
+eq(ST.weave_windfury_active, false, "imbue fallback: a throwing probe never fabricates WF presence")
+eq(ST.weave_imbue_mh_present, nil, "imbue fallback: an unknown MH read stays nil")
+eq(ST.weave_imbue_oh_present, nil, "imbue fallback: an unknown OH read stays nil")
+weapon_enchant_fixture = nil
 
 -- 26) S5 mana tint verification: the HUD provider's tint path --------------------------
 -- Verified wired: get_hud_state reads the shared hud_mana_tint key and marks
@@ -4028,6 +4109,54 @@ do
     known_spells[8512] = nil
     known_spells[10497] = nil
     st.family = "TBC"
+end
+
+--=========================================================================================
+-- Proc-alert retained pulse + imbue feed (2026-12-13): the MW 4->5 edge latch
+-- refresh_weave_mw_stacks arms (readable regime only), and get_alert_state
+-- composing the definite-missing imbue from the published tri-state fields
+-- (the expectation-applied producer pins above own the field semantics).
+--=========================================================================================
+do
+    ST.weave_mw_stacks = 4
+    ST.weave_mw5_edge = false
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 4)
+    eq(ST.weave_mw5_edge, false, "MW edge: holding at 4 arms nothing")
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 5)
+    eq(ST.weave_mw5_edge, true, "MW edge: the 4->5 crossing arms the latch")
+    ST.weave_mw5_edge = false -- the weave paint consumed it (pulse fired)
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 5)
+    eq(ST.weave_mw5_edge, false, "MW edge: a held 5 never re-arms")
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 3)
+    eq(ST.weave_mw5_edge, false, "MW edge: dropping below the cap stays disarmed")
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 5)
+    eq(ST.weave_mw5_edge, true, "MW edge: the next 4->5 crossing re-arms")
+    ST.weave_mw5_edge = true
+    ST.SHAMAN.refresh_weave_mw_stacks(ST, 2)
+    eq(ST.weave_mw5_edge, false, "MW edge: spending below the cap disarms an unconsumed latch")
+
+    ST.weave_imbue_mh_missing = true
+    ST.weave_imbue_oh_missing = false
+    local state = ST.SHAMAN.get_alert_state(ST)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].key == "enchant"
+        and state.persistent[1].text == "NO IMBUE: MH",
+        "alert imbue: definite MH missing publishes the Zone P entry")
+    ST.weave_imbue_oh_missing = true
+    state = ST.SHAMAN.get_alert_state(ST)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].text == "NO IMBUE: MH + OH",
+        "alert imbue: both hands missing reads MH + OH in one row")
+    ST.weave_imbue_mh_missing = false
+    ST.weave_imbue_oh_missing = true
+    state = ST.SHAMAN.get_alert_state(ST)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].text == "NO IMBUE: OH",
+        "alert imbue: OH-only missing (OH equipped) reads OH")
+    ST.weave_imbue_mh_missing = false
+    ST.weave_imbue_oh_missing = false
+    eq(ST.SHAMAN.get_alert_state(ST), nil,
+        "alert imbue: present/unknown imbues publish nothing (never fake-missing)")
 end
 
 if failures == 0 then

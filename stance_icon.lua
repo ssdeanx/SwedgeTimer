@@ -34,7 +34,10 @@
 -- `if state then` conflates nil and false, and string.format("%s", state) throws on the
 -- boolean. S.evaluate returns (state, detail); detail is a reused table (S.detail) with
 -- { key, spell_id, name, icon, count }, may carry nil fields, and NEVER carries a secret
--- value.
+-- value. The shield keys also paint that count (remaining charges) as a small
+-- bottom-right number on the icon when it is readable; a secret, absent or
+-- zero count paints nothing - the icon identity alone is the face then, and
+-- the stance state itself is unchanged.
 --
 -- SECRET CONTRACT (WoW Forever / Mainline-code clients; every classic-line client is an
 -- exact no-op because issecretvalue is absent there and no value is ever secret):
@@ -95,6 +98,18 @@ S.SCAN_INTERVAL = 0.15
 S.FAILSAFE_INTERVAL = 1.0
 S.BORDER_ALPHA = 0.65
 S.TEXCOORD_INSET = 0.07
+S.COUNT_FONT_SIZE = 11
+
+-- The stance keys whose aura stack count is a remaining-charge count worth
+-- painting (bench/audit228_reminders §4): Lightning/Water Shield charges.
+-- Earth Shield is deliberately absent - it is a friendly-target maintenance
+-- aura (Target21), never a self stance in this module, so no count exists
+-- here to paint. Every other key (stances, seals, forms, stealth) paints no
+-- count even if its aura row happens to carry a stacks field.
+S.COUNT_KEYS = {
+    lightning_shield = true,
+    water_shield = true,
+}
 
 -- The reference stance tier (bench/aura_row_reference_2026-11-08.md section 4.8): class
 -- token -> { [spell id] = state key }. Every rank of a spell family collapses onto ONE
@@ -523,6 +538,53 @@ function S.place(ST)
     return anchor ~= nil
 end
 
+-- Paint the shield charge count onto the icon's count text, when there is one
+-- to paint. evaluate already secret-guards the count into detail.count (a
+-- plain number or nil); this re-guards before any formatting so a future
+-- caller handing paint a raw detail can never format a secret or fake a 0:
+-- only a shield key with a readable count >= 1 paints, everything else
+-- clears the text. Change-detected like the texture (S.last_count_text), so
+-- a stale count can never survive a transition to secret/absent/non-shield.
+local function paint_count(detail)
+    local frame = S.frame
+    local text = frame ~= nil and frame.count_text or nil
+    if text == nil then
+        return
+    end
+    local want = nil
+    if type(detail) == "table" and S.COUNT_KEYS[detail.key] == true then
+        local count = detail.count
+        -- Secret ordering mirrors evaluate: type, then is_secret, and only
+        -- then arithmetic on the number.
+        local api = type(count) == "number" and rawget(st, "api") or nil
+        if type(count) == "number"
+            and not (type(api) == "table" and type(api.is_secret) == "function"
+                and api.is_secret(count) == true)
+            and count == count and count >= 1 then
+            want = tostring(math.floor(count))
+        end
+    end
+    if want == S.last_count_text then
+        return
+    end
+    S.last_count_text = want
+    if want == nil then
+        if type(text.SetText) == "function" then
+            text:SetText("")
+        end
+        if type(text.Hide) == "function" then
+            text:Hide()
+        end
+    else
+        if type(text.SetText) == "function" then
+            text:SetText(want)
+        end
+        if type(text.Show) == "function" then
+            text:Show()
+        end
+    end
+end
+
 -- Paint a matched detail. A key without a resolved texture is reported by evaluate but
 -- never painted as a placeholder: the icon stays hidden until the client answers the
 -- spell data (the lazy resolve retries once per update).
@@ -540,6 +602,7 @@ local function paint(detail)
         S.last_texture = texture
         frame.tex:SetTexture(texture)
     end
+    paint_count(detail)
     if not frame:IsShown() then
         frame:Show()
     end
@@ -721,6 +784,45 @@ function S.init(ST)
         frame.border:SetColorTexture(0, 0, 0, S.BORDER_ALPHA)
         frame.border:SetPoint("TOPLEFT", frame, "TOPLEFT", -1, 1)
         frame.border:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 1, -1)
+        -- Shield charge count text (bottom-right, the aura rows' application
+        -- count convention). Guarded creation: a client/sandbox without
+        -- CreateFontString simply gets no count face - the icon identity
+        -- still paints (paint_count is a no-op without frame.count_text).
+        if type(frame.CreateFontString) == "function" then
+            local ok_count, count_text = pcall(function()
+                local text = (frame --[[@as Frame]]):CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                local font = rawget(_G, "STANDARD_TEXT_FONT")
+                if type(font) ~= "string" or font == "" then
+                    font = "Fonts\\FRIZQT__.TTF"
+                end
+                if type(text.SetFont) == "function" then
+                    text:SetFont(font, S.COUNT_FONT_SIZE, "OUTLINE")
+                end
+                if type(text.SetTextColor) == "function" then
+                    text:SetTextColor(1.0, 0.92, 0.25, 1.0)
+                end
+                if type(text.SetShadowColor) == "function" then
+                    text:SetShadowColor(0, 0, 0, 1)
+                end
+                if type(text.SetShadowOffset) == "function" then
+                    text:SetShadowOffset(1, -1)
+                end
+                text:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+                if type(text.SetJustifyH) == "function" then
+                    text:SetJustifyH("RIGHT")
+                end
+                if type(text.SetText) == "function" then
+                    text:SetText("")
+                end
+                if type(text.Hide) == "function" then
+                    text:Hide()
+                end
+                return text
+            end)
+            if ok_count and count_text ~= nil then
+                frame.count_text = count_text
+            end
+        end
         frame:Hide()
         S.frame = frame
     end

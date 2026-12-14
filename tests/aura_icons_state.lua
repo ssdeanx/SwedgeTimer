@@ -10,7 +10,7 @@
 --   1. load-time gate: the module answers false on ERA/TBC/WRATH/CATA/MISTS/RETAIL and
 --      on any Forever client missing the aura-container surface, with ZERO frames,
 --      events, AuraContainer attempts and aura reads;
---   2. Forever happy path: exactly one driver, two native AuraContainer frames, one
+--   2. Forever happy path: exactly one driver, three native AuraContainer frames, one
 --      AddAuraGroup each with the exact filter/unit/group key/layout/sort/maxDuration;
 --      a second init is a no-op;
 --   3. per-class includeSpellIDs: the exact id SET (independent tables below), the
@@ -33,7 +33,16 @@
 --  12. entry animation (2.2.8 Study B i1): probe-gated native registration on
 --      the icon child, animate_ui reduced-motion gate, re-style idempotence,
 --      silent no-ops on probeless/raising surfaces (section 15);
---  13. /tmp mutation proofs are run by the implementation lane, not this suite.
+--  13. expiry indicators (2.2.8, bench/audit228_auraglow_2026-12-13 ranked
+--      #1/#2): SetDurationText nested textColor={curve,property} shape,
+--      class-colour low-time curve points (red fallback), probe-gated
+--      pandemic glow regions (class tint, idempotent, opt-out key,
+--      animate_ui-independent static region) (section 16);
+--  14. long-buff row (2.2.8, bench/buildout228_flasks_2026-12-13.md): separate
+--      flask/elixir container, 7200 s cap vs the 181 s short-row cap, the
+--      strict->/duration==0 client filter modelled in the sandbox, disjoint
+--      include sets, stacking above the buff row (section 18);
+--  15. /tmp mutation proofs are run by the implementation lane, not this suite.
 --
 -- The module is Forever-only by contract: every non-Forever section below proves the
 -- module is COMPLETELY inert there (no frame, no event, no aura read, no option side
@@ -94,6 +103,8 @@ local function new_button()
         function t.SetPoint(region, ...) region.points[#region.points + 1] = { ... } end
         function t.SetWidth(region, value) region.width = value end
         function t.SetHeight(region, value) region.height = value end
+        function t.Hide(region) region.shown = false end
+        function t.Show(region) region.shown = true end
         self.textures[#self.textures + 1] = t
         return t
     end
@@ -164,6 +175,22 @@ local function new_button()
             self.assigned_animations = {}
         end
     end
+    -- Pandemic glow surface (2.2.8, bench/audit228_auraglow ranked #2),
+    -- offered only when the harness asks: legacy probeless buttons stay the
+    -- default for every pre-existing section. The mock deliberately has no
+    -- aura-instance/spell-id getter -- styling must never need one.
+    b.pandemic_regions = {}
+    if H and H.button_pandemic_register == true then
+        function b:AddPandemicRegion(region)
+            count("AddPandemicRegion")
+            if H.button_pandemic_raises then error("injected AddPandemicRegion failure") end
+            self.pandemic_regions[#self.pandemic_regions + 1] = region
+        end
+        function b:ClearPandemicRegions()
+            count("ClearPandemicRegions")
+            self.pandemic_regions = {}
+        end
+    end
     return b
 end
 
@@ -227,6 +254,37 @@ local function new_frame(kind, name, parent, template)
     function frame:HasAuraGroup(key)
         count("HasAuraGroup")
         return self.groups[key] ~= nil
+    end
+    -- Native item-enchantment surface (2.2.8 weapon-enchant lane), offered only
+    -- when the harness asks: probeless containers stay the default so every
+    -- pre-existing section keeps pinning the no-surface path. The mock mirrors
+    -- the client contract: a duplicate slot errors, and initializeFrame runs
+    -- on a fresh button per registration.
+    frame.enchantments = {}
+    if H and H.container_enchant_register == true then
+        function frame:AddItemEnchantment(slot, options)
+            count("AddItemEnchantment")
+            if H.fail_add_enchantment then error("injected AddItemEnchantment failure") end
+            if H.fail_add_enchantment_once then
+                H.fail_add_enchantment_once = false
+                error("injected AddItemEnchantment failure")
+            end
+            if self.enchantments[slot] ~= nil then error("item enchantment already exists with this slot") end
+            local button = new_button()
+            if type(options.initializeFrame) == "function" then
+                options.initializeFrame(button)
+            end
+            self.enchantments[slot] = { options = options, button = button }
+        end
+        function frame:GetItemEnchantmentFrame(slot)
+            count("GetItemEnchantmentFrame")
+            local entry = self.enchantments[slot]
+            return entry and entry.button or nil
+        end
+        function frame:SetItemEnchantmentLayout(options)
+            count("SetItemEnchantmentLayout")
+            self.enchant_layout = options
+        end
     end
     function frame:SetFlowLayoutAnchorPoint(value)
         count("SetFlowLayoutAnchorPoint")
@@ -363,6 +421,12 @@ local function new_harness(opts)
         button_anim_create_group = opts.anim_create_group == true,
         button_anim_register = opts.anim_register == true,
         button_anim_group_raises = false,
+        button_pandemic_register = opts.pandemic_register == true,
+        button_pandemic_raises = false,
+        container_enchant_register = opts.enchant_register == true,
+        fail_add_enchantment = false,
+        fail_add_enchantment_once = false,
+        class_color_tokens = {},
     }
     H = h
 
@@ -392,9 +456,26 @@ local function new_harness(opts)
         return h.race_localized, h.race_file
     end
     env.GetTime = function() return h.clock end
+    if opts.curve_surface == true then
+        -- C_CurveUtil colour-curve surface for the low-time duration text
+        -- colour: a recording curve (points in AddPoint order), the branch
+        -- RemainingDuration property value 0, and CreateColor as r/g/b/a.
+        env.C_CurveUtil = {
+            CreateColorCurve = function()
+                local curve = { points = {} }
+                function curve.AddPoint(self_curve, x, color)
+                    self_curve.points[#self_curve.points + 1] = { x = x, color = color }
+                end
+                return curve
+            end,
+        }
+        env.Enum = { DurationTextBindingProperty = { RemainingDuration = 0 } }
+        env.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+    end
     if opts.no_util ~= true then env.C_AuraContainerUtil = {} end
     if opts.no_sort_method ~= true then env.AuraContainerSortMethod = { Default = 0, Expiration = 4 } end
     if opts.no_sort_direction ~= true then env.AuraContainerSortDirection = { Normal = 0, Reverse = 1 } end
+    env.AuraContainerItemEnchantmentSlot = { MainHand = 0, OffHand = 1, Ranged = 2 }
     env.AnchorUtil = { FlowDirection = { Left = -1, Right = 1, Up = 1, Down = -1 } }
     env.C_Secrets = {
         ShouldAurasBeSecret = function()
@@ -421,6 +502,21 @@ local function new_harness(opts)
         },
         utils = { print_msg = function(message) h.prints[#h.prints + 1] = tostring(message) end },
     }
+    -- Class-colour door (compat api.get_class_color float form). Installed
+    -- only when a section asks: "absent" leaves the surface missing,
+    -- "nilret"/"raises" model a broken stub, otherwise the rgb triple from
+    -- opts.class_color_rgb is returned and the token is recorded.
+    if opts.class_color_mode == "nilret" then
+        h.st.api.get_class_color = function() return nil, nil, nil end
+    elseif opts.class_color_mode == "raises" then
+        h.st.api.get_class_color = function() error("injected get_class_color failure") end
+    elseif opts.class_color_mode ~= "absent" and opts.class_color_rgb ~= nil then
+        local rgb = opts.class_color_rgb
+        h.st.api.get_class_color = function(token)
+            h.class_color_tokens[#h.class_color_tokens + 1] = token
+            return rgb[1], rgb[2], rgb[3]
+        end
+    end
 
     local class = opts.class or "WARRIOR"
     h.class_db = { class_enabled = true }
@@ -430,6 +526,7 @@ local function new_harness(opts)
         db = { profile = { frame_strata = "MEDIUM" } },
     }
     h.ST.db.profile[class] = h.class_db
+    if opts.pandemic_glow ~= nil then h.class_db.aura_icons_pandemic_glow = opts.pandemic_glow end
     if opts.animate_ui ~= nil then h.ST.db.profile.animate_ui = opts.animate_ui end
     function h.ST:iter_hands()
         local hands = self.hands
@@ -554,8 +651,8 @@ local EXPECTED_BUFFS = {
         31884, 642, 1020, 10278, 1022, 5599, 1044, 20925, 20927, 20928, 1239570, 498, 5573,
         20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 1311015, 54149,
         1311703, 1311704, 437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033,
-        456544, 1328551, 1310925, 1328548, 1310911, 1311590, 1311595, 1310909, 1310912,
-        1311591, 1311593, 1311596, 1311597, 1280353, 679, 1311606, 25780,
+        456544, 1328551, 1310925, 1310911, 1311590, 1311595, 1310909, 1310912,
+        1311591, 1311593, 1311596, 1311597, 1280353, 679, 1311606,
     },
     SHAMAN = {
         30823, 16280, 16257, 16277, 16278, 16279, 16256, 29180, 30165, 29177, 29178, 29179,
@@ -575,7 +672,7 @@ local EXPECTED_BUFFS = {
     },
     HUNTER = {
         19574, 3045, 34692, 34471, 6150, 34949, 35098, 35099, 19263, 24604, 24597, 24603,
-        24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 5384, 19615,
+        24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 19615,
         34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 415407, 1242512, 1242688,
         1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, 1310532, 1310726,
         1317257, 19306, 1495, 2973,
@@ -639,6 +736,24 @@ local EXPECTED_SHARED = {
     1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Minor..Major
 }
 
+-- Long-buff row (flask/elixir auras only; bench/audit228_reminders §3 table,
+-- wago wowf DB2 1.60.1.71091 ItemXItemEffect->ItemEffect->APPLY_AURA chain,
+-- durations via SpellMisc.DurationIndex->SpellDuration):
+local EXPECTED_SHARED_LONG = {
+    17628, 17626, 17627, 1293741, -- flasks, 7200 s
+    17538, 1250931, 1250920, 7844, 1250972, 11474, 1310077, 1250985,
+    1250948, 1250940, 1250941, 11371, 1245249, -- elixirs, 1800 s
+    11405, 11348, 17539, 3223, -- elixirs, 3600 s
+}
+
+-- Per-class long buffs (follow-up): durations >181 s, moved out of the short
+-- BUFFS lists so the strict-> filter can paint them (DB2 census durations).
+local EXPECTED_LONG_CLASS = {
+    PALADIN = { 25780, 1328548 }, -- Righteous Fury 1800 s, Oath of Light 300 s
+    HUNTER = { 5384 }, -- Feign Death 360 s
+    WARRIOR = { 1328548 }, -- Oath of Light 300 s (long-only; no short occurrence)
+}
+
 -- The 18 FOREVER_NEW_ABILITY_CANDIDATES the reference merges into BOTH lists.
 local CANDIDATES_BY_CLASS = {
     WARRIOR = { [402927] = true, [1310222] = true, [1240193] = true },
@@ -652,7 +767,7 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 56, PALADIN = 51, SHAMAN = 27, DRUID = 38, ROGUE = 35, HUNTER = 48 },
+    buffs = { WARRIOR = 56, PALADIN = 49, SHAMAN = 27, DRUID = 38, ROGUE = 35, HUNTER = 47 },
     debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 67, ROGUE = 63, HUNTER = 105 },
 }
 
@@ -718,12 +833,12 @@ do
 end
 
 --=========================================================================================
--- 2. Forever happy path: exactly one driver + two native containers
+-- 2. Forever happy path: exactly one driver + three native containers
 --=========================================================================================
 local function assert_happy_path(h, label)
     local containers = created_of_kind(h, "AuraContainer")
-    eq(#containers, 2, label .. ": exactly two native AuraContainer frames")
-    eq(#h.created, 3, label .. ": driver + two containers, nothing else")
+    eq(#containers, 3, label .. ": exactly three native AuraContainer frames")
+    eq(#h.created, 4, label .. ": driver + three containers, nothing else")
     local driver = find_frame(h, "SwedgeTimerAuraIconsDriver")
     check(driver ~= nil, label .. ": the driver frame exists by name")
     eq(driver and driver.kind, "Frame", label .. ": the driver is a plain Frame")
@@ -734,26 +849,36 @@ local function assert_happy_path(h, label)
     eq(h.events[1], "PLAYER_ENTERING_WORLD", label .. ": the event is PLAYER_ENTERING_WORLD")
 
     local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+    local longbuffs = find_frame(h, "SwedgeTimerAuraIconsLongBuffs")
     local debuffs = find_frame(h, "SwedgeTimerAuraIconsDebuffs")
-    check(buffs ~= nil and debuffs ~= nil, label .. ": one container per row")
+    check(buffs ~= nil and longbuffs ~= nil and debuffs ~= nil, label .. ": one container per row")
     eq(buffs and buffs.unit, "player", label .. ": the buff container's unit is player")
+    eq(longbuffs and longbuffs.unit, "player", label .. ": the long-buff container's unit is player")
     eq(debuffs and debuffs.unit, "target", label .. ": the debuff container's unit is target")
     eq(#(buffs and buffs.group_keys or {}), 1, label .. ": one buff group")
+    eq(#(longbuffs and longbuffs.group_keys or {}), 1, label .. ": one long-buff group")
     eq(#(debuffs and debuffs.group_keys or {}), 1, label .. ": one debuff group")
     eq(buffs and buffs.group_keys[1], "buffs", label .. ": the buff group key is buffs")
+    eq(longbuffs and longbuffs.group_keys[1], "longbuffs", label .. ": the long-buff group key is longbuffs")
     eq(debuffs and debuffs.group_keys[1], "debuffs", label .. ": the debuff group key is debuffs")
     local buff_group = buffs and buffs.groups.buffs
+    local longbuff_group = longbuffs and longbuffs.groups.longbuffs
     local debuff_group = debuffs and debuffs.groups.debuffs
-    check(buff_group ~= nil and debuff_group ~= nil, label .. ": both groups were registered")
-    if buff_group == nil or debuff_group == nil then return end
+    check(buff_group ~= nil and longbuff_group ~= nil and debuff_group ~= nil, label .. ": all groups were registered")
+    if buff_group == nil or longbuff_group == nil or debuff_group == nil then return end
     eq(buff_group.filter, "HELPFUL", label .. ": the buff filter is HELPFUL")
+    eq(longbuff_group.filter, "HELPFUL", label .. ": the long-buff filter is HELPFUL")
     eq(debuff_group.filter, "HARMFUL|PLAYER", label .. ": the debuff filter is HARMFUL|PLAYER (own caster)")
     local buff_options = buff_group.options
+    local longbuff_options = longbuff_group.options
     local debuff_options = debuff_group.options
     check(type(buff_options.candidateFilters) == "table", label .. ": the buff group carries candidateFilters")
+    check(type(longbuff_options.candidateFilters) == "table", label .. ": the long-buff group carries candidateFilters")
     check(type(buff_options.initializeFrame) == "function", label .. ": the buff group has an initializeFrame")
+    check(type(longbuff_options.initializeFrame) == "function", label .. ": the long-buff group has an initializeFrame")
     check(type(debuff_options.initializeFrame) == "function", label .. ": the debuff group has an initializeFrame")
     eq(buff_options.candidateFilters.maxDuration, 181, label .. ": buff maxDuration is 181 (hides permanent auras; >180 so the 180 s Forever Battle Shout paints)")
+    eq(longbuff_options.candidateFilters.maxDuration, 7200, label .. ": long-buff maxDuration is 7200 (admits exactly-7200 s flasks under the strict-> filter)")
     eq(debuff_options.candidateFilters.maxDuration, nil, label .. ": the debuff group has NO maxDuration")
     check(type(buff_options.candidateFilters.includeSpellIDs) == "table", label .. ": buff includeSpellIDs is a set")
     check(buff_options.candidateFilters.includeSpellIDs[7384] == true, label .. ": buff includeSpellIDs is keyed by id")
@@ -764,18 +889,27 @@ local function assert_happy_path(h, label)
     eq(debuff_options.layout.elementWidth, 25, label .. ": debuff element width is 25")
     eq(debuff_options.layout.elementHeight, 20, label .. ": debuff element height is 20")
     eq(debuff_options.layout.elementSpacing, 2, label .. ": debuff element spacing is 2")
+    eq(longbuff_options.layout.elementWidth, 25, label .. ": long-buff element width is 25")
+    eq(longbuff_options.layout.elementHeight, 20, label .. ": long-buff element height is 20")
+    eq(longbuff_options.layout.elementSpacing, 2, label .. ": long-buff element spacing is 2")
     eq(buff_options.sortMethod, h.env.AuraContainerSortMethod.Expiration, label .. ": buffs sort by expiration")
     eq(buff_options.sortDirection, h.env.AuraContainerSortDirection.Normal, label .. ": buffs sort normal")
+    eq(longbuff_options.sortMethod, h.env.AuraContainerSortMethod.Expiration, label .. ": long buffs sort by expiration")
     eq(debuff_options.sortMethod, h.env.AuraContainerSortMethod.Expiration, label .. ": debuffs sort by expiration")
     eq(buffs.calls.SetEnabled or 0, 1, label .. ": the buff container is enabled once")
+    eq(longbuffs.calls.SetEnabled or 0, 1, label .. ": the long-buff container is enabled once")
     eq(debuffs.calls.SetEnabled or 0, 1, label .. ": the debuff container is enabled once")
     eq(buffs.flow_anchor, "BOTTOMLEFT", label .. ": the buff row flow-anchors bottom-left")
+    eq(longbuffs.flow_anchor, "BOTTOMLEFT", label .. ": the long-buff row flow-anchors bottom-left")
     eq(debuffs.flow_anchor, "BOTTOMLEFT", label .. ": the debuff row flow-anchors bottom-left")
     check(buffs.grow_direction ~= nil and buffs.grow_direction[1] == 1 and buffs.grow_direction[2] == -1,
         label .. ": the buff row grows right/down")
+    check(longbuffs.grow_direction ~= nil and longbuffs.grow_direction[1] == 1 and longbuffs.grow_direction[2] == -1,
+        label .. ": the long-buff row grows right/down")
     check(debuffs.grow_direction ~= nil and debuffs.grow_direction[1] == 1 and debuffs.grow_direction[2] == -1,
         label .. ": the debuff row grows right/down")
     check(buffs.shown == true, label .. ": the buff row is shown out of combat with a visible bar")
+    check(longbuffs.shown == true, label .. ": the long-buff row is shown out of combat with a visible bar")
     check(debuffs.shown == true, label .. ": the debuff row is shown out of combat with a visible bar")
     eq(buffs.calls.SetFrameStrata or 0, 0, label .. ": the container sets no explicit frame strata")
     eq(buffs.strata, nil, label .. ": the container strata stays the client default")
@@ -884,7 +1018,8 @@ do
     check(has(h.A.DEBUFFS.ROGUE, 1325758), "P1: Death Mark r4 aura 1325758 is a rogue debuff")
     check(has(h.A.DEBUFFS.ROGUE, 1316709), "P1: Death Mark talent record 1316709 is a rogue debuff (harmless if not an aura)")
     check(has(h.A.BUFFS.DRUID, 9913), "P1: Prowl 9913 is a druid buff")
-    check(has(h.A.BUFFS.PALADIN, 25780), "P1: Righteous Fury 25780 is a paladin buff")
+    check(has(h.A.BUFFS.PALADIN, 25780) == false, "P1 follow-up: Righteous Fury 25780 is NOT in the short paladin list (1800 s > 181 cap)")
+    check(has(h.A.build_longbuff_list("PALADIN"), 25780), "P1 follow-up: Righteous Fury 25780 is a paladin LONG buff")
     check(has(h.A.DEBUFFS.PALADIN, 21183), "P1: JotC max rank 21183 is a paladin debuff")
     for _, id in ipairs({ 6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436 }) do
         check(has(h.A.BUFFS.WARRIOR, id), "P1: Battle Shout id " .. id .. " is a warrior buff")
@@ -952,9 +1087,10 @@ do
         local h = boot({ class = class, race_file = "Human", race_localized = "Human" })
         eq(h.inited, true, "class " .. class .. ": init succeeds")
         local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+        local longbuffs = find_frame(h, "SwedgeTimerAuraIconsLongBuffs")
         local debuffs = find_frame(h, "SwedgeTimerAuraIconsDebuffs")
-        if buffs == nil or debuffs == nil then
-            check(false, "class " .. class .. ": both containers exist")
+        if buffs == nil or longbuffs == nil or debuffs == nil then
+            check(false, "class " .. class .. ": all three containers exist")
         else
             local want_buffs = deep_copy(EXPECTED_BUFFS[class])
             for _, id in ipairs(EXPECTED_SHARED) do want_buffs[#want_buffs + 1] = id end
@@ -978,6 +1114,23 @@ do
                     return list
                 end)() or {}, EXPECTED_DEBUFFS[class],
                 "class " .. class .. ": debuff includeSpellIDs = the class list only")
+            local want_longbuffs = deep_copy(EXPECTED_SHARED_LONG)
+            for _, id in ipairs(EXPECTED_LONG_CLASS[class] or {}) do want_longbuffs[#want_longbuffs + 1] = id end
+            same_set(longbuffs.groups.longbuffs.options.candidateFilters.includeSpellIDs and
+                (function()
+                    local list = {}
+                    for id in pairs(longbuffs.groups.longbuffs.options.candidateFilters.includeSpellIDs) do
+                        list[#list + 1] = id
+                    end
+                    return list
+                end)() or {}, want_longbuffs,
+                "class " .. class .. ": long-buff includeSpellIDs = shared flask/elixir set + this class's long buffs")
+            eq(longbuffs.groups.longbuffs.options.maxFrameCount, 16,
+                "class " .. class .. ": long-buff maxFrameCount = min(list, 16)")
+            for _, id in ipairs(want_longbuffs) do
+                check(buffs.groups.buffs.options.candidateFilters.includeSpellIDs[id] == nil,
+                    "class " .. class .. ": long-buff id " .. id .. " never paints on the short row")
+            end
             eq(buffs.groups.buffs.options.maxFrameCount, math.min(#want_buffs, 16),
                 "class " .. class .. ": buff maxFrameCount = min(list, 16)")
             eq(debuffs.groups.debuffs.options.maxFrameCount, math.min(#EXPECTED_DEBUFFS[class], 16),
@@ -1432,7 +1585,7 @@ do
     eq(buffs_row.shown, false, "options: enabled == false hides the buff row")
     eq(debuffs_row.shown, false, "options: enabled == false hides the debuff row")
     check(h.A.state.rows.buffs.container ~= nil, "options: the frames survive being hidden")
-    eq(#created_of_kind(h, "AuraContainer"), 2, "options: no container was destroyed")
+    eq(#created_of_kind(h, "AuraContainer"), 3, "options: no container was destroyed")
 
     -- nil means on again (the shipped default).
     clear_calls(h)
@@ -1470,7 +1623,7 @@ do
     eq(debuffs_row.children.debuffs[1].calls.SetSize or 0, 2,
         "options: existing debuff buttons are resized (init + resize)")
     eq(point_of(buffs_row).y, 42, "options: a width-only change does not move the band")
-    eq(h.enumeration_reads, 6, "options: the resize enumerates each group once (1 count + 2 frames per row)")
+    eq(h.enumeration_reads, 9, "options: the resize enumerates each group once (1 count + 2 frames per row x 3 rows)")
     eq(h.container_geometry_reads, 0, "options: the resize never measures the container")
 
     -- Height change: layout pushed and the band re-anchored; the width is untouched.
@@ -1481,7 +1634,7 @@ do
     eq(buffs_row.layout_calls[1].options.elementWidth, 30, "options: a height change keeps the width")
     eq(buffs_row.layout_calls[1].options.elementHeight, 30, "options: the pushed element height is 30")
     eq(point_of(buffs_row).y, 52, "options: the buff band follows the new icon height")
-    eq(h.enumeration_reads, 6, "options: the height resize enumerates each group once")
+    eq(h.enumeration_reads, 9, "options: the height resize enumerates each group once")
 
     -- Spacing-only change: layout pushed, but no re-anchor (the band did not change).
     clear_calls(h)
@@ -1570,7 +1723,7 @@ do
     h.combat = false
     local pass_ok = pcall(pass, h)
     eq(pass_ok, true, "combat: the deferred creation retries without throwing")
-    eq(#created_of_kind(h, "AuraContainer"), 2, "combat: the retry creates both containers out of combat")
+    eq(#created_of_kind(h, "AuraContainer"), 3, "combat: the retry creates all three containers out of combat")
     eq(h.A.state.ready, true, "combat: the retry reaches ready")
     eq(h.A.state.deferred, nil, "combat: the deferral is cleared")
 end
@@ -1589,7 +1742,7 @@ do
     h.clock = h.clock + 1
     pass(h)
     eq(h.A.state.ready, true, "create failure: a later attempt succeeds (no latch)")
-    eq(#created_of_kind(h, "AuraContainer"), 2, "create failure: exactly two containers after recovery")
+    eq(#created_of_kind(h, "AuraContainer"), 3, "create failure: exactly three containers after recovery")
     eq(h.A.state.error, nil, "create failure: the error clears on success")
 end
 
@@ -1599,14 +1752,14 @@ do
     local ok, result = pcall(h.A.init, h.ST)
     eq(ok, true, "group failure: init does not throw")
     eq(result, false, "group failure: init answers false")
-    eq(#created_of_kind(h, "AuraContainer"), 2, "group failure: the containers were created once")
+    eq(#created_of_kind(h, "AuraContainer"), 3, "group failure: the containers were created once")
     check(h.A.state.ready ~= true, "group failure: the module is not ready")
     check(type(h.A.state.error) == "string", "group failure: the failure is recorded")
     h.fail_add_group = false
     h.clock = h.clock + 1
     pass(h)
     eq(h.A.state.ready, true, "group failure: the retry builds the rows")
-    eq(#created_of_kind(h, "AuraContainer"), 2, "group failure: the retry REUSES the containers")
+    eq(#created_of_kind(h, "AuraContainer"), 3, "group failure: the retry REUSES the containers")
     eq(h.A.state.error, nil, "group failure: the error clears")
     eq(h.bar_calls, 0, "group failure: the swing bars are never shown/hidden by the module")
 end
@@ -1682,6 +1835,8 @@ do
     eq(d.available, true, "diagnostics: reports availability")
     eq(d.ready, false, "diagnostics: reports not-ready before init")
     eq(d.buff, false, "diagnostics: no buff container yet")
+    eq(d.longbuff, false, "diagnostics: no long-buff container yet")
+    eq(d.longbuff_shown, false, "diagnostics: long-buff row not shown before init")
     eq(d.debuff, false, "diagnostics: no debuff container yet")
 
     h = boot({})
@@ -1689,8 +1844,11 @@ do
     d = h.A.diagnostics()
     eq(d.ready, true, "diagnostics: ready after init")
     eq(d.buff, true, "diagnostics: buff container present")
+    eq(d.longbuff, true, "diagnostics: long-buff container present")
+    eq(d.longbuff_built, true, "diagnostics: long-buff group built")
     eq(d.debuff, true, "diagnostics: debuff container present")
     eq(d.buff_shown, true, "diagnostics: buff row shown")
+    eq(d.longbuff_shown, true, "diagnostics: long-buff row shown")
     eq(d.debuff_shown, true, "diagnostics: debuff row shown")
     eq(d.attempts, 1, "diagnostics: one attempt")
     eq(d.aura_secret, true, "diagnostics: the aura secrecy state is reported")
@@ -1950,9 +2108,12 @@ do
     local h = new_harness({ family = "FOREVER", class = "HUNTER", race = "Orc" })
     local buff_set = set_of(h.A.BUFFS.HUNTER)
     local debuff_set = set_of(h.A.DEBUFFS.HUNTER)
-    for _, id in ipairs({ 1293241, 1293525, 1293526, 1293527, 5384, 19615, 34460, 19577 }) do
+    for _, id in ipairs({ 1293241, 1293525, 1293526, 1293527, 19615, 34460, 19577 }) do
         check(buff_set[id] == 1, "wave1 hunter buff id present: " .. tostring(id))
     end
+    eq(buff_set[5384], nil, "wave1 hunter follow-up: Feign Death 5384 (360 s) left the short list")
+    check((set_of(h.A.build_longbuff_list("HUNTER")))[5384] == 1,
+        "wave1 hunter follow-up: Feign Death 5384 is a hunter LONG buff")
     for _, id in ipairs({ 13797, 14298, 14299, 14300, 14301, 13812, 14314, 14315,
         425728, 425737, 19185, 19229, 19503, 19386, 3034, 3043, 24394 }) do
         check(debuff_set[id] == 1, "wave1 hunter debuff id present: " .. tostring(id))
@@ -2076,7 +2237,7 @@ end
 do
     local function all_buttons(harness)
         local list = {}
-        for _, name in ipairs({ "SwedgeTimerAuraIconsBuffs", "SwedgeTimerAuraIconsDebuffs" }) do
+        for _, name in ipairs({ "SwedgeTimerAuraIconsBuffs", "SwedgeTimerAuraIconsLongBuffs", "SwedgeTimerAuraIconsDebuffs" }) do
             local container = find_frame(harness, name)
             if container ~= nil then
                 for _, kids in pairs(container.children) do
@@ -2096,7 +2257,7 @@ do
     check(h.A.ENTRY_ANIMATION_DURATION <= 0.3, "entry anim: duration inside the HUD <=0.3 s budget")
     eq(h.A.ENTRY_ANIMATION_SMOOTHING, "OUT", "entry anim: module smoothing constant is OUT")
     local buttons = all_buttons(h)
-    eq(#buttons, 4, "entry anim: two pooled buttons per row were styled")
+    eq(#buttons, 6, "entry anim: two pooled buttons per row were styled")
     for index, button in ipairs(buttons) do
         local label = "entry anim button " .. index .. ": "
         eq(button.calls.CreateAnimationGroup or 0, 1, label .. "one group created")
@@ -2143,7 +2304,7 @@ do
     local h_off = boot({ anim_create_group = true, anim_register = true, animate_ui = false })
     eq(h_off.A.ui_animation_enabled(h_off.ST), false, "entry anim reduced motion: animate_ui == false disables")
     local off_buttons = all_buttons(h_off)
-    eq(#off_buttons, 4, "entry anim reduced motion: buttons were still styled")
+    eq(#off_buttons, 6, "entry anim reduced motion: buttons were still styled")
     for index, button in ipairs(off_buttons) do
         local label = "entry anim reduced motion button " .. index .. ": "
         eq(button.calls.CreateAnimationGroup or 0, 0, label .. "no group created")
@@ -2157,7 +2318,7 @@ do
     local h_on = boot({ anim_create_group = true, anim_register = true, animate_ui = true })
     eq(h_on.A.ui_animation_enabled(h_on.ST), true, "entry anim: animate_ui == true animates")
     local on_buttons = all_buttons(h_on)
-    eq(#on_buttons, 4, "entry anim explicit-on: buttons were styled")
+    eq(#on_buttons, 6, "entry anim explicit-on: buttons were styled")
     for index, button in ipairs(on_buttons) do
         eq(button.calls.AddAuraAssignedAnimation or 0, 1,
             "entry anim explicit-on button " .. index .. ": registered once")
@@ -2169,7 +2330,7 @@ do
     local h_noreg = boot({ anim_create_group = true, anim_register = false })
     eq(h_noreg.inited, true, "entry anim probe (no register): init succeeds")
     local noreg_buttons = all_buttons(h_noreg)
-    eq(#noreg_buttons, 4, "entry anim probe (no register): buttons were styled")
+    eq(#noreg_buttons, 6, "entry anim probe (no register): buttons were styled")
     for index, button in ipairs(noreg_buttons) do
         eq(button.calls.CreateAnimationGroup or 0, 0,
             "entry anim probe (no register) button " .. index .. ": probe stops before group creation")
@@ -2183,7 +2344,7 @@ do
     local h_nocreate = boot({ anim_create_group = false, anim_register = true })
     eq(h_nocreate.inited, true, "entry anim probe (no create): init succeeds")
     local nocreate_buttons = all_buttons(h_nocreate)
-    eq(#nocreate_buttons, 4, "entry anim probe (no create): buttons were styled")
+    eq(#nocreate_buttons, 6, "entry anim probe (no create): buttons were styled")
     for index, button in ipairs(nocreate_buttons) do
         eq(button.calls.AddAuraAssignedAnimation or 0, 0,
             "entry anim probe (no create) button " .. index .. ": nothing registered")
@@ -2195,7 +2356,7 @@ do
     local h_plain = boot({})
     eq(h_plain.inited, true, "entry anim probeless: init succeeds")
     local plain_buttons = all_buttons(h_plain)
-    eq(#plain_buttons, 4, "entry anim probeless: buttons were styled")
+    eq(#plain_buttons, 6, "entry anim probeless: buttons were styled")
     for index, button in ipairs(plain_buttons) do
         eq(button.calls.SetIcon or 0, 1, "entry anim probeless button " .. index .. ": icon bound")
         eq(#button.assigned_animations, 0, "entry anim probeless button " .. index .. ": nothing assigned")
@@ -2207,7 +2368,7 @@ do
     h_raise.button_anim_group_raises = true
     eq(h_raise.A.init(h_raise.ST), true, "entry anim raising group: init still succeeds")
     local raise_buttons = all_buttons(h_raise)
-    eq(#raise_buttons, 4, "entry anim raising group: buttons were styled")
+    eq(#raise_buttons, 6, "entry anim raising group: buttons were styled")
     for index, button in ipairs(raise_buttons) do
         local label = "entry anim raising group button " .. index .. ": "
         eq(button.calls.CreateAnimationGroup or 0, 1, label .. "creation was attempted once")
@@ -2229,6 +2390,396 @@ do
 end
 
 --=========================================================================================
+-- 16. Expiry indicators (2.2.8, bench/audit228_auraglow_2026-12-13 ranked
+-- #1/#2): the duration-text colour curve uses the branch nested
+-- textColor={curve,property} shape with class-colour low-time points, and
+-- style_button registers 2 px class-colour pandemic glow edges. The border
+-- semantics are the client's per-spell carry-over window (NOT absolute
+-- 4 s); the absolute-4s warning is the recoloured text. The static region
+-- is not animation, so animate_ui==false does NOT suppress it (pinned).
+--=========================================================================================
+do
+    local WARRIOR_RGB = { 0.78, 0.61, 0.43 }
+    local function glow_buttons(harness)
+        local list = {}
+        for _, name in ipairs({ "SwedgeTimerAuraIconsBuffs", "SwedgeTimerAuraIconsLongBuffs", "SwedgeTimerAuraIconsDebuffs" }) do
+            local container = find_frame(harness, name)
+            if container ~= nil then
+                for _, kids in pairs(container.children) do
+                    for index = 1, #kids do list[#list + 1] = kids[index] end
+                end
+            end
+        end
+        return list
+    end
+    local function curve_points(button)
+        local options = button.duration_options
+        local text_color = type(options) == "table" and options.textColor or nil
+        local curve = type(text_color) == "table" and text_color.curve or nil
+        return type(curve) == "table" and curve.points or nil
+    end
+    local function check_low_points(points, r, g, b, label)
+        check(points ~= nil and #points == 4, label .. "curve carries exactly four points")
+        if points == nil or #points ~= 4 then return end
+        eq(points[1].x, 0.0, label .. "first point sits at 0 s")
+        eq(points[2].x, 4.0, label .. "low-time point sits at the absolute 4 s threshold")
+        eq(points[3].x, 4.01, label .. "white resumes just past the threshold")
+        eq(points[4].x, 3600.0, label .. "white holds to the curve end")
+        for index = 1, 2 do
+            local color = points[index].color
+            eq(color.r, r, label .. "low point " .. index .. " red channel")
+            eq(color.g, g, label .. "low point " .. index .. " green channel")
+            eq(color.b, b, label .. "low point " .. index .. " blue channel")
+            eq(color.a, 1.0, label .. "low point " .. index .. " alpha")
+        end
+        for index = 3, 4 do
+            local color = points[index].color
+            eq(color.r, 1.0, label .. "high point " .. index .. " stays white (r)")
+            eq(color.g, 1.0, label .. "high point " .. index .. " stays white (g)")
+            eq(color.b, 1.0, label .. "high point " .. index .. " stays white (b)")
+            eq(color.a, 0.95, label .. "high point " .. index .. " alpha")
+        end
+    end
+    local function check_glow_tint(button, r, g, b, label)
+        eq(#button.pandemic_regions, 4, label .. "four pandemic regions held")
+        for index, region in ipairs(button.pandemic_regions) do
+            local rlabel = label .. "region " .. index .. ": "
+            check(type(region.color) == "table", rlabel .. "carries a colour")
+            if type(region.color) == "table" then
+                eq(region.color[1], r, rlabel .. "tint red channel")
+                eq(region.color[2], g, rlabel .. "tint green channel")
+                eq(region.color[3], b, rlabel .. "tint blue channel")
+                eq(region.color[4], 0.95, rlabel .. "tint alpha is the glow alpha")
+            end
+            eq(region.shown, false, rlabel .. "starts hidden (client owns Shown)")
+            eq(#region.points, 2, rlabel .. "anchored with two points like the static border")
+            if index <= 2 then
+                eq(region.height, 2, rlabel .. "horizontal edge is 2 px tall")
+            else
+                eq(region.width, 2, rlabel .. "vertical edge is 2 px wide")
+            end
+        end
+    end
+
+    -- Capable boot: curve surface + pandemic surface + stubbed class colour.
+    local h = boot({
+        curve_surface = true, pandemic_register = true, class_color_rgb = WARRIOR_RGB,
+    })
+    eq(h.inited, true, "expiry glow: init succeeds with capable buttons")
+    eq(h.A.LOW_DURATION_THRESHOLD, 4.0, "expiry glow: absolute threshold constant stays 4.0")
+    eq(h.A.PANDEMIC_GLOW_WIDTH, 2, "expiry glow: glow width constant is 2")
+    eq(h.A.PANDEMIC_GLOW_ALPHA, 0.95, "expiry glow: glow alpha constant is 0.95")
+    eq(h.A.LOW_TIME_FALLBACK_COLOR[1], 1.0, "expiry glow: fallback red channel kept")
+    eq(h.A.LOW_TIME_FALLBACK_COLOR[2], 0.25, "expiry glow: fallback red green channel kept")
+    eq(h.A.LOW_TIME_FALLBACK_COLOR[3], 0.25, "expiry glow: fallback red blue channel kept")
+    check(#h.class_color_tokens >= 1, "expiry glow: class colour door was consulted")
+    for _, token in ipairs(h.class_color_tokens) do
+        eq(token, "WARRIOR", "expiry glow: colour resolved for the sandbox class token")
+    end
+    local buttons = glow_buttons(h)
+    eq(#buttons, 6, "expiry glow: two pooled buttons per row were styled")
+    local shared_curve = nil
+    for index, button in ipairs(buttons) do
+        local label = "expiry glow button " .. index .. ": "
+        -- Curve options shape (branch CustomAuraButtonDurationTextOptions).
+        eq(button.calls.SetDurationText or 0, 1, label .. "duration text bound once")
+        local options = button.duration_options
+        check(type(options) == "table", label .. "SetDurationText received an options table")
+        if type(options) == "table" then
+            check(type(options.textColor) == "table", label .. "options nest the colour under textColor")
+            eq(options.colorCurve, nil, label .. "no flat colour-curve key on the options")
+            eq(options.colorBindingProperty, nil, label .. "no flat binding-property key on the options")
+            local text_color = options.textColor
+            if type(text_color) == "table" then
+                check(text_color.curve ~= nil, label .. "textColor.curve present")
+                eq(text_color.property, 0, label .. "textColor.property is RemainingDuration (0)")
+                if shared_curve == nil then shared_curve = text_color.curve end
+                check(text_color.curve == shared_curve, label .. "the cached curve object is shared")
+            end
+        end
+        check_low_points(curve_points(button), WARRIOR_RGB[1], WARRIOR_RGB[2], WARRIOR_RGB[3], label)
+        -- Pandemic glow registration.
+        eq(button.calls.ClearPandemicRegions or 0, 1, label .. "clear-first runs once")
+        eq(button.calls.AddPandemicRegion or 0, 4, label .. "four regions registered")
+        eq(#button.textures, 9, label .. "icon + static border + glow edges (no extra textures)")
+        check_glow_tint(button, WARRIOR_RGB[1], WARRIOR_RGB[2], WARRIOR_RGB[3], label)
+        local static_border = 0
+        for _, tex in ipairs(button.textures) do
+            if type(tex.color) == "table" and tex.color[1] == 0.05 and tex.color[2] == 0.05 then
+                static_border = static_border + 1
+            end
+        end
+        eq(static_border, 4, label .. "static 1 px border still built alongside the glow")
+    end
+
+    -- Re-style idempotence: a pooled button re-styled twice registers nothing more.
+    local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+    local buff_style = buffs and buffs.groups.buffs.options.initializeFrame
+    local pooled = buffs and buffs.children.buffs and buffs.children.buffs[1]
+    check(type(buff_style) == "function" and pooled ~= nil, "expiry glow idempotence: pooled button available")
+    if type(buff_style) == "function" and pooled ~= nil then
+        buff_style(pooled)
+        buff_style(pooled)
+        eq(pooled.calls.AddPandemicRegion or 0, 4, "expiry glow idempotence: re-style registers nothing more")
+        eq(pooled.calls.ClearPandemicRegions or 0, 1, "expiry glow idempotence: re-style does not re-clear")
+        eq(#pooled.pandemic_regions, 4, "expiry glow idempotence: still exactly four regions")
+    end
+
+    -- animate_ui == false: entry animation off, STATIC pandemic region on
+    -- (documented decision: the region is not an animation).
+    local h_off = boot({
+        curve_surface = true, pandemic_register = true,
+        anim_create_group = true, anim_register = true, animate_ui = false,
+        class_color_rgb = WARRIOR_RGB,
+    })
+    eq(h_off.A.ui_animation_enabled(h_off.ST), false, "expiry glow reduced motion: animate_ui == false")
+    for index, button in ipairs(glow_buttons(h_off)) do
+        local label = "expiry glow reduced motion button " .. index .. ": "
+        eq(button.calls.AddAuraAssignedAnimation or 0, 0, label .. "entry animation suppressed")
+        eq(button.calls.AddPandemicRegion or 0, 4, label .. "static pandemic region NOT suppressed")
+        eq(button.calls.SetDurationText or 0, 1, label .. "duration text still bound")
+    end
+
+    -- Opt-out key: == false disables (nil/true enable), styling otherwise intact.
+    eq(h.A.option_pandemic_glow(nil), true, "expiry glow opt-out: no db defaults on")
+    eq(h.A.option_pandemic_glow({}), true, "expiry glow opt-out: absent key defaults on")
+    eq(h.A.option_pandemic_glow({ aura_icons_pandemic_glow = true }), true, "expiry glow opt-out: true enables")
+    eq(h.A.option_pandemic_glow({ aura_icons_pandemic_glow = false }), false, "expiry glow opt-out: false disables")
+    local h_no = boot({
+        pandemic_register = true, pandemic_glow = false, class_color_rgb = WARRIOR_RGB,
+    })
+    eq(h_no.inited, true, "expiry glow opt-out: init succeeds")
+    for index, button in ipairs(glow_buttons(h_no)) do
+        local label = "expiry glow opt-out button " .. index .. ": "
+        eq(button.calls.AddPandemicRegion or 0, 0, label .. "nothing registered")
+        eq(button.calls.ClearPandemicRegions or 0, 0, label .. "clear-first never runs")
+        eq(#button.textures, 5, label .. "icon + static border only, no glow textures created")
+        eq(button.calls.SetIcon or 0, 1, label .. "icon still bound")
+        eq(button.calls.SetDurationText or 0, 1, label .. "duration text still bound")
+    end
+
+    -- Colour unavailable (surface absent): red fallback endpoint + tint.
+    local h_absent = boot({
+        curve_surface = true, pandemic_register = true, class_color_mode = "absent",
+    })
+    local absent_buttons = glow_buttons(h_absent)
+    eq(#absent_buttons, 6, "expiry glow fallback: buttons were styled")
+    if absent_buttons[1] ~= nil then
+        check_low_points(curve_points(absent_buttons[1]), 1.0, 0.25, 0.25,
+            "expiry glow fallback (absent colour): ")
+        check_glow_tint(absent_buttons[1], 1.0, 0.25, 0.25, "expiry glow fallback (absent colour): ")
+    end
+    -- Colour door raising: swallowed by the resolver, red endpoint remains.
+    local h_raises = boot({ curve_surface = true, class_color_mode = "raises" })
+    local raises_buttons = glow_buttons(h_raises)
+    if raises_buttons[1] ~= nil then
+        check_low_points(curve_points(raises_buttons[1]), 1.0, 0.25, 0.25,
+            "expiry glow fallback (raising colour): ")
+    end
+
+    -- Probeless buttons (no pandemic surface, no curve surface): styling
+    -- completes, the probe precedes any glow texture creation, and the
+    -- plain SetDurationText fallback is unchanged (options nil).
+    local h_plain = boot({})
+    eq(h_plain.inited, true, "expiry glow probeless: init succeeds")
+    for index, button in ipairs(glow_buttons(h_plain)) do
+        local label = "expiry glow probeless button " .. index .. ": "
+        eq(button.AddPandemicRegion, nil, label .. "mock offers no pandemic surface")
+        eq(#button.textures, 5, label .. "no glow texture created behind the probe")
+        eq(button.calls.SetIcon or 0, 1, label .. "icon bound")
+        eq(button.calls.SetDurationText or 0, 1, label .. "duration text bound")
+        eq(button.duration_options, nil, label .. "plain duration-text fallback unchanged")
+    end
+
+    -- A raising AddPandemicRegion is swallowed: later styling steps still run.
+    local h_raise = new_harness({
+        curve_surface = true, pandemic_register = true, class_color_rgb = WARRIOR_RGB,
+    })
+    h_raise.button_pandemic_raises = true
+    eq(h_raise.A.init(h_raise.ST), true, "expiry glow raising register: init still succeeds")
+    for index, button in ipairs(glow_buttons(h_raise)) do
+        local label = "expiry glow raising register button " .. index .. ": "
+        eq(button.calls.AddPandemicRegion or 0, 1, label .. "registration attempted once, then swallowed")
+        eq(#button.pandemic_regions, 0, label .. "no region held after the failure")
+        eq(button.calls.SetDurationText or 0, 1, label .. "later styling steps still ran")
+    end
+end
+
+--=========================================================================================
+-- 17. Weapon-enchant native display REMOVED (operator correction + amendment,
+-- 2026-12-13 rework): the always-on AddItemEnchantment registration landed
+-- earlier this wave is gone - permanent enchant icons are clutter and the
+-- actionable signal is definite absence, which now lives producer-side in
+-- the class consumers (shaman weave_imbue_*_missing, rogue
+-- rogue_poison_*_missing) for the center-screen alert group. There is no
+-- public remove on the client container, so removal is by construction: the
+-- module never registers. This mock deliberately OFFERS the surface so a
+-- re-added registration fails these pins by call count.
+--=========================================================================================
+do
+    -- Capable boot (surface offered): zero registrations, either container.
+    local h = boot({ enchant_register = true })
+    eq(h.inited, true, "enchant removed: init succeeds with the surface present")
+    local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+    local longbuffs = find_frame(h, "SwedgeTimerAuraIconsLongBuffs")
+    local debuffs = find_frame(h, "SwedgeTimerAuraIconsDebuffs")
+    check(buffs ~= nil and longbuffs ~= nil and debuffs ~= nil, "enchant removed: all containers exist")
+    eq(buffs.calls.AddItemEnchantment or 0, 0, "enchant removed: the buffs container never registers an enchantment")
+    eq(longbuffs.calls.AddItemEnchantment or 0, 0, "enchant removed: the long-buffs container never registers an enchantment")
+    eq(debuffs.calls.AddItemEnchantment or 0, 0, "enchant removed: the debuffs container never registers an enchantment")
+    eq(buffs.enchantments[0], nil, "enchant removed: no MainHand enchantment frame is assigned")
+    eq(buffs.enchantments[1], nil, "enchant removed: no OffHand enchantment frame is assigned")
+    check(buffs.groups.buffs ~= nil, "enchant removed: the aura group still builds")
+
+    -- Idempotent maintenance: passes never register late either.
+    pass(h)
+    pass(h)
+    eq(buffs.calls.AddItemEnchantment or 0, 0, "enchant removed: maintenance passes never register")
+
+    -- Probeless container: init unaffected (the no-surface path every other
+    -- section already boots through).
+    local h_plain = boot({})
+    eq(h_plain.inited, true, "enchant removed probeless: init succeeds without the surface")
+    local plain_buffs = find_frame(h_plain, "SwedgeTimerAuraIconsBuffs")
+    eq(plain_buffs.calls.AddItemEnchantment or 0, 0, "enchant removed probeless: nothing registered")
+end
+
+--=========================================================================================
+-- 18. Long-buff row (2.2.8, bench/audit228_reminders §3/§8 item 3,
+-- bench/buildout228_flasks_2026-12-13.md): flask/elixir auras (1800-7200 s)
+-- paint on their OWN container at cap 7200; the short row keeps cap 181.
+-- The client filter modelled below is origin/forever
+-- Blizzard_AuraContainerUtil.lua:159 verbatim in structure:
+--   excluded iff duration > maxDuration OR duration == 0
+-- (strict >, so an aura at exactly the cap paints; the duration==0 arm is
+-- what keeps permanent auras hidden at ANY non-nil cap).
+--=========================================================================================
+do
+    local function client_filter_passes(duration, cap)
+        return not (duration > cap or duration == 0)
+    end
+
+    local h0 = new_harness({})
+    eq(#EXPECTED_SHARED_LONG, 21, "long-buff: the reference flask/elixir set has 21 ids")
+    eq(#h0.A.SHARED_LONG, 21, "long-buff: A.SHARED_LONG carries exactly 21 ids")
+    same_set(h0.A.SHARED_LONG, EXPECTED_SHARED_LONG, "long-buff: A.SHARED_LONG equals the DB2 chain-proven set")
+    eq(h0.A.LONG_BUFF_MAX_DURATION, 7200, "long-buff: LONG_BUFF_MAX_DURATION is 7200")
+    eq(h0.A.BUFF_MAX_DURATION, 181, "long-buff: the short-row cap stays 181 (unchanged)")
+    eq(h0.A.ROWS.longbuffs.max_duration, 7200, "long-buff: the row descriptor carries the 7200 cap")
+    eq(h0.A.ROWS.buffs.max_duration, 181, "long-buff: the buff row descriptor keeps 181")
+    same_set(h0.A.build_longbuff_list(), EXPECTED_SHARED_LONG, "long-buff: build_longbuff_list with no class returns the shared set only")
+    same_set(h0.A.build_longbuff_list("SHAMAN"), EXPECTED_SHARED_LONG, "long-buff: a class with no long list gets the shared set only")
+    local function with_long(class)
+        local list = deep_copy(EXPECTED_SHARED_LONG)
+        for _, id in ipairs(EXPECTED_LONG_CLASS[class] or {}) do list[#list + 1] = id end
+        return list
+    end
+    same_set(h0.A.build_longbuff_list("PALADIN"), with_long("PALADIN"), "long-buff follow-up: paladin long list = shared + {25780, 1328548}")
+    same_set(h0.A.build_longbuff_list("HUNTER"), with_long("HUNTER"), "long-buff follow-up: hunter long list = shared + {5384}")
+    same_set(h0.A.build_longbuff_list("WARRIOR"), with_long("WARRIOR"), "long-buff follow-up: warrior long list = shared + {1328548}")
+    same_set(h0.A.LONG_BUFFS.PALADIN, EXPECTED_LONG_CLASS.PALADIN, "long-buff follow-up: A.LONG_BUFFS.PALADIN exact set")
+    same_set(h0.A.LONG_BUFFS.HUNTER, EXPECTED_LONG_CLASS.HUNTER, "long-buff follow-up: A.LONG_BUFFS.HUNTER exact set")
+    same_set(h0.A.LONG_BUFFS.WARRIOR, EXPECTED_LONG_CLASS.WARRIOR, "long-buff follow-up: A.LONG_BUFFS.WARRIOR exact set")
+    eq(h0.A.LONG_BUFFS.SHAMAN, nil, "long-buff follow-up: no shaman long list")
+    eq(h0.A.LONG_BUFFS.DRUID, nil, "long-buff follow-up: no druid long list")
+    eq(h0.A.LONG_BUFFS.ROGUE, nil, "long-buff follow-up: no rogue long list")
+    -- Move-not-copy: none of the three census ids remains in ANY short list.
+    for _, class in ipairs(CLASSES) do
+        local short_set = set_of(h0.A.BUFFS[class])
+        for _, id in ipairs({ 25780, 5384, 1328548 }) do
+            eq(short_set[id], nil, "long-buff follow-up move: short " .. class .. " list carries no " .. id)
+        end
+    end
+    local mutated = h0.A.build_longbuff_list("PALADIN")
+    mutated[#mutated + 1] = 999999
+    eq(#h0.A.SHARED_LONG, 21, "long-buff: build_longbuff_list returns a copy (shared source unmutated)")
+    eq(#h0.A.LONG_BUFFS.PALADIN, 2, "long-buff: build_longbuff_list returns a copy (class source unmutated)")
+
+    -- Filter semantics at the shipped caps (the mutation-proof core: revert
+    -- LONG_BUFF_MAX_DURATION to 181 and the flask pins below fail).
+    local long_cap, short_cap = h0.A.LONG_BUFF_MAX_DURATION, h0.A.BUFF_MAX_DURATION
+    check(client_filter_passes(7200, long_cap), "long-buff filter: a 7200 s flask paints at cap 7200 (strict >)")
+    check(client_filter_passes(3600, long_cap), "long-buff filter: a 3600 s elixir paints at cap 7200")
+    check(client_filter_passes(1800, long_cap), "long-buff filter: an 1800 s elixir paints at cap 7200")
+    check(not client_filter_passes(7200, short_cap), "long-buff filter: a 7200 s flask is hidden at the 181 short cap")
+    check(not client_filter_passes(1800, short_cap), "long-buff filter: an 1800 s elixir is hidden at the 181 short cap")
+    check(client_filter_passes(1800, long_cap) and not client_filter_passes(1800, short_cap),
+        "long-buff filter: Righteous Fury (1800 s) paints on the long container and is filtered on the short row")
+    check(client_filter_passes(360, long_cap) and not client_filter_passes(360, short_cap),
+        "long-buff filter: Feign Death (360 s) paints on the long container and is filtered on the short row")
+    check(client_filter_passes(300, long_cap) and not client_filter_passes(300, short_cap),
+        "long-buff filter: Oath of Light (300 s) paints on the long container and is filtered on the short row")
+    check(not client_filter_passes(0, long_cap), "long-buff filter: a permanent (0 s) aura stays hidden at cap 7200")
+    check(not client_filter_passes(0, short_cap), "long-buff filter: a permanent (0 s) aura stays hidden at cap 181")
+    check(client_filter_passes(180, short_cap), "long-buff filter: the 180 s Battle Shout still paints at cap 181")
+    check(not client_filter_passes(7201, long_cap), "long-buff filter: >7200 s stays hidden at the long cap")
+
+    -- Live container: exact set, disjoint from the short row, stacking above it.
+    local h = boot({})
+    eq(h.inited, true, "long-buff: init succeeds")
+    local longbuffs = find_frame(h, "SwedgeTimerAuraIconsLongBuffs")
+    local buffs = find_frame(h, "SwedgeTimerAuraIconsBuffs")
+    check(longbuffs ~= nil, "long-buff: the container exists by name")
+    if longbuffs ~= nil and buffs ~= nil then
+        local long_set = longbuffs.groups.longbuffs.options.candidateFilters.includeSpellIDs
+        for _, id in ipairs(EXPECTED_SHARED_LONG) do
+            eq(long_set[id], true, "long-buff: live includeSpellIDs carries flask/elixir aura " .. id)
+            eq(buffs.groups.buffs.options.candidateFilters.includeSpellIDs[id], nil,
+                "long-buff: aura " .. id .. " is never in the short-row include set")
+        end
+        eq(longbuffs.groups.longbuffs.options.candidateFilters.maxDuration, 7200,
+            "long-buff: live maxDuration is 7200")
+        eq(long_set[1328548], true, "long-buff follow-up: warrior live long set carries Oath of Light 1328548")
+        eq(long_set[25780], nil, "long-buff follow-up: warrior live long set carries no paladin Righteous Fury")
+        eq(long_set[5384], nil, "long-buff follow-up: warrior live long set carries no hunter Feign Death")
+        -- Stacking (warrior harness: ranged bar top is the anchor, base gap 6,
+        -- height 20 + clearance 16 per band): debuff 6, buff 42, long 78.
+        eq(point_of(longbuffs).y, 78, "long-buff: the row stacks one band above the buff row")
+        eq(point_of(longbuffs).relative, h.bars.ranged, "long-buff: the row anchors to the same topmost bar")
+        eq(longbuffs.shown, true, "long-buff: shown with a visible bar")
+        -- Debuffs off collapses the debuff band only: buff 6, long 42.
+        clear_calls(h)
+        h.class_db.aura_icons_show_debuffs = false
+        pass(h)
+        eq(point_of(longbuffs).y, 42, "long-buff: with debuffs off the long row sits one band above the collapsed buff row")
+        h.class_db.aura_icons_show_debuffs = nil
+        pass(h)
+        eq(point_of(longbuffs).y, 78, "long-buff: restoring debuffs restores the full stack")
+        -- Master toggle hides the long row with the others (no new key).
+        h.class_db.aura_icons_enabled = false
+        pass(h)
+        eq(longbuffs.shown, false, "long-buff: aura_icons_enabled == false hides the long row")
+        h.class_db.aura_icons_enabled = nil
+        pass(h)
+        eq(longbuffs.shown, true, "long-buff: nil enabled shows the long row again")
+    end
+
+    -- Paladin live container: RF + Oath ride the long row only.
+    local hp = boot({ class = "PALADIN" })
+    eq(hp.inited, true, "long-buff follow-up: paladin init succeeds")
+    local plong = find_frame(hp, "SwedgeTimerAuraIconsLongBuffs")
+    local pbuffs = find_frame(hp, "SwedgeTimerAuraIconsBuffs")
+    check(plong ~= nil and pbuffs ~= nil, "long-buff follow-up: paladin containers exist")
+    if plong ~= nil and pbuffs ~= nil then
+        local pset = plong.groups.longbuffs.options.candidateFilters.includeSpellIDs
+        local pshort = pbuffs.groups.buffs.options.candidateFilters.includeSpellIDs
+        eq(pset[25780], true, "long-buff follow-up: paladin live long set carries Righteous Fury 25780")
+        eq(pset[1328548], true, "long-buff follow-up: paladin live long set carries Oath of Light 1328548")
+        eq(pshort[25780], nil, "long-buff follow-up: paladin live short set carries no Righteous Fury")
+        eq(pshort[1328548], nil, "long-buff follow-up: paladin live short set carries no Oath of Light")
+        eq((set_of(hp.A.state.lists.longbuffs))[25780], 1, "long-buff follow-up: built paladin long list carries RF")
+    end
+
+    -- Classic families: the long id table is inert data (like BUFFS); the gate
+    -- already proves zero frames/lists are built there (section 1). Pin that
+    -- init stays a no-op with the long row present in the module.
+    local hc = new_harness({ family = "ERA" })
+    eq(hc.A.available, false, "long-buff classic: unavailable off Forever")
+    eq(hc.A.init(hc.ST), false, "long-buff classic: init is a no-op off Forever")
+    eq(#hc.created, 0, "long-buff classic: zero frames off Forever (no long container)")
+end
+
+
 print("")
 print(string.format("%d checks, %d failures", checks, failures))
 if failures > 0 then os.exit(1) end

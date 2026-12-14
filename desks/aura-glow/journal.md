@@ -1,0 +1,10 @@
+# Aura-glow — Journal
+
+## 2026-12-13 — Desk opened + lane complete
+- **Purpose:** BUILD lane v2.2.8 — aura expiry indicators (curve fix + pandemic border). Sole writer for `aura_icons.lua` (+ its tests). Off-limits honoured (`compat.lua` read-only, `main.lua`/dashboard/`Libs/`/`*.toc`/`tests/run.sh` untouched; no git ops; focused suites only).
+- **Worked on:** (1) Fixed the silently-inert low-time curve: `SetDurationText` options now use the branch shape `{textColor={curve,property}}` (`aura_icons.lua:1145`, re-verified on origin/forever `Blizzard_CustomAuraButton.lua` + generated docs), and the ≤4 s points carry the class colour via `api.get_class_color` floats (`class_color_floats` :892, red fallback kept). This colours the duration TEXT at absolute ≤4 s. (2) Pandemic border: 4×2 px class-colour OVERLAY edges in `style_button` after the static border, probe-gated + pcall + clear-first + weak-key flag (`register_pandemic_glow` :1018), tint `A.PANDEMIC_GLOW_ALPHA=0.95`, hidden before registration. Pandemic pulse DEFERRED (study #B4: `LoopType` values unenumerated in branch docs — no exact safe form); static region deliberately not gated on `animate_ui`. Opt-out key `aura_icons_pandemic_glow` (nil=on) read at registration; dashboard/preset wiring owed (off-limits files).
+- **Current state:** aura_icons_state 1753/0, stance_icon_state PASS (283), luacheck 0/0 (module + test), luac clean. Mutations killed on `/tmp/opencode/aura_glow_mut2/*`: M1 shape reverted (18f), M2 red endpoint (24f), M3 registration removed (19f), M4 gate inverted (43f), M5 probe removed (4f); pristine copy green. Full run.sh left to orchestrator.
+- **Next step:** orchestrator diff inspection + focused re-runs + full harness + checkpoint commit; in-client probes G1-G5 (semantics/acceptance/curve-shape/look/reuse) before trusting the glow visually.
+
+## 2026-12-13 — [signal:done] aura-glow lane complete, handed to orchestrator
+- Evidence: bench/buildout228_aura_glow_2026-12-13.md (branch shape evidence, colour source, pandemic semantics honesty note, animation deferral, mutation table, UNVERIFIED G-probes).

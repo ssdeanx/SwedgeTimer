@@ -93,6 +93,7 @@ local SECRET_ITEM_NAME = secret("SECRET_ITEM")
 local SECRET_ITEM_CLASS = secret("SECRET_CLASS")
 local SECRET_ITEM_SUBCLASS = secret("SECRET_SUBCLASS")
 local SECRET_SPELL_NAME = secret("SECRET_SPELL_NAME")
+local SECRET_PET_HAPPINESS = secret(900130)     -- a "number" reading (type can't see it)
 
 local function probe_is_secret(value)
     return SECRETS[value] == true
@@ -365,6 +366,12 @@ local function build(opts)
                 end
                 return w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
             end
+            env.C_PetInfo = {
+                GetPetHappiness = function()
+                    if sb.pet_happiness_throws then error("restricted") end
+                    return sb.pet_happiness, sb.pet_damage, sb.pet_loyalty
+                end,
+            }
             env.UnitGUID = function(unit)
                 if sb.unit_guid_throws then error("restricted") end
                 return sb.unit_guid and sb.unit_guid[unit] or nil
@@ -416,6 +423,10 @@ local function build(opts)
             end,
             GetItemCooldown = function()
                 return sb.c_item_cd_start, sb.c_item_cd_duration, sb.c_item_cd_enabled
+            end,
+            GetWeaponEnchantInfo = function(slot_index)
+                if sb.c_item_weapon_enchant_throws then error("restricted") end
+                return sb.c_item_weapon_enchant and sb.c_item_weapon_enchant[slot_index] or nil
             end,
         }
     end
@@ -1727,6 +1738,25 @@ do
     eq(api.GetItemCount("Thistle Tea"), nil, "item count: a non-number reading reports nil")
     sb.item_count = nil
 
+    -- Pet happiness (hunter FEED reminder): the readable triple passes through;
+    -- nil/secret/throwing/non-number all report nil (unknown, never a reading).
+    sb.pet_happiness, sb.pet_damage, sb.pet_loyalty = 1, -25, 0
+    local ph, pd, pl = api.GetPetHappiness()
+    eq(ph, 1, "pet happiness control: the happiness passes through")
+    eq(pd, -25, "pet happiness control: the damage percentage passes through")
+    eq(pl, 0, "pet happiness control: the loyalty rate passes through")
+    sb.pet_happiness = nil
+    eq(api.GetPetHappiness(), nil, "pet happiness: no pet (nil) reports nil")
+    sb.pet_happiness = SECRET_PET_HAPPINESS
+    eq(api.GetPetHappiness(), nil, "pet happiness secret: reports unknown (nil)")
+    sb.pet_happiness = 1
+    sb.pet_happiness_throws = true
+    eq(api.GetPetHappiness(), nil, "pet happiness: a throwing probe reports nil")
+    sb.pet_happiness_throws = false
+    sb.pet_happiness = "1"
+    eq(api.GetPetHappiness(), nil, "pet happiness: a non-number reading reports nil")
+    sb.pet_happiness, sb.pet_damage, sb.pet_loyalty = nil, nil, nil
+
     -- Item cooldown: normalised (start, duration, enabled); idle shape on every unknown.
     -- Additive 4th return `restricted` (2026-12-13 consumable HUD): readable omits it
     -- (nil), secret/throwing report true beside the idle triple (unknown != ready).
@@ -1789,6 +1819,59 @@ do
     sb.weapon_enchant_throws = false
     sb.weapon_enchant = nil
 
+    -- Weapon enchant details (additive): the legacy four-per-slot groups normalise
+    -- per slot into {present, timeLeftMs, charges}; a secret field makes THAT slot
+    -- unknown (never a guessed absent), NaN fields drop per-field, permanent
+    -- enchants (0 ms) report present with no timeLeftMs.
+    sb.weapon_enchant = { true, 1800000, 20, 999, false, nil, nil, nil }
+    local mh_detail = api.GetWeaponEnchantDetails("mainhand")
+    check(type(mh_detail) == "table" and mh_detail.present == true,
+        "enchant details legacy MH: present passes through")
+    eq(mh_detail and mh_detail.timeLeftMs, 1800000, "enchant details legacy MH: timeLeftMs passes through")
+    eq(mh_detail and mh_detail.charges, 20, "enchant details legacy MH: charges pass through")
+    local oh_detail = api.GetWeaponEnchantDetails("offhand")
+    check(type(oh_detail) == "table" and oh_detail.present == false,
+        "enchant details legacy OH: definite absent is a table, not unknown")
+    eq(oh_detail and oh_detail.timeLeftMs, nil, "enchant details legacy OH: absent carries no timeLeftMs")
+
+    sb.weapon_enchant = { true, 0, 0, 999, true, 0, nil, nil }
+    mh_detail = api.GetWeaponEnchantDetails("mainhand")
+    check(type(mh_detail) == "table" and mh_detail.present == true
+        and mh_detail.timeLeftMs == nil,
+        "enchant details legacy MH: a permanent enchant (0 ms) is present with no timeLeftMs")
+    eq(mh_detail and mh_detail.charges, 0, "enchant details legacy MH: a readable zero charge count passes through")
+    oh_detail = api.GetWeaponEnchantDetails("offhand")
+    check(type(oh_detail) == "table" and oh_detail.present == true
+        and oh_detail.charges == nil,
+        "enchant details legacy OH: an unreadable charge count drops per-field")
+
+    sb.weapon_enchant = { true, SECRET_USABLE, 20, 999, true, 60000, 5, 999 }
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil,
+        "enchant details secret ms: the slot reads unknown, never absent")
+    oh_detail = api.GetWeaponEnchantDetails("offhand")
+    check(type(oh_detail) == "table" and oh_detail.present == true
+        and oh_detail.timeLeftMs == 60000,
+        "enchant details secret ms: the other slot still answers from its own fields")
+
+    sb.weapon_enchant = { SECRET_USABLE, 60000, 5, 999, false, nil, nil, nil }
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil,
+        "enchant details secret presence: the slot reads unknown")
+
+    sb.weapon_enchant = { true, 0 / 0, 0 / 0, 999, false, nil, nil, nil }
+    mh_detail = api.GetWeaponEnchantDetails("mainhand")
+    check(type(mh_detail) == "table" and mh_detail.present == true
+        and mh_detail.timeLeftMs == nil and mh_detail.charges == nil,
+        "enchant details NaN: NaN fields drop per-field, presence survives")
+
+    sb.weapon_enchant_throws = true
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil, "enchant details: a throwing probe reads unknown (MH)")
+    eq(api.GetWeaponEnchantDetails("offhand"), nil, "enchant details: a throwing probe reads unknown (OH)")
+    sb.weapon_enchant_throws = false
+    sb.weapon_enchant = nil
+    eq(api.GetWeaponEnchantDetails("ranged"), nil, "enchant details: an unsupported slot reads unknown")
+    eq(api.GetWeaponEnchantDetails(nil), nil, "enchant details: a nil slot reads unknown")
+    eq(api.GetWeaponEnchantDetails(16), nil, "enchant details: a numeric slot reads unknown (hand names only)")
+
     -- Unit identity.
     sb.unit_guid = { target = "Creature-0-1-2-3" }
     eq(api.UnitGUID("target"), "Creature-0-1-2-3", "unit guid control: the guid passes through")
@@ -1823,6 +1906,26 @@ do
     sb.item_cd_start, sb.item_cd_duration, sb.item_cd_enabled = 1, 2, 1
     local a, b = api.GetItemCooldown("Thistle Tea")
     check(a == 9 and b == 60, "C_Item cooldown preference: the C_Item read wins")
+
+    -- Enchant details prefer the modern table shape: the legacy global below
+    -- contradicts it on purpose (MH absent, OH present) and must lose.
+    sb.weapon_enchant = { false, nil, nil, nil, true, 60000, 3, 999 }
+    sb.c_item_weapon_enchant = {
+        [0] = { { hasEnchant = true, enchantType = 1, timeLeft = 900000, charges = 12, enchantID = 7, enchantIconID = 8 } },
+        [1] = { { hasEnchant = false, enchantType = 0, timeLeft = 0, charges = 0, enchantID = 0, enchantIconID = 0 } },
+    }
+    local mh_detail = api.GetWeaponEnchantDetails("mainhand")
+    check(type(mh_detail) == "table" and mh_detail.present == true
+        and mh_detail.timeLeftMs == 900000 and mh_detail.charges == 12,
+        "enchant details modern: the C_Item table wins over the legacy global (MH)")
+    local oh_detail = api.GetWeaponEnchantDetails("offhand")
+    check(type(oh_detail) == "table" and oh_detail.present == false,
+        "enchant details modern: the C_Item definite absent wins over the legacy present (OH)")
+
+    sb.c_item_weapon_enchant[0] = { { hasEnchant = true, timeLeft = SECRET_USABLE, charges = 12 } }
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil,
+        "enchant details modern secret timeLeft: the slot reads unknown, never absent")
+    sb.c_item_weapon_enchant = nil
 end
 
 do
@@ -1845,6 +1948,24 @@ do
     eq(has_mh, nil, "C_Item fallback: weapon enchant still reads unknown (nil)")
     eq(has_oh, nil, "C_Item fallback: weapon enchant OH still reads unknown (nil)")
     eq(api.UnitGUID("target"), nil, "C_Item fallback: unit guid still reads nil")
+
+    -- Enchant details DO have a C_Item twin (the modern table shape): with the
+    -- legacy globals omitted, the table alone answers; a throwing modern probe
+    -- with no legacy fallback reads unknown.
+    sb.c_item_weapon_enchant = {
+        [0] = { { hasEnchant = true, timeLeft = 60000, charges = 4 } },
+    }
+    local mh_detail = api.GetWeaponEnchantDetails("mainhand")
+    check(type(mh_detail) == "table" and mh_detail.present == true
+        and mh_detail.timeLeftMs == 60000 and mh_detail.charges == 4,
+        "C_Item fallback: enchant details answer from the modern table alone")
+    eq(api.GetWeaponEnchantDetails("offhand"), nil,
+        "C_Item fallback: a slot the table does not answer reads unknown without the globals")
+    sb.c_item_weapon_enchant_throws = true
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil,
+        "C_Item fallback: a throwing modern probe reads unknown")
+    sb.c_item_weapon_enchant_throws = false
+    sb.c_item_weapon_enchant = nil
 end
 
 do
@@ -1860,7 +1981,10 @@ do
     local has_mh, has_oh = api.GetWeaponEnchantInfo()
     eq(has_mh, nil, "absent probes: weapon enchant reports unknown (nil)")
     eq(has_oh, nil, "absent probes: weapon enchant OH reports unknown (nil)")
+    eq(api.GetWeaponEnchantDetails("mainhand"), nil, "absent probes: enchant details MH reports unknown (nil)")
+    eq(api.GetWeaponEnchantDetails("offhand"), nil, "absent probes: enchant details OH reports unknown (nil)")
     eq(api.UnitGUID("target"), nil, "absent probes: unit guid reports nil")
+    eq(api.GetPetHappiness(), nil, "absent probes: pet happiness reports nil")
 end
 
 --=========================================================================================

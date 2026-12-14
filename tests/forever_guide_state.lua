@@ -418,6 +418,8 @@ local function has_hud_key(class, key)
     end
     return false
 end
+check(has_key("HUNTER", "counterattack"), "guide slot key matches action: counterattack")
+check(has_hud_key("HUNTER", "counterattack"), "hud slot key matches action: counterattack")
 check(has_key("HUNTER", "raptor_strike"), "guide slot key matches action: raptor_strike")
 check(has_key("HUNTER", "aspect_hawk"), "guide slot key matches action: aspect_hawk")
 check(has_key("DRUID", "ferocious_bite") and has_key("DRUID", "demoralizing_roar"), "guide slot keys match druid actions")
@@ -592,6 +594,7 @@ local VERIFIED_IDS = {
     RAPTOR_STRIKE = { id = 2973, ids = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266 } },
     STRIDER_KICK = { id = 1317257, ids = { 1317257 } },
     MONGOOSE_BITE = { id = 1495, ids = { 1495, 14269, 14270, 14271 } },
+    COUNTERATTACK = { id = 19306, ids = { 19306, 20909, 20910 } },
     HUNTERS_MARK = { id = 1130, ids = { 1130, 14323, 14324, 14325 } },
     ARCANE_SHOT = { id = 3044, ids = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287 } },
     MULTI_SHOT = { id = 2643, ids = { 2643 } },
@@ -720,7 +723,7 @@ for key, want in pairs(VERIFIED_IDS) do
         end
     end
 end
-eq(verified_keys, 102, "the verified table pins every tracked spell")
+eq(verified_keys, 103, "the verified table pins every tracked spell")
 
 -- The operator order (2026-11-05): the Feral Faerie Fire ladder carries ALL candidate
 -- ids for now - the classic fallback (16857/17390-17392) plus the unverified Forever
@@ -744,7 +747,7 @@ for key in pairs(FG.SPELLS) do
     declared_count = declared_count + 1
     check(VERIFIED_IDS[key] ~= nil, key .. " is pinned by the verified ladder table")
 end
-eq(declared_count, 102, "FG.SPELLS still declares one-hundred-two tracked spells")
+eq(declared_count, 103, "FG.SPELLS still declares one-hundred-three tracked spells")
 
 -- Structural invariants: non-empty ids, primary id inside ids, no repeated rank inside
 -- one spell, and no id claimed by two different spell names. The documented alternates
@@ -1407,6 +1410,52 @@ do
         mongoose_bite_usable = true, ["Strider Kick"] = true })
     eq(out.action, "immolation_trap", "dec hunter: melee Immolation outranks Mongoose/Strider")
 
+    -- Counterattack (2026-12-13, audit228_procs §4/§9.6): the producer's
+    -- strict usable tri-state leads both melee legs (window-or-never, the
+    -- Riposte precedent); unknown/nil/false never emits, and the ranged
+    -- spec cues it only inside melee range.
+    out = FG.evaluate("HUNTER", "melee", { counterattack_usable = true,
+        ["Explosive Trap"] = true, target_count = 2, ["Raptor Strike"] = true,
+        ["Immolation Trap"] = true, ["Mongoose Bite"] = true, mongoose_bite_usable = true,
+        ["Strider Kick"] = true })
+    eq(out.action, "counterattack", "counterattack hunter: usable pre-empts every melee cast (melee spec)")
+    eq(out.spell_name, "Counterattack", "counterattack hunter: spell name is Counterattack (melee spec)")
+    out = FG.evaluate("HUNTER", "ranged", { unit_distance = 4, counterattack_usable = true,
+        ["Hunter's Mark"] = true, hunters_mark_active = false, ["Raptor Strike"] = true })
+    eq(out.action, "counterattack", "counterattack hunter: usable in the weave pre-empts Mark + Raptor")
+    out = FG.evaluate("HUNTER", "ranged", { weave_band = "melee", counterattack_usable = true,
+        hunters_mark_active = true, ["Raptor Strike"] = true })
+    eq(out.action, "counterattack", "counterattack hunter: weave_band melee also cues (no distance read)")
+    out = FG.evaluate("HUNTER", "ranged", { unit_distance = 20, counterattack_usable = true,
+        hunters_mark_active = true, ["Serpent Sting"] = true, serpent_active = false })
+    eq(out.action, "serpent", "counterattack hunter: withheld out of melee in the ranged spec")
+    out = FG.evaluate("HUNTER", "melee", { ["Raptor Strike"] = true })
+    eq(out.action, "raptor_strike", "counterattack hunter: unknown (absent) never emits, rotation falls through")
+    out = FG.evaluate("HUNTER", "melee", { counterattack_usable = false, ["Raptor Strike"] = true })
+    eq(out.action, "raptor_strike", "counterattack hunter: usable=false never emits")
+
+    -- Forever HUD glow key (audit §9.6, the :836 branch): ready + usable.
+    do
+        local ca_slot = { key = "counterattack", spell = 19306, spell_name = "Counterattack" }
+        local ca_usable = true
+        local ca_cd = { 0, 0 }
+        st.api = {
+            get_time = function() return 100 end,
+            GetSpellCooldown = function() return ca_cd[1], ca_cd[2] end,
+            IsSpellUsable = function() return ca_usable end,
+        }
+        local ca_state = FG.get_hud_state("HUNTER", {}, ca_slot, 100)
+        eq(ca_state.glow, true, "counterattack glow: ready + usable glows")
+        ca_usable = false
+        ca_state = FG.get_hud_state("HUNTER", {}, ca_slot, 100)
+        eq(ca_state.glow, false, "counterattack glow: not usable stays dark")
+        ca_usable = true
+        ca_cd = { 98, 6 }
+        ca_state = FG.get_hud_state("HUNTER", {}, ca_slot, 100)
+        eq(ca_state.glow, false, "counterattack glow: on cooldown stays dark")
+        st.api = nil
+    end
+
     -- Serpent has no mana gate (Dec single-target row); Aimed is var-gated off.
     out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, ["Serpent Sting"] = true,
         serpent_active = false, mana_fraction = 0.05 })
@@ -1486,8 +1535,8 @@ do
     check(pshock.divine_favor and pshock.holy_shock, "spec paladin shockadin: favor/shock in")
     local hmelee = hud_key_set("HUNTER", "melee")
     local hranged = hud_key_set("HUNTER", "ranged")
-    check(hmelee.wing_clip and not hmelee.arcane and not hmelee.volley, "spec hunter melee: no ranged-only keys")
-    check(hranged.arcane and hranged.rapid_fire and hranged.volley, "spec hunter ranged: shot keys in")
+    check(hmelee.wing_clip and hmelee.counterattack and not hmelee.arcane and not hmelee.volley, "spec hunter melee: counterattack in, no ranged-only keys")
+    check(hranged.arcane and hranged.rapid_fire and hranged.volley and hranged.counterattack, "spec hunter ranged: shot keys + counterattack in")
     local selem = hud_key_set("SHAMAN", "elemental")
     local senh = hud_key_set("SHAMAN", "enhancement")
     local sgen = hud_key_set("SHAMAN", "general")

@@ -1,0 +1,23 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T00:07:51Z",
+  "run_id": "flasks-buildout-2026-12-13",
+  "agent_name": "flasks",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Census before decision: joining every declared id to SpellDuration turned the cap debate into 3 ids >181s, and the branch line-159 quote settled permanent semantics at any cap. Re-verifying all 21 audit chains against fresh DB2 (incl. the expected SkillLineAbility absence for item-granted auras) meant the id table shipped verbatim with confidence. Modeling the client filter in-sandbox made the cap mutation fail for the stated reason, not just a constant mismatch.",
+    "what_was_hard": "Same-file crossfire: the weapon-enchant rework rewrote aura_icons.lua + suite §17 mid-lane (baseline 1773 red 9 -> settled 1763 green); resolved by re-reading current sections before every edit and never reverting the concurrent hunks. The stance sandbox needed a fake FontString added in the luacheck-clean dot-function style (colon methods shadow the frame region)."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: diff inspection + full harness + checkpoint commit (aura diff vs HEAD contains the weapon-enchant rework too). Self raid-buffs deferred pending audit §9.7 applied-aura probe; diag longbuffs= token is a one-line follow-up for the diag owner."
+  },
+  "journal_marker": "desks/flasks/journal.md § 2026-12-13 Lane complete, handed to orchestrator"
+}

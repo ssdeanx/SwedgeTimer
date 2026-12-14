@@ -120,6 +120,11 @@ FG.SPELLS = {
     RAPTOR_STRIKE   = { name = "Raptor Strike",    id = 2973,    ids = { 2973, 14260, 14261, 14262, 14263, 14264, 14265, 14266 } },
     STRIDER_KICK    = { name = "Strider Kick",     id = 1317257, ids = { 1317257 } },
     MONGOOSE_BITE   = { name = "Mongoose Bite",    id = 1495,    ids = { 1495, 14269, 14270, 14271 } },
+    -- Counterattack cast ranks (DB2 wowf 1.60.1.71091, audit228_procs §0):
+    -- 19306/20909/20910 are CAST ranks (the 5 s DurIdx is the target root,
+    -- never a self window); rank 1 id 19306 is the alert producer's spell_id
+    -- (classes/hunter.lua get_alert_state), the single source for the slots.
+    COUNTERATTACK   = { name = "Counterattack",    id = 19306,   ids = { 19306, 20909, 20910 } },
     HUNTERS_MARK    = { name = "Hunter's Mark",    id = 1130,    ids = { 1130, 14323, 14324, 14325 } },
     ARCANE_SHOT     = { name = "Arcane Shot",      id = 3044,    ids = { 3044, 14281, 14282, 14283, 14284, 14285, 14286, 14287 } },
     MULTI_SHOT      = { name = "Multi-Shot",       id = 2643,    ids = { 2643 } },
@@ -250,7 +255,7 @@ FG.SPELLS = {
 FG.SPELLS_BY_CLASS = {
     HUNTER = {
         FG.SPELLS.SERPENT_STING, FG.SPELLS.RAPTOR_STRIKE, FG.SPELLS.STRIDER_KICK,
-        FG.SPELLS.MONGOOSE_BITE, FG.SPELLS.HUNTERS_MARK, FG.SPELLS.ARCANE_SHOT,
+        FG.SPELLS.MONGOOSE_BITE, FG.SPELLS.COUNTERATTACK, FG.SPELLS.HUNTERS_MARK, FG.SPELLS.ARCANE_SHOT,
         FG.SPELLS.MULTI_SHOT, FG.SPELLS.WING_CLIP, FG.SPELLS.IMMOLATION_TRAP,
         FG.SPELLS.AIMED_SHOT, FG.SPELLS.SNIPER_SHOT, FG.SPELLS.SUMMON_HAWK,
         FG.SPELLS.ASPECT_HAWK, FG.SPELLS.EXPLOSIVE_TRAP, FG.SPELLS.RAPID_FIRE, FG.SPELLS.VOLLEY,
@@ -341,6 +346,7 @@ local SPELL_KEY_BY_NAME = {
     ["Raptor Strike"] = "raptor",
     ["Strider Kick"] = "strider_kick",
     ["Mongoose Bite"] = "mongoose_bite",
+    ["Counterattack"] = "counterattack",
     ["Hunter's Mark"] = "hunters_mark",
     ["Arcane Shot"] = "arcane",
     ["Multi-Shot"] = "multi",
@@ -448,9 +454,9 @@ FG.HUD_SPEC_ACTIONS = {
     },
     HUNTER = {
         melee = { "explosive_trap", "raptor", "hunters_mark", "immolation_trap",
-            "mongoose_bite", "strider_kick", "hawk", "wing_clip" },
+            "mongoose_bite", "counterattack", "strider_kick", "hawk", "wing_clip" },
         ranged = { "rapid_fire", "hunters_mark", "explosive_trap", "raptor",
-            "strider_kick", "mongoose_bite", "immolation_trap", "wing_clip",
+            "strider_kick", "mongoose_bite", "counterattack", "immolation_trap", "wing_clip",
             "volley", "multi", "serpent", "hawk", "arcane", "aimed", "sniper" },
     },
     ROGUE = {
@@ -833,7 +839,7 @@ function FG.get_hud_state(class, self, slot, now)
                 glow = true
             end
         end
-    elseif k == "op" or k == "revenge" or k == "riposte" or k == "mongoose_bite" then
+    elseif k == "op" or k == "revenge" or k == "riposte" or k == "mongoose_bite" or k == "counterattack" then
         if rem <= 0 and usable then
             glow = true
         end
@@ -1371,7 +1377,16 @@ function FG.evaluate_hunter(spec, inputs, out)
 
     if spec == "melee" then
         -- MELEE HUNTER SPEC (melee.apl.siml priority order)
-        if is_known(inputs, "Explosive Trap", "explosive_trap_known") and type(inputs.target_count) == "number" and inputs.target_count >= 2 and is_ready(inputs.explosive_trap_remaining_cd) then
+        -- Counterattack leads the melee casts (audit228_procs §4 Riposte
+        -- precedent, §9 item 6): a dodge-reactive window that must be pressed
+        -- inside the window or never, so it pre-empts Explosive/Raptor/
+        -- Mongoose alike. Gate is the producer's strict tri-state only
+        -- (classes/hunter.lua counterattack_usable: name-probe true or nil);
+        -- unknown/nil never emits (Mongoose-bridge shape, fail-closed).
+        if inputs.counterattack_usable == true then
+            out.action = "counterattack"
+            out.spell_name = "Counterattack"
+        elseif is_known(inputs, "Explosive Trap", "explosive_trap_known") and type(inputs.target_count) == "number" and inputs.target_count >= 2 and is_ready(inputs.explosive_trap_remaining_cd) then
             out.action = "explosive_trap"
             out.spell_name = "Explosive Trap"
         elseif is_known(inputs, "Raptor Strike", "raptor_strike_known") and is_ready(inputs.raptor_strike_remaining_cd) then
@@ -1401,6 +1416,16 @@ function FG.evaluate_hunter(spec, inputs, out)
 
     -- RANGED / WEAVE HUNTER (default.apl.siml)
     local in_melee = inputs.weave_band == "melee" or (inputs.unit_distance and inputs.unit_distance <= 5)
+
+    -- Counterattack in the weave (audit228_procs §4/§9 item 6, melee branch
+    -- above): melee-only dodge-reactive cast, so it cues only in melee and
+    -- there pre-empts Mark and the melee-leg casts for the same window-or-
+    -- never reason. Strict producer tri-state (== true); nil never emits.
+    if in_melee and inputs.counterattack_usable == true then
+        out.action = "counterattack"
+        out.spell_name = "Counterattack"
+        return out
+    end
 
     -- Rapid Fire at range leads (Dec APL row 1; the >=5s fight-time leg has no
     -- producer - ready-and-ranged is the cueable consolidation).

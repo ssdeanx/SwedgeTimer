@@ -784,6 +784,15 @@ local weave_aura_scan = {
 	sr_expires = nil, rockbiter = false, rockbiter_expires = nil,
 	flurry = nil, shield_type = nil, shield_charges = nil,
 	clearcasting = false, scanned = false,
+	-- Weapon-enchant tri-state per hand (bench/audit228_reminders §1): true =
+	-- an enchant is definitely up, false = definitely none, nil = unknown.
+	imbue_mh_present = nil, imbue_oh_present = nil,
+	-- Expectation-applied missing flags for the center-screen alert group
+	-- (operator-amended surface, 2026-12-13 rework): true ONLY on a definite
+	-- absent (present == false) for a hand where an enchant is expected -
+	-- mainhand whenever a mainhand weapon is equipped (2H or DW), offhand
+	-- only when an offhand weapon is equipped (2H has no OH to imbue).
+	imbue_mh_missing = false, imbue_oh_missing = false,
 }
 local function scan_weave_auras()
 	local stacks, mw_found = 0, false
@@ -905,6 +914,55 @@ local function scan_weave_auras()
 	-- the value is confirmed in-game.
 	if bloodlust then mult = mult * 1.30 end
 	if berserking then mult = mult * 1.10 end
+	-- Weapon-enchant fallback (bench/audit228_reminders §1): on Forever there
+	-- is NO imbue aura to walk (imbue casts are Effect-360 weapon enchants),
+	-- so the aura legs above stay dark there. The compat detail read answers
+	-- per hand on every family; an aura-found identity always wins (classic
+	-- behaviour untouched), and the hand read only fills a miss: mainhand
+	-- presence feeds the Windfury boolean, offhand presence feeds Rockbiter
+	-- (with its expiry). Honest limit: presence cannot name the enchant, so
+	-- this is a hand proxy, never an identity claim - a Rockbiter mainhand
+	-- build lights the WF leg. Unknown (nil detail) never fabricates an
+	-- absent: both legs keep their aura result.
+	local imbue_mh, imbue_oh = nil, nil
+	if type(api.GetWeaponEnchantDetails) == "function" then
+		imbue_mh = api.GetWeaponEnchantDetails("mainhand")
+		imbue_oh = api.GetWeaponEnchantDetails("offhand")
+	end
+	if not windfury and type(imbue_mh) == "table" and imbue_mh.present == true then
+		windfury = true
+	end
+	if not rockbiter and type(imbue_oh) == "table" and imbue_oh.present == true then
+		rockbiter = true
+		if rockbiter_expires == nil and type(imbue_oh.timeLeftMs) == "number"
+			and imbue_oh.timeLeftMs > 0 then
+			local now = api.get_time()
+			if type(now) == "number" then
+				rockbiter_expires = now + imbue_oh.timeLeftMs / 1000
+			end
+		end
+	end
+	-- (Written out because `detail and detail.present or nil` would collapse a
+	-- definite false into nil.)
+	weave_aura_scan.imbue_mh_present = nil
+	weave_aura_scan.imbue_oh_present = nil
+	if type(imbue_mh) == "table" then weave_aura_scan.imbue_mh_present = imbue_mh.present end
+	if type(imbue_oh) == "table" then weave_aura_scan.imbue_oh_present = imbue_oh.present end
+	-- Expectation-applied missing (alert-group contract): definite absent on
+	-- an equipped weapon only. An unreadable equip read or an unknown detail
+	-- never counts as missing - the alert lane must never fake-alarm.
+	weave_aura_scan.imbue_mh_missing = false
+	weave_aura_scan.imbue_oh_missing = false
+	if type(api.GetInventoryItemID) == "function" then
+		if weave_aura_scan.imbue_mh_present == false
+			and type(api.GetInventoryItemID(16)) == "number" then
+			weave_aura_scan.imbue_mh_missing = true
+		end
+		if weave_aura_scan.imbue_oh_present == false
+			and type(api.GetInventoryItemID(17)) == "number" then
+			weave_aura_scan.imbue_oh_missing = true
+		end
+	end
 	weave_aura_scan.stacks = stacks
 	weave_aura_scan.mw_unknown = mw_unknown
 	weave_aura_scan.buff_multiplier = mult
@@ -958,6 +1016,21 @@ function ST.SHAMAN.refresh_weave_mw_stacks(self, stacks)
 			return
 		end
 		stacks = scan.stacks
+	end
+	-- Maelstrom 4->5 edge latch (audit228_procs section 5/9.7, retained-surface
+	-- pulse): the readable stacks crossing INTO the cap arm weave_mw5_edge, which
+	-- the weave paint consumes as ONE pulse on the marker face. Readable regime
+	-- only: an unknown (nil) previous count can never arm it, and dropping below
+	-- the cap disarms a still-unconsumed latch, so a spent stack never pulses
+	-- late. The mw_unknown early return above never reaches here (fail-closed).
+	local mw_max = (st.weave and st.weave.MW_MAX_STACKS) or 5
+	if type(stacks) == "number" and stacks >= mw_max then
+		if type(self.weave_mw_stacks) == "number"
+			and self.weave_mw_stacks < mw_max then
+			self.weave_mw5_edge = true
+		end
+	elseif type(stacks) == "number" then
+		self.weave_mw5_edge = false
 	end
 	self.weave_mw_stacks = stacks
 	if type(stacks) == "number" and stacks > 0 then
@@ -1455,6 +1528,14 @@ function ST.SHAMAN.on_aura_change(self)
 	self.weave_sr_expires = scan.sr_expires
 	self.weave_rockbiter_active = scan.rockbiter
 	self.weave_rockbiter_expires = scan.rockbiter_expires
+	-- Weapon-enchant tri-state per hand (true/false/nil = present/absent/
+	-- unknown) plus the expectation-applied missing flags the center-screen
+	-- alert group consumes (see scan_weave_auras); unknown is never written
+	-- as absent here.
+	self.weave_imbue_mh_present = scan.imbue_mh_present
+	self.weave_imbue_oh_present = scan.imbue_oh_present
+	self.weave_imbue_mh_missing = scan.imbue_mh_missing == true
+	self.weave_imbue_oh_missing = scan.imbue_oh_missing == true
 	-- Flurry (round 2): the stack count feeds the DW/Flurry badge; a count INCREASE
 	-- (a fresh aura or a new proc while one is active) stamps the proc time the
 	-- 0.5 s ICD counts from. A decrease is a charge consumed - never a stamp.
@@ -1471,6 +1552,36 @@ function ST.SHAMAN.on_aura_change(self)
 	-- Clearcasting (Forever free-Nova proc): the aura's presence is the feed; the
 	-- gather reads it verbatim, so an absent aura reads as down (never a guess).
 	self.weave_clearcasting = scan.clearcasting == true
+end
+
+-- Proc-alert group feed (alert_group.lua producer contract, 2026-12-13): Zone P
+-- carries the definite-missing imbue read from the tri-state fields
+-- on_aura_change publishes above - expectation-applied in scan_weave_auras
+-- (definite absent on an EQUIPPED weapon only; the OH leg needs an OH weapon
+-- equipped, an unreadable equip read never counts). Unknown (nil detail) leaves
+-- the missing flags false, so this publishes nothing rather than fake-alarm.
+-- Presence cannot NAME the imbue (the hand-proxy limit in scan_weave_auras), so
+-- the text claims only the missing hands, never a specific imbue.
+function ST.SHAMAN.get_alert_state(self)
+	local mh_missing = self.weave_imbue_mh_missing == true
+	local oh_missing = self.weave_imbue_oh_missing == true
+	if not mh_missing and not oh_missing then
+		return nil
+	end
+	local text = "NO IMBUE: MH"
+	if mh_missing and oh_missing then
+		text = "NO IMBUE: MH + OH"
+	elseif oh_missing then
+		text = "NO IMBUE: OH"
+	end
+	return {
+		persistent = { {
+			key = "enchant",
+			label = "IMBUE",
+			text = text,
+			spell_id = 6694,
+		} },
+	}
 end
 
 function ST.SHAMAN.on_combat_exit(self)
@@ -1495,6 +1606,7 @@ function ST.SHAMAN.post_init(self)
 	self.weave_marker_icon = nil
 	self.weave_mw_stacks = 0
 	self.weave_mw_observed = false
+	self.weave_mw5_edge = false
 	self.weave_haste_mult = 1
 	self.weave_catalog = {}
 	self.weave_catalog_retry_at = {}
@@ -1526,6 +1638,10 @@ function ST.SHAMAN.post_init(self)
 	self.weave_sr_expires = nil
 	self.weave_rockbiter_active = false
 	self.weave_rockbiter_expires = nil
+	self.weave_imbue_mh_present = nil
+	self.weave_imbue_oh_present = nil
+	self.weave_imbue_mh_missing = false
+	self.weave_imbue_oh_missing = false
 	self.weave_flurry_stacks = nil
 	self.weave_flurry_proc_at = nil
 	self.weave_shield_type = nil
@@ -1568,6 +1684,15 @@ function ST.SHAMAN.post_init(self)
 	self.SHAMAN.resolve_hud_slot_icons(self)
 	if st.nextaction_ui then
 		st.nextaction_ui.init(self)
+	end
+
+	-- Generic cast bar (cast_bar.lua): shipped ON for shaman (cast_bar_enabled
+	-- preset true - LB/CL turret casts and MW Lightning Bolts). The module's
+	-- own never-hidden driver reads casts through compat; this guarded call
+	-- is the class seam (main.lua's post-init call beside the alert group is
+	-- idempotent with it). No weave/guide state changes here.
+	if st.cast_bar and type(st.cast_bar.init) == "function" then
+		st.cast_bar.init(self)
 	end
 
 	-- Cooldown HUD: builds its own UIParent frames (out of combat, deferred and
@@ -2918,6 +3043,18 @@ function ST.SHAMAN.on_bar_update(self, hand)
 		end
 		marker:SetVertexColor(r, g, b, marker_alpha)
 		marker:Show()
+
+		-- Maelstrom cap edge pulse (audit228_procs section 9.7): the 4->5 latch
+		-- refresh_weave_mw_stacks armed fires ONE alpha pulse on the marker face
+		-- through the ST:animate_frame door and is consumed here, so a held 5
+		-- never re-pulses. MW deliberately stays off the center alert group
+		-- (section 0B.2: the spend decision is watched at the bars by design).
+		if self.weave_mw5_edge == true then
+			self.weave_mw5_edge = false
+			if type(self.animate_frame) == "function" then
+				self:animate_frame(marker, "pulse", { duration = 0.25 })
+			end
+		end
 
 		-- Reference top/bottom breakpoint icons (SuperSwingTimer_ClassMods.lua:3491-3506):
 		-- the same icon above the bar and below the bar stack, anchored at the marker

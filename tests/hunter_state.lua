@@ -2028,6 +2028,9 @@ do
             auras = opts.auras,
             pet_auras = opts.pet_auras,
             pet_health = opts.pet_health,
+            pet_happiness = opts.pet_happiness,
+            ammo_slot = opts.ammo_slot,
+            item_counts = opts.item_counts,
             in_range = opts.in_range,
             target_yards = opts.target_yards,
             in_combat = opts.in_combat == true,
@@ -2101,6 +2104,7 @@ do
             [20190] = "Aspect of the Wild",
             [34074] = "Aspect of the Viper", [13171] = "Aspect of the Beast",
             [19574] = "Bestial Wrath", [19615] = "Frenzy Effect", [13544] = "Mend Pet",
+            [1584] = "Feed Pet",
             [19434] = "Aimed Shot", [1310687] = "Sniper Shot",
         }
         env.GetSpellInfo = function(id)
@@ -2176,6 +2180,39 @@ do
                 if unit == "pet" and sb.pet_health then return sb.pet_health.max end
                 return nil
             end
+        end
+        -- Opt-in pet-happiness fixture for the FEED badge (compat resolves
+        -- C_PetInfo.GetPetHappiness at load; through the real compat wrapper a
+        -- sb.secret_marker value degrades to nil like a restricted read).
+        if opts.pet_happiness ~= nil then
+            env.C_PetInfo = {
+                GetPetHappiness = function()
+                    local h = sb.pet_happiness
+                    if h == nil then
+                        return nil
+                    end
+                    return h.happiness, h.damage, h.loyalty
+                end,
+            }
+        end
+        -- Opt-in ammo fixtures for the ammo badge: slot-0 item id (the classic
+        -- global compat resolves at load) and C_Item counts/icons (the probes
+        -- compat prefers). Mutable via sb.
+        if opts.ammo ~= nil then
+            env.GetInventoryItemID = function(unit, slot)
+                if unit == "player" and slot == 0 then
+                    return sb.ammo_slot
+                end
+                return nil
+            end
+            env.C_Item = {
+                GetItemCount = function(id)
+                    return sb.item_counts and sb.item_counts[id]
+                end,
+                GetItemIconByID = function(id)
+                    return "itemicon_" .. tostring(id)
+                end,
+            }
         end
         if opts.known_spells ~= nil then
             -- The fixture answers either form of the same spell (a real client does):
@@ -3193,6 +3230,185 @@ do
         check(badge.shown == true, "pet-low: nil after false shows the badge again")
     end
 
+    -- Pet-happiness FEED badge (audit228_reminders §5A/§8 #1): SHIPPED ON
+    -- nil-safe (explicit false hides), paints only at happiness 1 (Mad) with
+    -- the client-reported damage percentage; neutral/happy/no-pet/unknown/
+    -- out-of-domain all hide. Lazy-created on the first Mad tick.
+    do
+        -- Census shape under shipped-on: a happy first tick creates no widget.
+        local hb = build_ui({ pet_happiness = { happiness = 3, damage = 0, loyalty = 0 } })
+        hb.ST.HUNTER.post_init(hb.ST)
+        hb.ST.HUNTER.on_bar_update(hb.ST, "ranged")
+        eq(hb.st.hunter_ui.pet_feed_badge, nil, "pet-feed: a happy shipped-on tick creates no widget (census holds)")
+        eq(hb.st.hunter_ui.pet_feed_state, "ok", "pet-feed: nil toggle runs the logic (happy reads ok)")
+
+        local fb = build_ui({ pet_happiness = { happiness = 1, damage = -25, loyalty = 0 } })
+        fb.ST.HUNTER.post_init(fb.ST)
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        local badge = fb.st.hunter_ui.pet_feed_badge
+        check(badge ~= nil, "pet-feed: the Mad tick creates the badge lazily")
+        if badge then
+            check(badge.shown == true, "pet-feed: happiness 1 (Mad) shows the badge")
+            eq(badge.text.text, "FEED -25%", "pet-feed: the badge names the feed action with the client damage percentage")
+            eq(badge.tex.texture, "icon_1584", "pet-feed: the badge icon is Feed Pet")
+            check(badge.glow.shown == true, "pet-feed: the glow shows while Mad")
+        end
+        eq(fb.st.hunter_ui.pet_feed_state, "mad", "pet-feed: state reads mad at happiness 1")
+        eq(fb.st.hunter_ui.pet_feed_happiness, 1, "pet-feed: happiness reads 1")
+        eq(fb.st.hunter_ui.pet_feed_damage, -25, "pet-feed: damage percentage passes through")
+
+        -- Neutral hides.
+        fb.pet_happiness = { happiness = 2, damage = 0, loyalty = 0 }
+        fb.now = 0.3
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "ok", "pet-feed: happiness 2 (Neutral) reads ok")
+        check(badge.shown == false, "pet-feed: Neutral hides the badge")
+
+        -- Mad with no damage answer paints plain FEED (never an invented number).
+        fb.pet_happiness = { happiness = 1 }
+        fb.now = 0.6
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "mad", "pet-feed: Mad without a damage answer still reads mad")
+        eq(badge.text.text, "FEED", "pet-feed: no damage answer paints plain FEED")
+        check(badge.shown == true, "pet-feed: Mad without a damage answer shows the badge")
+
+        -- No pet (nil answer) hides as unknown, never a fake FEED cue.
+        fb.pet_happiness = nil
+        fb.now = 0.9
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "unknown", "pet-feed: nil happiness reads unknown")
+        check(badge.shown == false, "pet-feed: unknown hides the badge")
+
+        -- Out-of-domain happiness hides as unknown (Blizzard hides it too).
+        fb.pet_happiness = { happiness = 0, damage = -25 }
+        fb.now = 1.2
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "unknown", "pet-feed: happiness 0 reads unknown (out of domain)")
+        check(badge.shown == false, "pet-feed: out-of-domain hides the badge")
+
+        -- Secret-marker reads degrade through real compat to unknown.
+        local sentinel = {}
+        fb.secret_marker = sentinel
+        fb.pet_happiness = { happiness = sentinel, damage = -25 }
+        fb.now = 1.5
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "unknown", "pet-feed: secret happiness degrades to unknown via compat")
+        check(badge.shown == false, "pet-feed: secret read never paints fake FEED")
+        fb.secret_marker = nil
+
+        -- Explicit false is the only off state; nil re-activates (shipped-on).
+        fb.pet_happiness = { happiness = 1, damage = -25 }
+        fb.class_db.hunter_pet_feed_badge_enabled = false
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "off", "pet-feed: explicit false reads off")
+        check(badge.shown == false, "pet-feed: explicit false hides the badge while Mad")
+        fb.class_db.hunter_pet_feed_badge_enabled = nil
+        fb.now = 1.8
+        fb.ST.HUNTER.on_bar_update(fb.ST, "ranged")
+        eq(fb.st.hunter_ui.pet_feed_state, "mad", "pet-feed: nil after false re-activates (mad)")
+        check(badge.shown == true, "pet-feed: nil after false shows the badge again")
+        -- Pet-low untouched by the feed gate.
+        eq(fb.st.hunter_ui.pet_low_state, "unknown", "pet-feed: pet-low state is independent (no pet-health fixture)")
+    end
+
+    -- Ammo count badge (audit228_reminders §5B/§8 #4): SHIPPED ON nil-safe,
+    -- plain slot-0 item count (never derived shots); nil count hides as
+    -- unknown (never fake 0); a real answered 0 renders as the low "0".
+    do
+        local ab = build_ui({ ammo = true, ammo_slot = 18042,
+            item_counts = { [18042] = 250 } })
+        ab.ST.HUNTER.post_init(ab.ST)
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        local badge = ab.st.hunter_ui.ammo_badge
+        check(badge ~= nil, "ammo: the ready tick creates the badge lazily")
+        if badge then
+            check(badge.shown == true, "ammo: a known count shows the badge")
+            eq(badge.text.text, "250", "ammo: the badge shows the plain item count")
+            eq(badge.tex.texture, "itemicon_18042", "ammo: the badge icon is the counted item")
+            check(badge.glow.shown == false, "ammo: 250 above the default low threshold paints no glow")
+        end
+        eq(ab.st.hunter_ui.ammo_state, "ready", "ammo: slot-0 count reads ready")
+        eq(ab.st.hunter_ui.ammo_count, 250, "ammo: count reads 250")
+        eq(ab.st.hunter_ui.ammo_low, false, "ammo: 250 is not low under the default threshold")
+
+        -- Below/at the default threshold (100) the glow low state paints.
+        ab.item_counts = { [18042] = 42 }
+        ab.now = 0.3
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(badge.text.text, "42", "ammo: the count re-reads at the throttled poll")
+        eq(ab.st.hunter_ui.ammo_low, true, "ammo: 42 is low under the default threshold")
+        check(badge.glow.shown == true, "ammo: low count shows the glow")
+
+        ab.item_counts = { [18042] = 100 }
+        ab.now = 0.6
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_low, true, "ammo: exactly 100 is low (at-or-below)")
+
+        -- A real answered zero renders as "0" low - distinguished from nil.
+        ab.item_counts = { [18042] = 0 }
+        ab.now = 0.9
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "ready", "ammo: an answered 0 reads ready (not unknown)")
+        eq(ab.st.hunter_ui.ammo_count, 0, "ammo: an answered 0 reads as count 0")
+        eq(badge.text.text, "0", "ammo: an answered 0 renders as 0")
+        eq(ab.st.hunter_ui.ammo_low, true, "ammo: 0 is low")
+        check(badge.shown == true, "ammo: an answered 0 shows the badge")
+
+        -- Nil count (API cannot answer) hides as unknown, never a fake 0.
+        ab.item_counts = {}
+        ab.now = 1.2
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "unknown", "ammo: nil count reads unknown")
+        eq(ab.st.hunter_ui.ammo_count, nil, "ammo: nil count stores no count")
+        check(badge.shown == false, "ammo: nil count hides the badge (never fake 0)")
+
+        -- Secret count degrades through real compat to unknown.
+        local sentinel = {}
+        ab.secret_marker = sentinel
+        ab.item_counts = { [18042] = sentinel }
+        ab.now = 1.5
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "unknown", "ammo: secret count degrades to unknown via compat")
+        check(badge.shown == false, "ammo: secret count never paints fake 0")
+        ab.secret_marker = nil
+
+        -- Custom low threshold key: 42 is not low under a 10 threshold.
+        ab.item_counts = { [18042] = 42 }
+        ab.class_db.hunter_ammo_low_threshold = 10
+        ab.now = 1.8
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_low, false, "ammo: 42 is not low under a custom 10 threshold")
+        check(badge.glow.shown == false, "ammo: custom threshold hides the glow")
+        ab.class_db.hunter_ammo_low_threshold = nil
+
+        -- Slot 0 empty: the 18042 fallback answers only on a positive count.
+        ab.ammo_slot = nil
+        ab.item_counts = { [18042] = 77 }
+        ab.now = 2.1
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "ready", "ammo: slot-0 empty falls back to the 18042 count")
+        eq(ab.st.hunter_ui.ammo_count, 77, "ammo: fallback count reads 77")
+        eq(badge.text.text, "77", "ammo: fallback count paints")
+        ab.item_counts = { [18042] = 0 }
+        ab.now = 2.4
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "no_ammo", "ammo: slot-0 empty + zero 18042 reads no-ammo (never fake low)")
+        check(badge.shown == false, "ammo: no-ammo hides the badge")
+
+        -- Explicit false is the only off state; nil re-activates (shipped-on).
+        ab.ammo_slot = 18042
+        ab.item_counts = { [18042] = 5 }
+        ab.class_db.hunter_ammo_badge_enabled = false
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "off", "ammo: explicit false reads off")
+        check(badge.shown == false, "ammo: explicit false hides the badge")
+        ab.class_db.hunter_ammo_badge_enabled = nil
+        ab.now = 2.7
+        ab.ST.HUNTER.on_bar_update(ab.ST, "ranged")
+        eq(ab.st.hunter_ui.ammo_state, "ready", "ammo: nil after false re-activates (ready)")
+        check(badge.shown == true, "ammo: nil after false shows the badge again")
+    end
+
     -- 14l) Shot cast guard (operator ruling 2026-10-25: NO hunter shot may ever restart
     -- the melee hands, at any range). The engine resets both melee hands when a tracked
     -- cast completes (LibClassicSwingTimerAPI.lua:596-604); the vendored lib is
@@ -4060,13 +4276,13 @@ do
         return nil
     end
     eq(hud_keys(build({ project = 5 }).ST),
-        "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire,aimed,trinket1,trinket2",
-        "TBC keeps the nine-slot HUD set")
+        "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
+        "TBC keeps the ten-slot HUD set")
     -- The Era-BASE build (the SoD rune is not known): the Bestial Wrath is dropped.
     local era = build({ project = 2 })
     era.ST.HUNTER.post_init(era.ST)
-    eq(#era.ST.HUNTER.HUD_SLOTS, 6, "Era HUD: six live slots (three dead filtered)")
-    eq(hud_keys(era.ST), "raptor,multi,rapid_fire,aimed,trinket1,trinket2",
+    eq(#era.ST.HUNTER.HUD_SLOTS, 7, "Era HUD: seven live slots (three dead filtered)")
+    eq(hud_keys(era.ST), "raptor,multi,rapid_fire,aimed,counterattack,trinket1,trinket2",
         "Era HUD: only the live slots ship, guide order kept")
     local dead_ok = true
     for i = 1, #era.ST.HUNTER.HUD_SLOTS do
@@ -4080,9 +4296,9 @@ do
         known_spells = { [409433] = true },
         known = { [409433] = true, [19574] = true } })
     sod.ST.HUNTER.post_init(sod.ST)
-    eq(hud_keys(sod.ST), "raptor,multi,bestial_wrath,rapid_fire,aimed,trinket1,trinket2",
+    eq(hud_keys(sod.ST), "raptor,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
         "SoD keeps the Bestial Wrath slot the Era-base build drops")
-    eq(#sod.ST.HUNTER.HUD_SLOTS, 7, "SoD HUD: seven live slots (the Bestial Wrath included)")
+    eq(#sod.ST.HUNTER.HUD_SLOTS, 8, "SoD HUD: eight live slots (the Bestial Wrath included)")
     local sod_bw = hud_slot(sod.ST, "bestial_wrath")
     check(sod_bw ~= nil, "SoD HUD: the Bestial Wrath slot ships")
     eq(sod_bw and sod_bw.spell, 19574,
@@ -4154,8 +4370,8 @@ do
     eq(hud_slot(forever.ST, "steady"), nil,
         "Forever HUD: no Steady slot ships (the client has no Steady Shot)")
     eq(hud_keys(forever.ST),
-        "raptor,multi,bestial_wrath,rapid_fire,aimed,trinket1,trinket2",
-        "Forever HUD: the seven live slots ship in guide order")
+        "raptor,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
+        "Forever HUD: the eight live slots ship in guide order")
 
     -- (d) ERA: unchanged - the Steady slot never shipped there.
     local era = build({ project = 2 })
@@ -4226,38 +4442,39 @@ do
     -- the spell). Both rows are measured after the build decision, which the
     -- class's own SoD probe makes at post_init.
     local EXPECT = {
-        { project = 2, family = "ERA", count = 6, sod = false,
-          ids = { raptor = 14266, multi = 25294, rapid_fire = 3045, aimed = 20904 },
+        { project = 2, family = "ERA", count = 7, sod = false,
+          ids = { raptor = 14266, multi = 25294, rapid_fire = 3045, aimed = 20904,
+            counterattack = 19306 },
           dead = { "steady", "kill_command", "bestial_wrath" } },
-        { project = 2, family = "ERA", count = 7, sod = true,
+        { project = 2, family = "ERA", count = 8, sod = true,
           ids = { raptor = 14266, multi = 25294, bestial_wrath = 19574,
-            rapid_fire = 3045, aimed = 20904 },
+            rapid_fire = 3045, aimed = 20904, counterattack = 19306 },
           dead = { "steady", "kill_command" } },
-        { project = 5, family = "TBC", count = 9,
+        { project = 5, family = "TBC", count = 10,
           ids = { steady = 34120, raptor = 27014, kill_command = 34026, multi = 27021,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 27065 },
+            bestial_wrath = 19574, rapid_fire = 3045, aimed = 27065, counterattack = 19306 },
           dead = {} },
-        { project = 11, family = "WRATH", count = 9,
+        { project = 11, family = "WRATH", count = 10,
           ids = { steady = 49052, raptor = 48996, kill_command = 34026, multi = 49048,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 49050 },
+            bestial_wrath = 19574, rapid_fire = 3045, aimed = 49050, counterattack = 19306 },
           dead = {} },
-        { project = 18, family = "FOREVER", count = 7,
+        { project = 18, family = "FOREVER", count = 8,
           ids = { raptor = 14266, multi = 2643, bestial_wrath = 19574,
-            rapid_fire = 3045, aimed = 20904 },
+            rapid_fire = 3045, aimed = 20904, counterattack = 19306 },
           dead = { "steady", "kill_command" } },
-        { project = 14, family = "CATA", count = 9,
+        { project = 14, family = "CATA", count = 10,
           ids = { steady = 56641, raptor = 2973, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434 },
+            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434, counterattack = 19306 },
           dead = {} },
         -- The Mists client has no Raptor Strike id this tree knows, so the slot
         -- is DROPPED there (never pointed at a spell that client cannot have).
-        { project = 19, family = "MISTS", count = 8,
+        { project = 19, family = "MISTS", count = 9,
           ids = { steady = 56641, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434 },
+            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434, counterattack = 19306 },
           dead = { "raptor" } },
-        { project = 1, family = "RETAIL", count = 9,
+        { project = 1, family = "RETAIL", count = 10,
           ids = { steady = 56641, raptor = 186270, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 257044, aimed = 19434 },
+            bestial_wrath = 19574, rapid_fire = 257044, aimed = 19434, counterattack = 19306 },
           dead = {} },
     }
 
@@ -4356,8 +4573,8 @@ do
     local forever = build({ project = 18 }).ST
     eq(hud_by_key(forever).kill_command, nil,
         "Forever HUD: the Kill Command slot is dropped (the client has no Kill Command)")
-    eq(#forever.HUNTER.HUD_SLOTS, 7,
-        "Forever HUD: the family ships seven slots (the two dead ones dropped)")
+    eq(#forever.HUNTER.HUD_SLOTS, 8,
+        "Forever HUD: the family ships eight slots (the two dead ones dropped)")
 end
 
 --=========================================================================================
@@ -8050,6 +8267,111 @@ do
     T.HUNTER.on_bar_update(T, "ranged")
     eq(ui.aspect_icon.shown, true, "Z5: Aspect of the Wild rank 20043 shows")
     eq(ui.aspect_icon.tex.texture, "icon_20043", "Z5: Aspect of the Wild rank 20043 texture set")
+end
+
+--=========================================================================================
+-- Proc-alert group feed (2026-12-13): Counterattack usable probe (gather ->
+-- guide input arm + alert state + HUD glow key) and the three-state pet entry
+-- (MEND <=20% urgent tier / SUMMON no-pet / REVIVE dead) with the Lone Wolf
+-- tri-state suppression, all read from hunter_ui's published pet fields.
+--=========================================================================================
+do
+    local sb = build({})
+    local ST = sb.ST
+    local gathered = ST.HUNTER.gather_guide_inputs(ST, {})
+    eq(gathered.counterattack_usable, nil,
+        "alert CA: a client that cannot answer usable publishes nil (unknown)")
+    eq(ST.counterattack_usable, nil, "alert CA: producer state stays nil on unknown")
+    sb.st.api.IsSpellUsable = function(query)
+        if query == "Counterattack" then return true end
+        return false
+    end
+    gathered = ST.HUNTER.gather_guide_inputs(ST, {})
+    eq(gathered.counterattack_usable, true,
+        "alert CA: usable probe publishes the guide input arm")
+    eq(ST.counterattack_usable, true, "alert CA: usable probe publishes the producer state")
+    local state = ST.HUNTER.get_alert_state(ST, 0)
+    check(state ~= nil and state.transient ~= nil
+        and state.transient.key == "counterattack" and state.transient.held == true,
+        "alert CA: usable publishes the held Zone T entry (no invented duration)")
+    sb.st.api.IsSpellUsable = function() return false end
+    gathered = ST.HUNTER.gather_guide_inputs(ST, {})
+    eq(gathered.counterattack_usable, nil, "alert CA: usable drop clears the guide arm")
+    eq(ST.HUNTER.get_alert_state(ST, 0), nil,
+        "alert CA: usable drop clears the alert entry (edge->cast/drop clearing)")
+    local hud_on = ST.HUNTER.get_hud_state(ST, { key = "counterattack" }, 0)
+    check(hud_on.glow ~= true, "alert CA: HUD glow key dark while not usable")
+    ST.counterattack_usable = true
+    local hud_glow = ST.HUNTER.get_hud_state(ST, { key = "counterattack" }, 0)
+    eq(hud_glow.glow, true, "alert CA: HUD glow key lit while usable")
+    ST.counterattack_usable = nil
+end
+
+do
+    local fake_ui = { pet_low_state = nil, pet_low_pct = nil, mend_texture = "icon_mend" }
+    local sb = build({ st_extras = { hunter_ui = fake_ui } })
+    local ST = sb.ST
+    local function reset_verdict()
+        ST.HUNTER.lone_wolf_latched = nil
+        ST.HUNTER.lone_wolf_retry_at = nil
+    end
+    local function mend_entry()
+        local state = ST.HUNTER.get_alert_state(ST, 100)
+        if state ~= nil and state.persistent ~= nil then
+            return state.persistent[1]
+        end
+        return nil
+    end
+    -- MEND urgent tier: producer "low" AND pct <= 0.20 (boundary inclusive).
+    fake_ui.pet_low_state, fake_ui.pet_low_pct = "low", 0.20
+    local entry = mend_entry()
+    check(entry ~= nil and entry.key == "mend" and entry.text == "20%",
+        "alert mend: pct exactly 0.20 shows (producer <= semantics)")
+    eq(entry ~= nil and entry.icon or nil, "icon_mend",
+        "alert mend: icon rides the published mend texture")
+    fake_ui.pet_low_pct = 0.21
+    eq(mend_entry(), nil, "alert mend: pct 0.21 is badge-tier only, alert stays hidden")
+    fake_ui.pet_low_pct = nil
+    eq(mend_entry(), nil, "alert mend: nil pct never reads low (hidden, never fake)")
+    fake_ui.pet_low_state, fake_ui.pet_low_pct = "healthy", 0.9
+    eq(mend_entry(), nil, "alert mend: healthy publishes nothing")
+    -- SUMMON: no_pet + affirmatively not Lone Wolf.
+    fake_ui.pet_low_state, fake_ui.pet_low_pct = "no_pet", nil
+    sb.st.api.is_spell_known_state = function() return false, "not_known" end
+    reset_verdict()
+    entry = mend_entry()
+    check(entry ~= nil and entry.key == "summon" and entry.spell_id == 883,
+        "alert summon: no_pet + not-known shows SUMMON PET (Call Pet 883)")
+    -- SUMMON suppressed when Lone Wolf is affirmatively known.
+    sb.st.api.is_spell_known_state = function() return true, "known" end
+    reset_verdict()
+    eq(mend_entry(), nil, "alert summon: Lone Wolf known suppresses (no false alarm)")
+    -- SUMMON hidden while the verdict is unknown (fail-closed).
+    sb.st.api.is_spell_known_state = function() return false, "unknown" end
+    reset_verdict()
+    eq(mend_entry(), nil, "alert summon: unknown verdict hides (fail-closed tri-state)")
+    -- REVIVE: dead pet, same suppression rule.
+    sb.st.api.is_spell_known_state = function() return false, "not_known" end
+    reset_verdict()
+    fake_ui.pet_low_state, fake_ui.pet_low_pct = "dead", 0
+    entry = mend_entry()
+    check(entry ~= nil and entry.key == "revive" and entry.spell_id == 982,
+        "alert revive: dead pet shows REVIVE PET (982) when not Lone Wolf")
+    sb.st.api.is_spell_known_state = function() return true, "known" end
+    reset_verdict()
+    eq(mend_entry(), nil, "alert revive: Lone Wolf known suppresses identically")
+    -- Master gate: the badge toggle governs both surfaces.
+    sb.st.api.is_spell_known_state = function() return false, "not_known" end
+    reset_verdict()
+    fake_ui.pet_low_state, fake_ui.pet_low_pct = "low", 0.10
+    sb.class_db.hunter_pet_low_badge_enabled = false
+    eq(mend_entry(), nil, "alert mend: badge gate off hides the alert too (one toggle)")
+    sb.class_db.hunter_pet_low_badge_enabled = nil
+    check(mend_entry() ~= nil, "alert mend: gate back on re-shows the urgent entry")
+    -- Mutual exclusion: exactly one persistent entry per state (never two rows).
+    local state = ST.HUNTER.get_alert_state(ST, 100)
+    check(state ~= nil and state.persistent ~= nil and #state.persistent == 1,
+        "alert pet: exactly one Zone P entry at a time")
 end
 
 if failures == 0 then

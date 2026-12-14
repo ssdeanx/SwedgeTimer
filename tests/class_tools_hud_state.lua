@@ -12,6 +12,9 @@
 --   * Warrior (Sunder stacks + Battle/Demo/Thunder Clap + Expose Armor any-source), Paladin (Seals + RF + Sof auto-hide + Retribution Aura identity),
 --     Druid (Faerie Fire + Demo Roar + Tiger's Fury + Omen of Clarity), Rogue (SnD/Expose/Feint/Distract)
 --   * Design Mode registration (key = "class_tools_hud", save, reset, lock)
+--   * Vertical duration bars: hunter placed-trap own-clock (full->empty) and
+--     shaman totem GetTotemInfo (plain only behind is_secret guards; secret or
+--     Forever duration-object faces hide the bar, keep the icon)
 --
 -- Plain Lua 5.1, no WoW client needed: lua5.1 tests/class_tools_hud_state.lua
 
@@ -60,15 +63,18 @@ local function make_sandbox(opts)
     local function new_tex()
         return {
             shown = true, desaturated = false, texture = nil, color = nil,
+            width = nil, height = nil, points = {},
             SetAllPoints = function() end,
             SetTexCoord = function() end,
             SetTexture = function(self, t) self.texture = t end,
             SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
             SetDesaturated = function(self, d) self.desaturated = d == true end,
-            ClearAllPoints = function() end,
-            SetPoint = function() end,
-            SetHeight = function() end,
-            SetWidth = function() end,
+            ClearAllPoints = function(self) self.points = {} end,
+            SetPoint = function(self, pt, rel, rpt, x, y)
+                self.points[#self.points + 1] = { pt, rel, rpt, x, y }
+            end,
+            SetHeight = function(self, h) self.height = h end,
+            SetWidth = function(self, w) self.width = w end,
             Show = function(self) self.shown = true end,
             Hide = function(self) self.shown = false end,
         }
@@ -97,8 +103,16 @@ local function make_sandbox(opts)
             cd_start = nil, cd_dur = nil, cd_obj = nil, cd_clear_if_zero = nil,
         }
         function f:SetSize(w, h) self.width, self.height = w, h end
+        function f:SetWidth(w) self.width = w end
+        function f:SetHeight(h) self.height = h end
         function f:GetWidth() return self.width end
         function f:GetHeight() return self.height end
+        function f:SetOrientation(o) self.orientation = o end
+        function f:SetStatusBarTexture(t) self.sb_texture = t end
+        function f:SetStatusBarColor(r, g, b, a) self.sb_color = { r, g, b, a } end
+        function f:SetMinMaxValues(lo, hi) self.sb_min, self.sb_max = lo, hi end
+        function f:SetValue(v) self.sb_value = v end
+        function f:GetValue() return self.sb_value end
         function f:SetScale(s) self.scale = s end
         function f:GetScale() return self.scale end
         function f:GetEffectiveScale() return self.eff_scale end
@@ -595,6 +609,160 @@ do
     end
     -- The hawk tracker the Utility group reads stays alive.
     check(probe.CTH.get_active_hawks ~= nil, "CTH: get_active_hawks tracker survives the painter removal")
+end
+
+-- Vertical duration bars (2026-12-13): hunter placed-trap own-clock bar and
+-- shaman totem bar. Both start FULL, drain with remaining/duration, hide on
+-- empty/expired/hidden-slot faces. Totem secrecy: SecretWhenTotemSlotSecret
+-- (Forever) -> compat nils the whole read; the painter re-guards with
+-- is_secret (secret => bar hidden, icon kept, no Lua arithmetic on secrets).
+do
+    -- TRAP: full at placement -> 0.75 at +15s -> 0.5 at +30s -> hidden at expiry;
+    -- replacement moves the bar; no-trap slots never allocate one; hidden slot hides it.
+    local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 200 })
+    b.CTH.init(b.ST)
+    local frost, immo, explo = b.CTH.icons[2], b.CTH.icons[3], b.CTH.icons[4]
+    local driver = b.CTH.driver
+    check(immo.vbar == nil, "trap bar: no bar allocated before any trap is placed")
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "v1", 13795)
+    b.CTH.update(b.ST, 200)
+    check(immo.vbar ~= nil, "trap bar: placed Immolation Trap allocates the vertical bar")
+    if immo.vbar then
+        eq(immo.vbar.sb_value, 1, "trap bar: FULL at placement (60/60)")
+        eq(immo.vbar.parent, immo, "trap bar: parented to the slot icon frame")
+        eq(immo.vbar.kind, "StatusBar", "trap bar: element is a StatusBar")
+        eq(immo.vbar.orientation, "VERTICAL", "trap bar: vertical orientation")
+        eq(immo.vbar.sb_min, 0, "trap bar: min is 0")
+        eq(immo.vbar.sb_max, 1, "trap bar: max is 1 (fraction semantics)")
+        eq(immo.vbar.shown, true, "trap bar: shown while the trap is down")
+        check(immo.vbar.sb_color ~= nil and immo.vbar.sb_color[1] == 1.0
+            and immo.vbar.sb_color[2] == 0.78, "trap bar: gold fill follows the active trap border colour")
+        eq(immo.vbar.width, 5, "trap bar: width derives from icon size 28 (floor(28*0.18))")
+        eq(immo.vbar_bg.shown, true, "trap bar: dark track shown with the bar")
+    end
+    b.CTH.update(b.ST, 215)
+    eq(immo.vbar.sb_value, 0.75, "trap bar: 45/60 remains at +15s (inversion would read 0.25)")
+    b.CTH.update(b.ST, 230)
+    eq(immo.vbar.sb_value, 0.5, "trap bar: half at 50% elapsed (30/60)")
+
+    -- Replacement: casting Explosive Trap moves the bar and clears Immolation's.
+    b.sb.now = 215
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "v2", 13813)
+    b.CTH.update(b.ST, 220)
+    eq(immo.vbar.shown, false, "trap bar: replaced trap's bar hides")
+    check(explo.vbar ~= nil, "trap bar: replacement trap allocates its bar")
+    if explo.vbar then
+        eq(explo.vbar.sb_value, 55 / 60, "trap bar: Explosive reads 55/60 at +5s")
+        eq(explo.vbar.parent, explo, "trap bar: replacement bar parented to its own icon")
+    end
+    check(frost.vbar == nil, "trap bar: never-placed Frost Trap slot allocates no bar")
+
+    -- Expiry at exactly start+60 clears placed_trap and the bar with it.
+    b.CTH.update(b.ST, 275)
+    eq(b.CTH.placed_trap, nil, "trap bar: placed trap cleared at expiry (existing logic)")
+    eq(explo.vbar.shown, false, "trap bar: hidden at expiry")
+    eq(explo.vbar_bg.shown, false, "trap bar: track hidden at expiry")
+
+    -- Icon-size option drives the bar width through layout (no hardcoded 28px).
+    b.sb.now = 280
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "v3", 13813)
+    b.CTH.update(b.ST, 280)
+    eq(explo.vbar.shown, true, "trap bar: fresh trap shows the bar again")
+    b.sb.class_db.class_tools_hud_icon_size = 40
+    b.CTH.layout(b.ST)
+    eq(explo.vbar.width, 7, "trap bar: width follows icon_size 40 (floor(40*0.18)) after layout")
+    eq(explo.vbar_bg.width, 7, "trap bar track: width follows icon_size 40 after layout")
+
+    -- Hidden slot (dashboard switch == false) hides the bar with the icon.
+    b.sb.class_db.class_tools_hud_show_explosive_trap = false
+    b.CTH.layout(b.ST)
+    eq(explo:IsShown(), false, "trap bar: dashboard switch hides the slot icon")
+    eq(explo.vbar.shown, false, "trap bar: hidden slot hides its bar")
+
+    -- TOTEM plain path (Era numeric): full at drop, drains with remaining.
+    local t = make_sandbox({
+        class = "SHAMAN", family = "ERA", clock = 100,
+        totems = {
+            [1] = { have = true, name = "Searing Totem", start = 100, duration = 55, icon = "searing_tex", spell_id = 3599 },
+            [2] = { have = false },
+            [3] = { have = true, name = "Healing Stream Totem", start = 85, duration = 55, icon = "hs_tex", spell_id = 5394 },
+            [4] = { have = false },
+        },
+    })
+    t.CTH.init(t.ST)
+    local tfire, fearth, twater = t.CTH.icons[1], t.CTH.icons[2], t.CTH.icons[3]
+    check(tfire.vbar ~= nil, "totem bar: live Fire Totem allocates the vertical bar")
+    if tfire.vbar then
+        eq(tfire.vbar.sb_value, 1, "totem bar: FULL at drop (55/55)")
+        eq(tfire.vbar.parent, tfire, "totem bar: parented to the slot icon frame")
+        eq(tfire.vbar.orientation, "VERTICAL", "totem bar: vertical orientation")
+        eq(tfire.vbar.sb_min, 0, "totem bar: min is 0")
+        eq(tfire.vbar.sb_max, 1, "totem bar: max is 1 (fraction semantics)")
+        eq(tfire.vbar.shown, true, "totem bar: shown while the totem is down")
+        check(tfire.vbar.sb_color ~= nil and tfire.vbar.sb_color[1] == 0.95
+            and tfire.vbar.sb_color[2] == 0.38, "totem bar: Fire fill follows the totem border colour")
+    end
+    eq(twater.vbar.sb_value, 40 / 55, "totem bar: Water reads 40/55 at 15s elapsed")
+    check(fearth.vbar == nil, "totem bar: empty Earth slot allocates no bar (hidden face)")
+    t.CTH.update(t.ST, 128)
+    eq(twater.vbar.sb_value, 12 / 55, "totem bar: drains with remaining (12/55 at t=128)")
+
+    -- TOTEM Forever restricted face (have==nil -> GetTotemDuration object):
+    -- icon paints via the duration-object sink, bar stays hidden (no numerics).
+    local fake_totem_obj = { opaque = "forever_totem_obj", IsZero = function() return false end }
+    local f = make_sandbox({
+        class = "SHAMAN", family = "FOREVER",
+        totems = { [1] = nil, [2] = nil, [3] = { have = false }, [4] = { have = false } },
+        totem_durs = { [1] = fake_totem_obj },
+    })
+    f.CTH.init(f.ST)
+    eq(f.CTH.icons[1]:GetAlpha(), 1, "totem bar Forever face: icon stays active via duration object")
+    check(f.CTH.icons[1].vbar == nil, "totem bar Forever face: no bar without plain numerics (hidden, icon kept)")
+
+    -- TOTEM secret fakes: is_secret guard FIRST. A secret NUMBER pair must hide
+    -- the bar (arithmetic on it would paint a sharp-looking wrong bar); a secret
+    -- TABLE must not throw. Icon stays active either way. Registry cleaned after.
+    SECRETS[85] = true
+    SECRETS[55] = true
+    local snum = make_sandbox({
+        class = "SHAMAN", family = "ERA", clock = 100,
+        totems = {
+            [1] = { have = true, name = "Searing Totem", start = 85, duration = 55, icon = "sec_tex", spell_id = 3599 },
+            [2] = { have = false }, [3] = { have = false }, [4] = { have = false },
+        },
+    })
+    snum.CTH.init(snum.ST)
+    eq(snum.CTH.icons[1]:GetAlpha(), 1, "totem bar secret numbers: icon stays active")
+    check(snum.CTH.icons[1].vbar == nil, "totem bar secret numbers: bar hidden (is_secret fail-closed, no arithmetic)")
+    SECRETS[85] = nil
+    SECRETS[55] = nil
+
+    local fake_start = {}
+    SECRETS[fake_start] = true
+    local stab = make_sandbox({
+        class = "SHAMAN", family = "ERA", clock = 100,
+        totems = {
+            [1] = { have = true, name = "Searing Totem", start = fake_start, duration = 55, icon = "sec_tex", spell_id = 3599 },
+            [2] = { have = false }, [3] = { have = false }, [4] = { have = false },
+        },
+    })
+    local ok_tab, err_tab = pcall(stab.CTH.init, stab.ST)
+    check(ok_tab, "totem bar secret table: painter does not throw (got " .. tostring(err_tab) .. ")")
+    eq(stab.CTH.icons[1]:GetAlpha(), 1, "totem bar secret table: icon stays active")
+    check(stab.CTH.icons[1].vbar == nil, "totem bar secret table: bar hidden")
+    SECRETS[fake_start] = nil
+
+    -- Design preview never paints bars (registration/layout untouched).
+    local d = make_sandbox({
+        class = "SHAMAN", family = "ERA", clock = 100,
+        totems = {
+            [1] = { have = true, name = "Searing Totem", start = 100, duration = 55, icon = "x", spell_id = 3599 },
+            [2] = { have = false }, [3] = { have = false }, [4] = { have = false },
+        },
+    })
+    d.sb.class_db.class_tools_hud_locked = false
+    d.CTH.init(d.ST)
+    check(d.CTH.icons[1].vbar == nil, "preview: design-mode paint allocates/hides no vertical bar")
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

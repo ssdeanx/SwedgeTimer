@@ -431,7 +431,8 @@ local function build(opts)
         if sb.weapon_enchant_present == false then
             return nil
         end
-        return sb.mh_poison ~= false, 3600, nil, 12345, sb.oh_poison ~= false, 3600, nil, 12345
+        return sb.mh_poison ~= false, sb.mh_poison_ms or 3600, sb.mh_charges, 12345,
+            sb.oh_poison ~= false, sb.oh_poison_ms or 3600, sb.oh_charges, 12345
     end
     env.GetItemCount = function(item)
         -- R3 Bandage mirrors the Tea shape: an answered count or the default
@@ -1468,26 +1469,61 @@ do
     db.show_rogue_swap_cue = false
     st2.family = "ERA"
 
-    -- Poison reminder: presence only, both directions, never a claim on unknown.
+    -- Poison reminder: definite-absent legs read "no poison", present legs add
+    -- their readable expiry (bench/audit228_reminders §2); never a claim on
+    -- unknown. The stub serves 3600 ms remainders by default ("4s").
     db.show_rogue_poison_cue = true
     sb.items = { [16] = 90001, [17] = 90001 }
     sb.mh_poison, sb.oh_poison = false, true
     set_swing(40.0, 0.5)
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
-    eq(vf.rogue_poison_text.text, "no poison: MH", "a bare mainhand reports the missing poison")
+    eq(vf.rogue_poison_text.text, "no poison: MH · OH 4s", "a bare mainhand reports the missing poison beside the OH expiry")
     sb.mh_poison, sb.oh_poison = true, false
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
-    eq(vf.rogue_poison_text.text, "no poison: OH", "a bare offhand reports the missing poison")
+    eq(vf.rogue_poison_text.text, "MH 4s · no poison: OH", "a bare offhand reports the missing poison beside the MH expiry")
     sb.mh_poison, sb.oh_poison = false, false
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
-    eq(vf.rogue_poison_text.text, "no poison: MH + OH", "both bare weapons read MH + OH")
+    eq(vf.rogue_poison_text.text, "no poison: MH + OH", "both bare weapons read MH + OH (presence-only wording preserved)")
     sb.mh_poison, sb.oh_poison = true, true
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
-    eq(vf.rogue_poison_text.hidden, true, "fully poisoned weapons hide the reminder")
+    eq(vf.rogue_poison_text.text, "MH 4s · OH 4s", "both poisons up: the readable remainders show")
+    sb.mh_poison_ms = 1740000
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(vf.rogue_poison_text.text, "MH 29m · OH 4s", "a minute-scale remainder reads in minutes")
+    sb.mh_poison_ms = 0
+    sb.oh_poison_ms = 0
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(vf.rogue_poison_text.hidden, true, "present poisons with no readable remainder keep the presence-only silence")
+    sb.mh_charges = 17
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(vf.rogue_poison_text.text, "MH x17", "no timeLeft: the readable charge count carries the face")
+    sb.mh_charges = nil
+    sb.mh_poison_ms = nil
+    sb.oh_poison_ms = nil
     sb.weapon_enchant_present = false
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
     eq(vf.rogue_poison_text.hidden, true, "an absent probe never claims a missing poison")
+    sb.weapon_enchant_present = nil
+
+    -- Alert-group producer fields: cue-gated, expectation-applied tri-state.
+    sb.mh_poison, sb.oh_poison = false, true
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(ST2.rogue_poison_mh_present, false, "producer: the MH tri-state reads definite absent")
+    eq(ST2.rogue_poison_mh_missing, true, "producer: definite MH absent on an equipped weapon is missing")
+    eq(ST2.rogue_poison_oh_present, true, "producer: the OH tri-state reads present")
+    eq(ST2.rogue_poison_oh_missing, false, "producer: a present OH poison is never missing")
+    sb.mh_poison, sb.oh_poison = true, true
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(ST2.rogue_poison_mh_missing, false, "producer: a present MH poison clears missing")
+    sb.weapon_enchant_present = false
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(ST2.rogue_poison_mh_present, nil, "producer: an absent probe reads unknown tri-state")
+    eq(ST2.rogue_poison_mh_missing, false, "producer: unknown never counts as missing")
+    sb.weapon_enchant_present = nil
     db.show_rogue_poison_cue = false
+    ST2.ROGUE.on_bar_update(ST2, "mainhand")
+    eq(ST2.rogue_poison_mh_missing, false, "producer: cue off publishes missing=false (the alert lane stays silent)")
+    eq(ST2.rogue_poison_mh_present, nil, "producer: cue off publishes tri-state nil")
 end
 
 --=========================================================================================
@@ -4377,6 +4413,58 @@ do
     local cs = C.ROGUE.get_hud_state(C, kick_slot(C), 12.0)
     eq(cs.cooldown_object, nil, "T36: a non-Forever client never enters the object path")
     eq(cs.on_gcd, nil, "T36: a non-Forever client never publishes on_gcd")
+end
+
+--=========================================================================================
+-- Proc-alert group feed (2026-12-13): Riposte edge latch + poison composition.
+-- The gather wires the latch (source pin below); the latch itself is pinned
+-- directly, and get_alert_state composes Zone T + Zone P from published state.
+--=========================================================================================
+do
+    local sb = build()
+    local ST2 = sb.ST
+    eq(ST2.ROGUE.update_riposte_alert(ST2, true, 100), 105,
+        "alert riposte: the usable edge stamps now+5 (Defensive State window)")
+    eq(ST2.ROGUE.update_riposte_alert(ST2, true, 101), 105,
+        "alert riposte: a steady usable never re-stamps per tick")
+    eq(ST2.ROGUE.update_riposte_alert(ST2, false, 102), nil,
+        "alert riposte: a usable drop clears the stamp (cast consumed / lapsed)")
+    eq(ST2.ROGUE.update_riposte_alert(ST2, true, 103), 108,
+        "alert riposte: the next edge stamps a fresh window")
+    eq(ST2.ROGUE.update_riposte_alert(ST2, false, 104), nil,
+        "alert riposte: drop clears again")
+    ST2.rogue_riposte_alert_until = 105
+    local state = ST2.ROGUE.get_alert_state(ST2, 100)
+    check(state ~= nil and state.transient ~= nil and state.transient.key == "riposte"
+        and state.transient.until_at == 105 and state.transient.duration == 5,
+        "alert riposte: a live stamp publishes the Zone T entry")
+    eq(ST2.ROGUE.get_alert_state(ST2, 106), nil,
+        "alert riposte: an elapsed stamp publishes nothing")
+    ST2.rogue_riposte_alert_until = nil
+    ST2.rogue_poison_mh_missing = true
+    ST2.rogue_poison_oh_missing = false
+    state = ST2.ROGUE.get_alert_state(ST2, 100)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].text == "NO POISON: MH",
+        "alert poison: definite MH missing publishes the combined Zone P entry")
+    ST2.rogue_poison_oh_missing = true
+    state = ST2.ROGUE.get_alert_state(ST2, 100)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].text == "NO POISON: MH + OH",
+        "alert poison: both hands missing reads MH + OH in one row")
+    ST2.rogue_poison_mh_missing = false
+    ST2.rogue_poison_oh_missing = true
+    state = ST2.ROGUE.get_alert_state(ST2, 100)
+    check(state ~= nil and state.persistent ~= nil
+        and state.persistent[1].text == "NO POISON: OH",
+        "alert poison: OH-only missing reads OH")
+    ST2.rogue_poison_mh_missing = false
+    ST2.rogue_poison_oh_missing = false
+    eq(ST2.ROGUE.get_alert_state(ST2, 100), nil,
+        "alert poison: present poisons publish nothing (unknown never fake-missing upstream)")
+    local rsrc = read_file("classes/rogue.lua")
+    check(rsrc:find("update_riposte_alert(self, inputs.riposte_usable, now)", 1, true) ~= nil,
+        "alert riposte: the gather latches the stamp from the live usable read")
 end
 
 print(string.format("%d checks, %d failures", checks, failures))
