@@ -213,6 +213,15 @@ out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_acti
 eq(out.action, "sniper", "hunter ranged: sniper shot ready (turret var on)")
 eq(out.spell_name, "Sniper Shot", "hunter ranged: spell name is Sniper Shot")
 
+-- Full-band producer wiring (audit228): the gather's published inputs
+-- (exact yards in the sniper band + producer tri-state + zone band) reach
+-- the same arm; without the producer the arm stays dark even in band.
+out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Sniper Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4, aimed_remaining_cd = 4, use_sniper_shot = true, unit_distance = 40, weave_band = "sniper_only" })
+eq(out.action, "sniper", "hunter sniper band: 40 yd producer inputs cue sniper")
+out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, serpent_active = true, ["Sniper Shot"] = true, arcane_remaining_cd = 4, multi_remaining_cd = 4, aimed_remaining_cd = 4, unit_distance = 40, weave_band = "sniper_only" })
+check(out.action ~= "sniper",
+    "hunter sniper band: no producer tri-state keeps the arm dark (never guessed)")
+
 -- Weave in melee range
 out = FG.evaluate("HUNTER", "ranged", { unit_distance = 4, ["Raptor Strike"] = true })
 eq(out.action, "raptor_strike", "hunter weave in melee: raptor strike")
