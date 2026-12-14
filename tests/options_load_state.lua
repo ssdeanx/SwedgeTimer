@@ -4487,6 +4487,34 @@ do
     if msb then
         eq(msb.profile.appearance_defaults_213, true,
             "APPEAR: set_opts() marks the profile with the migration flag")
+        -- Diag P1 recorder: every chain migration recorded ok on a clean run.
+        local outcomes = msb.ST.migration_outcomes
+        check(type(outcomes) == "table", "DIAGP1: set_opts records migration outcomes for diag")
+        if type(outcomes) == "table" then
+            for _, mig_name in ipairs({ "appearance", "class_color", "alpha1", "autoshot",
+                "autoshot_colorfix", "sizing", "bars_polish", "outline" }) do
+                eq(outcomes[mig_name], "ok",
+                    "DIAGP1: clean set_opts records " .. mig_name .. "=ok")
+            end
+        end
+        -- A failing migration is recorded (sanitized one-liner) and the chain
+        -- CONTINUES: later migrations still run and record ok.
+        local orig_sizing = msb.ST.migrate_sizing_defaults_226
+        msb.ST.migrate_sizing_defaults_226 = function() error("sizing boom\nsecond line") end
+        local ok_fake, fake_err = pcall(msb.ST.set_opts, msb.ST)
+        check(ok_fake, "DIAGP1: a failing migration never aborts set_opts (" .. tostring(fake_err) .. ")")
+        eq(msb.ST.migration_outcomes.sizing, "fail",
+            "DIAGP1: a throwing migration records fail (never silently swallowed)")
+        local sizing_err = msb.ST.migration_outcomes["sizing:err"]
+        check(type(sizing_err) == "string"
+            and sizing_err:find("sizing boom", 1, true) ~= nil
+            and sizing_err:find("\n", 1, true) == nil,
+            "DIAGP1: the recorded failure is a sanitized one-liner")
+        eq(msb.ST.migration_outcomes.bars_polish, "ok",
+            "DIAGP1: the chain continues past a failed migration")
+        eq(msb.ST.migration_outcomes.outline, "ok",
+            "DIAGP1: the outline migration still runs after the failure")
+        msb.ST.migrate_sizing_defaults_226 = orig_sizing
         -- Drive the seam a second time over a seeded profile: the untouched old default
         -- is raised, a custom colour survives, and the run is idempotent afterwards.
         msb.profile.DEATHKNIGHT = {
@@ -5251,8 +5279,8 @@ do
 
     -- set_opts wiring + HashTable guards: no bare build-time call may remain.
     local tables228 = rd228("option_tables.lua")
-    check(tables228:find("pcall(self.migrate_bar_text_outline_tokens, profile)", 1, true) ~= nil,
-        "CLEANUP228: set_opts runs the outline-token migration")
+    check(tables228:find('run_migration_recorded(migration_outcomes, "outline"', 1, true) ~= nil,
+        "CLEANUP228: set_opts runs the outline-token migration (diag recorder)")
     local presets228_src = rd228("option_table_presets.lua")
     check(tables228:find("values = LSM:HashTable(", 1, true) == nil,
         "CLEANUP228: no bare LSM:HashTable remains in option_tables.lua")

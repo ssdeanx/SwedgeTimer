@@ -1070,6 +1070,38 @@ eq(costseg.shown, false, "preview: a cleared latch hides the segment")
 ST.player_class = "HUNTER"
 power.type, power.value, power.max = pb.POWER_MANA, 1500, 3000
 
+--=========================================================================================
+-- Diag P1: pb.poll driver-health stamps (pb.last_tick_at / pb.quarantined /
+-- pb.failures / pb.last_error) - the fields diag.lua's pbq/drv lines read. A
+-- throwing UnitPowerType walks the real poll quarantine: stamp on every attempt,
+-- failures counted, quarantined latched at QUARANTINE_ROWS, all cleared by the
+-- next success. (The harness clock is pinned at 100.)
+--=========================================================================================
+do
+    local orig_type = st.api.UnitPowerType
+    st.api.UnitPowerType = function() error("unit power type boom") end
+    pb.failures = nil
+    pb.quarantined = false
+    pb.poll(ST)
+    eq(pb.failures, 1, "diag-p1 pbq: one throwing tick counts one failure")
+    eq(pb.quarantined, false, "diag-p1 pbq: one failure does not quarantine")
+    check(type(pb.last_error) == "string"
+        and pb.last_error:find("unit power type boom", 1, true) ~= nil,
+        "diag-p1 pbq: the poll records the error text for the pbq line")
+    eq(pb.last_tick_at, 100, "diag-p1 drv: pb.poll stamps last_tick_at on every attempt")
+    for _ = 2, pb.QUARANTINE_ROWS do
+        pb.poll(ST)
+    end
+    eq(pb.failures, pb.QUARANTINE_ROWS,
+        "diag-p1 pbq: consecutive throws accumulate to the quarantine threshold")
+    eq(pb.quarantined, true, "diag-p1 pbq: the threshold latches quarantined")
+    st.api.UnitPowerType = orig_type
+    pb.poll(ST)
+    eq(pb.failures, nil, "diag-p1 pbq: a success clears the failure streak")
+    eq(pb.quarantined, false, "diag-p1 pbq: a success clears the quarantine latch")
+    eq(pb.last_tick_at, 100, "diag-p1 drv: the successful poll restamps last_tick_at")
+end
+
 print(string.format("PASS  power_bar_state.lua (%d checks)", checks))
 if failures > 0 then
     print(string.format("FAIL  power_bar_state.lua: %d of %d checks failed", failures, checks))

@@ -110,6 +110,13 @@ pb.GAP = 2
 pb.BAR_PADDING = 1
 pb.PAINT_INTERVAL = 0.25
 pb.QUARANTINE_ROWS = 25
+-- Diag-readable driver health (observe-only; read by diag.lua's pbq/drv lines):
+-- last_tick_at is stamped by pb.poll on the api.get_time() axis at every driver
+-- attempt, so a frozen driver (OnUpdate removed at quarantine, or a hidden driver)
+-- shows a GROWING age instead of looking merely quiet; quarantined mirrors the
+-- threshold latch below (set at QUARANTINE_ROWS, cleared on the next success).
+pb.last_tick_at = nil
+pb.quarantined = false
 
 -- The flat white texture the StatusBar track tints with the power colour (the old fill
 -- was a flat-coloured texture). LibSharedMedia lists it as the "Solid" statusbar texture
@@ -785,9 +792,13 @@ end
 -- Guarded driver entry (H3 discipline): one throwing tick must not break OnUpdate.
 function pb.poll(ST)
     local now = st.api and type(st.api.get_time) == "function" and st.api.get_time() or nil
+    if type(now) == "number" then
+        pb.last_tick_at = now
+    end
     local ok, err = pcall(pb.update, ST, now)
     if ok then
         pb.failures = nil
+        pb.quarantined = false
         return
     end
     local failures = (pb.failures or 0) + 1
@@ -797,6 +808,7 @@ function pb.poll(ST)
         st.utils.print_msg("Power bar update failed and was isolated: " .. tostring(err))
     end
     if failures >= pb.QUARANTINE_ROWS then
+        pb.quarantined = true
         if pb.driver and type(pb.driver.SetScript) == "function" then
             pb.driver:SetScript("OnUpdate", nil)
         end

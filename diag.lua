@@ -91,6 +91,28 @@
 --                                    the 2.2.8 combo-widget lines (rogue + druid)
 --   profile.forever_debuff_bars_228  the one-time Forever debuff-bar dedupe latch
 --                                    (rawget only: a plain read would create it)
+--   st.<driver>.last_tick_at / .ready / .inert (stance next_scan_at-derived,
+--                                    guide last_compute/last_tick)
+--                                    the drv line: never-hidden driver ages - a frozen
+--                                    driver shows a growing age (pb/alert stamps are
+--                                    written by their own tick entries; stance/cast/
+--                                    weave/utility/class-tools stamps are read when a
+--                                    producer publishes one, "?" until then)
+--   st.power_bar.failures / .quarantined / .last_error
+--                                    the pbq line: the power bar's PRIVATE quarantine
+--                                    (outside guard.run), read-only here
+--   LibStub(name, true) silent probes
+--                                    the libs line: present/absent/gated per silent
+--                                    LibStub site (never a loading form)
+--   self.migration_outcomes + profile latches (rawget)
+--                                    the migration line: per-migration ok/fail from the
+--                                    set_opts recorder (option_tables.lua) beside the
+--                                    durable profile latch state
+--   st.class_tools_hud.placed_trap / self.hunter_trap
+--                                    the trap line: placed-trap key/age/remaining
+--                                    (the no-trigger-clear trap, made visible)
+--   diag.error_total / .error_dropped
+--                                    the errors summary totals (record_error writes)
 --=========================================================================================
 -- Single-source builder (2.2.8): diag.collect_lines(self, verbose) is THE builder of the
 -- ordered report lines. diag.report prints exactly what collect_lines returns, and the
@@ -110,15 +132,17 @@ local diag = st.diag
 -- 2026-10-28, publish-audit P4) plus the per-hand BAR STATE lines (one per hand the class
 -- owns) plus the guard-quarantine line (P4) plus the gcd line (Forever GCD object-sink
 -- counters) plus the 2.2.8 sections (hud icons, aura lists, combo widgets, utility
--- consumables/racials, debuff-bar migration latch) plus the ids section
--- (one line per wanted id, truncated with a +N count line when the cap binds) plus the
--- error ring (newest last, same cap rule). The runtime counters line is NOT built here:
+-- consumables/racials, debuff-bar migration latch) plus the diag-expansion P1 core-health
+-- sections (driver ages, power-bar private quarantine, silent-lib census, placed-trap
+-- state) plus the ids section (one line per wanted id, truncated with a +N count line
+-- when the cap binds) plus the error ring (summary line plus newest last, same cap
+-- rule). The runtime counters line is NOT built here:
 -- main.lua's ST:build_runtime_diag_lines is the single producer (R1), consumed by the
 -- dashboard pane directly and printed by print_runtime_diag - building it here too
 -- would double-print it in the pane. Worst case is
--- 5 + 3 + 1 + 1 + 1 + 5 + 67 + 8 = 91 lines, so the cap is 96 and the cap-binding tails
--- keep their headroom. This stays headroom, never a silent cut.
-local DEFAULT_MAX_LINES = 96
+-- 5 + 3 + 1 + 1 + 1 + 1 + 5 + 4 + 67 + 9 = 96 lines, so the cap is 104 and the
+-- cap-binding tails keep their headroom. This stays headroom, never a silent cut.
+local DEFAULT_MAX_LINES = 104
 diag.MAX_LINES = DEFAULT_MAX_LINES
 -- Bounded in-memory error ring (no SavedVariables writes; the report reads, the
 -- chained handler writes - same split as diag.tick_sites).
@@ -160,6 +184,16 @@ local WANTED_IDS = {
 -- In-memory error ring (never SavedVariables, never chat). The report reads it;
 -- the chained error handler below is the only writer.
 diag.error_ring = diag.error_ring or {}
+-- Error-ring totals (diag expansion P1): every record_error increments error_total;
+-- every eviction from the ring increments error_dropped. Session state only, written
+-- solely by record_error (the report reads) - the totals are how a full ring stays
+-- distinguishable from a quiet session.
+if type(diag.error_total) ~= "number" then
+    diag.error_total = 0
+end
+if type(diag.error_dropped) ~= "number" then
+    diag.error_dropped = 0
+end
 diag._prev_error_handler = diag._prev_error_handler
 diag._error_handler_installed = diag._error_handler_installed or false
 -- F3: one-time notice that the report left the global print and went to the chat.
@@ -1170,9 +1204,51 @@ local function power_line(self)
         end
     end
     local type_text, token_text, value_text, fraction_text = power_live_text(pb)
+    -- Restricted/costseg face (diag expansion P1): all read off pb.last_state, the
+    -- same frozen receipt the rest of the line reports - restricted is the painted
+    -- secret-read flag (power_bar.lua resolve), costseg_mode is the last segment mode
+    -- the paint published (percent/cost; absent = no segment shown that tick),
+    -- costseg_on is the class-db toggle the paint gates on, costseg_shown reads the
+    -- segment frame live. A secret value degrades its own token to "?" only.
+    local restricted_text = "?"
+    local restricted_value = read(state, "restricted")
+    if not is_secret_value(restricted_value) then
+        if restricted_value == true then
+            restricted_text = "yes"
+        elseif restricted_value == false then
+            restricted_text = "no"
+        end
+    end
+    local costseg_text = "?"
+    local costseg_mode = read(state, "costseg_mode")
+    if type(costseg_mode) == "string" and costseg_mode ~= ""
+        and not is_secret_value(costseg_mode) then
+        costseg_text = costseg_mode
+    elseif type(state) == "table" then
+        costseg_text = "none"
+    end
+    local costseg_on_text = "?"
+    local costseg_class_db = read(state, "class_db")
+    if type(costseg_class_db) == "table" then
+        local costseg_on = read(costseg_class_db, "power_bar_costseg_enabled")
+        if not is_secret_value(costseg_on) then
+            costseg_on_text = costseg_on == true and "yes" or "no"
+        end
+    end
+    local costseg_shown_text = "?"
+    local costseg_frame = read(frame, "costseg")
+    if costseg_frame ~= nil then
+        local seg_shown = frame_read(costseg_frame, "IsShown")
+        if type(seg_shown) == "boolean" then
+            costseg_shown_text = seg_shown and "yes" or "no"
+        end
+    elseif frame ~= nil then
+        costseg_shown_text = "no"
+    end
     return string.format(
         "%s power ready=%s anchor=%s anchor_shown=%s shown=%s width=%s height=%s"
-            .. " type=%s token=%s value=%s fraction=%s why=%s",
+            .. " type=%s token=%s value=%s fraction=%s why=%s"
+            .. " restricted=%s costseg=%s costseg_on=%s costseg_shown=%s",
         PREFIX,
         read(pb, "ready") == true and "yes" or "no",
         anchor,
@@ -1184,7 +1260,11 @@ local function power_line(self)
         token_text,
         value_text,
         fraction_text,
-        why)
+        why,
+        restricted_text,
+        costseg_text,
+        costseg_on_text,
+        costseg_shown_text)
 end
 
 --=========================================================================================
@@ -1200,19 +1280,32 @@ local QUARANTINE_SITES_MAX = 8
 local function quarantine_line(self)
     local errors = read(self, "bar_hook_errors")
     if type(errors) ~= "table" then
-        return PREFIX .. " quarantine total=? sites=?"
+        return PREFIX .. " quarantine total=? sites=? q=?"
     end
     local total = read(errors, "count")
     -- An unreadable or secret count is unknown, never a fake clean zero (and never
     -- tostring'd: a secret number raises on the client).
     local total_text = (type(total) == "number" and not is_secret_value(total))
         and tostring(total) or "?"
+    local quarantined = read(errors, "quarantined")
+    -- q= counts every quarantined site in the guard table (diag expansion P1): the
+    -- site list below is capped at QUARANTINE_SITES_MAX, so without the count a
+    -- quarantine beyond the cap would be invisible. "?" when the map is unreadable.
+    local q_text = "?"
+    if type(quarantined) == "table" then
+        local q_count = 0
+        for _, q_value in pairs(quarantined) do
+            if q_value == true then
+                q_count = q_count + 1
+            end
+        end
+        q_text = tostring(q_count)
+    end
     local by_site = read(errors, "by_site")
     if type(by_site) ~= "table" then
         -- A guard table without its per-site map cannot name anything: say so.
-        return PREFIX .. " quarantine total=" .. total_text .. " sites=?"
+        return PREFIX .. " quarantine total=" .. total_text .. " sites=? q=" .. q_text
     end
-    local quarantined = read(errors, "quarantined")
     local sites = {}
     for site, count in pairs(by_site) do
         if type(count) == "number" then
@@ -1230,7 +1323,7 @@ local function quarantine_line(self)
         end
     end
     if #sites == 0 then
-        return PREFIX .. " quarantine total=" .. total_text .. " sites=none"
+        return PREFIX .. " quarantine total=" .. total_text .. " sites=none q=" .. q_text
     end
     table.sort(sites, function(a, b)
         if a.quarantined ~= b.quarantined then
@@ -1256,7 +1349,7 @@ local function quarantine_line(self)
         tail = ",+" .. tostring(#sites - shown_count) .. " more sites"
     end
     return PREFIX .. " quarantine total=" .. total_text
-        .. " sites=" .. table.concat(parts, ",") .. tail
+        .. " sites=" .. table.concat(parts, ",") .. tail .. " q=" .. q_text
 end
 
 --=========================================================================================
@@ -1598,18 +1691,418 @@ local function utility_line(self)
         .. " rebuilds=" .. strict_count_text(read(utility_hud, "race_rebuilds"))
 end
 
--- The Forever debuff-bar dedupe latch (2.2.8): latched once the one-time pass ran on
--- this profile (config.lua), pending until then. rawget only, like every profile read.
+--=========================================================================================
+-- Shared P1 core-health helpers (diag expansion): clock/age reads and error
+-- sanitising for the drv/pbq/trap/migration sections below. Every value passes
+-- the secret probe BEFORE any arithmetic/format/concat touches it; a secret or
+-- junk stamp is nil here and renders "?" at the token.
+--=========================================================================================
+local function diag_number(value)
+    if type(value) == "number" and not is_secret_value(value) and value == value then
+        return value
+    end
+    return nil
+end
+
+local function diag_now()
+    local api = read(st, "api")
+    if type(api) ~= "table" then
+        return nil
+    end
+    local get_time = read(api, "get_time")
+    if type(get_time) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(get_time)
+    if not ok then
+        return nil
+    end
+    return diag_number(value)
+end
+
+-- Whole seconds from earlier to later (clamped at 0, so a clock-domain mix can
+-- never render negative), or nil when either stamp is unreadable.
+local function plain_seconds(later, earlier)
+    local late = diag_number(later)
+    local early = diag_number(earlier)
+    if late == nil or early == nil then
+        return nil
+    end
+    local seconds = math.floor(late - early)
+    if seconds < 0 then
+        seconds = 0
+    end
+    return seconds
+end
+
+local function age_text(stamp, now)
+    local seconds = plain_seconds(now, stamp)
+    if seconds == nil then
+        return "?"
+    end
+    return tostring(seconds) .. "s"
+end
+
+-- One-line, length-capped error text for tokens: whitespace runs collapse to
+-- "_" so the message stays a single greppable token mid-line. Only ever fed
+-- error STRINGS from pcall of our own code (pb.last_error, the migration
+-- recorder) - never a possibly-secret return value; a secret/non-string input
+-- renders the fallback instead of reaching a format/concat.
+local function sanitize_diag_error(value, fallback, cap)
+    if type(value) ~= "string" or is_secret_value(value) then
+        return fallback
+    end
+    local text = string.gsub(value, "%s+", "_")
+    local limit = type(cap) == "number" and cap or 60
+    if #text > limit then
+        text = string.sub(text, 1, limit)
+    end
+    if text == "" then
+        return fallback
+    end
+    return text
+end
+
+-- One profile latch: yes (true) / no (absent) / ? (any other stored shape).
+-- rawget only, like every profile read in this module: a plain index on the
+-- AceDB profile root would CREATE the absent key.
+local function latch_text(profile, flag_name)
+    if type(profile) ~= "table" then
+        return "?"
+    end
+    local value = rawget(profile, flag_name)
+    if value == true then
+        return "yes"
+    end
+    if value == nil then
+        return "no"
+    end
+    return "?"
+end
+
+-- The migration census (diag expansion P1): every one-time latch a profile can
+-- carry (the Forever debuff-bar dedupe first, byte-identical token), each read
+-- rawget-only from the profile root (ranged placement is the one per-class-row
+-- latch, config.lua's flags are rooted), beside the set_opts recorder outcomes
+-- (ST.migration_outcomes, option_tables.lua): successes counted, failures listed
+-- name:error with a capped tail. outline has no latch of its own (the rewrite is
+-- exact-match and idempotent), so its token reports the recorder outcome only.
+-- The sizing pass chains the debuff-bar pass inside itself (config.lua), so a
+-- sizing failure before the chain surfaces as recfail=sizing with deb=no: the
+-- next login retries both, now visibly.
+local MIGRATION_REC_ORDER = {
+    "appearance", "class_color", "alpha1", "autoshot", "autoshot_colorfix",
+    "sizing", "bars_polish", "outline", "profile_read",
+}
+
 local function migration_line(self)
     local profile = read(read(self, "db"), "profile")
     if type(profile) ~= "table" then
-        return PREFIX .. " migration debuffbars228=?"
+        return PREFIX .. " migration debuffbars228=? app=? cc=? ccr=? alpha=? hs=? hsc=?"
+            .. " siz=? hrh=? uc=? bp=? outline=? rp=? weaveret=? wn=? rec=?"
     end
-    local flag_name = safe_token(read(self, "FOREVER_DEBUFF_BARS_228_FLAG"),
-        "forever_debuff_bars_228")
-    local value = rawget(profile, flag_name)
-    local text = value == true and "yes" or (value == nil and "no" or "?")
-    return PREFIX .. " migration debuffbars228=" .. text
+    local function flag_of(const_name, fallback)
+        return safe_token(read(self, const_name), fallback)
+    end
+    local debuff_text = latch_text(profile,
+        flag_of("FOREVER_DEBUFF_BARS_228_FLAG", "forever_debuff_bars_228"))
+    -- Ranged placement: latched at the exact current VERSION in the player's class
+    -- row (bars.lua); the v1 pass stored true, which re-evaluates once - "stale".
+    local rp_text = "?"
+    local class_row = profile_class_row(self)
+    if type(class_row) == "table" then
+        local rp_flag = flag_of("RANGED_PLACEMENT_FLAG", "ranged_placement_213")
+        local rp_version = diag_number(read(self, "RANGED_PLACEMENT_VERSION"))
+        local rp_stored = rawget(class_row, rp_flag)
+        if rp_stored == nil then
+            rp_text = "no"
+        elseif rp_version ~= nil and rp_stored == rp_version then
+            rp_text = "yes"
+        elseif rp_stored == true then
+            rp_text = "stale"
+        end
+    end
+    -- WhatsNew: seen is stamped with the version that was shown (whats_new.lua);
+    -- a different stored version is an older release - "old", not a failure.
+    local wn_text = "no"
+    local wn_seen = rawget(profile, "whats_new_seen_version")
+    if wn_seen ~= nil then
+        local version = read(self, "addon_version")
+        if type(wn_seen) == "string" and type(version) == "string"
+            and not is_secret_value(wn_seen) and not is_secret_value(version)
+            and wn_seen == version then
+            wn_text = "yes"
+        else
+            wn_text = "old"
+        end
+    end
+    -- Recorder outcomes: ok counted, fail listed (chain order first, then any
+    -- extra recorded names alphabetically), capped at three entries plus a tail.
+    local outcomes = read(self, "migration_outcomes")
+    local rec_text = "rec=?"
+    local outline_text = "?"
+    if type(outcomes) == "table" then
+        local ok_count, fail_names = 0, {}
+        for name, outcome in pairs(outcomes) do
+            -- The ":err" detail keys are read per failure below, never counted.
+            if type(name) == "string" and string.sub(name, -4) ~= ":err" then
+                if outcome == "ok" then
+                    ok_count = ok_count + 1
+                elseif outcome == "fail" then
+                    fail_names[#fail_names + 1] = name
+                end
+            end
+        end
+        local rank = {}
+        for i = 1, #MIGRATION_REC_ORDER do
+            rank[MIGRATION_REC_ORDER[i]] = i
+        end
+        table.sort(fail_names, function(a, b)
+            local ra, rb = rank[a] or 99, rank[b] or 99
+            if ra ~= rb then
+                return ra < rb
+            end
+            return a < b
+        end)
+        rec_text = "recok=" .. tostring(ok_count) .. " recfail=" .. tostring(#fail_names)
+        if #fail_names > 0 then
+            local parts = {}
+            local shown = #fail_names
+            if shown > 3 then
+                shown = 3
+            end
+            for i = 1, shown do
+                local err_text = sanitize_diag_error(
+                    read(outcomes, fail_names[i] .. ":err"), "?", 60)
+                parts[#parts + 1] = fail_names[i] .. ":" .. err_text
+            end
+            rec_text = rec_text .. " fails=" .. table.concat(parts, ";")
+            if #fail_names > shown then
+                rec_text = rec_text .. ";+" .. tostring(#fail_names - shown)
+            end
+        end
+        local outline_outcome = read(outcomes, "outline")
+        if outline_outcome == "ok" then
+            outline_text = "ok"
+        elseif outline_outcome == "fail" then
+            outline_text = "fail"
+        end
+    end
+    return PREFIX .. " migration debuffbars228=" .. debuff_text
+        .. " app=" .. latch_text(profile, flag_of("APPEARANCE_DEFAULTS_MIGRATION_FLAG", "appearance_defaults_213"))
+        .. " cc=" .. latch_text(profile, flag_of("CLASS_COLOR_DEFAULTS_MIGRATION_FLAG", "class_color_defaults_214"))
+        .. " ccr=" .. latch_text(profile, flag_of("CLASS_COLOR_RANGED_MIGRATION_FLAG", "class_color_ranged_214"))
+        .. " alpha=" .. latch_text(profile, flag_of("BAR_COLOR_ALPHA1_MIGRATION_FLAG", "bar_color_alpha1_223"))
+        .. " hs=" .. latch_text(profile, flag_of("HUNTER_AUTOSHOT_MIGRATION_FLAG", "hunter_autoshot_227"))
+        .. " hsc=" .. latch_text(profile, flag_of("HUNTER_AUTOSHOT_COLORFIX_FLAG", "hunter_autoshot_colorfix_227"))
+        .. " siz=" .. latch_text(profile, flag_of("SIZING_226_MIGRATION_FLAG", "sizing_226"))
+        .. " hrh=" .. latch_text(profile, flag_of("HUNTER_RANGED_HEIGHT_226_FLAG", "hunter_ranged_height_226"))
+        .. " uc=" .. latch_text(profile, flag_of("UTILITY_COLS_226_FLAG", "utility_cols_226"))
+        .. " bp=" .. latch_text(profile, flag_of("BARS_POLISH_228_FLAG", "bars_polish_228"))
+        .. " outline=" .. outline_text
+        .. " rp=" .. rp_text
+        .. " weaveret=" .. latch_text(profile, "weave_hunter_retired_v222")
+        .. " wn=" .. wn_text
+        .. " " .. rec_text
+end
+
+--=========================================================================================
+-- Never-hidden driver ages (diag expansion P1): each driver that must keep
+-- ticking while its bar is hidden (stance/power/alert/castbar/weave-range/
+-- guide/utility/class-tools) reports ready|inert|no|absent plus the age of its
+-- last tick on the api.get_time() axis. A frozen driver - OnUpdate removed at a
+-- private quarantine, a hidden driver frame, a bar-coupled hook that stopped
+-- firing - shows a GROWING age instead of looking merely quiet, which is the
+-- bar-coupled freeze trap made diagnosable. Stamps are read, never written,
+-- here: power/alert publish last_tick_at from their own tick entries; stance
+-- derives its last accepted scan from next_scan_at - SCAN_INTERVAL (its request
+-- throttle stamps exactly that); the guide publishes last_compute/last_tick.
+-- Cast bar, weave-range, utility and class-tools publish no stamp in their
+-- current producers, so they render age=? until a producer stamps one (the
+-- generic last_tick_at read picks it up with no diag change). Ages are computed
+-- only at report build; nothing here ticks or wakes a driver.
+--=========================================================================================
+local function driver_state_text(module_table)
+    if module_table == nil then
+        return "absent"
+    end
+    if read(module_table, "ready") == true then
+        return "yes"
+    end
+    if read(module_table, "inert") == true then
+        return "inert"
+    end
+    if read(module_table, "frame") ~= nil then
+        return "yes"
+    end
+    return "no"
+end
+
+local function drv_entry(name, module_table, stamp, now)
+    return name .. "=" .. driver_state_text(module_table) .. ":" .. age_text(stamp, now)
+end
+
+local function drv_line(self)
+    local now = diag_now()
+    local stance = read(st, "stance_icon")
+    local stance_stamp = diag_number(read(stance, "last_tick_at"))
+    if stance_stamp == nil then
+        local next_scan = diag_number(read(stance, "next_scan_at"))
+        local interval = diag_number(read(stance, "SCAN_INTERVAL"))
+        if next_scan ~= nil and interval ~= nil then
+            stance_stamp = next_scan - interval
+        end
+    end
+    local power_bar = read(st, "power_bar")
+    local alert_group = read(st, "alert_group")
+    local guide_ui = read(st, "nextaction_ui")
+    local guide_stamp = diag_number(read(guide_ui, "last_compute"))
+    if guide_stamp == nil then
+        guide_stamp = diag_number(read(guide_ui, "last_tick"))
+    end
+    if guide_stamp == nil then
+        guide_stamp = diag_number(read(guide_ui, "last_tick_at"))
+    end
+    local alertpf_text = counter_text(read(alert_group, "producer_failures"))
+    local gunk_text = "?"
+    local guide_inputs = read(guide_ui, "inputs")
+    if type(guide_inputs) == "table" then
+        local unknown_value = read(guide_inputs, "inputs_unknown")
+        if not is_secret_value(unknown_value) then
+            gunk_text = unknown_value == true and "yes" or "no"
+        end
+    end
+    return PREFIX .. " drv "
+        .. drv_entry("stance", stance, stance_stamp, now) .. " "
+        .. drv_entry("power", power_bar,
+            diag_number(read(power_bar, "last_tick_at")), now) .. " "
+        .. drv_entry("alert", alert_group,
+            diag_number(read(alert_group, "last_tick_at")), now) .. " "
+        .. drv_entry("cast", read(st, "cast_bar"),
+            diag_number(read(read(st, "cast_bar"), "last_tick_at")), now) .. " "
+        .. drv_entry("weave", read(st, "weave_range"),
+            diag_number(read(read(st, "weave_range"), "last_tick_at")), now) .. " "
+        .. drv_entry("guide", guide_ui, guide_stamp, now) .. " "
+        .. drv_entry("uh", read(st, "utility_hud"),
+            diag_number(read(read(st, "utility_hud"), "last_tick_at")), now) .. " "
+        .. drv_entry("cth", read(st, "class_tools_hud"),
+            diag_number(read(read(st, "class_tools_hud"), "last_tick_at")), now)
+        .. " alertpf=" .. alertpf_text
+        .. " gunk=" .. gunk_text
+end
+
+--=========================================================================================
+-- Power-bar private quarantine (diag expansion P1, trap T1): pb.poll counts its
+-- OWN consecutive failures outside guard.run (reset on success, needing 25 to
+-- drop the driver OnUpdate), so the guard line never names it. This line reads
+-- pb.failures/pb.quarantined/pb.last_error directly: an intermittently failing
+-- power tick and a quarantined-frozen last_state both become attributable. The
+-- error text is a pcall message from pb.update (our own code), shown sanitized
+-- single-line and capped; "-" when no failure was ever recorded.
+--=========================================================================================
+local function pbq_line()
+    local pb = read(st, "power_bar")
+    if type(pb) ~= "table" then
+        return PREFIX .. " pbq module=no"
+    end
+    local failures_num = diag_number(read(pb, "failures"))
+    local failures_text = failures_num ~= nil and string.format("%d", failures_num) or "?"
+    if read(pb, "failures") == nil then
+        failures_text = "0"
+        failures_num = 0
+    end
+    local threshold = diag_number(read(pb, "QUARANTINE_ROWS")) or 25
+    local quarantined = read(pb, "quarantined") == true
+        or (failures_num ~= nil and failures_num >= threshold)
+    local err_text = sanitize_diag_error(read(pb, "last_error"), "-", 80)
+    return PREFIX .. " pbq failures=" .. failures_text
+        .. " quarantined=" .. (quarantined and "yes" or "no")
+        .. " err=" .. err_text
+end
+
+--=========================================================================================
+-- Silent-lib census (diag expansion P1, trap T4): the silent LibStub sites
+-- present/absent per library, probed ONLY in LibStub's silent form (the second
+-- argument true returns nil for an unregistered name - this never loads,
+-- registers or throws into the census; a broken LibStub renders "?"). The
+-- swing library additionally names the gate stub "gated" (the tagged stub
+-- swing_lib_gate.lua registers on non-classic clients is NOT an engine).
+-- LibAnimate absent means animations silently never ran; AceConfigDialog-family
+-- absence means those surfaces silently do not exist - both now one token.
+--=========================================================================================
+local LIB_CENSUS = {
+    { "aceaddon", "AceAddon-3.0" },
+    { "stl", "LibClassicSwingTimerAPI" },
+    { "lcd", "LibClassicDurations" },
+    { "ldb", "LibDataBroker-1.1" },
+    { "lsm", "LibSharedMedia-3.0" },
+    { "acd", "AceConfigDialog-3.0" },
+    { "acr", "AceConfigRegistry-3.0" },
+    { "animate", "LibAnimate" },
+}
+
+local function lib_probe_state(major)
+    if type(LibStub) ~= "function" then
+        return "?"
+    end
+    local ok, lib = pcall(LibStub, major, true)
+    if not ok then
+        return "?"
+    end
+    if lib == nil then
+        return "absent"
+    end
+    if major == "LibClassicSwingTimerAPI" and read(lib, "__st_gate_stub") == true then
+        return "gated"
+    end
+    return "present"
+end
+
+local function libs_line()
+    local parts = {}
+    for i = 1, #LIB_CENSUS do
+        parts[#parts + 1] = LIB_CENSUS[i][1] .. "=" .. lib_probe_state(LIB_CENSUS[i][2])
+    end
+    return PREFIX .. " libs " .. table.concat(parts, " ")
+end
+
+--=========================================================================================
+-- Placed-trap state (diag expansion P1, trap T12/#8): the class-tools placed
+-- trap (CTH.placed_trap {key,start,duration,expires}) and the hunter guide's
+-- own trap tracker (ST.hunter_trap {key,phase,placed_at,duration}) are cleared
+-- only by expiry - no trigger clear exists in either producer - so a triggered
+-- trap keeps reading "placed" until its window runs out. Age/remaining here
+-- make that stale tail visible in one paste (the fix itself lives in the trap
+-- producers, outside this lane). Read-only: diag never clears or paints.
+--=========================================================================================
+local function trap_line(self)
+    local now = diag_now()
+    local cth_text, cage_text, cleft_text = "none", "?", "?"
+    local cth = read(st, "class_tools_hud")
+    local placed = type(cth) == "table" and read(cth, "placed_trap") or nil
+    if type(placed) == "table" then
+        cth_text = safe_token(read(placed, "key"), "?")
+        cage_text = age_text(read(placed, "start"), now)
+        local left = plain_seconds(read(placed, "expires"), now)
+        cleft_text = left ~= nil and (tostring(left) .. "s") or "?"
+    end
+    local hun_text, hphase_text, hage_text, hleft_text = "none", "-", "?", "?"
+    local hunter_trap = read(self, "hunter_trap")
+    if type(hunter_trap) == "table" then
+        hun_text = safe_token(read(hunter_trap, "key"), "?")
+        hphase_text = safe_token(read(hunter_trap, "phase"), "?")
+        hage_text = age_text(read(hunter_trap, "placed_at"), now)
+        local placed_at = diag_number(read(hunter_trap, "placed_at"))
+        local duration = diag_number(read(hunter_trap, "duration"))
+        if placed_at ~= nil and duration ~= nil then
+            local left = plain_seconds(placed_at + duration, now)
+            hleft_text = left ~= nil and (tostring(left) .. "s") or "?"
+        end
+    end
+    return PREFIX .. " trap cth=" .. cth_text
+        .. " cage=" .. cage_text .. " cleft=" .. cleft_text
+        .. " hun=" .. hun_text .. " hphase=" .. hphase_text
+        .. " hage=" .. hage_text .. " hleft=" .. hleft_text
 end
 
 --=========================================================================================
@@ -1702,9 +2195,21 @@ function diag.record_error(msg)
         if type(diag.ERROR_MAX) ~= "number" or diag.ERROR_MAX < 1 then
             diag.ERROR_MAX = 8
         end
+        -- Totals (P1): every recorded error counts; every eviction counts as
+        -- dropped, so a full ring is distinguishable from a quiet session.
+        local total = diag.error_total
+        if type(total) ~= "number" or is_secret_value(total) then
+            total = 0
+        end
+        diag.error_total = total + 1
         diag.error_ring[#diag.error_ring + 1] = text
         while #diag.error_ring > diag.ERROR_MAX do
             table.remove(diag.error_ring, 1)
+            local dropped = diag.error_dropped
+            if type(dropped) ~= "number" or is_secret_value(dropped) then
+                dropped = 0
+            end
+            diag.error_dropped = dropped + 1
         end
     end)
 end
@@ -1780,20 +2285,36 @@ local function error_lines()
     if type(ring) == "table" then
         ring_len = #ring
     end
+    -- Totals (P1): the recorder's own counters when readable; a ring seeded
+    -- without the recorder (a test fixture) falls back to its shown length for
+    -- total and "?" for dropped - unknown is never rendered as a clean zero.
+    local total_value = diag_number(read(diag, "error_total"))
+    local total_text = total_value ~= nil and tostring(total_value)
+        or tostring(ring_len)
+    local dropped_value = diag_number(read(diag, "error_dropped"))
+    local dropped_text = dropped_value ~= nil and tostring(dropped_value) or "?"
     if ring_len == 0 then
         -- F1 (deep audit 2026-10-19): an empty ring means two different things and
         -- the report must say which one it is. With the chained handler installed,
         -- "none" means nothing threw; without it, nothing could have been observed
         -- at all - a false negative that reads exactly like a clean session.
         if read(diag, "_error_handler_installed") == true then
-            return { PREFIX .. " errors none (handler installed, nothing thrown)" }
+            return { PREFIX .. " errors none total=" .. total_text
+                .. " dropped=" .. dropped_text
+                .. " (handler installed, nothing thrown)" }
         end
-        return { PREFIX .. " errors not observed (no error handler installed)" }
+        return { PREFIX .. " errors not observed total=" .. total_text
+            .. " dropped=" .. dropped_text .. " (no error handler installed)" }
     end
     local out = {}
     if type(ring) ~= "table" then
         return out
     end
+    local installed_text = read(diag, "_error_handler_installed") == true
+        and "yes" or "no"
+    out[#out + 1] = PREFIX .. " errors total=" .. total_text
+        .. " dropped=" .. dropped_text .. " installed=" .. installed_text
+        .. " shown=" .. tostring(ring_len)
     for i = 1, ring_len do
         local msg = ring[i]
         if type(msg) ~= "string" then
@@ -1849,10 +2370,12 @@ end
 -- 2.2.8 sections (hud creation receipt, aura lists/caps/race mode/rebuilds, combo
 -- widgets mode/restricted, utility consumables/racials/rebuilds; the runtime counters
 -- line is main.lua's ST:build_runtime_diag_lines, not built here - R1 single-source),
--- debuff-bar migration latch - each degrading to "<name>=error" on a throw), the ids
--- section (wanted-id resolution) and the error ring (newest last); every capped section
--- respects MAX_LINES with an explicit +N count line when the cap binds. Login
--- (non-verbose) stays one line.
+-- the migration census (every latch plus recorder outcomes), the diag-expansion P1
+-- core-health sections (drv driver ages, pbq power-bar private quarantine, libs
+-- silent-lib census, trap placed-trap state) - each degrading to "<name>=error" on a
+-- throw), the ids section (wanted-id resolution) and the error ring (summary line plus
+-- newest last); every capped section respects MAX_LINES with an explicit +N count line
+-- when the cap binds. Login (non-verbose) stays one line.
 function diag.collect_lines(self, verbose)
     local ok, lines = pcall(function()
         local out = {}
@@ -1918,6 +2441,22 @@ function diag.collect_lines(self, verbose)
             local migration_ok, migration = pcall(migration_line, self)
             out[#out + 1] = (migration_ok and type(migration) == "string") and migration
                 or (PREFIX .. " migration=error")
+            -- Diag-expansion P1 core-health sections, each under its own pcall
+            -- (degrades to its own "<name>=error" token, builder continues):
+            -- never-hidden driver ages (drv), the power bar's private quarantine
+            -- (pbq), the silent-lib census (libs) and placed-trap state (trap).
+            local drv_ok, drv = pcall(drv_line, self)
+            out[#out + 1] = (drv_ok and type(drv) == "string") and drv
+                or (PREFIX .. " drv=error")
+            local pbq_ok, pbq = pcall(pbq_line)
+            out[#out + 1] = (pbq_ok and type(pbq) == "string") and pbq
+                or (PREFIX .. " pbq=error")
+            local libs_ok, libs = pcall(libs_line)
+            out[#out + 1] = (libs_ok and type(libs) == "string") and libs
+                or (PREFIX .. " libs=error")
+            local trap_ok, trap = pcall(trap_line, self)
+            out[#out + 1] = (trap_ok and type(trap) == "string") and trap
+                or (PREFIX .. " trap=error")
             local ids_ok, ids = pcall(ids_lines)
             if ids_ok and type(ids) == "table" then
                 local ok_app = pcall(append_section, out, ids, cap_inner, "ids")

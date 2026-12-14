@@ -510,6 +510,20 @@ do
     check(ok, "inert: a throwing producer cannot crash the tick")
     local t_row = rows_of(sb)
     check(shown(t_row) == false, "inert: throwing producer leaves rows hidden")
+    -- Diag P1: the inner producer pcall is counted (guard.run never sees it) and
+    -- the guarded driver entry stamps last_tick_at for the drv line.
+    eq(sb.AG.producer_failures, 1,
+        "diag-p1 alertpf: one throwing producer tick counts one producer failure")
+    pcall(sb.AG.update, sb.ST)
+    eq(sb.AG.producer_failures, 2,
+        "diag-p1 alertpf: a permanently throwing producer keeps counting (never fake-quiet)")
+    sb.producer_throws = false
+    sb.clock = sb.clock + 7
+    sb.AG.guarded_update(sb.ST)
+    eq(sb.AG.last_tick_at, sb.clock,
+        "diag-p1 drv: guarded_update stamps last_tick_at on the api clock")
+    eq(sb.AG.producer_failures, 2,
+        "diag-p1 alertpf: a clean tick adds no producer failure")
 end
 
 do

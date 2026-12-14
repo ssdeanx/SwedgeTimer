@@ -8868,6 +8868,47 @@ function ST.migrate_bar_text_outline_tokens(profile)
     return changed
 end
 
+-- Migration outcome recorder (diag expansion P1, observe-only): every migration
+-- call in the set_opts chain below runs through run_migration_recorded, which
+-- keeps the pcall isolation (a fault never aborts the options build or login)
+-- and records name -> "ok"/"fail" (+ a sanitized one-line error) into
+-- ST.migration_outcomes for diag.lua's migration line. Behaviour of the
+-- migrations themselves is unchanged; the record is session state only (the
+-- profile latches stay the durable truth, and a failed pass simply retries on
+-- the next login exactly as before - now visibly).
+local function record_migration_outcome(outcomes, name, ok, err)
+    if type(outcomes) ~= "table" then
+        return
+    end
+    if ok then
+        outcomes[name] = "ok"
+        return
+    end
+    outcomes[name] = "fail"
+    local text = "?"
+    local ok_tostring, as_string = pcall(tostring, err)
+    if ok_tostring and type(as_string) == "string" then
+        text = as_string
+    end
+    local ok_flat, flat = pcall(string.gsub, text, "[\r\n]+", " ")
+    if ok_flat and type(flat) == "string" then
+        text = flat
+    end
+    if #text > 80 then
+        text = string.sub(text, 1, 80)
+    end
+    outcomes[name .. ":err"] = text
+end
+
+local function run_migration_recorded(outcomes, name, fn, profile)
+    if type(fn) ~= "function" then
+        record_migration_outcome(outcomes, name, false, "missing migration function")
+        return
+    end
+    local ok, err = pcall(fn, profile)
+    record_migration_outcome(outcomes, name, ok, err)
+end
+
 function ST:set_opts()
     -- Finally, a function to be run on init that will dynamically generate
     -- all the requested panel tables on a per-hand/per-class basis.
@@ -8879,49 +8920,47 @@ function ST:set_opts()
     -- (main.lua:416-424), and bars.lua builds the backdrops later in init_libs, so this
     -- is the first settings-aware seam on the init path. Both calls are pcall'd: a bad
     -- profile or a migration fault must never abort the options build (or login).
+    local migration_outcomes = {}
+    self.migration_outcomes = migration_outcomes
     if type(self.migrate_appearance_defaults) == "function"
         and type(self.get_profile_table) == "function" then
         local read_ok, profile = pcall(self.get_profile_table, self)
         if read_ok then
-            pcall(self.migrate_appearance_defaults, profile)
-            if type(self.migrate_class_color_defaults) == "function" then
-                pcall(self.migrate_class_color_defaults, profile)
-            end
+            run_migration_recorded(migration_outcomes, "appearance",
+                self.migrate_appearance_defaults, profile)
+            run_migration_recorded(migration_outcomes, "class_color",
+                self.migrate_class_color_defaults, profile)
             -- 2.2.3: every swing hand moves to the class colour at full alpha. Runs after
             -- the class-colour migration above so a profile that only carries the old
             -- purple default is first resolved to its class colour and then raised.
-            if type(self.migrate_bar_color_alpha1_defaults) == "function" then
-                pcall(self.migrate_bar_color_alpha1_defaults, profile)
-            end
+            run_migration_recorded(migration_outcomes, "alpha1",
+                self.migrate_bar_color_alpha1_defaults, profile)
             -- 2.2.7 hunter Auto Shot: ranged fill white, hunter backdrops translucent.
             -- Runs after the alpha1 pass above so a profile still carrying an old
             -- shipped fill is first resolved to the hunter class colour and then to
             -- white. Exact shipped values only; player picks are never rewritten.
-            if type(self.migrate_hunter_autoshot_defaults) == "function" then
-                pcall(self.migrate_hunter_autoshot_defaults, profile)
-            end
+            run_migration_recorded(migration_outcomes, "autoshot",
+                self.migrate_hunter_autoshot_defaults, profile)
             -- 2026-12-13 colour fix: the white fill above landed on the ranged
             -- swing bar instead of the Auto Shot (cast) bar - swing fill back
             -- to the class colour, cast bar to white. Exact shipped values only.
-            if type(self.migrate_hunter_autoshot_colorfix) == "function" then
-                pcall(self.migrate_hunter_autoshot_colorfix, profile)
-            end
+            run_migration_recorded(migration_outcomes, "autoshot_colorfix",
+                self.migrate_hunter_autoshot_colorfix, profile)
             -- 2.2.6 sizing: ranged hands 20 -> 15 px, aura width 27 -> 25 px. Exact
             -- shipped values only; player-picked sizes are never rewritten.
-            if type(self.migrate_sizing_defaults_226) == "function" then
-                pcall(self.migrate_sizing_defaults_226, profile)
-            end
+            run_migration_recorded(migration_outcomes, "sizing",
+                self.migrate_sizing_defaults_226, profile)
             -- 2.2.8 bars polish: spark 2 -> 4 px, power height 14 -> 15 px. Exact
             -- shipped values only; runs after the sizing pass above (config.lua).
-            if type(self.migrate_bars_polish_228) == "function" then
-                pcall(self.migrate_bars_polish_228, profile)
-            end
+            run_migration_recorded(migration_outcomes, "bars_polish",
+                self.migrate_bars_polish_228, profile)
             -- 2026-12-13 outline dialect: rewrite HUD-dialect / pre-fix dashboard
             -- outline tokens saved on swing-bar hands to the tokens bars.lua maps.
             -- Exact matches only; runs before any widget can read a hand row.
-            if type(self.migrate_bar_text_outline_tokens) == "function" then
-                pcall(self.migrate_bar_text_outline_tokens, profile)
-            end
+            run_migration_recorded(migration_outcomes, "outline",
+                self.migrate_bar_text_outline_tokens, profile)
+        else
+            record_migration_outcome(migration_outcomes, "profile_read", false, profile)
         end
     end
 

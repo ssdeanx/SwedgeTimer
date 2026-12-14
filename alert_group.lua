@@ -100,6 +100,13 @@ AG.ready = false
 AG.inert = false
 AG.frame = nil
 AG.driver = nil
+-- Diag-readable driver/producer health (observe-only; read by diag.lua's drv line):
+-- last_tick_at is stamped by AG.guarded_update (the driver entry) on the
+-- api.get_time() axis, so a frozen driver shows a growing age; producer_failures
+-- counts the inner get_alert_state pcall below, whose throws guard.run never sees
+-- (a permanently throwing producer otherwise reads exactly as "no alerts").
+AG.last_tick_at = nil
+AG.producer_failures = 0
 
 -- The guard's chat label (guard.lua owns the contract; absent is fine).
 if type(st.guard) == "table" and type(st.guard.label) == "function" then
@@ -563,7 +570,9 @@ function AG.update(ST)
         local ok, result = pcall(function()
             return class_mod.get_alert_state(ST, now)
         end)
-        if ok and type(result) == "table" then
+        if not ok then
+            AG.producer_failures = (AG.producer_failures or 0) + 1
+        elseif type(result) == "table" then
             state = result
         end
     end
@@ -583,6 +592,10 @@ end
 function AG.guarded_update(ST)
     if type(ST) ~= "table" then
         return nil
+    end
+    local stamp = now_time()
+    if type(stamp) == "number" then
+        AG.last_tick_at = stamp
     end
     local ok, state
     if type(st.guard) == "table" and type(st.guard.run) == "function" then
