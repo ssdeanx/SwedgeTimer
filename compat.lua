@@ -1821,7 +1821,10 @@ end
 
 if UnitAttackSpeed then
 	api.UnitAttackSpeed = function(unit)
-		local main_speed, off_speed, ranged_speed = UnitAttackSpeed(unit)
+		-- Pack first: Forever returns a third (ranged) speed the 2-return stub
+		-- signature does not declare; the table read is exact on every client.
+		local speeds = { UnitAttackSpeed(unit) }
+		local main_speed, off_speed, ranged_speed = speeds[1], speeds[2], speeds[3]
 		-- Any restricted main/offhand speed fails the whole read (nil): an unknown read
 		-- must never be mistaken for a weapon reading either way. A restricted ranged
 		-- speed (Forever third return) degrades to nil for the third value only.
@@ -1835,7 +1838,7 @@ if UnitAttackSpeed then
 	end
 else
 	api.UnitAttackSpeed = function()
-		return 0, 0
+		return 0, 0, nil
 	end
 end
 

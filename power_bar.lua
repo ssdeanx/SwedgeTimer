@@ -317,7 +317,10 @@ function pb.select_cost_entry(costs, power_type, secret_fn)
     if type(costs) ~= "table" then
         return nil
     end
-    local secret = type(secret_fn) == "function" and secret_fn or function()
+    local function secret(value)
+        if type(secret_fn) == "function" then
+            return secret_fn(value) == true
+        end
         return false
     end
     for i = 1, #costs do
@@ -446,16 +449,20 @@ end
 -- changed out of combat (a non-secure frame, but the profile pass owns those fields).
 local function layout(ST, anchor)
     local frame = pb.frame
+    if type(ST) ~= "table" then
+        return
+    end
     local class_db = type(ST.get_class_table) == "function" and ST:get_class_table() or nil
     local profile_db = type(ST.get_profile_table) == "function" and ST:get_profile_table() or nil
-    local width = type(anchor.GetWidth) == "function" and anchor:GetWidth() or nil
+    local width_raw = type(anchor.GetWidth) == "function" and anchor:GetWidth() or nil
     -- Secret-safety (WoW Forever): type() is safe on a secret, the <= comparison is not.
     -- A restricted geometry read degrades to the bars' default width instead of throwing
     -- the whole power-bar tick (and eventually quarantining it).
     local width_is_secret = type(st.api) == "table"
-        and type(st.api.is_secret) == "function" and st.api.is_secret(width)
-    if type(width) ~= "number" or width_is_secret or width <= 0 then
-        width = pb.DEFAULT_WIDTH
+        and type(st.api.is_secret) == "function" and st.api.is_secret(width_raw)
+    local width = pb.DEFAULT_WIDTH
+    if type(width_raw) == "number" and not width_is_secret and width_raw > 0 then
+        width = width_raw
     end
     local height = pb.height_for(class_db)
     if pb.last_width ~= width then
@@ -494,8 +501,12 @@ local function layout(ST, anchor)
             pb.last_strata = strata
             frame:SetFrameStrata(strata)
         end
-        local level = type(anchor.GetFrameLevel) == "function"
-            and (anchor:GetFrameLevel() or 0) + 1 or nil
+        local level = nil
+        if type(anchor.GetFrameLevel) == "function" then
+            local raw_level = anchor:GetFrameLevel()
+            local base_level = raw_level or 0
+            level = base_level + 1
+        end
         if type(level) == "number" and pb.last_level ~= level
             and type(frame.SetFrameLevel) == "function" then
             pb.last_level = level
@@ -564,7 +575,10 @@ local function paint_costseg(state)
     -- Immediate) instead of indexing a missing Enum.
     local enum = rawget(_G, "Enum")
     local sb_interpolation = enum and enum.StatusBarInterpolation
-    local immediate = type(sb_interpolation) == "table" and sb_interpolation.Immediate or nil
+    local immediate = nil
+    if type(sb_interpolation) == "table" then
+        immediate = sb_interpolation.Immediate
+    end
     if selected.mode == "percent" then
         frame.costseg:SetMinMaxValues(0, 100)
         frame.costseg:SetValue(selected.cost, immediate)
@@ -668,7 +682,8 @@ local function resolve_cost_query(state, api, ST)
         return
     end
     if type(api) == "table" and type(api.UnitCastingSpell) == "function" then
-        local ok, cast_name, spell_id = pcall(api.UnitCastingSpell, "player")
+        local ok, cast_name, spell_id_raw = pcall(api.UnitCastingSpell, "player")
+        local spell_id = spell_id_raw
         if ok and type(spell_id) == "number" and not is_secret_value(spell_id) then
             state.cost_query = spell_id
             state.cost_query_source = "backstop"
@@ -735,7 +750,10 @@ function pb.resolve(ST)
         return state
     end
     state.power_type = power_type
-    local value, max_value, restricted = api.GetPlayerPower(power_type)
+    local value
+    local max_value
+    local restricted
+    value, max_value, restricted = api.GetPlayerPower(power_type)
     -- The restricted branch may only use type(): type() is safe on a secret and rejects an
     -- unreadable shape, while a comparison, arithmetic or format would raise on the real
     -- client. Anything else about the two values is left to the StatusBar.
@@ -810,7 +828,10 @@ end
 -- (10 s doubling to 60 s) and retries. The old shape removed the OnUpdate and
 -- hid the bar for the rest of the session.
 function pb.poll(ST)
-    local now = st.api and type(st.api.get_time) == "function" and st.api.get_time() or nil
+    local now
+    if st.api and type(st.api.get_time) == "function" then
+        now = st.api.get_time()
+    end
     if type(now) == "number" then
         pb.last_tick_at = now
     end
@@ -820,7 +841,7 @@ function pb.poll(ST)
     -- throwing event tick is counted exactly like a driver tick.
     if pb.quarantined then
         if type(now) ~= "number"
-            or (type(pb.quarantine_until) == "number" and now < pb.quarantine_until) then
+            or (type(pb.quarantine_until) == "number" and type(now) == "number" and now < pb.quarantine_until) then
             return
         end
         pb.quarantined = false
@@ -1010,7 +1031,7 @@ function pb.init(ST)
         and type(seg_texture.SetDrawLayer) == "function" then
         local layer_ok, layer, sublevel = pcall(fill_texture.GetDrawLayer, fill_texture)
         if layer_ok and type(layer) == "string" and type(sublevel) == "number" then
-            seg_texture:SetDrawLayer(layer, sublevel + 1)
+            seg_texture:SetDrawLayer(layer, (sublevel) + 1)
         end
     end
     if type(frame.SetClipsChildren) == "function" then

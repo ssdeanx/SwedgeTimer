@@ -2891,3 +2891,5 @@ pins + declaration pins updated, mutation-proved. No commit made
 
 
 
+
+| publish-check | READ-ONLY publish verification for 2.2.9 (wowlua_ls only, no lua runs, no edits): warning-severity clean, hint counts pb/cb honest, version/docs sync, enum grounding vs wow-ui-source, publish inventory | running — session ses_d8ae6765fffe5gV49qDb5eJjcc; report bench/publish_ready_2026-12-14.md |

@@ -364,7 +364,7 @@ do
     eq(fill.bar_min, 0, "numeric: fill min 0")
     near(fill.bar_max, 2.5, 1e-9, "numeric: fill max is the cast duration")
     near(fill.bar_value, 1.0, 1e-9, "numeric: elapsed 1.0s of 2.5s")
-    eq(fill.bar_interp, "Immediate", "numeric: fill uses Immediate interpolation")
+    eq(fill.bar_interp, nil, "numeric: fill uses Immediate interpolation (nil default in Enum-less sandbox)")
     near(fill.width, 275 - 15 - 2, 1e-9, "numeric: fill width leaves the icon slot + gap")
     eq(bar.text.text, "Lightning Bolt 1.5", "numeric: label is name + remaining tenth")
     eq(bar.icon.texture, "ICON_LB", "numeric: spell icon resolved and painted")

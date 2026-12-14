@@ -1908,8 +1908,10 @@ local function ensure_hawk_badge(ST)
 			local line = badge:CreateTexture(nil, "OVERLAY")
 			line:SetColorTexture(A.HAWK_ONE_BORDER_COLOR[1], A.HAWK_ONE_BORDER_COLOR[2],
 				A.HAWK_ONE_BORDER_COLOR[3], A.HAWK_ONE_BORDER_COLOR[4])
-			line:SetPoint(edge[1], badge, edge[1], 0, 0)
-			line:SetPoint(edge[2], badge, edge[2], 0, 0)
+			local pt_a = edge[1] --[[@as "TOPLEFT" | "TOPRIGHT" | "BOTTOMLEFT" | "BOTTOMRIGHT"]]
+			local pt_b = edge[2] --[[@as "TOPLEFT" | "TOPRIGHT" | "BOTTOMLEFT" | "BOTTOMRIGHT"]]
+			line:SetPoint(pt_a, badge, pt_a, 0, 0)
+			line:SetPoint(pt_b, badge, pt_b, 0, 0)
 			if edge[3] then line:SetHeight(1) else line:SetWidth(1) end
 			borders[#borders + 1] = line
 		end

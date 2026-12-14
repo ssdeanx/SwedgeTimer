@@ -204,7 +204,8 @@
         "LACERATE_NAME",
         "SWIPE_NAME",
         "DEMO_ROAR_NAME",
-        "FRENZIED_REGEN_NAME"
+        "FRENZIED_REGEN_NAME",
+        "UIDROPDOWNMENU_BORDER_THICKNESS"
     ],
     "Lua.runtime.builtin": {
         "basic": "disable",

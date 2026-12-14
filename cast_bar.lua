@@ -271,8 +271,10 @@ end
 -- Cast progress fraction in [0, 1] from our own clock anchor; nil when the
 -- window is not a usable positive span (unknown is not "empty").
 function CB.progress_fraction(elapsed, duration)
-    if type(elapsed) ~= "number" or type(duration) ~= "number"
-        or elapsed ~= elapsed or duration ~= duration or duration <= 0 then
+    if type(elapsed) ~= "number" or type(duration) ~= "number" then
+        return nil
+    end
+    if elapsed ~= elapsed or duration ~= duration or duration <= 0 then
         return nil
     end
     local fraction = elapsed / duration
@@ -408,7 +410,10 @@ end
 -- Frame helpers
 --=========================================================================================
 local function class_db_of(ST)
-    if type(ST) ~= "table" or type(ST.get_class_table) ~= "function" then
+    if type(ST) ~= "table" then
+        return nil
+    end
+    if type(ST.get_class_table) ~= "function" then
         return nil
     end
     local ok, db = pcall(ST.get_class_table, ST)
@@ -419,7 +424,10 @@ local function class_db_of(ST)
 end
 
 local function profile_db_of(ST)
-    if type(ST) ~= "table" or type(ST.get_profile_table) ~= "function" then
+    if type(ST) ~= "table" then
+        return nil
+    end
+    if type(ST.get_profile_table) ~= "function" then
         return nil
     end
     local ok, db = pcall(ST.get_profile_table, ST)
@@ -430,7 +438,7 @@ local function profile_db_of(ST)
 end
 
 local function in_lockdown()
-    return type(InCombatLockdown) == "function" and InCombatLockdown() == true
+    return (type(InCombatLockdown) == "function" and InCombatLockdown() == true)
 end
 
 local function hide()
@@ -558,6 +566,9 @@ end
 -- Paints
 --=========================================================================================
 local function paint_numeric(ST, db, now, name, spell_id, cast_start, cast_end)
+    if type(now) ~= "number" or type(cast_start) ~= "number" or type(cast_end) ~= "number" then
+        return
+    end
     local frame = CB.frame
     local duration = cast_end - cast_start
     -- Cast clock re-anchor (hunter_ui.lua :1181-1204): a cast is identified by
@@ -591,7 +602,13 @@ local function paint_numeric(ST, db, now, name, spell_id, cast_start, cast_end)
         CB._fill_duration = duration
         frame.fill:SetMinMaxValues(0, duration)
     end
-    frame.fill:SetValue(fraction * duration, "Immediate")
+    local enum = rawget(_G, "Enum")
+    local sb_interpolation = enum and enum.StatusBarInterpolation
+    local immediate = nil
+    if type(sb_interpolation) == "table" then
+        immediate = sb_interpolation.Immediate
+    end
+    frame.fill:SetValue(fraction * duration, immediate)
     if not frame.fill:IsShown() then
         frame.fill:Show()
     end
@@ -637,6 +654,11 @@ local function paint_secret(ST, db, dur_obj, raw_name)
     if type(sb.SetTimerDuration) ~= "function" then
         hide()
         CB.last_state = { why = "secret-no-sink", class = CB.class_of(ST) }
+        return false
+    end
+    if dur_obj == nil then
+        hide()
+        CB.last_state = { why = "secret-no-duration", class = CB.class_of(ST) }
         return false
     end
     apply_color(db)
