@@ -8,3 +8,12 @@
 
 ## 2026-12-13 — [signal:done] dash-styling lane complete, handed to orchestrator
 - Evidence: bench/buildout228_dash_styling_2026-12-13.md (per-item deltas vs TacoTip cites, What's New sources, steer traces, test/mutation table, residuals).
+
+## 2026-12-13 — Follow-up steer: pandemic glow surface
+- Traced `A.option_pandemic_glow` → per-class table via `ST:get_class_table()`; `A.DEFAULTS` never consulted for this key (nil-db hardcodes true), and aura_icons_state sync pins are per-key (no set equality) — preset-only in shared `ST.class_defaults` aura block is correct; optional A.DEFAULTS symmetry filed for orchestrator/aura lane.
+- Landed: preset `aura_icons_pandemic_glow = true`, "Pandemic Border Glow" dashboard toggle (HUD tab, `~= false` getter, reload caveat in tip), §12 pins. dashboard_state 627/0, appearance 416/0, aura_icons 1753/0, luacheck 0/0; M6 preset-flip mutation killed (exit 1), pristine green. FOLLOW-UP section appended to bench report.
+
+## 2026-12-13 — Follow-up steer #2: hunter reminders surface (feed/ammo)
+- Verified consumers first: gates `== false` hides (`hunter_ui.lua:2337,2451`); ammo threshold accepts any number >=0 floored, nil/invalid → 100 (`:2409-2415,168`).
+- Landed: HUNTER presets feed=true, ammo=true, threshold=100; dashboard Pet Feed Warning + Ammo Badge toggles beside Pet Low Warning; Ammo Low Threshold slider 0-1000 step 10 with consumer-mirroring display validation + reset-to-100. §12 pins incl. exactly-once hunter-only occurrence checks.
+- Evidence: dashboard_state 655/0, appearance 416/0, luacheck 0/0; M7 (feed preset flip) + M8 (threshold 100→60) killed on /tmp copy (exit 1, named FAILs), pristine restored green. FOLLOW-UP #2 appended to bench report.

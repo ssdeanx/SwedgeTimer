@@ -62,7 +62,7 @@ local function make_widget(kind, name, parent)
     end
     function w:SetFocus() self.focused = true end
     function w:ClearFocus() self.focused = false end
-    function w:IsFocused() return self.focused == true end
+    function w:HasFocus() return self.focused == true end
     function w:GetText() return self.text or "" end
     function w:SetAutoFocus(v) self.auto_focus = v end
     function w:SetChecked(v) self.checked = v == true end
@@ -1567,6 +1567,59 @@ do
         petlow_slider:Sync()
         eq(petlow_slider.slider.value, 50, "steer pet-low: absent threshold displays the 0.5 default")
     end
+    -- Hunter reminders follow-through (feed + ammo badges, shipped-on
+    -- nil-safe consumers; generic == true dashboard getters are truthful
+    -- once the shipped preset defaults materialize).
+    local feed_card = find_card_by_title("class", "Pet Feed Warning")
+    check(feed_card ~= nil, "steer feed: Pet Feed Warning toggle exists beside Pet Low Warning")
+    if feed_card then
+        class_db.hunter_pet_feed_badge_enabled = true -- materialized shipped default
+        feed_card:Sync()
+        check(feed_card.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "steer feed: shipped default true renders ON")
+        feed_card.scripts.OnClick(feed_card)
+        eq(class_db.hunter_pet_feed_badge_enabled, false, "steer feed: click writes hunter_pet_feed_badge_enabled=false")
+        feed_card.scripts.OnClick(feed_card)
+        eq(class_db.hunter_pet_feed_badge_enabled, true, "steer feed: second click writes true")
+    end
+    local ammo_card = find_card_by_title("class", "Ammo Badge")
+    check(ammo_card ~= nil, "steer ammo: Ammo Badge toggle exists beside Pet Feed Warning")
+    if ammo_card then
+        class_db.hunter_ammo_badge_enabled = true -- materialized shipped default
+        ammo_card:Sync()
+        check(ammo_card.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "steer ammo: shipped default true renders ON")
+        ammo_card.scripts.OnClick(ammo_card)
+        eq(class_db.hunter_ammo_badge_enabled, false, "steer ammo: click writes hunter_ammo_badge_enabled=false")
+        ammo_card.scripts.OnClick(ammo_card)
+        eq(class_db.hunter_ammo_badge_enabled, true, "steer ammo: second click writes true")
+    end
+    local ammo_slider = nil
+    for _, ch in ipairs(page_children("class")) do
+        if ch.slider and ch._tip_title == "Ammo Low Threshold" then ammo_slider = ch end
+    end
+    check(ammo_slider ~= nil, "steer ammo: threshold slider exists on Class & Guide")
+    if ammo_slider then
+        eq(ammo_slider.slider.min_v, 0, "steer ammo: slider min 0 stays in the consumer-accepted domain (>= 0)")
+        eq(ammo_slider.slider.max_v, 1000, "steer ammo: slider max 1000 (consumer accepts any >= 0, floored)")
+        class_db.hunter_ammo_low_threshold = 250
+        ammo_slider:Sync()
+        eq(ammo_slider.slider.value, 250, "steer ammo: stored 250 displays as 250")
+        ammo_slider.slider:SetValue(120)
+        eq(class_db.hunter_ammo_low_threshold, 120, "steer ammo: slider 120 writes the exact count 120")
+        ammo_slider.slider.scripts.OnMouseButtonUp(ammo_slider.slider, "RightButton")
+        eq(class_db.hunter_ammo_low_threshold, 100, "steer ammo: right-click reset restores the 100 consumer default")
+        class_db.hunter_ammo_low_threshold = nil
+        ammo_slider:Sync()
+        eq(ammo_slider.slider.value, 100, "steer ammo: absent threshold displays the 100 default")
+        class_db.hunter_ammo_low_threshold = -5
+        ammo_slider:Sync()
+        eq(ammo_slider.slider.value, 100, "steer ammo: invalid negative displays the 100 default (consumer mirror)")
+        class_db.hunter_ammo_low_threshold = nil
+    end
+    check(find_card_by_title("class", "Pet Feed Warning") ~= nil and find_card_by_title("class", "Ammo Badge") ~= nil,
+        "steer reminders: both toggles live in the hunter Class & Guide section only")
+
     local costseg = find_card_by_title("bars", "Spell Cost Segment")
     check(costseg ~= nil, "steer costseg: Spell Cost Segment toggle exists beside the power-bar controls")
     if costseg then
@@ -1583,11 +1636,46 @@ do
         check(costseg.state_txt.text:find("38d16aON", 1, true) ~= nil,
             "steer costseg: shipped default true renders ON")
     end
+    local pandemic = find_card_by_title("hud", "Pandemic Border Glow")
+    check(pandemic ~= nil, "steer pandemic: Pandemic Border Glow toggle exists beside the aura rows")
+    if pandemic then
+        class_db.aura_icons_pandemic_glow = nil
+        pandemic:Sync()
+        check(pandemic.state_txt.text:find("38d16aON", 1, true) ~= nil,
+            "steer pandemic: nil renders ON exactly like the ~= false consumer")
+        pandemic.scripts.OnClick(pandemic)
+        eq(class_db.aura_icons_pandemic_glow, false, "steer pandemic: click writes aura_icons_pandemic_glow=false")
+        pandemic.scripts.OnClick(pandemic)
+        eq(class_db.aura_icons_pandemic_glow, true, "steer pandemic: second click writes true")
+    end
     local presets_src = assert(io.open(ROOT .. "config_presets.lua")):read("*a")
     check(presets_src:find("hunter_pet_low_badge_enabled = true", 1, true) ~= nil,
         "steer pet-low: preset ships hunter_pet_low_badge_enabled = true")
     check(presets_src:find("power_bar_costseg_enabled = true", 1, true) ~= nil,
         "steer costseg: preset ships power_bar_costseg_enabled = true (shared class_defaults)")
+    check(presets_src:find("aura_icons_pandemic_glow = true", 1, true) ~= nil,
+        "steer pandemic: preset ships aura_icons_pandemic_glow = true (shared class_defaults aura block)")
+    check(presets_src:find("hunter_pet_feed_badge_enabled = true", 1, true) ~= nil,
+        "steer feed: preset ships hunter_pet_feed_badge_enabled = true (HUNTER defaults)")
+    check(presets_src:find("hunter_ammo_badge_enabled = true", 1, true) ~= nil,
+        "steer ammo: preset ships hunter_ammo_badge_enabled = true (HUNTER defaults)")
+    check(presets_src:find("hunter_ammo_low_threshold = 100", 1, true) ~= nil,
+        "steer ammo: preset ships hunter_ammo_low_threshold = 100 (HUNTER defaults)")
+    local function preset_occurrences(needle)
+        local n, init = 0, 1
+        while true do
+            local s = presets_src:find(needle, init, true)
+            if not s then return n end
+            n = n + 1
+            init = s + 1
+        end
+    end
+    eq(preset_occurrences("hunter_pet_feed_badge_enabled = true"), 1,
+        "steer feed: shipped exactly once (hunter-only, other classes unaffected)")
+    eq(preset_occurrences("hunter_ammo_badge_enabled = true"), 1,
+        "steer ammo: shipped exactly once (hunter-only, other classes unaffected)")
+    eq(preset_occurrences("hunter_ammo_low_threshold = 100"), 1,
+        "steer ammo threshold: shipped exactly once (hunter-only)")
 
     -- main.lua door/trigger source pins (main.lua is not loadable in this
     -- sandbox; the gate position + wiring strings are the contract).

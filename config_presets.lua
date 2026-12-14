@@ -94,6 +94,19 @@ ST.class_defaults = {
     hud_range_tint = true,
     hud_zoom = true,
 
+    -- Proc-alert group (alert_group.lua, 2026-12-13): the center-screen home for
+    -- transient proc windows + persistent reminders, shared by every class. The
+    -- master toggle ships ON, nil-safe (alert_group hides only on === false).
+    -- The entry sound ships OFF (twist precedent, config_presets below: all off
+    -- by default); only an explicit true plays it (rawget-gated in the module,
+    -- so nil reads off even before this preset fills the key). proc_alerts_x/y
+    -- are UIParent-unit centre offsets for the group's CENTER anchor (the
+    -- shipped above-character offset; design-mode drag rewrites them).
+    proc_alerts_enabled = true,
+    proc_alert_sound_enabled = false,
+    proc_alerts_x = 0,
+    proc_alerts_y = 200,
+
     -- Rotation label (rotationtext.lua): shared defaults for every class - the module
     -- stays inert for classes that do not provide get_rotation_key, so the keys are
     -- harmless there. Off by default; the paladin's options section edits them.
@@ -139,7 +152,7 @@ ST.class_defaults = {
     -- explicit gate for this default-visible change. Nil-safe: only an explicit false
     -- hides it, and the profile/class master switches still gate it.
     power_bar_enabled = true,
-    power_bar_height = 14,
+    power_bar_height = 15, -- 2.2.8 operator order 2026-12-13 (was 14); existing profiles migrated by ST.migrate_bars_polish_228 (config.lua)
     power_bar_text_enabled = true,
     -- Spell-cost segment (power_bar.lua pb.costseg_enabled_for, gate == true
     -- on the per-class table): ships ON because the segment only ever paints
@@ -171,6 +184,7 @@ ST.class_defaults = {
     aura_icons_height = 20, -- icon HEIGHT, px (operator order 2026-11-12: 20h x 27w)
     aura_icons_spacing = 2, -- px between icons (2026-12-10: 25 px icons + 2 px = ten fit the 275 px bar exactly; was the reference 3)
     aura_icons_grow = "right", -- "right" | "left": the row's internal growth direction
+    aura_icons_pandemic_glow = true, -- class-colour border inside the pandemic carry-over window (register_pandemic_glow); read at icon creation
 
     -- Melee pair height (bars.lua: ST:melee_pair_height, hand_bar_size). Operator order
     -- 2026-10-28: "off hand should always be same width as main hand. maybe have it so u
@@ -356,11 +370,13 @@ ST.bar_defaults = {
     deadzone_hide_inactive = true,
 
     -- Leading edge spark & completion flash (visual brainstorm items 1 & 2).
-    -- Operator order 2026-12-10: a crisp 2 px white slice (WHITE8X8 texture in
+    -- Operator order 2026-12-10: a crisp white slice (WHITE8X8 texture in
     -- bars.lua) at the same spark height (2.2x bar height) - reads cleaner than
-    -- the wide casting-bar glow spark.
+    -- the wide casting-bar glow spark. Width raised 2 -> 4 px in 2.2.8
+    -- (operator order 2026-12-13); existing profiles migrated by
+    -- ST.migrate_bars_polish_228 (config.lua).
     show_spark = true,
-    spark_width = 2,
+    spark_width = 4,
     spark_color = {255, 255, 255, 1.0},
 
     enable_flash = true,
@@ -446,6 +462,17 @@ ST.DEATHKNIGHT.defaults = {
 -- DRUID
 ------------------------------------------------------------------------------------
 ST.DRUID.defaults = {
+    -- Generic cast bar (cast_bar.lua): shipped ON for druid (balance
+    -- Wrath/Starfire/Hurricane are the rotation; the same widget incidentally
+    -- covers heal casts). Consumer rule is nil-safe
+    -- `cast_bar_enabled ~= false`. Colour is 0-1 floats; position is the
+    -- UIParent-centre offset (0/+100, below the proc-alert group).
+    cast_bar_enabled = true,
+    cast_bar_height = 15,
+    cast_bar_color = {1, 1, 1, 1},
+    cast_bar_x = 0,
+    cast_bar_y = 100,
+
     -- Class-level options
     enable_maul_color = true,
     maul_color = {112, 19, 189, 1.0},
@@ -481,6 +508,12 @@ ST.DRUID.defaults = {
     druid_rip_bar_color = {51, 191, 51, 0.90},
     show_druid_rake_bar = not FOREVER_DEDUPED_BARS_OFF,
     druid_rake_bar_color = {217, 102, 26, 0.90},
+    -- Omen of Clarity halo (classes/druid.lua update_druid_omen_glow): the
+    -- attention-shaped Clearcasting face ships ON from 2.2.8 (audit228_procs
+    -- section 6 - the producer and dashboard toggle already existed; only the
+    -- shipped default was missing, so the halo was dark on fresh profiles).
+    -- The gate reads == true, so an explicit false still hides it.
+    show_druid_omen_glow = true,
 
     -- Next Action Guide (the shared nextaction_ui frame driven by ST.DRUID.guide in
     -- classes/druid.lua; the decision model is the pure druid_guide.lua). Default ON
@@ -807,6 +840,7 @@ ST.HUNTER.defaults = {
     hud_show_bestial_wrath = true,
     hud_show_rapid_fire = true,
     hud_show_aimed = true,
+    hud_show_counterattack = true,
     hud_show_trinket1 = true,
     hud_show_trinket2 = true,
     -- Forever Main HUD defaults = the Forever core template's slot values
@@ -815,6 +849,7 @@ ST.HUNTER.defaults = {
     hud_forever_show_raptor = true,
     hud_forever_show_strider_kick = true,
     hud_forever_show_mongoose_bite = true,
+    hud_forever_show_counterattack = true,
     hud_forever_show_arcane = true,
     hud_forever_show_multi = true,
     hud_forever_show_wing_clip = true,
@@ -858,6 +893,15 @@ ST.HUNTER.defaults = {
     -- threshold key (hunter_pet_low_threshold) stays unshipped: the
     -- consumer falls back to 0.5 for nil/invalid values.
     hunter_pet_low_badge_enabled = true,
+
+    -- Pet FEED + ammo reminders (hunter_ui.lua): ship ON like pet-low —
+    -- FEED only paints when the pet is Mad (happiness 1, damage penalty
+    -- active); ammo paints the carried count and only glows at/below the
+    -- threshold. Consumer gates are nil-safe (explicit false hides); a
+    -- nil/secret count hides the ammo badge, never a fake 0.
+    hunter_pet_feed_badge_enabled = true,
+    hunter_ammo_badge_enabled = true,
+    hunter_ammo_low_threshold = 100,
 
     -- Nil-off keys (no entry ships: nil stays off, read with == true in
     -- classes/hunter.lua and hunter_ui.lua): hunter_target_warning_enabled, hunter_bw_badge_enabled,
@@ -935,7 +979,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         slots = {
             steady = true, raptor = false, kill_command = true, multi = true,
             bestial_wrath = false, rapid_fire = false, aimed = true,
-            trinket1 = false, trinket2 = false,
+            counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -945,7 +989,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         slots = {
             steady = true, raptor = true, kill_command = true, multi = true,
             bestial_wrath = true, rapid_fire = true, aimed = true,
-            trinket1 = true, trinket2 = true,
+            counterattack = true, trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -955,7 +999,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         slots = {
             steady = true, raptor = false, kill_command = true, multi = false,
             bestial_wrath = false, rapid_fire = false, aimed = false,
-            trinket1 = false, trinket2 = false,
+            counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -977,7 +1021,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = false, arcane = true, multi = true, wing_clip = true,
+            counterattack = true, hunters_mark = false, arcane = true, multi = true, wing_clip = true,
             immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
             trinket1 = false, trinket2 = false, explosive_trap = false, volley = true, rapid_fire = true,
         },
@@ -988,7 +1032,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         label = "Forever Full + Trinkets",
         slots = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = true, arcane = true, multi = true, wing_clip = true,
+            counterattack = true, hunters_mark = true, arcane = true, multi = true, wing_clip = true,
             immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
             trinket1 = true, trinket2 = true, explosive_trap = true, volley = true, rapid_fire = true,
         },
@@ -999,7 +1043,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         label = "Forever Minimal",
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
-            hunters_mark = false, arcane = true, multi = true, wing_clip = false,
+            counterattack = true, hunters_mark = false, arcane = true, multi = false, wing_clip = false,
             immolation_trap = false, aimed = false, sniper = false, hawk = false,
             aspect_hawk = false, trinket1 = false, trinket2 = false, explosive_trap = false, volley = false,
             rapid_fire = false,
@@ -1038,6 +1082,19 @@ ST.MAGE.defaults = {
 ST.PALADIN.defaults = {
     tag = "PALADIN",
     has_class_options = true,
+
+    -- Generic cast bar (cast_bar.lua): OPT-IN for paladin - shipped OFF.
+    -- The only timed rotation cast is Hammer of Wrath (1 s, execute window);
+    -- Holy Shock is instant (DB2-proven), so the bar is a nice-to-have the
+    -- player turns on. The false here is explicit, not absent: with the
+    -- consumer rule `cast_bar_enabled ~= false` an absent key would read ON,
+    -- so the shipped default must be this row. Toggling to true in the
+    -- dashboard writes the key and the bar arms on the next tick.
+    cast_bar_enabled = false,
+    cast_bar_height = 15,
+    cast_bar_color = {1, 1, 1, 1},
+    cast_bar_x = 0,
+    cast_bar_y = 100,
 
     use_seal_colors = true,
     soc_color = {47, 128, 10, 1.0},
@@ -1636,6 +1693,18 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
 -- SHAMAN
 ------------------------------------------------------------------------------------
 ST.SHAMAN.defaults = {
+    -- Generic cast bar (cast_bar.lua): shipped ON for shaman (LB/CL are the
+    -- elemental rotation; MW Lightning Bolt for enhancement). Consumer rule
+    -- is nil-safe `cast_bar_enabled ~= false`; this row is the shipped
+    -- default AceDB fills into fresh/upgraded profiles. Colour is 0-1 floats
+    -- (the hunter cast-colour contract). Position is the UIParent-centre
+    -- offset (0/+100: below the proc-alert group, above the character).
+    cast_bar_enabled = true,
+    cast_bar_height = 15,
+    cast_bar_color = {1, 1, 1, 1},
+    cast_bar_x = 0,
+    cast_bar_y = 100,
+
     -- Spell weaving assist (Enhancement shaman LB weaving; math lives in weave.lua).
     weave_enabled = true,
     weave_mw_enabled = true,

@@ -586,6 +586,71 @@ do
 end
 
 --=========================================================================================
+-- 5e) 2.2.8 bars polish: spark 2 -> 4 px, power height 14 -> 15 px (exact only)
+--=========================================================================================
+do
+    check(type(ST.migrate_bars_polish_228) == "function",
+        "config.lua defines ST.migrate_bars_polish_228")
+    eq(ST.BARS_POLISH_228_FLAG, "bars_polish_228",
+        "bars polish: the migration flag is the versioned profile key")
+    -- Shipped defaults, read off the real defaults tables (what AceDB fills into a
+    -- fresh profile): the shared bar defaults carry the spark; the shared class
+    -- defaults carry the power height; no per-class block overrides either key.
+    eq(ST.bar_defaults.spark_width, 4, "bars polish: spark_width ships 4 px")
+    eq(ST.class_defaults.power_bar_height, 15, "bars polish: power_bar_height ships 15 px")
+    for _, token in ipairs(CLASS_TOKENS) do
+        eq(rawget(ST[token].defaults, "spark_width"), nil,
+            "bars polish: no per-class spark_width override (" .. token .. ")")
+        eq(rawget(ST[token].defaults, "power_bar_height"), nil,
+            "bars polish: no per-class power_bar_height override (" .. token .. ")")
+        eq(rawget(ST[token].defaults, "**"), ST.bar_defaults,
+            "bars polish: " .. token .. " inherits the shared bar defaults")
+    end
+    -- Exact-match matrix over the real stored shapes: spark per hand
+    -- (profile[CLASS][hand].spark_width), power height per class
+    -- (profile[CLASS].power_bar_height).
+    local profile = {
+        WARRIOR = {
+            power_bar_height = 14,
+            mainhand = { spark_width = 2 },
+            offhand = { spark_width = 3 },
+            ranged = { spark_width = 5 },
+        },
+        HUNTER = {
+            power_bar_height = 16.5,
+            mainhand = { spark_width = 4 },
+            offhand = { spark_width = 2 },
+        },
+        ROGUE = { mainhand = { spark_width = "2" } },
+        DRUID = { power_bar_height = 15 },
+    }
+    eq(ST.migrate_bars_polish_228(profile), 3,
+        "bars polish: only exact old shipped values flip (warrior power 14, warrior mh spark 2, hunter oh spark 2)")
+    eq(profile.WARRIOR.power_bar_height, 15, "bars polish: power height 14 becomes 15")
+    eq(profile.WARRIOR.mainhand.spark_width, 4, "bars polish: spark 2 becomes 4")
+    eq(profile.WARRIOR.offhand.spark_width, 3, "bars polish: a deliberate spark 3 stays 3")
+    eq(profile.WARRIOR.ranged.spark_width, 5, "bars polish: a deliberate spark 5 stays 5")
+    eq(profile.HUNTER.power_bar_height, 16.5, "bars polish: a deliberate power height 16.5 stays 16.5")
+    eq(profile.HUNTER.mainhand.spark_width, 4, "bars polish: an already-4 spark is untouched")
+    eq(profile.HUNTER.offhand.spark_width, 4, "bars polish: hunter offhand spark 2 becomes 4")
+    eq(profile.ROGUE.mainhand.spark_width, "2", "bars polish: a corrupt string spark is never matched")
+    eq(profile.DRUID.power_bar_height, 15, "bars polish: an already-15 power height is untouched")
+    eq(profile.bars_polish_228, true, "bars polish: the one-time flag is latched")
+    eq(ST.migrate_bars_polish_228(profile), 0, "bars polish: a second run changes nothing (idempotent)")
+    -- Once-per-profile: a deliberate i2 seeded after the flag is not re-flipped.
+    profile.WARRIOR.mainhand.spark_width = 2
+    eq(ST.migrate_bars_polish_228(profile), 0, "bars polish: the flag makes later runs no-ops")
+    eq(profile.WARRIOR.mainhand.spark_width, 2, "bars polish: a post-flag deliberate 2 stays 2")
+    -- nil / corrupt input is skipped, never thrown on.
+    local ok_bad, count_bad = pcall(ST.migrate_bars_polish_228, false)
+    check(ok_bad, "bars polish: a non-table profile does not throw")
+    eq(count_bad, 0, "bars polish: a non-table profile migrates nothing")
+    local corrupt = { WARRIOR = { mainhand = 7, power_bar_height = "x" }, HUNTER = 5 }
+    check(pcall(ST.migrate_bars_polish_228, corrupt), "bars polish: corrupt rows do not throw")
+    eq(corrupt.WARRIOR.power_bar_height, "x", "bars polish: a corrupt power height is preserved")
+end
+
+--=========================================================================================
 -- 5d) Hunter Auto Shot appearance (2.2.7): white ranged fill, translucent hunter
 --     backdrop, blue cast bar; exact-match migration for saved profiles
 --=========================================================================================

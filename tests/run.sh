@@ -108,8 +108,10 @@ run "lua5.1 tests/spell_query_family_state.lua" lua5.1 tests/spell_query_family_
 run "lua5.1 tests/forever_secret_compat_state.lua" lua5.1 tests/forever_secret_compat_state.lua
 run "lua5.1 tests/range_source_state.lua" lua5.1 tests/range_source_state.lua
 run "lua5.1 tests/power_bar_state.lua" lua5.1 tests/power_bar_state.lua
+run "lua5.1 tests/cast_bar_state.lua" lua5.1 tests/cast_bar_state.lua
 run "lua5.1 tests/combo_points_state.lua" lua5.1 tests/combo_points_state.lua
 run "lua5.1 tests/stance_icon_state.lua" lua5.1 tests/stance_icon_state.lua
+run "lua5.1 tests/alert_group_state.lua" lua5.1 tests/alert_group_state.lua
 run "lua5.1 tests/swing_gate_state.lua" lua5.1 tests/swing_gate_state.lua
 run "lua5.1 tests/toc_check.lua" lua5.1 tests/toc_check.lua
 run "lua5.1 tests/wiring_check.lua" lua5.1 tests/wiring_check.lua

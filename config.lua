@@ -34,6 +34,8 @@ local addon_name, st = ...
 ---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
 ---@field FOREVER_DEBUFF_BARS_228_FLAG string
 ---@field migrate_forever_debuff_bars_228 fun(profile: table): number
+---@field BARS_POLISH_228_FLAG string
+---@field migrate_bars_polish_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -672,6 +674,75 @@ function ST.migrate_forever_debuff_bars_228(profile)
 		end
 	end
 	rawset(profile, ST.FOREVER_DEBUFF_BARS_228_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time bars-polish migration (2.2.8, operator order 2026-12-13)
+--=========================================================================================
+-- Operator order: "can we set the default spark width to 4px, power bar height
+-- should be 15px". The shipped defaults moved in config_presets.lua
+-- (ST.bar_defaults.spark_width 2 -> 4; ST.class_defaults.power_bar_height
+-- 14 -> 15); AceDB only fills ABSENT keys, so a saved profile keeps its saved
+-- 2 / 14 forever unless migrated. This pass rewrites ONLY an exact match to
+-- the old shipped default:
+--   spark_width == 2  -> 4   (per hand: profile[CLASS][hand], every class row)
+--   power_bar_height == 14 -> 15 (class level: profile[CLASS], every class row)
+-- Any other number is a player pick (3, 5, 16.5...) and is never touched.
+--
+-- STORED SHAPE (traced, not assumed): spark_width is a bar_defaults leaf,
+-- inherited by every class through ['**'] = ST.bar_defaults and stored per
+-- hand (option widgets and bars.lua read profile[CLASS][hand].spark_width);
+-- power_bar_height is a class_defaults leaf stored on the class table itself
+-- (ST:get_class_table().power_bar_height, option_tables.lua). There are no
+-- per-class spark_width / power_bar_height overrides in config_presets.lua.
+--
+-- INTERACTION WITH THE 2.2.6 SIZING PASS: migrate_sizing_defaults_226 flipped
+-- the then-shipped spark 4 -> 2, so a profile that already ran it carries
+-- spark_width == 2 here and takes the new default; a profile that never ran
+-- it and still carries the pre-2.2.6 shipped 4 already equals the new
+-- default and is untouched (4 ~= 2). set_opts calls this pass AFTER the
+-- sizing pass, so a never-migrated profile nets 4 -> 2 -> 4 in one login.
+--
+-- RESIDUAL (accepted, same shape as every pass above): a player who
+-- deliberately picked spark 2 px or power height 14 px is byte-identical to
+-- an untouched old default - no per-key touched-tracking exists - so their
+-- pick takes the new default once and can be re-picked in the options.
+--
+-- WIRING: the established seam for config.lua passes is ST:set_opts
+-- (option_tables.lua), which pcalls each migration beside the others before
+-- any widget reads a value; this pass is added there (after the sizing
+-- call), not chained into another pass. Class rows and leaves are read with
+-- rawget (the AceDB '**' trap: a plain read of an absent row/key CREATES
+-- it); the flag is the plain boolean true this function writes, latched
+-- after a full pass, so a second run changes nothing.
+ST.BARS_POLISH_228_FLAG = "bars_polish_228"
+
+function ST.migrate_bars_polish_228(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.BARS_POLISH_228_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			if rawget(class_db, "power_bar_height") == 14 then
+				class_db.power_bar_height = 15
+				changed = changed + 1
+			end
+			for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+				local hand = rawget(class_db, hand_name)
+				if type(hand) == "table" and rawget(hand, "spark_width") == 2 then
+					hand.spark_width = 4
+					changed = changed + 1
+				end
+			end
+		end
+	end
+	rawset(profile, ST.BARS_POLISH_228_FLAG, true)
 	return changed
 end
 

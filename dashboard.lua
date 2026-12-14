@@ -569,7 +569,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     local function update_visual(v)
         local snapped = snap_value(v)
         if type(fill.SetValue) == "function" then fill:SetValue(snapped) end
-        local focused = type(val_edit.IsFocused) == "function" and val_edit:IsFocused() == true
+        local focused = type(val_edit.HasFocus) == "function" and val_edit:HasFocus() == true
         if not focused and type(val_edit.SetText) == "function" then
             val_edit:SetText(string.format(unit_fmt or "%d", snapped))
         end
@@ -878,6 +878,9 @@ local function refresh_bars_ui(ST)
     end
     if st.stance_icon and type(st.stance_icon.update) == "function" then
         pcall(st.stance_icon.update, ST)
+    end
+    if st.cast_bar and type(st.cast_bar.update) == "function" then
+        pcall(st.cast_bar.update, ST)
     end
 end
 
@@ -1985,6 +1988,13 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             set = function(cur, v) local d = get_class_db(cur); if d then d.aura_icons_show_debuffs = v; refresh_hud_ui(cur) end end,
         },
         {
+            title = "Pandemic Border Glow",
+            desc = "Class-colour border in the refresh window.",
+            tip = "Class-colour border while an aura is in its pandemic (carry-over) window — the last-refresh zone. Duration text also takes class colour in the final 4s. Read when aura icons are created, so reload to re-apply.",
+            get = function(cur) local d = get_class_db(cur); return d and d.aura_icons_pandemic_glow ~= false end,
+            set = function(cur, v) local d = get_class_db(cur); if d then d.aura_icons_pandemic_glow = v; refresh_hud_ui(cur) end end,
+        },
+        {
             title = "Zoomed / Borderless Icons",
             desc = "Trim inner icon borders on HUD.",
             tip = "Crop Blizzard's outer icon edge on the Main Cooldown HUD.",
@@ -2650,6 +2660,10 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "hunter_bw_badge_enabled",     title = "Bestial Wrath Badge",   desc = "BW ready badge.",              tip = "Show the Bestial Wrath readiness badge." },
             { key = "hunter_frenzy_stacks_enabled", title = "Frenzy Stacks",        desc = "Pet Frenzy stacks.",           tip = "Show your pet's Frenzy stack count." },
             { key = "hunter_pet_low_badge_enabled", title = "Pet Low Warning",     desc = "MEND reminder when pet is low.", tip = "Show a MEND reminder badge when pet health falls at or below the Pet Low Threshold; hidden when healthy, unknown, dead or no pet." },
+            { key = "proc_alerts_enabled",          title = "Proc Alerts",         desc = "Center-screen proc alerts.",   tip = "Show the center-screen proc-alert group (Counterattack, urgent Mend/Summon/Revive). Off hides the whole group." },
+            { key = "proc_alert_sound_enabled",     title = "Proc Alert Sound",    desc = "Sound on proc-alert entry.",   tip = "Play a short sound when a proc alert first appears. Off by default." },
+            { key = "hunter_pet_feed_badge_enabled", title = "Pet Feed Warning",   desc = "FEED badge when pet is Mad.",   tip = "Show a FEED reminder badge while your pet is unhappy (Mad happiness, the damage penalty); hidden when content, no pet or unknown." },
+            { key = "hunter_ammo_badge_enabled",   title = "Ammo Badge",           desc = "Carried ammo count; glows low.", tip = "Show the carried arrow/bullet count for your equipped ranged weapon; it glows when the count is at or below the Ammo Low Threshold. Hidden when the count cannot be read — never a fake 0." },
             { key = "hunter_iss_badge_enabled",    title = "Improved Steady Shot Badge", desc = "ISS proc badge.",         tip = "Show the Improved Steady Shot badge." },
             { key = "hunter_lnl_badge_enabled",    title = "Lock and Load Badge",   desc = "LnL proc badge.",              tip = "Show the Lock and Load proc badge." },
             { key = "hunter_oom_viper_badge_enabled", title = "Viper OOM Badge",    desc = "Viper-aspect OOM warning.",    tip = "Warn when Aspect of the Viper is needed for mana." },
@@ -2680,6 +2694,9 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "aow_exo_pulse_enabled",       title = "AoW Exorcism Pulse",    desc = "Pulse on AoW Exorcism.",       tip = "Pulse the bar when Art of War makes Exorcism free and usable." },
             { key = "cd_icons_enabled",            title = "Seal Cooldown Icons",   desc = "Standalone CD icons.",         tip = "Show the standalone seal cooldown icons." },
             { key = "jotc_bar_enabled",            title = "Judgement of the Crusader Bar", desc = "JotC mini-bar on target.", tip = "Show the Judgement of the Crusader mini-bar (off by default; the Forever aura row tracks JotC)." },
+            { key = "cast_bar_enabled",            title = "Cast Bar",            desc = "Hammer of Wrath progress.", tip = "Show the generic cast bar (opt-in for Paladin: ships OFF; only Hammer of Wrath is a timed rotation cast).",
+                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "reseal_marker_enabled",       title = "Reseal Marker",         desc = "Reseal timing marker.",        tip = "Show the reseal timing marker on the swing bar." },
             { key = "twist_score_enabled",         title = "Twist Score Badge",     desc = "Hit-rate badge in combat.",    tip = "Show the twist hit-rate badge while in combat." },
             { key = "twist_score_persist",         title = "Persist Twist Score",   desc = "Keep hit rate across sessions.", tip = "Restore and mirror the twist hit-rate counts in your profile instead of resetting each session." },
@@ -2696,6 +2713,11 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_shaman_dw_sync",           title = "Down-Rank Sync Cue",   desc = "DW sync indicator.",           tip = "Show the down-rank weave synchronization cue." },
             { key = "show_shaman_lust_status",       title = "Bloodlust Status",     desc = "Lust ready/up status.",        tip = "Show the Bloodlust/Heroism ready-or-active status." },
             { key = "show_shaman_rockbiter_badge",   title = "Rockbiter Badge",      desc = "Rockbiter imbue badge.",       tip = "Show the Rockbiter Weapon imbue badge." },
+            { key = "proc_alerts_enabled",           title = "Proc Alerts",          desc = "Center-screen proc alerts.",   tip = "Show the center-screen proc-alert group (missing imbue). Off hides the whole group." },
+            { key = "proc_alert_sound_enabled",      title = "Proc Alert Sound",     desc = "Sound on proc-alert entry.",   tip = "Play a short sound when a proc alert first appears. Off by default." },
+            { key = "cast_bar_enabled",              title = "Cast Bar",            desc = "Lightning Bolt / Chain Lightning progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting (ships ON for Shaman).",
+                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_shaman_spell_positions",   title = "Spell Weave Positions", desc = "Cast position markers.",      tip = "Show spell-weave position markers (needs Spell Weaving Assist)." },
             { key = "show_shaman_stormstrike_bar",   title = "Stormstrike Bar",      desc = "Stormstrike cooldown bar.",    tip = "Show the Stormstrike cooldown bar." },
             { key = "show_shaman_wf_hold_tint",      title = "Windfury Hold Tint",   desc = "Hold-for-WF tint.",            tip = "Tint the bar while holding for the Windfury proc." },
@@ -2752,6 +2774,9 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_druid_gcd_tick",     title = "GCD Tick Spark",        desc = "GCD-ready tick spark.",        tip = "Show the GCD-ready tick spark in Cat Form." },
             { key = "show_druid_maul_badge",   title = "Maul Badge",            desc = "Queued Maul badge.",           tip = "Show the queued Maul badge." },
             { key = "show_druid_omen_glow",    title = "Omen of Clarity Glow",  desc = "Omen proc glow.",              tip = "Glow the bar on Omen of Clarity procs." },
+            { key = "cast_bar_enabled",        title = "Cast Bar",            desc = "Wrath / Starfire / Hurricane progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting or channeling (ships ON for Druid).",
+                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_druid_shred_countdown", title = "Shred Countdown",     desc = "Shred window countdown.",      tip = "Show the Shred window countdown." },
             { key = "show_druid_ttd_readout",  title = "Time-To-Die Readout",   desc = "TTD text readout.",            tip = "Show the time-to-die readout in Cat Form." },
         },
@@ -2761,6 +2786,8 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_rogue_ss_window",    title = "Sinister Window",     desc = "Post-swing SS band.",          tip = "Show the Sinister Strike post-swing window band." },
             { key = "show_rogue_swap_cue",     title = "Weapon-Swap Cue",     desc = "Swap timing band.",            tip = "Show the weapon-swap timing indicator." },
             { key = "show_rogue_poison_cue",   title = "Poison Reminder",     desc = "Missing MH/OH poison.",        tip = "Warn when mainhand or offhand weapon poison is missing." },
+            { key = "proc_alerts_enabled",     title = "Proc Alerts",         desc = "Center-screen proc alerts.",   tip = "Show the center-screen proc-alert group (Riposte, missing poison). Off hides the whole group." },
+            { key = "proc_alert_sound_enabled", title = "Proc Alert Sound",   desc = "Sound on proc-alert entry.",   tip = "Play a short sound when a proc alert first appears. Off by default." },
             { key = "rogue_ea_duty",           title = "Expose Armor Duty",   desc = "Guide maintains EA.",          tip = "Tell the Next-Action Guide to prioritize Expose Armor upkeep." },
             { key = "combo_points_enabled",    title = "Combo Points",        desc = "Show combo points on target.",
                 tip = "Show the combo-point widget. Ships ON.",
@@ -2783,6 +2810,8 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "use_bloodsurge_glow",           title = "Bloodsurge Glow",     desc = "Slam proc glow.",             tip = "Glow the bar when Bloodsurge / Slam! procs." },
             { key = "show_warrior_slam_cast_bar",    title = "Slam Cast Bar",       desc = "Slam swing-pause bar.",       tip = "Show the Warrior Slam cast bar." },
             { key = "show_warrior_overpower_flash",  title = "Overpower Flash",     desc = "Dodge proc alert.",           tip = "Flash when Overpower becomes usable." },
+            { key = "proc_alerts_enabled",           title = "Proc Alerts",         desc = "Center-screen proc alerts.",  tip = "Show the center-screen proc-alert group (Overpower above your character). Off hides the whole group." },
+            { key = "proc_alert_sound_enabled",      title = "Proc Alert Sound",    desc = "Sound on proc-alert entry.",  tip = "Play a short sound when a proc alert first appears. Off by default." },
             { key = "show_warrior_shield_block_bar", title = "Shield Block Bar",    desc = "Active block duration.",      tip = "Show the Shield Block duration bar." },
             { key = "show_warrior_deep_wounds_bar",  title = "Deep Wounds Bar",     desc = "Target Deep Wounds.",         tip = "Show the target Deep Wounds duration bar (off by default on WoW Forever: the aura row owns it)." },
             { key = "show_warrior_sunder_armor_bar", title = "Sunder Armor Bar",    desc = "Target Sunder stacks.",       tip = "Show the target Sunder Armor bar (off by default on WoW Forever: the aura row owns it)." },
@@ -2808,9 +2837,16 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             -- 0.5); the slider edits percent and converts both ways, staying
             -- inside the consumer's valid band (5%-90%).
             { key = "hunter_pet_low_threshold", label = "Pet Low Threshold", min = 5, max = 90, step = 5, fmt = "%d%%", default = 0.5,
-              to_display = function(v) v = tonumber(v); if type(v) ~= "number" or v ~= v or v <= 0 or v > 1 then return 50 end return v * 100 end,
+              to_display = function(v) v = tonumber(v); if type(v) ~= "number" then return 50 end; if v ~= v or v <= 0 or v > 1 then return 50 end; return v * 100 end,
               from_display = function(v) return v / 100 end,
               tip = "Pet health fraction at or below which the MEND reminder badge appears." },
+            -- Ammo low threshold is a plain count (consumer ammo_low_threshold:
+            -- any number >= 0, floored; nil/invalid -> 100). The slider range
+            -- 0-1000 step 10 stays inside that accepted domain; to_display
+            -- mirrors the consumer validation for display.
+            { key = "hunter_ammo_low_threshold", label = "Ammo Low Threshold", min = 0, max = 1000, step = 10, fmt = "%d", default = 100,
+              to_display = function(v) v = tonumber(v); if type(v) ~= "number" then return 100 end; if v ~= v or v < 0 then return 100 end; return math.floor(v) end,
+              tip = "Carried ammo count at or below which the ammo badge glows." },
         },
         PALADIN = {
             { key = "nextaction_cs_max_delay_ms",     label = "CS Max Delay",         min = 0,  max = 1500, step = 50, fmt = "%d ms", tip = "Maximum Crusader Strike delay before delaying for a Seal Twist." },
@@ -4175,8 +4211,8 @@ local function create_dashboard(ST)
             if type(frame.IsShown) == "function" and not frame:IsShown() then
                 return
             end
-            if type(edit.IsFocused) == "function" then
-                local ok_focus, focused = pcall(edit.IsFocused, edit)
+            if type(edit.HasFocus) == "function" then
+                local ok_focus, focused = pcall(edit.HasFocus, edit)
                 if ok_focus and focused == true then
                     return
                 end

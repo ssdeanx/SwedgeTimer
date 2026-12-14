@@ -29,7 +29,15 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.2.7
+## 🚀 What's New in v2.2.8 (in development)
+
+> [!IMPORTANT]
+> **<span style="color:#FFD700">Completeness pass — combo points, consumables, spell-cost segment, pet reminder, live diagnostics & a What's New popup!</span>** SwedgeTimer v2.2.8 is the Forever-first quality wave: **Rogue and Druid combo points are now on by default** (three styles each — pips, segments, bar — secret-safe on WoW Forever); the **power bar previews spell cost** as a segment while you cast (plus queued Heroic Strike/Cleave/Maul), so the bar itself shows what the cast will consume; **consumables are tracked in the Utility HUD** (healing/DPS potions + healthstone, with their buff durations in the Buff/Proc row); hunters get a **pet-low MEND reminder** and **vertical duration bars on traps and totems**; aura icons **fade in** when they appear; the **dashboard is complete** (every shipped setting reachable and functional, section headers with descriptions, progress-bar sliders with numeric entry/wheel/reset, exit fade + reduced-motion toggle) with a **live, copyable Diagnostics pane**; and a **What's New popup greets you once per release** (`/st whatsnew` to reopen). Under the hood: Forever debuff bars deduped onto the aura rows, HUD core presets now match the actual rotation per spec, racials race-gated with Skyborne covered, a batch of DB2-verified Forever id fixes (Water Shield, Lacerate, serpent ranks, Expose Prey, Cutthroat), and tighter Forever detection that Retail can never trip. Defaults refreshed: swing spark **4px**, power bar **15px** (exact-match migration only touches profiles still on the old defaults).
+
+> [!NOTE]
+> **In-client validation pending:** all v2.2.8 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED** (combo points, cost segment, pet badge, aura entry animations, dashboard animations and the What's New popup need their first Forever session; `/st diag` receipts are the probe surface). Offline verification: `bash tests/run.sh` **65 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 116 files**.
+
+## 🚀 Previous Release — What's New in v2.2.7
 
 > [!IMPORTANT]
 > **<span style="color:#FFD700">LibAnimate Integration — Animated UI Foundation!</span>** SwedgeTimer v2.2.7 wires the newly vendored **LibAnimate** keyframe animation library into the addon load order and adds a guarded `ST:animate_frame` helper (nil-safe, anchor-checked, restore-on-finish) in `main.lua`, with the `/st` dashboard now fading in over 0.25 s on open as the first live use. This release is the foundation for upcoming polish (dashboard exit fade, practice popup and HUD transitions are queued in `bench/libanimate_audit_2026-12-11.md`). Also fixed: **Warrior Battle Shout now tracks its buff duration properly on WoW Forever** (latched 180 s shadow instead of a countdown that reset on every aura walk, plus secret-regime identity capture), and the warrior desync spark no longer jumps mid-swing — nor does the swing-bar spark on any class: fill and spark now move as one locked leading edge on WoW Forever (stamp re-anchors glide instead of teleporting, backdated new swings snap, pauses freeze cleanly). **Hunter Auto Shot bar now ships white** — opaque white fill on a 0.75-alpha solid backdrop (melee hands keep class colour), with a one-time exact-match migration that only rewrites shipped defaults and a new **Auto Shot Bar** settings section; the cast bar stays blue by default. **Heroic Strike was removed from the Warrior Main HUD** (no cooldown to track — its queued tint on the mainhand bar and its guide cue remain). **Bar polish on WoW Forever:** the swing completion flash now fires on the landed strike (continuous combat no longer supersedes it away), out-of-range dimming waits for a definitive sustained out-of-range read — no-target/unknown states and brief boundary flickers never dim — and `/st diag` reports GCD-underlay sink counters so Forever sink acceptance can be probed in a single session.
@@ -118,10 +126,12 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 - Seamlessly tracks **Mana**, **Rage**, **Energy**, or **Focus** right below your weapon swings.
 - Built-in energy tick tracking for **<span style="color:#FFF569">Rogues</span>** and **<span style="color:#FF7D0A">Druids</span>** in Cat Form so you can time your bursts with incoming energy ticks.
+- **Spell Cost Segment (v2.2.8)**: while you cast, the power bar itself shows how much resource the cast will consume as a distinct segment of the fill (queued Heroic Strike / Cleave / Maul preview too) — no numbers to read, just watch the segment. Toggle it in Bars & Power.
 
 ### 🎯 Intelligent Next-Action Rotation Guide
 
 - Real-time icon prompt showing you the exact best spell to cast next, calibrated directly from official simulation priority models.
+- **Center-Screen Proc Alerts (v2.2.8)**: reactive procs (Overpower, Riposte, Counterattack) and action-needed warnings (Mend/Summon/Revive Pet, missing weapon enchants) alert big above your character — never miss a 5-second window again. Draggable in Design Mode, entry pulse, optional sound.
 - **Dynamic Leveling Progression**: Works seamlessly from **Level 1 to 70**! As you learn new spells and talents, SwedgeTimer automatically detects them and smoothly updates your rotation in real time without needing a `/reload`.
 - **Leveling Fallbacks**: Missing late-game talents? SwedgeTimer automatically falls back to baseline leveling abilities (Rend, Heroic Strike, Claw, Sinister Strike, baseline Holy Strike, totems, and shocks).
 
@@ -167,6 +177,7 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 - **Melee Survival**: Gated on the **`Strider Kick`** talent → `Raptor Strike` → `Hunter's Mark` → `Mongoose Bite` (on dodge) → `Strider Kick` → `Immolation Trap` → `Summon Hawk` → `Wing Clip` → gap closers while moving into melee.
 - **Ranged Weave & Turret**: Auto Shot clipping management → `Hunter's Mark` → `Serpent Sting` → `Arcane Shot` → `Multi-Shot` → `Aimed Shot` → **`Sniper Shot`** (4s heavy cast) → **`Summon Hawk`**. In melee range, immediately weaves `Raptor Strike`, `Strider Kick`, `Mongoose Bite`, and `Immolation Trap`.
 - **Leveling**: Adaptable Level 1–19 baseline rotation smoothly evolving from Raptor Strike and Serpent Sting up to full ranged turret and trap utility.
+- **Pet Care & Traps (v2.2.8)**: a **MEND badge** reminds you when your pet's health drops to the threshold (50% by default, slider in the dashboard — it only ever shows when the pet is actually low), a **FEED badge** when your pet is unhappy, an **ammo count** that glows when arrows run low, and placed traps carry a **vertical duration bar** that starts full and drains as the trap expires. The urgent versions (pet at/below 20%, missing, dead) also alert center-screen.
 
 > [!NOTE]
 > **Survival Melee Mode**: The melee rotation is strictly gated on having learned the **Strider Kick** talent (or manually enabling it in `/st`), ensuring ranged hunters are never erroneously prompted for melee abilities just for standing close.
@@ -179,17 +190,21 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 - **Combat Swords / Maces**: `Sinister Strike` builder → `Slice and Dice` → `Rupture` / `Eviscerate`.
 - **Defense & Utility**: `Riposte` on parry (only 10 energy!) and `Expose Armor` maintenance.
 - **Leveling**: Reliable Sinister Strike, Slice and Dice, Eviscerate, and Riposte progression.
+- **Combo Points (v2.2.8)**: on-by-default combo-point display in three styles (pips, segments, or bar — pick in Class & Guide). On WoW Forever the default **segments** style stays accurate in combat even when the client hides the raw count from addons.
 
 ### 🐾 **<span style="color:#FF7D0A">Druid</span>**
 
 - **Feral Bear (Tank)**: Emergency defensives (`Barkskin` at <= 40% HP, `Frenzied Regeneration` at <= 35% HP) → `Enrage` rage generation → `Faerie Fire (Feral)` → `Demoralizing Roar` → **`Primal Bite`** on cooldown → **`Lacerate`** 5-stack building and upkeep → `Swipe` on AoE → `Maul` queueing.
 - **Feral Cat (DPS)**: Prowl `Ravage` opener → `Faerie Fire (Feral)` → Clearcasting proc `Shred` priority → 5-Combo-Point `Rip` bleed upkeep → `Ferocious Bite` finisher → `Tiger's Fury` damage buff → `Rake` bleed upkeep → `Shred` (behind target) or `Claw` builder.
+- **Combo Points (v2.2.8)**: Cat Form combo points now shown by default in three styles (pips/segments/bar, Class & Guide settings) — same secret-safe segments default as Rogue.
 - **Leveling**: Seamless shapeshifting progression covering Caster Wrath/Moonfire (Levels 1–9), Bear Maul/Enrage (Level 10+), and Cat Claw/Rip (Level 20+).
 
 ### ⚡ **<span style="color:#0070DE">Shaman</span>**
 
 - **2H Enhancement**: Built purely for 2-Handed weapon combat (**no Dual Wield, no Lava Lash**) → `Flame Shock` debuff upkeep → `Stormstrike` on cooldown → 5-stack Maelstrom Weapon instant **`Lightning Bolt`** weave → `Earth Shock` → `Fire Nova` → Totem upkeep (Strength of Earth, Windfury/Grace of Air, Mana Spring, Searing Totem) → `Water Shield` / `Lightning Shield`.
 - **Leveling**: Rockbiter / Flametongue weapon imbues → Lightning Shield upkeep → Flame Shock dot → Earth Shock burst → Searing Totem → Lightning Bolt finisher.
+- **Totem Timers (v2.2.8)**: totem slots carry a **vertical duration bar** that starts full when the totem drops and drains as it expires — refresh timing at a glance.
+- **Cast Bar (v2.2.8)**: Lightning Bolt / Chain Lightning get a proper cast bar (icon, name, progress) so weave timing is exact; the power bar's cost segment shows the mana the cast will consume.
 
 > [!IMPORTANT]
 > **Verified 2H Enhancement Mechanics**: On WoW Forever, Enhancement Shamans wield powerful Two-Handed weapons (**no Dual Wield, no Lava Lash**). SwedgeTimer models the exact 2H rotation with 5-stack Maelstrom Weapon instant Lightning Bolt weaves and totem maintenance.
@@ -203,7 +218,8 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 | <span style="color:#FFD700">`/st`</span> | Opens the main configuration panel (bars, colors, sizing, fonts, layout). |
 | <span style="color:#FFD700">`/st design`</span> | Toggles **Design Mode** — click and drag bars, HUD, and text anywhere on your screen! |
 | <span style="color:#FFD700">`/st practice`</span> | Opens the **Practice Gym** to train your rotation on an interactive timeline. |
-| <span style="color:#FFD700">`/st diag`</span> | Runs a live **Diagnostic Audit** in chat, verifying spellbook detection and engine health. |
+| <span style="color:#FFD700">`/st diag`</span> | Runs a live **Diagnostic Audit** in chat, verifying spellbook detection and engine health. (The dashboard **Diagnostics** tab shows the same report live — copy it with select-all + Ctrl+C.) |
+| <span style="color:#FFD700">`/st whatsnew`</span> | Reopens the **What's New** popup with the latest release changes (also shown automatically once after updating). |
 
 > [!TIP]
 > Type `/st design` to unlock all frames, bars, and icons for easy drag-and-drop repositioning anywhere on your screen! Type `/st design` again when finished to lock everything in place.

@@ -809,13 +809,17 @@ do
             "show_shaman_dw_sync", "show_shaman_lust_status" } },
         { pretty = "Druid", token = "DRUID", keys = {
             "show_druid_shred_countdown", "show_druid_maul_badge",
-            "show_druid_omen_glow", "show_druid_gcd_tick", "show_druid_ttd_readout" } },
+            "show_druid_gcd_tick", "show_druid_ttd_readout" } },
     }
     -- Hide-on-false keys: true mirrors the sibling slot toggles and changes no behaviour.
     -- hunter_cast_zone_enabled ships true by operator ruling 2026-10-22 (the red Auto
     -- Shot cast window is the stop reference the hunter rotation is read against).
     local DEFAULT_ON = {
-        { pretty = "Druid", token = "DRUID", keys = { "hud_show_tf", "hud_show_berserk", "combo_points_enabled" } },
+        -- show_druid_omen_glow ships true from v2.2.8 (audit228_procs section 6/
+        -- section 9.7: the halo consumer and dashboard toggle already existed;
+        -- only the preset default was missing, leaving the glow dark on fresh
+        -- profiles). The gate still reads == true, so an explicit false hides it.
+        { pretty = "Druid", token = "DRUID", keys = { "hud_show_tf", "hud_show_berserk", "combo_points_enabled", "show_druid_omen_glow" } },
         { pretty = "Hunter", token = "HUNTER", keys = { "hunter_cast_zone_enabled" } },
         -- v2.2.8 operator order: combo points ship ON for rogue + druid (explicit
         -- override of the standing nil=off rule for this enable key).

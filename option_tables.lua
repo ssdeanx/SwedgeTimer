@@ -61,6 +61,7 @@ local addon_name, st = ...
 ---@field migrate_hunter_autoshot_defaults fun(profile: table): number
 ---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
 ---@field migrate_bar_text_outline_tokens fun(profile: table): number
+---@field migrate_bars_polish_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
@@ -8909,6 +8910,11 @@ function ST:set_opts()
             -- shipped values only; player-picked sizes are never rewritten.
             if type(self.migrate_sizing_defaults_226) == "function" then
                 pcall(self.migrate_sizing_defaults_226, profile)
+            end
+            -- 2.2.8 bars polish: spark 2 -> 4 px, power height 14 -> 15 px. Exact
+            -- shipped values only; runs after the sizing pass above (config.lua).
+            if type(self.migrate_bars_polish_228) == "function" then
+                pcall(self.migrate_bars_polish_228, profile)
             end
             -- 2026-12-13 outline dialect: rewrite HUD-dialect / pre-fix dashboard
             -- outline tokens saved on swing-bar hands to the tokens bars.lua maps.

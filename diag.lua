@@ -1458,7 +1458,10 @@ local COMBO_CLASSES = { ROGUE = true, DRUID = true }
 
 local function combo_line(self)
     local class = read(self, "player_class")
-    if type(class) ~= "string" or COMBO_CLASSES[class] ~= true then
+    if type(class) ~= "string" then
+        return PREFIX .. " combo na"
+    end
+    if COMBO_CLASSES[class] ~= true then
         return PREFIX .. " combo na"
     end
     local db = profile_class_row(self)
