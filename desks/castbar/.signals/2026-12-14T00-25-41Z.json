@@ -1,0 +1,22 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T00:25:41Z",
+  "run_id": "castbar-build-2026-12-13",
+  "agent_name": "castbar",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Compat's existing fold (UnitCastingSpell + UnitCastingDuration) needed zero new wrappers: numeric StatusBar face + hunter-shaped lazy secret sink covered every family, and arithmetic-raising sentinels made the secrecy contract provable offline. Brief-vs-study deviations (UIParent placement, narrowed supported set, ~=false consumer with explicit paladin false) were resolved up front and pinned as presets/source checks, so no iteration churn.",
+    "what_was_hard": "The suite caught a real bug on first run: a shared colour latch left the lazily created secret bar uncoloured. Split into per-surface latches. Consumer rule ~=false vs paladin shipped-off only works because the preset ships an explicit false - the pin (M3 mutation) guards exactly that row."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator validation (diff + full harness + checkpoint commit), then operator in-client probes P1 (per-spell secrecy), P2 (SetTimerDuration taint acceptance), P3 (channel bounds) on Forever. P4/P5 informational only."
+  }
+}

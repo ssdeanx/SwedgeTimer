@@ -6613,6 +6613,35 @@ do
         "reuse pin: a clean tick clears the restricted bit on the reused table")
 end
 
+--=========================================================================================
+-- Proc-alert group feed (2026-12-13): get_alert_state reads the live
+-- warrior_overpower_proc_until stamp read-only; the bar flash stays secondary.
+--=========================================================================================
+do
+    local sb = build({ project = 11 })
+    local PS = sb.ST
+    sb.clock = 100
+    PS.warrior_overpower_proc_until = nil
+    eq(PS.WARRIOR.get_alert_state(PS, sb.clock), nil,
+        "alert OP: no stamp publishes nothing")
+    PS.warrior_overpower_proc_until = sb.clock + 3
+    local state = PS.WARRIOR.get_alert_state(PS, sb.clock)
+    check(state ~= nil and state.transient ~= nil,
+        "alert OP: a live stamp publishes the transient entry")
+    if state ~= nil and state.transient ~= nil then
+        eq(state.transient.key, "overpower", "alert OP: entry key")
+        eq(state.transient.until_at, sb.clock + 3,
+            "alert OP: until_at is the producer stamp verbatim")
+        eq(state.transient.duration, 5.0, "alert OP: duration is the 5 s proc window")
+        eq(state.transient.spell_id, 7384, "alert OP: icon spell id")
+    end
+    PS.warrior_overpower_proc_until = sb.clock - 1
+    eq(PS.WARRIOR.get_alert_state(PS, sb.clock), nil,
+        "alert OP: an elapsed stamp publishes nothing (fail-closed expiry)")
+    check(PS.warrior_overpower_proc_until == sb.clock - 1,
+        "alert OP: get_alert_state never writes the stamp (read-only consume)")
+end
+
 if failures == 0 then
     print("PASS  warrior_state.lua (" .. tostring(checks) .. " checks)")
 else

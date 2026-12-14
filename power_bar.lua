@@ -44,7 +44,7 @@
 -- TOPLEFT/BOTTOMLEFT point, so it is visible in and out of combat and follows a drag, a
 -- resize or the hunter melee stack automatically (2026-11-18 operator request: "power bar
 -- visible in AND out of combat"). Width equals the owning row's width; height defaults to
--- 14 px (operator range 10-30). The bar hides only when the class has no enabled melee
+-- 15 px (operator range 10-30; was 14 until 2.2.8). The bar hides only when the class has no enabled melee
 -- row, the module/option is off, or the power read is unknown (no API/type/value). A
 -- restricted read is NOT unknown: it is painted raw, never a guess.
 --
@@ -98,7 +98,7 @@ local addon_name, st = ...
 st.power_bar = st.power_bar or {}
 local pb = st.power_bar
 
-pb.DEFAULT_HEIGHT = 14
+pb.DEFAULT_HEIGHT = 15 -- mirrors the shipped preset default (ST.class_defaults.power_bar_height, config_presets.lua); tests/power_bar_state.lua pins the two equal
 -- Width default: the swing bars' own default (ST.bar_defaults.bar_width = 275). The
 -- rendered width still follows the owning row's anchor on every layout pass; this is the
 -- creation/fallback width so a fresh or unreadable anchor can never flash a narrower
@@ -215,7 +215,7 @@ function pb.anchor_choice(mainhand_available, offhand_available, ranged_availabl
 end
 
 -- Clamp the configured height into the shipped range; a nil/garbage value reads the
--- 14 px default.
+-- shipped default height (pb.DEFAULT_HEIGHT).
 function pb.height_for(class_db)
     local height = class_db and tonumber(class_db.power_bar_height)
     if height == nil then
@@ -538,12 +538,19 @@ local function paint_costseg(state)
         pb.last_costseg_color = color
         frame.costseg:SetStatusBarColor(color[1], color[2], color[3], color[4])
     end
+    -- SetValue's interpolation argument is the Enum.StatusBarInterpolation
+    -- enum (present on every supported client, classic_era included);
+    -- rawget so a client without the table passes nil (the API default,
+    -- Immediate) instead of indexing a missing Enum.
+    local enum = rawget(_G, "Enum")
+    local sb_interpolation = enum and enum.StatusBarInterpolation
+    local immediate = type(sb_interpolation) == "table" and sb_interpolation.Immediate or nil
     if selected.mode == "percent" then
         frame.costseg:SetMinMaxValues(0, 100)
-        frame.costseg:SetValue(selected.cost, "Immediate")
+        frame.costseg:SetValue(selected.cost, immediate)
     else
         frame.costseg:SetMinMaxValues(0, state.max_value)
-        frame.costseg:SetValue(selected.cost, "Immediate")
+        frame.costseg:SetValue(selected.cost, immediate)
     end
     if not frame.costseg:IsShown() then
         frame.costseg:Show()

@@ -2135,6 +2135,29 @@ st.class_loaders["WARRIOR"] = function()
         return remaining
     end
 
+    -- Proc-alert group feed (alert_group.lua producer contract, 2026-12-13): the
+    -- center-screen OVERPOWER entry reads the SAME warrior_overpower_proc_until
+    -- stamp the bar flash and the guide already consume - one producer, two
+    -- painters, so the surfaces can never disagree about whether the window is
+    -- open (audit 0B.3). Read-only: this function never writes the stamp. The bar
+    -- flash stays the secondary surface (show_warrior_overpower_flash). No live
+    -- stamp (unset, or elapsed against the caller's clock) publishes nothing.
+    function ST.WARRIOR.get_alert_state(self, now)
+        local proc_until = self.warrior_overpower_proc_until
+        if ST.WARRIOR.get_overpower_remaining(proc_until, now) == nil then
+            return nil
+        end
+        return {
+            transient = {
+                key = "overpower",
+                label = "OVERPOWER",
+                spell_id = 7384,
+                until_at = proc_until,
+                duration = WARRIOR_OVERPOWER_PROC_WINDOW,
+            },
+        }
+    end
+
     -- Rampage badge text: "RAMPAGE x<stacks> <seconds>s" while the buff is live, the
     -- stacks-only form when the client reported no expiration, nil when the badge
     -- should hide (no stacks, or the window already elapsed). The stack cap is

@@ -785,6 +785,14 @@ function ST.DRUID.post_init(self)
     if st.nextaction_ui then
         st.nextaction_ui.init(self)
     end
+    -- Generic cast bar (cast_bar.lua): shipped ON for druid (cast_bar_enabled
+    -- preset true - balance Wrath/Starfire/Hurricane). The module's own
+    -- never-hidden driver reads casts through compat; this guarded call is
+    -- the class seam (main.lua's post-init call beside the alert group is
+    -- idempotent with it). No guide/engine state changes here.
+    if st.cast_bar and type(st.cast_bar.init) == "function" then
+        st.cast_bar.init(self)
+    end
     -- Cooldown HUD: builds its own UIParent frames (out of combat, deferred and
     -- retried via the per-frame hook under lockdown) from this class's HUD_SLOTS
     -- and the provider below; guarded so a flavor without hud.lua stays inert

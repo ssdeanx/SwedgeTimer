@@ -435,6 +435,17 @@ function ST.PALADIN.post_init(self)
         st.nextaction_ui.init(self)
     end
 
+    -- Generic cast bar (cast_bar.lua): OPT-IN seam for paladin - shipped OFF
+    -- (cast_bar_enabled preset false; the only timed rotation cast is Hammer
+    -- of Wrath in the execute window, Holy Shock is instant). The module is
+    -- initialised here like the other supported classes and stays hidden
+    -- until the player toggles it on; toggling writes the preset key and the
+    -- module's consumer rule (`cast_bar_enabled ~= false`) arms it. No twist
+    -- or guide state changes here.
+    if st.cast_bar and type(st.cast_bar.init) == "function" then
+        st.cast_bar.init(self)
+    end
+
     -- LibClassicDurations: registering is what makes it track auras (it hooks
     -- COMBAT_LOG_EVENT_UNFILTERED on its own frame), and without it every
     -- GetAuraDurationByUnit read returns nil. Done here rather than at file load so it

@@ -44,6 +44,8 @@ local format = string.format
 ---@field gcd_diag table?
 ---@field is_cat_or_bear boolean
 ---@field convert_color fun(self: ST, t: table, new_alpha: number?): number, number, number, number
+---@field animate_frame fun(self: ST, frame: Frame, name: string, opts: table?): boolean
+---@field bar_entry_fade fun(self: ST, hand: string): boolean
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LWIN = LibStub("LibWindow-1.1")
 
@@ -67,7 +69,7 @@ local function fetch_statusbar_texture(key)
             texture = CLIENT_WHITE_PIXEL
         end
     end
-    return texture
+    return texture --[[@as string]]
 end
 
 -- Initialize hand tables
@@ -1087,6 +1089,36 @@ function ST:get_bar_frame(hand)
     return anchor.bar_frame
 end
 
+-- Bar entry fade (2.2.8, operator order 2026-12-13: bars should fade in instead
+-- of jumping in). Alpha-only fadeIn (0.25 s) on the hand's VISUALS frame,
+-- through the ST:animate_frame door ONLY (main.lua: pcall + Stop-restore +
+-- the animate_ui reduced-motion gate). Triggered edge-only by ST:show_bar
+-- (main.lua) on the hidden -> shown transition - never per-frame and never
+-- while continuously shown, so the 0.05 s visibility poll cannot restart it.
+-- Alpha-only is the safe class here (bench/libanimate_audit_2026-12-11.md
+-- guardrails 1-4): visuals frames re-anchor constantly (configure passes,
+-- hunter stack), so no translate/scale ever touches them; LibAnimate stops
+-- any in-flight fade on the same frame when a fresh one starts, so a re-show
+-- during a fade restarts cleanly. Out-of-range dimming writes the PARENT
+-- bar_frame's alpha (main.lua handle_oor_hand), never the visuals frame's,
+-- so the fade cannot fight the dim. Suppressed entirely while design mode
+-- is active (frames are being dragged/measured there). Nil-safe: an
+-- unbuilt hand, a missing door or a throwing design probe reads false.
+function ST:bar_entry_fade(hand)
+    local dm = st.designmode
+    if dm and type(dm.is_active) == "function" and dm.is_active() == true then
+        return false
+    end
+    if type(self.animate_frame) ~= "function" then
+        return false
+    end
+    local visuals_frame = self:get_visuals_frame(hand)
+    if visuals_frame == nil then
+        return false
+    end
+    return self:animate_frame(visuals_frame, "fadeIn", { duration = 0.25 })
+end
+
 --=========================================================================================
 -- C3: unified swing-safe overlay service (registered zones)
 --
@@ -1367,7 +1399,7 @@ function ST:onupdate_common(hand, elapsed)
     -- see the displayed-progress block for the smoothing rules.
     if frame.spark then
         if db.show_spark ~= false and not d.is_full and shown_progress > 0 and shown_progress < 1 then
-            local spark_w = db.spark_width or 2
+            local spark_w = db.spark_width or 4 -- shipped default (config_presets ST.bar_defaults); AceDB fills it, so this only guards a corrupt row
             if spark_w < 2 then spark_w = 2 end
             local spark_h = h
             local sc = db.spark_color
@@ -2515,7 +2547,7 @@ function ST:new_combo_points(parent, opts)
     -- Readable paint: n is a proven Lua number (the caller number-guards and the
     -- secret probe passed), so arithmetic here is the sanctioned readable path.
     local function paint_readable(n)
-        n = floor(n + 0.5)
+        n = floor((n --[[@as number]]) + 0.5)
         if n < 0 then n = 0 elseif n > count then n = count end
         state.mode = "readable"
         state.n = n
@@ -2581,7 +2613,7 @@ function ST:new_combo_points(parent, opts)
         bar:SetValue(value)
         if text then
             if restricted == true or value_is_secret(value) then
-                text:SetText(value)
+                text:SetText(value --[[@as string]])
             elseif type(value) == "number" then
                 local n = floor(value + 0.5)
                 if n < 0 then n = 0 elseif n > count then n = count end

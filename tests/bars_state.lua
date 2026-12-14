@@ -808,6 +808,17 @@ local function build(opts)
     register("AceConfigDialog-3.0", 1000, { AddToBlizOptions = function() end, Open = function() end })
     register("AceConfigRegistry-3.0", 1000, { NotifyChange = function() end })
     register("AceDBOptions-3.0", 1000, { GetOptionsTable = function() return {} end })
+    -- LibAnimate surface (2.2.8 entry-fade pins): main.lua fetches it silently and
+    -- ST:animate_frame is the only caller, so an inert counting stub lets the
+    -- real door run end-to-end in this sandbox (animate_ui gate included).
+    register("LibAnimate", 1, {
+        Animate = function(_, frame, name, anim_opts)
+            sb.libanimate_calls = (sb.libanimate_calls or 0) + 1
+            sb.libanimate_last = { frame = frame, name = name, opts = anim_opts }
+            return true
+        end,
+        Stop = function() end,
+    })
     if sb.engine == "vendored" then
         register("LibClassicSwingTimerAPI", 1000, STL)
     end
@@ -1777,7 +1788,7 @@ do
         sb.clock = 11 -- progress 0.25
         tick(b, "mainhand")
         eq(spark.shown, true, "spark: shown mid-swing")
-        near(spark:GetWidth(), 2, 1e-9, "spark: width from spark_width (shipped default 2)")
+        near(spark:GetWidth(), 4, 1e-9, "spark: width from spark_width (shipped default 4, 2.2.8)")
         eq(spark.texture, "Interface\\Buttons\\WHITE8X8", "spark: the plain white 8x8 slice, not the casting-bar glow")
         near(spark:GetHeight(), vf.height, 1e-9, "spark: height from the bar height")
         eq(spark.point[1], "CENTER", "spark: anchored CENTER")
@@ -1823,6 +1834,82 @@ do
         hand_db(b, "mainhand").show_spark = true
         tick(b, "mainhand")
         eq(spark.shown, true, "spark: re-enabling the option shows it again")
+        -- A nil spark_width (corrupt/partial row) falls back to the shipped 4 px.
+        hand_db(b, "mainhand").spark_width = nil
+        tick(b, "mainhand")
+        near(spark:GetWidth(), 4, 1e-9, "spark: a nil spark_width falls back to the shipped default 4")
+    end
+
+    -- ---- A5: bar entry fade (2.2.8) ------------------------------------------------------
+    -- Edge-triggered only: ST:show_bar (main.lua) calls ST:bar_entry_fade
+    -- (bars.lua) on the hidden -> shown transition; the fade goes through the
+    -- door (ST:animate_frame) as alpha-only fadeIn 0.25 on the visuals frame.
+    -- Steady shows (the 0.05 s poll re-entering show_bar) and design mode
+    -- never fade; animate_ui=false suppresses at the real door.
+    do
+        local b = boot({ class = "WARRIOR" })
+        local ST = b.ST
+        local calls = {}
+        local real_door = ST.animate_frame
+        check(type(real_door) == "function", "entry fade: the real animate_frame door is loaded")
+        ST.animate_frame = function(_, frame, name, opts)
+            calls[#calls + 1] = { frame = frame, name = name, opts = opts }
+            return true
+        end
+        -- Show edge: hidden -> shown fades the visuals frame exactly once.
+        ST:hide_bar("mainhand")
+        ST:show_bar("mainhand")
+        eq(#calls, 1, "entry fade: a hidden -> shown edge calls the door once")
+        eq(calls[1] and calls[1].name, "fadeIn", "entry fade: alpha-only fadeIn (no translate/scale)")
+        check(calls[1] ~= nil and calls[1].frame == visuals(b, "mainhand"),
+            "entry fade: targets the hand's visuals frame")
+        eq(calls[1] and calls[1].opts and calls[1].opts.duration, 0.25,
+            "entry fade: 0.25 s (HUD animation budget)")
+        -- Steady show: the poll re-enters show_bar while shown - no new fade.
+        ST:show_bar("mainhand")
+        ST:show_bar("mainhand")
+        eq(#calls, 1, "entry fade: steady shows never re-fade")
+        -- A second hidden -> shown edge fades again (door Stop semantics make
+        -- a re-show during an in-flight fade restart cleanly, in-client).
+        ST:hide_bar("mainhand")
+        ST:show_bar("mainhand")
+        eq(#calls, 2, "entry fade: a second hidden -> shown edge fades again")
+        -- Design mode: suppressed entirely.
+        local saved_dm = b.st.designmode
+        b.st.designmode = { is_active = function() return true end }
+        ST:hide_bar("mainhand")
+        ST:show_bar("mainhand")
+        eq(#calls, 2, "entry fade: design mode suppresses the fade")
+        b.st.designmode = saved_dm
+        -- Unbuilt hand: no frame, no door call, no throw.
+        check(pcall(ST.bar_entry_fade, ST, "offhand"), "entry fade: an unbuilt hand does not throw")
+        eq(ST:bar_entry_fade("offhand"), false, "entry fade: an unbuilt hand fades nothing")
+        eq(#calls, 2, "entry fade: an unbuilt hand never reaches the door")
+        -- animate_ui integration through the REAL door: the fixture registers a
+        -- counting LibAnimate surface (build), so the real ST:animate_frame runs
+        -- end-to-end; the gate must stop the fade before LibAnimate is ever
+        -- touched when animate_ui == false.
+        ST.animate_frame = real_door
+        local lib = ST.libanimate
+        check(type(lib) == "table" and type(lib.Animate) == "function",
+            "entry fade: the sandbox registers a LibAnimate surface for the real door")
+        if type(lib) == "table" and type(lib.Animate) == "function" then
+            local saved_db = ST.db
+            ST.db = { profile = { animate_ui = true } }
+            local before = b.sb.libanimate_calls or 0
+            eq(ST:bar_entry_fade("mainhand"), true,
+                "entry fade: the real door starts the fade when animate_ui is on")
+            eq(b.sb.libanimate_calls, before + 1, "entry fade: the real door reaches LibAnimate once")
+            eq(b.sb.libanimate_last and b.sb.libanimate_last.name, "fadeIn",
+                "entry fade: the real door passes fadeIn through")
+            check(b.sb.libanimate_last ~= nil and b.sb.libanimate_last.frame == visuals(b, "mainhand"),
+                "entry fade: the real door targets the visuals frame")
+            ST.db.profile.animate_ui = false
+            eq(ST:bar_entry_fade("mainhand"), false,
+                "entry fade: animate_ui=false suppresses at the real door")
+            eq(b.sb.libanimate_calls, before + 1, "entry fade: animate_ui=false never reaches LibAnimate")
+            ST.db = saved_db
+        end
     end
 
     -- ---- A2b: the displayed fraction (fill AND spark) glides over discontinuities ------

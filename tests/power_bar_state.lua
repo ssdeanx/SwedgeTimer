@@ -153,6 +153,9 @@ end
 
 local env = setmetatable({}, { __index = _G })
 env.UIParent = new_region("Frame", "UIParent", nil)
+-- Real clients ship Enum.StatusBarInterpolation (Immediate = 0); the
+-- costseg paint passes the enum value, never the string name.
+_G.Enum = { StatusBarInterpolation = { Immediate = 0 } } -- production rawget(_G, "Enum") skips the env metatable
 env.CreateFrame = function(kind, name, parent) return new_region(kind or "Frame", name, parent) end
 env.InCombatLockdown = function() return false end
 
@@ -292,10 +295,42 @@ eq(pb.color_for(99), pb.COLOR_OTHER, "colour: unknown is neutral")
 eq(pb.format_value(56.6), "57", "format: rounds to a whole number")
 eq(pb.format_value(-3), "0", "format: negatives clamp to 0")
 eq(pb.format_value(nil), nil, "format: nil is unknown")
-eq(pb.height_for(nil), 14, "height: default 14")
+-- Fallback alignment (2.2.8 follow-up): pb.DEFAULT_HEIGHT is the module's
+-- nil/corrupt-row fallback and must equal the SHIPPED preset default. Derived
+-- from the real config_presets.lua loaded in a scratch sandbox (its own
+-- LibStub/addon stub, the appearance_defaults_state pattern) - never a second
+-- literal here - so the module fallback and the shipped default cannot drift.
+local shipped_power_height = (function()
+    local scratch_addon = {}
+    for _, token in ipairs({ "DEATHKNIGHT", "DRUID", "HUNTER", "MAGE", "PALADIN",
+        "PRIEST", "ROGUE", "SHAMAN", "WARLOCK", "WARRIOR" }) do
+        scratch_addon[token] = {}
+    end
+    local scratch_env = setmetatable({}, { __index = _G })
+    scratch_env.LibStub = function(major)
+        if major == "AceAddon-3.0" then
+            return { GetAddon = function() return scratch_addon end }
+        end
+        return nil
+    end
+    local presets = assert(loadfile(ROOT .. "config_presets.lua"))
+    setfenv(presets, scratch_env)
+    local ok_presets, err_presets = pcall(presets, "SwedgeTimer", {})
+    check(ok_presets, "power fallback: config_presets.lua loads for the shipped-default derivation ("
+        .. tostring(err_presets) .. ")")
+    local defaults = scratch_addon.class_defaults
+    return type(defaults) == "table" and defaults.power_bar_height or nil
+end)()
+check(type(shipped_power_height) == "number", "power fallback: the presets ship a numeric power_bar_height")
+if type(shipped_power_height) == "number" then
+    eq(pb.DEFAULT_HEIGHT, shipped_power_height,
+        "power fallback: DEFAULT_HEIGHT equals the shipped preset default")
+end
+eq(pb.height_for(nil), shipped_power_height, "height: a nil class row reads the shipped preset default fallback")
 eq(pb.height_for({ power_bar_height = 99 }), 30, "height: clamps to 30")
 eq(pb.height_for({ power_bar_height = 1 }), 10, "height: clamps to 10")
 eq(pb.height_for({ power_bar_height = 20 }), 20, "height: accepts 20")
+eq(pb.height_for({ power_bar_height = 15 }), 15, "height: accepts the 2.2.8 shipped default 15 (clamp 10-30 unchanged)")
 eq(pb.anchor_choice(false, false), nil, "anchor: no available hand is nil")
 eq(pb.anchor_choice(true, false), "mainhand", "anchor: mainhand only")
 eq(pb.anchor_choice(true, true), "offhand", "anchor: the offhand row wins when available")
@@ -311,7 +346,7 @@ if type(pb.fill_dimensions) == "function" then
     eq(inner_height, 12, "fill dimensions: the old 1 px inset top/bottom")
     inner_width, inner_height = pb.fill_dimensions(nil, nil)
     eq(inner_width, 273, "fill dimensions: a missing width falls back to the bars' 275")
-    eq(inner_height, 12, "fill dimensions: a missing height falls back to 14")
+    eq(inner_height, (shipped_power_height or 0) - 2, "fill dimensions: a missing height falls back to the shipped default (minus padding)")
     inner_width, inner_height = pb.fill_dimensions(2, 2)
     eq(inner_width, 1, "fill dimensions: never a zero/negative track")
     eq(inner_height, 1, "fill dimensions: never a zero/negative track (height)")
@@ -362,9 +397,9 @@ eq(reads.raw, 1, "one raw power read")
 eq(reads.legacy + reads.legacy_max, 0,
     "the bar does not fall back to the nil-on-secret UnitPower pair")
 near(bar.width, 275, 1e-9, "width follows the owning melee anchor")
-near(bar.height, 14, 1e-9, "default height is 14")
+near(bar.height, shipped_power_height, 1e-9, "default height is the shipped preset default")
 near(fill.width, 273, 1e-9, "the StatusBar track keeps the padded width")
-near(fill.height, 12, 1e-9, "the StatusBar track keeps the padded height")
+near(fill.height, shipped_power_height - 2, 1e-9, "the StatusBar track keeps the padded height")
 local point, relative, relative_point, x, y = bar:GetPoint(1)
 eq(point, "TOPLEFT", "the bar anchors at its top-left")
 eq(relative, mh_anchor, "the bar mounts on the mainhand anchor frame")
@@ -535,8 +570,8 @@ near(bar.height, 20, 1e-9, "the height option applies")
 near(fill.height, 18, 1e-9, "the track height follows the bar height")
 ST.class_db.power_bar_height = nil
 pb.update(ST)
-near(bar.height, 14, 1e-9, "nil height reads 14")
-near(fill.height, 12, 1e-9, "the track height returns to the 14 px default minus padding")
+near(bar.height, shipped_power_height, 1e-9, "nil height reads the shipped preset default")
+near(fill.height, shipped_power_height - 2, 1e-9, "the track height returns to the shipped default minus padding")
 mh_anchor.width = 320
 pb.update(ST)
 near(bar.width, 320, 1e-9, "a resized owning anchor re-layouts the power bar")
@@ -890,7 +925,7 @@ eq(costseg.shown, true, "paint: latched cast + enabled toggle shows the segment"
 eq(seg_last("SetMinMaxValues").min, 0, "paint: flat MinMax minimum is 0")
 eq(seg_last("SetMinMaxValues").max, 3000, "paint: flat MinMax max is the RAW power max")
 eq(seg_last("SetValue").value, 300, "paint: flat value is the RAW spell cost")
-eq(seg_last("SetValue").interpolation, "Immediate", "paint: segment uses Immediate interpolation")
+eq(seg_last("SetValue").interpolation, 0, "paint: segment uses Enum.StatusBarInterpolation.Immediate (0)")
 near(painted_width(costseg), 27.3, 1e-9, "paint: segment paints cost/max of the track width")
 eq(costseg.statusbar_color[1], pb.costseg_color_for(0, false)[1],
     "paint: an affordable cast paints the ghost tint")

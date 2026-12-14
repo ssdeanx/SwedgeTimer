@@ -62,6 +62,8 @@ main.lua
 bars.lua
 power_bar.lua
 stance_icon.lua
+cast_bar.lua
+alert_group.lua
 ldb.lua
 nextaction_ui.lua
 practice_ui.lua

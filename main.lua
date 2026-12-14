@@ -93,9 +93,6 @@ ST.libanimate = LibAnimate
 -- library error is a plain false and the frame is left untouched. On
 -- natural completion the frame is restored to its pre-animation
 -- alpha/scale/anchor via LibAnimate:Stop before the caller's onFinished.
----@param frame Frame
----@param name string
----@param opts table?
 ---@return boolean started
 function ST:animate_ui_enabled()
 	local profile = self.db and self.db.profile
@@ -107,6 +104,10 @@ function ST:animate_ui_enabled()
 	return rawget(profile, "animate_ui") ~= false
 end
 
+---@param frame Frame
+---@param name string
+---@param opts table?
+---@return boolean started
 function ST:animate_frame(frame, name, opts)
 	-- Reduced-motion gate (2.2.8): animate_ui == false makes every caller a
 	-- no-op instantly (exit fades fall back to instant Hide, entrances just
@@ -531,6 +532,13 @@ function ST:show_bar(hand)
 	if bar_frame == nil then
 		return
 	end
+	-- Entry-fade edge (2.2.8): remember whether the bar frame was hidden BEFORE
+	-- this call's branches run. show_bar is re-entered by the 0.05 s visibility
+	-- poll while continuously shown, so only a hidden -> shown transition may
+	-- fade in (the fade itself lives in bars.lua: ST:bar_entry_fade, through
+	-- the ST:animate_frame door). A frame without IsShown (test doubles) reads
+	-- as already shown - no fade, and never a throw on the show path.
+	local bar_was_hidden = type(bar_frame.IsShown) == "function" and not bar_frame:IsShown()
 	-- 2026-11-18 (operator report: the melee bar "pops in at the old location, then
 	-- jumps" on combat start): let the playing class settle the hand's geometry BEFORE
 	-- the first Show(). The per-frame stack pass cannot cover the Show() itself, so the
@@ -569,6 +577,15 @@ function ST:show_bar(hand)
 		end
 		self:note_hand_hide_reason(hand, reason)
 		self:hide_bar(hand)
+	end
+	-- The branches above either showed the hand (hidden -> shown edge: fade)
+	-- or hid it (IsShown false again: no fade). pcall'd so a fade fault can
+	-- never break the show that just landed. (bar_entry_fade is defined in
+	-- bars.lua on ST; this handle is library-typed, hence the cast.)
+	---@cast self any
+	if bar_was_hidden and type(bar_frame.IsShown) == "function" and bar_frame:IsShown() == true
+		and type(self.bar_entry_fade) == "function" then
+		pcall(self.bar_entry_fade, self, hand)
 	end
 end
 
@@ -1490,6 +1507,24 @@ function ST:post_init()
 	-- module (before the stance lane's file is in the TOC) is a harmless no-op; a world
 	-- entry retry below covers a deferred creation exactly once.
 	self:init_stance_icon()
+
+	-- Proc-alert group (alert_group.lua, 2026-12-13): the center-screen proc/reminder
+	-- group, initialised right after the stance icon through the same guarded seam.
+	-- The module reads only the ACTIVE class's published alert state at tick time and
+	-- stays inert when nothing publishes, so this call is the only wiring it needs.
+	if st.alert_group and type(st.alert_group.init) == "function" then
+		st.alert_group.init(self)
+	end
+
+	-- Generic cast bar (cast_bar.lua, 2026-12-13): icon/name/progress for the
+	-- classes with no cast surface of their own. The module itself refuses
+	-- every unsupported class (hunter/warrior/rogue create nothing and read
+	-- nothing), so this guarded call is the only wiring it needs beside the
+	-- alert group; the shaman/druid/paladin post_init seams re-call the
+	-- idempotent init from their own class modules.
+	if st.cast_bar and type(st.cast_bar.init) == "function" then
+		st.cast_bar.init(self)
+	end
 
 	-- Side HUDs (utility_hud.lua + class_tools_hud.lua): isolated so a deferred or missing
 	-- module never blocks post_init, with once-per-session PLAYER_ENTERING_WORLD retries.

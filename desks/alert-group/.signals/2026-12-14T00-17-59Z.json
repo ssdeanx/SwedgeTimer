@@ -1,0 +1,22 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T00:17:59Z",
+  "agent_name": "alert-group",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "One generic producer contract (ST[active].get_alert_state) let five class files stay thin read-only seams over stamps/fields they already published; the enchant lane's in-flight fields dropped straight in after a fresh re-read. DB2 shell-curl settled Call Pet 883 / Revive Pet 982 / the four Lone Wolf passive ids before any code was written.",
+    "what_was_hard": "wiring_check §2 does not see a pcall-passed function value as a call site - needed the literal class_mod.get_alert_state(...) form inside the pcall. Mutation copies needed Libs/bench/toc present or the home suites died on file reads before reaching the pins (vacuous exit-1s caught and re-run).",
+    "skill_gap": "No in-client observation: Forever IsSpell_usable answers, Lone Wolf 1310684 spell-known coverage, and the +200 offset feel are all UNVERIFIED in-client and carried as probes in the bench report."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: diff-inspect + full harness + checkpoint. FG guide arm and a shipped Counterattack HUD slot remain for the forever_guide/HUD owners (producer fields published); aura_icons 20909/20910 annotation stays with the enchant lane."
+  }
+}

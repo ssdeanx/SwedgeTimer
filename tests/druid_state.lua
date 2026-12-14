@@ -1449,6 +1449,11 @@ do
         check(widget ~= nil and widget:find("type%s*=%s*\"color\"") ~= nil,
             key .. " has a colour widget in the DRUID options section")
     end
+    -- Omen halo ships ON (2026-12-13, audit228_procs section 6): the preset
+    -- default the == true gate in classes/druid.lua reads. The consumer pins
+    -- (glow paints on true, dark on nil/false) live in the omen section below.
+    check(druid_defaults:find("%f[%a_]show_druid_omen_glow%s*=%s*true") ~= nil,
+        "show_druid_omen_glow ships true in the DRUID defaults")
 end
 
 --=========================================================================================
