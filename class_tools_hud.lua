@@ -100,6 +100,7 @@ CTH.SLOTS = {
         { key = "totem_earth", title = "Earth Totem", kind = "totem", totem_slot = 2, spell = 8075 },
         { key = "totem_water", title = "Water Totem", kind = "totem", totem_slot = 3, spell = 5394 },
         { key = "totem_air",   title = "Air Totem",   kind = "totem", totem_slot = 4, spell = 8512 },
+        { key = "lightning_shield", title = "Lightning Shield", kind = "buff", spell = 324, ids = { 324, 325, 905, 945, 8134, 10431, 10432 }, spell_name = "Lightning Shield", show_stacks = true },
     },
     HUNTER = {
         { key = "freezing_trap",   title = "Freezing Trap",   kind = "trap", spell = 1499,    ids = { 1499, 14310, 14311 },                      spell_name = "Freezing Trap",   trap_duration = 60 },
@@ -117,6 +118,12 @@ CTH.SLOTS = {
         -- show it; this HARMFUL any-source scan can. Ladder mirrors the rogue slot plus the
         -- TBC rank the aura row carries (aura_icons.lua Expose Armor list).
         { key = "expose_armor", title = "Expose Armor",       kind = "debuff", spell = 8647, ids = { 8647, 8649, 8650, 11197, 11198, 26996 },        spell_name = "Expose Armor", any_source = true },
+        -- Commanding Shout: the greater shout (Forever rank 403215, 300 s) rides the
+        -- classic ladder (warrior.lua WARRIOR_COMMANDING_SHOUT_IDS); tracked here in
+        -- the class-utility row, not the long aura row, so its 5-minute countdown
+        -- stays readable (operator call 2026-12-14).
+        { key = "commanding_shout", title = "Commanding Shout",   kind = "buff",   spell = 469,    ids = { 469, 3411, 11752, 12964, 12965, 47440, 403215 }, spell_name = "Commanding Shout" },
+        { key = "oath_of_light", title = "Oath of Light", kind = "buff", spell = 1328548, ids = { 1328548 }, spell_name = "Oath of Light" },
     },
     PALADIN = {
         { key = "sor", title = "Seal of Righteousness", kind = "buff", spell = 21084, ids = { 21084, 20154, 20287, 20288, 20289, 20290, 20291, 20292, 20293 }, spell_name = "Seal of Righteousness" },
@@ -128,12 +135,20 @@ CTH.SLOTS = {
         -- The aura painter shows no countdown for a permanent aura (duration 0), so the
         -- slot is present/absent only, with no duration claim.
         { key = "retribution_aura", title = "Retribution Aura", kind = "buff", spell = 7294, ids = { 7294, 8990, 10298, 10299, 10300, 10301, 13008 }, spell_name = "Retribution Aura" },
+        -- Long party/self buffs (600 s-3600 s, DB2 census): tracked in the class-
+        -- utility row so the countdown stays readable (operator pattern, 2026-12-14).
+        { key = "blessing_of_might", title = "Blessing of Might", kind = "buff", spell = 19740, ids = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 }, spell_name = "Blessing of Might" },
+        { key = "blessing_of_wisdom", title = "Blessing of Wisdom", kind = "buff", spell = 19742, ids = { 19742, 19850, 19853, 19854, 25290, 25894, 25918 }, spell_name = "Blessing of Wisdom" },
+        { key = "blessing_of_kings", title = "Blessing of Kings", kind = "buff", spell = 20217, ids = { 20217, 25898 }, spell_name = "Blessing of Kings" },
+        { key = "oath_of_light", title = "Oath of Light", kind = "buff", spell = 1328548, ids = { 1328548 }, spell_name = "Oath of Light" },
     },
     DRUID = {
         { key = "faerie_fire",     title = "Faerie Fire (Feral)", kind = "debuff", spell = 16857, ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392, 784, 1070, 13424, 13752 }, spell_name = "Faerie Fire (Feral)", alt_names = { "Faerie Fire" }, show_cd = true },
         { key = "demo_roar",       title = "Demoralizing Roar",   kind = "debuff", spell = 99,    ids = { 99, 1735, 9490, 9747, 9898 },                          spell_name = "Demoralizing Roar" },
         { key = "tigers_fury",     title = "Tiger's Fury",        kind = "buff",   spell = 5217,  ids = { 5217, 6793, 9845, 9846 },                              spell_name = "Tiger's Fury",        show_cd = true },
         { key = "omen_of_clarity", title = "Omen of Clarity",     kind = "buff",   spell = 16864, ids = { 16864 }, buff_ids = { 16864, 16870 },                  spell_name = "Omen of Clarity" },
+        { key = "mark_of_the_wild", title = "Mark of the Wild",  kind = "buff",   spell = 1126,  ids = { 1126, 5232, 5234, 6756, 8907, 9884, 9885, 21849, 21850 }, spell_name = "Mark of the Wild" },
+        { key = "thorns",           title = "Thorns",            kind = "buff",   spell = 467,   ids = { 467, 782, 1075, 8914, 9756, 9910 },                  spell_name = "Thorns" },
     },
     ROGUE = {
         { key = "snd",      title = "Slice and Dice", kind = "buff",   spell = 5171, ids = { 5171, 6774 },                    spell_name = "Slice and Dice" },

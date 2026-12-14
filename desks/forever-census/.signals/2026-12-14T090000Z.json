@@ -1,0 +1,15 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T09:00:00Z",
+  "run_id": "forever-census-2026-12-14",
+  "agent_name": "forever-census",
+  "self_assessment": { "intent": 5, "confidence": 4, "accuracy": 5, "completeness": 4 },
+  "patterns": {
+    "what_worked": "DB2 wowf 1.60.1.71091 joins (SpellName/SpellMisc/SpellEffect/SkillLineAbility) settled every id/duration question the MCP cannot answer; MCP sweep quoted verbatim incl. negatives.",
+    "what_was_hard": "Summon Hawk is a guardian-creature summon, not a player aura, so the native AuraContainer row structurally cannot count it; the count source remains the CTH cast-event clock.",
+    "skill_gap": "In-client probes P1-P4 in the report are owed (hawk aura dump, spell-known on Forever, SoD-id spellbook check)."
+  },
+  "escalation": { "reason": null, "blocked_on": null, "recommendation": "Orchestrator picks ADD list; implementer fills classes/hunter summon_hawk_ids (pinned empty today) and updates hunter_state pin." },
+  "journal_marker": "desks/forever-census/journal.md 2026-12-14 census done"
+}

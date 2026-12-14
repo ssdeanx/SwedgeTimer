@@ -3381,10 +3381,13 @@ do
         "classes/hunter.lua: the arcane slot is declared")
     check(hunter_src:find("is_spell_known") ~= nil,
         "classes/hunter.lua: the spec/rune detection reads spell knowledge")
-    -- Rule F1 (Summon Hawk upkeep) is declared but not yet implemented: the
-    -- markers must stay until a confirmed hawk-count source lands.
-    check(hunter_src:find("NOT YET IMPLEMENTED (rule F1)", 1, true) ~= nil,
-        "classes/hunter.lua: the hawk upkeep is marked not-yet-implemented")
+    -- Rule F1 (Summon Hawk upkeep): ids DB2-filled (2.2.9) and the count
+    -- feeds from the CTH recorder, so the classes-side marker is gone; the
+    -- pure-engine marker in hunter_guide.lua stays (engine-declared rule).
+    check(hunter_src:find("NOT YET IMPLEMENTED (rule F1)", 1, true) == nil,
+        "classes/hunter.lua: the hawk upkeep is no longer marked not-yet-implemented")
+    check(hunter_src:find("Ids DB2-verified on wowf 1.60.1.71091", 1, true) ~= nil,
+        "classes/hunter.lua: the hawk upkeep carries its DB2 provenance")
     local guide_src = read("hunter_guide.lua")
     check(guide_src:find("NOT YET IMPLEMENTED", 1, true) ~= nil,
         "hunter_guide.lua: rule F1 is marked not-yet-implemented")

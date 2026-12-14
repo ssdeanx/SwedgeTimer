@@ -405,12 +405,6 @@ local function spell_texture(spell_id)
             return icon
         end
     end
-    if GetSpellTexture then
-        local icon = GetSpellTexture(spell_id)
-        if icon then
-            return icon
-        end
-    end
     return nil
 end
 

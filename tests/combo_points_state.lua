@@ -347,6 +347,49 @@ do
     eq(repaint_count(), after_switch, "S7 latch: the new style latches too")
 end
 
+-- F2 latch (2.2.9): readable/unknown paints latch on same mode+n+style; a
+-- style switch clears by key (style is part of the latch), paint_raw stays
+-- unlatched, and the glow transition still runs on a latched readable tick.
+do
+    local w = new_widget("segments")
+    local function repaint_total()
+        local total = 0
+        for i = 1, #w.combo_segments do total = total + (w.combo_segments[i].value_sets or 0) end
+        return total + (w.combo_bar.value_sets or 0)
+    end
+    w:set_readable(3)
+    local painted = repaint_total()
+    w:set_readable(3)
+    w:set_readable(3)
+    eq(repaint_total(), painted, "F2 latch: same readable mode+n+style repaints nothing")
+    w:set_readable(4)
+    check(repaint_total() > painted, "F2 latch: a changed count repaints")
+    local painted4 = repaint_total()
+    w:set_unknown()
+    local painted_unknown = repaint_total()
+    check(painted_unknown > painted4, "F2 latch: switching to unknown repaints")
+    w:set_unknown()
+    w:set_unknown()
+    eq(repaint_total(), painted_unknown, "F2 latch: already-unknown repaints nothing")
+    w:set_style("bar")
+    check(repaint_total() > painted_unknown, "F2 latch: a style switch repaints the unknown face")
+    local after_switch = repaint_total()
+    w:set_unknown()
+    eq(repaint_total(), after_switch, "F2 latch: unknown latches again in the new style")
+    w:set_readable(2)
+    local bar_painted = repaint_total()
+    w:set_style("segments")
+    check(repaint_total() > bar_painted, "F2 latch: readable repaints on style switch (style in key)")
+    eq(w.combo_segments[1].value, 2, "F2 latch: the switch repaint carries the last readable value")
+    -- Glow: a latched readable tick still runs glow_update (no double-start).
+    local wp = new_widget("pips")
+    wp:glow_full(true)
+    local glow_before = sbA.glow_starts
+    wp:set_readable(5)
+    wp:set_readable(5)
+    eq(sbA.glow_starts, glow_before + 1, "F2 latch: latched readable tick does not restart the glow")
+end
+
 --=========================================================================================
 -- Part B: REAL class modules wired to the REAL factory (compat for real)
 --=========================================================================================

@@ -1074,14 +1074,19 @@ power.type, power.value, power.max = pb.POWER_MANA, 1500, 3000
 -- Diag P1: pb.poll driver-health stamps (pb.last_tick_at / pb.quarantined /
 -- pb.failures / pb.last_error) - the fields diag.lua's pbq/drv lines read. A
 -- throwing UnitPowerType walks the real poll quarantine: stamp on every attempt,
--- failures counted, quarantined latched at QUARANTINE_ROWS, all cleared by the
--- next success. (The harness clock is pinned at 100.)
+-- failures counted, quarantined latched at QUARANTINE_ROWS. The quarantine is
+-- RECOVERABLE (F1, weave_range B-6 mirror): the driver stays armed, the body
+-- is skipped until the backoff window closes, then a success clears all.
+-- (The harness clock is pinned at 100, so quarantine_until is forced elapsed
+-- below to simulate the window closing.)
 --=========================================================================================
 do
     local orig_type = st.api.UnitPowerType
     st.api.UnitPowerType = function() error("unit power type boom") end
     pb.failures = nil
     pb.quarantined = false
+    pb.quarantine_until = nil
+    pb.quarantine_streak = 0
     pb.poll(ST)
     eq(pb.failures, 1, "diag-p1 pbq: one throwing tick counts one failure")
     eq(pb.quarantined, false, "diag-p1 pbq: one failure does not quarantine")
@@ -1095,10 +1100,20 @@ do
     eq(pb.failures, pb.QUARANTINE_ROWS,
         "diag-p1 pbq: consecutive throws accumulate to the quarantine threshold")
     eq(pb.quarantined, true, "diag-p1 pbq: the threshold latches quarantined")
+    check(type(pb.quarantine_until) == "number",
+        "F1 pbq: quarantine sets a backoff window (recoverable, driver stays armed)")
+    eq(pb.quarantine_until, 100 + pb.RECOVERY_SECONDS,
+        "F1 pbq: the first backoff window is RECOVERY_SECONDS past the pinned clock")
     st.api.UnitPowerType = orig_type
+    pb.poll(ST)
+    eq(pb.quarantined, true, "F1 pbq: inside the backoff window the body is skipped (still quarantined)")
+    eq(pb.failures, pb.QUARANTINE_ROWS, "F1 pbq: inside the window no new failure is counted")
+    pb.quarantine_until = nil -- simulate the window closing (pinned clock)
     pb.poll(ST)
     eq(pb.failures, nil, "diag-p1 pbq: a success clears the failure streak")
     eq(pb.quarantined, false, "diag-p1 pbq: a success clears the quarantine latch")
+    eq(pb.quarantine_until, nil, "F1 pbq: a success clears the backoff window")
+    eq(pb.quarantine_streak, 0, "F1 pbq: a success resets the backoff streak")
     eq(pb.last_tick_at, 100, "diag-p1 drv: the successful poll restamps last_tick_at")
 end
 

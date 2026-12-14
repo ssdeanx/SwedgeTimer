@@ -307,7 +307,7 @@ function CB.resolve_icon(spell_id, now)
         return nil
     end
     local ok, _, _, icon = pcall(api.GetSpellInfo, spell_id)
-    if ok and type(icon) == "string" and not is_secret_value(api, icon) then
+    if ok and (type(icon) == "string" or type(icon) == "number") and not is_secret_value(api, icon) then
         CB.icon_cache[spell_id] = icon
         return icon
     end

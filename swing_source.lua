@@ -2,7 +2,10 @@
 -- Swing source for WoW Forever (PLAYER_SWING)
 --
 -- WoW Forever is a Mainline-code client: it has no classic combat log, so the vendored
--- LibClassicSwingTimerAPI is not shipped there (see the _Mainline TOC). The client does
+-- LibClassicSwingTimerAPI is neutralised there by the swing-lib gate in the single
+-- TOC (SwedgeTimer.toc swing_lib_gate.lua stub, the library line, then
+-- swing_lib_gate_release.lua removing the stub; this file follows at :27) - the
+-- library is listed, the gate stub is what keeps it from running. The client does
 -- expose PLAYER_SWING, documented in the forever UI source
 -- (origin/forever:Interface/AddOns/Blizzard_APIDocumentationGenerated/
 -- SwingTimerDocumentation.lua:43-52):
@@ -10,11 +13,11 @@
 --   Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } (:71-82)
 -- and Blizzard's own swing timer reads it the same way this module does
 -- (origin/forever:Interface/AddOns/Blizzard_SwingTimer/Blizzard_SwingTimer.lua):
---   :141-161  the event arms (PLAYER_SWING starts a cycle, WEAPON_SLOT_CHANGED
---             restarts it at the equipped duration, combat/target/range arms only
---             touch presentation)
---   :184-192  GetEquippedSwingDuration reads all three UnitAttackSpeed returns
---   :319-330  ResetSwingTimerForEquippedWeapon restarts the live cycle on a swap
+--   :142-169  OnEvent (PLAYER_SWING at :143-147 starts a cycle, WEAPON_SLOT_CHANGED
+--             at :152-154 restarts it at the equipped duration, combat/target/range
+--             arms only touch presentation) [MCP wow_ui_read_file flavor=forever]
+--   :192-201  GetEquippedSwingDuration reads all three UnitAttackSpeed returns
+--   :327-338  ResetSwingTimerForEquippedWeapon restarts the live cycle on a swap
 --
 -- This module mirrors the surface main.lua consumes from the classic library -
 -- SwingTimerInfo(hand) and the CallbackHandler Register/UnregisterCallback pair firing
@@ -64,7 +67,10 @@ end
 -- library - or the inert stub in main.lua - is the engine, so this one stays inert).
 local function is_event_valid(event_name)
 	if can_probe_events() then
-		return C_EventUtils.IsEventValid(event_name) == true
+		-- Pcall parity with cast_bar.lua: a throwing probe is not-valid,
+		-- never an error escaping the availability check.
+		local ok, answer = pcall(C_EventUtils.IsEventValid, event_name)
+		return ok and answer == true
 	end
 	return st.family == "FOREVER"
 end
@@ -266,7 +272,7 @@ end
 -- reports about the equipped weapon, so a restricted/malformed duration does not mean
 -- the swing did not happen - dropping the cycle is what made one shot look "consumed".
 -- Same two documented sources the module already reads: UnitAttackSpeed's per-hand
--- returns (Forever returns all three; Blizzard_SwingTimer.lua:184-192) and, for the
+-- returns (Forever returns all three; Blizzard_SwingTimer.lua:192-201) and, for the
 -- ranged hand only, UnitRangedDamage's first return. Every read is pcall'd and
 -- secret-checked; nothing is invented when neither can answer.
 local function read_equipped_speed(hand)
@@ -286,7 +292,7 @@ local function read_equipped_speed(hand)
 		end
 	end
 	end
-	if is_restricted(speed) or not can_access(speed) or type(speed) ~= "number" or speed <= 0 then
+	if type(speed) ~= "number" or is_restricted(speed) or not can_access(speed) or speed <= 0 then
 		if hand == "ranged" and type(UnitRangedDamage) == "function" then
 			local ok, damage = pcall(UnitRangedDamage, "player")
 			if ok then
@@ -397,7 +403,7 @@ end
 
 local function on_weapon_slot_changed()
 	-- Mirror Blizzard's own WEAPON_SLOT_CHANGED arm (origin/forever
-	-- Blizzard_SwingTimer.lua:151-153 + :319-330): a swap re-reads the equipped
+	-- Blizzard_SwingTimer.lua:152-154 + :327-338): a swap re-reads the equipped
 	-- speeds and RESTARTS each live cycle at the newly equipped duration
 	-- (ResetSwingTimerForEquippedWeapon -> ResetSwingTimer(GetEquippedSwingDuration)),
 	-- and a hand the swap invalidated (no usable speed: weapon removed) ends like a
@@ -429,8 +435,8 @@ local function on_weapon_slot_changed()
 		local cycle = active_cycles[hand]
 		if cycle then
 			local new_speed = speeds[hand]
-			if not is_secret(new_speed) and can_access(new_speed)
-				and type(new_speed) == "number" and new_speed > 0 then
+			if type(new_speed) == "number" and not is_secret(new_speed)
+				and can_access(new_speed) and new_speed > 0 then
 				-- Restart, not rescale: equipping a weapon resets the client's swing
 				-- cycle, so the bar must show a full cycle of the equipped speed.
 				local t = now()
@@ -531,7 +537,7 @@ if swing_source.available then
 
 	-- PLAYER_TARGET_CHANGED and PLAYER_SWING_RANGE_UPDATE are deliberately NOT
 	-- registered HERE, verified against Blizzard's own engine (origin/forever
-	-- Blizzard_SwingTimer.lua:141-161): both are display-only arms - TARGET_CHANGED
+	-- Blizzard_SwingTimer.lua:142-169): both are display-only arms - TARGET_CHANGED
 	-- calls UpdateRangeState (the out-of-range alpha) and RANGE_UPDATE calls
 	-- SetOutOfRange; neither touches swingDuration/swingEndTime, so neither can
 	-- start, retime or end a cycle in this engine. (main.lua registers both for

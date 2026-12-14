@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.2.8"
+local version = "2.2.9"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
 -- header in every toc.
@@ -3901,8 +3901,8 @@ function ST:apply_blizzard_swing_timer_visibility()
 		return
 	end
 	if db.hide_blizzard_swing_timer then
-		if type(SetCVar) == "function" then
-			pcall(SetCVar, "showSwingTimer", "0")
+		if api and type(api.SetCVar) == "function" then
+			api.SetCVar("showSwingTimer", "0")
 		end
 		local frames = self.blizzard_swing_frames
 		if not frames then
@@ -3917,8 +3917,8 @@ function ST:apply_blizzard_swing_timer_visibility()
 		end
 		self.blizzard_swing_timer_hidden = true
 	elseif self.blizzard_swing_timer_hidden then
-		if type(SetCVar) == "function" then
-			pcall(SetCVar, "showSwingTimer", "1")
+		if api and type(api.SetCVar) == "function" then
+			api.SetCVar("showSwingTimer", "1")
 		end
 		local mgr = rawget(_G, "SwingTimerManagerFrame")
 		if mgr and type(mgr.Show) == "function" then

@@ -1018,22 +1018,25 @@ do
     check(arcane_block:find("49045", 1, true) ~= nil,
         "the Arcane table keeps the WotLK rank 49045")
 
-    -- The Forever tables are deliberately EMPTY (UNCONFIRMED: the beta guides name
-    -- Summon Hawk and Sniper Shot but publish no spell ids). An empty table
-    -- resolves nothing, so both Forever prompts stay inert until an id confirms
-    -- in-client - never a guessed id.
-    for _, name in ipairs({ "summon_hawk_ids", "sniper_shot_ids" }) do
-        local entry_block = code:match("local%s+" .. name .. "%s*=%s*get_tab%s*%((.-)%)")
-        check(type(entry_block) == "string", "the " .. name .. " table is found in the source")
-        entry_block = entry_block or ""
-        local entry_ids = {}
-        for n in entry_block:gmatch("%d+") do entry_ids[tonumber(n)] = true end
-        local entry_count = 0
-        for _ in pairs(entry_ids) do entry_count = entry_count + 1 end
-        eq(entry_count, 0, "the " .. name .. " table holds no id (UNCONFIRMED)")
-    end
-    check(source:find("UNCONFIRMED: the beta guides name the spell but publish")
-        ~= nil, "the Summon Hawk table carries its UNCONFIRMED provenance note")
+    -- Summon Hawk ids are DB2-verified (wowf 1.60.1.71091, census sec 1.1):
+    -- the ladder is filled newest-first. Sniper Shot stays deliberately EMPTY
+    -- (UNCONFIRMED): an empty table resolves nothing, so that prompt stays
+    -- inert until an id confirms in-client - never a guessed id.
+    local hawk_block = code:match("local%s+summon_hawk_ids%s*=%s*get_tab%s*%((.-)%)")
+    check(type(hawk_block) == "string", "the summon_hawk_ids table is found in the source")
+    local hawk_ladder = {}
+    for n in (hawk_block or ""):gmatch("%d+") do hawk_ladder[#hawk_ladder + 1] = tonumber(n) end
+    eq(table.concat(hawk_ladder, ","), "1293527,1293526,1293525,1293241",
+        "summon_hawk_ids holds the DB2 rank ladder newest-first")
+    local sniper_block = code:match("local%s+sniper_shot_ids%s*=%s*get_tab%s*%((.-)%)")
+    check(type(sniper_block) == "string", "the sniper_shot_ids table is found in the source")
+    local sniper_count = 0
+    for _ in (sniper_block or ""):gmatch("%d+") do sniper_count = sniper_count + 1 end
+    eq(sniper_count, 0, "the sniper_shot_ids table holds no id (UNCONFIRMED)")
+    check(source:find("DB2-verified on wowf 1.60.1.71091", 1, true) ~= nil,
+        "the Summon Hawk table carries its DB2 provenance note")
+    check(source:find("MCP-silent (Forever-custom", 1, true) ~= nil,
+        "the Summon Hawk table records its MCP-silent status")
     check(source:find("UNCONFIRMED, same rule as Summon Hawk above") ~= nil,
         "the Sniper Shot table carries its UNCONFIRMED provenance note")
 end

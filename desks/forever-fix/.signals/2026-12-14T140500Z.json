@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T14:05:00Z",
+  "run_id": "forever-fix-2026-12-14",
+  "agent_name": "forever-fix",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "MCP wow_ui_read_file flavor=forever settled every F6 range in one pass (incl. correcting the lane report's 327-334 head to the full 327-338 function); aura harness boot-per-subcase made the badge guard pins deterministic; the unknown-not-latched cache choice fell out of the harness boot path naturally (probe absent at init, injected after).",
+    "what_was_hard": "Badge seating without measuring the secretwrap-sized buff container — relative points beside the container (grow-side aware) sidestep it entirely and keep every existing band pin intact.",
+    "skill_gap": "In-client P1 probe still owed: badge paint/seat and IsSpellKnown behavior on a real Forever BM hunter cannot be proven offline."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: full tests/run.sh gate, then in-client P1 + badge readability check on Forever BM hunter."
+  },
+  "journal_marker": "desks/forever-fix/journal.md 2026-12-14 implementation done"
+}

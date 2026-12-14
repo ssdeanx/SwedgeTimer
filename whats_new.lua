@@ -14,7 +14,9 @@
 -- diag pane, family-probe hardening) plus this lane (dashboard styling +
 -- What's New popup). The 2.2.8 entry ships current (pending = false):
 -- resolve_release prefers the exact version match, so a 2.2.7 build keeps
--- showing the shipped 2.2.7 notes.
+-- showing the shipped 2.2.7 notes. The 2.2.9 entry ships current
+-- (pending = false) from the WoW MCP audit wave (bench/wow_fix_2026-12-14.md):
+-- numeric icon gates, api.SetCVar, C_Container item-cooldown probe, hardening.
 --=========================================================================================
 local addon_name, st = ...
 st = st or {}
@@ -27,6 +29,23 @@ st.whats_new = WN
 -- Release entries, newest first. Tags colour-map in dashboard.lua
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
+    {
+        version = "2.2.9",
+        date = "2026-12",
+        pending = false,
+        headline = "2.2.9 — WoW MCP audit fixes: icons, CVar toggle, item cooldowns",
+        summary = "A focused audit-fix release. Stance, cast-bar and proc-alert icons now paint on WoW Forever/Retail (numeric icon ids accepted); Hide Blizzard Swing Timer really sets the showSwingTimer CVar via C_CVar; item cooldowns read on Mists/Classic via C_Container; plus compat hardening (ranged attack-speed return, pcall-wrapped probes) and the recognised ## OptionalDeps toc directive. The Forever deep-audit wave adds a talent-guarded Summon Hawk count badge for BM hunters, newly verified Forever buff/debuff tracking (Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack, Sunfire), and Forever execution polish (recoverable power-bar driver, latched combo repaints, probe hardening).",
+        items = {
+            { tag = "FIX", title = "Icons paint on Forever/Retail", desc = "The stance icon, cast-bar icons and proc-alert icons accepted only string texture paths, but modern clients return numeric icon ids — they stayed blank. All three resolvers now accept both." },
+            { tag = "FIX", title = "Hide Blizzard Swing Timer works", desc = "The toggle called a SetCVar global that no longer exists; it now goes through the compat wrapper (C_CVar.SetCVar), so Blizzard unregisters its swing timer too." },
+            { tag = "FIX", title = "Item cooldowns on Mists/Classic", desc = "Rogue Tea/bandage and Utility HUD item slots read cooldowns again via the documented C_Container probe." },
+            { tag = "FIX", title = "Compat hardening", desc = "UnitAttackSpeed exposes the ranged speed on Forever, three probes are pcall-wrapped like their siblings, and practice icons go through st.api only." },
+            { tag = "NEW", title = "Summon Hawk badge (BM Hunter)", desc = "Talent-guarded count badge in the buff row: hawks active (0/1/2) plus soonest expiry, riding the cast recorder since no client aura exists for the guardian hawks." },
+            { tag = "NEW", title = "More Forever buffs tracked", desc = "Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack and Sunfire ranks join the aura rows." },
+            { tag = "NEW", title = "Long buffs in Class Tools", desc = "Blessings (+greater), Mark/Gift of the Wild, Thorns, Lightning Shield charges and Oath of Light track in the Class Tools row, where long countdowns stay readable." },
+            { tag = "FIX", title = "Forever polish", desc = "The power-bar driver recovers from error bursts instead of dying for the session, combo repaints are latched, and Forever probes/icon paths gained the same hardening as their siblings." },
+        },
+    },
     {
         version = "2.2.8",
         date = "2026-12",

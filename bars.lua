@@ -2494,6 +2494,8 @@ function ST:new_combo_points(parent, opts)
         restricted = false,
         glow_on = false,
         glowing = false,
+        readable_latch_key = nil, -- F2 latch: last painted readable "<style>:<n>" (repaint only on change)
+        unknown_latch_style = nil, -- F2 latch: style the unknown face was last painted in
     }
 
     local function glow_stop()
@@ -2524,6 +2526,14 @@ function ST:new_combo_points(parent, opts)
     -- Distinct from filled (solid gold) and from empty (near-invisible gold), so an
     -- unreadable/restricted pips read never masquerades as 0.
     local function paint_unknown()
+        -- F2 latch: already showing the unknown face in this style - the
+        -- constants/text persist, so repainting every tick only churns. The
+        -- style is part of the latch, so a style switch repaints first.
+        if state.mode == "unknown" and state.unknown_latch_style == state.style then
+            glow_stop()
+            return
+        end
+        state.unknown_latch_style = state.style
         state.mode = "unknown"
         state.n = nil
         state.value = nil
@@ -2550,6 +2560,18 @@ function ST:new_combo_points(parent, opts)
     local function paint_readable(n)
         n = floor((n --[[@as number]]) + 0.5)
         if n < 0 then n = 0 elseif n > count then n = count end
+        -- F2 latch: same mode+n+style already painted - skip the repaint.
+        -- glow_update still runs (a glow toggle since the last paint must
+        -- take effect); the style is part of the key, so a style switch
+        -- (set_style clears by changing state.style before its repaint)
+        -- always repaints. paint_raw stays unlatched: a restricted value
+        -- cannot be compared and must repaint raw every tick.
+        local latch_key = state.style .. ":" .. n
+        if state.mode == "readable" and state.readable_latch_key == latch_key then
+            glow_update()
+            return
+        end
+        state.readable_latch_key = latch_key
         state.mode = "readable"
         state.n = n
         state.value = n
@@ -2593,6 +2615,8 @@ function ST:new_combo_points(parent, opts)
             end
             return
         end
+        state.readable_latch_key = nil
+        state.unknown_latch_style = nil
         state.mode = "raw"
         state.value = value
         state.restricted = restricted == true

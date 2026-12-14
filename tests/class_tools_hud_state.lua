@@ -303,7 +303,7 @@ do
     })
     b.CTH.init(b.ST)
     local fire, earth, water, air = b.CTH.icons[1], b.CTH.icons[2], b.CTH.icons[3], b.CTH.icons[4]
-    eq(#b.CTH.icons, 4, "SHAMAN: 4 elemental totem slots created")
+    eq(#b.CTH.icons, 5, "SHAMAN: 5 slots created (4 totems + Lightning Shield)")
     eq(fire.texture.texture, "searing_tex", "SHAMAN fire: shows active totem texture")
     eq(fire:GetAlpha(), 1, "SHAMAN fire: active alpha is 1")
     eq(fire.texture.desaturated, false, "SHAMAN fire: active not desaturated")
@@ -427,7 +427,7 @@ do
     end
     p.CTH.invalidate_known_cache()
     p.CTH.init(p.ST)
-    eq(#p.CTH.icons, 5, "PALADIN: 5 slots (4 seals/RF + Retribution Aura identity)")
+    eq(#p.CTH.icons, 9, "PALADIN: 9 slots (seals/RF/Retribution + blessings + Oath of Light)")
     eq(p.CTH.icons[3]:IsShown(), false, "PALADIN: unlearned Seal of Fury hides")
 
     local d = make_sandbox({
@@ -439,7 +439,7 @@ do
         },
     })
     d.CTH.init(d.ST)
-    eq(#d.CTH.icons, 4, "DRUID: 4 left-side tool slots")
+    eq(#d.CTH.icons, 6, "DRUID: 6 left-side tool slots (Mark of the Wild + Thorns added)")
     eq(d.CTH.icons[1]:GetAlpha(), 1, "DRUID Forever: base Faerie Fire (9907) activates left-side tool slot")
     eq(d.CTH.icons[1].text.text, "32", "DRUID Forever: base Faerie Fire countdown reads 32s")
 
@@ -521,6 +521,35 @@ do
         check(ret_decl._match_ids[7294] == true and ret_decl._match_ids[10301] == true
             and ret_decl._match_ids[13008] == true, "PALADIN Retribution slot: DB2 ladder carried")
     end
+    local cs_decl = find_slot(probe, "WARRIOR", "commanding_shout")
+    check(cs_decl ~= nil, "WARRIOR: Commanding Shout slot declared (class-utility row, 300 s)")
+    if cs_decl then
+        eq(cs_decl.kind, "buff", "WARRIOR Commanding slot: kind is buff (player HELPFUL scan)")
+        check(cs_decl._match_ids[403215] == true and cs_decl._match_ids[469] == true,
+            "WARRIOR Commanding slot: ladder carries Forever 403215 + classic 469")
+    end
+    local function decl_pin(cls, key, kind, ids, label)
+        local d = find_slot(probe, cls, key)
+        check(d ~= nil, label .. " declared")
+        if d then
+            eq(d.kind, kind, label .. ": kind")
+            for _, id in ipairs(ids) do
+                check(d._match_ids[id] == true, label .. ": ladder carries " .. id)
+            end
+        end
+        return d
+    end
+    decl_pin("PALADIN", "blessing_of_might", "buff", { 19740, 25782, 25916, 25291 }, "PALADIN Blessing of Might (class-utility long buff)")
+    decl_pin("PALADIN", "blessing_of_wisdom", "buff", { 19742, 25894, 25918, 25290 }, "PALADIN Blessing of Wisdom (class-utility long buff)")
+    decl_pin("PALADIN", "blessing_of_kings", "buff", { 20217, 25898 }, "PALADIN Blessing of Kings (class-utility long buff)")
+    decl_pin("PALADIN", "oath_of_light", "buff", { 1328548 }, "PALADIN Oath of Light (class-utility long buff)")
+    decl_pin("WARRIOR", "oath_of_light", "buff", { 1328548 }, "WARRIOR Oath of Light (class-utility long buff)")
+    decl_pin("DRUID", "mark_of_the_wild", "buff", { 1126, 21849, 9885 }, "DRUID Mark/Gift of the Wild (class-utility long buff)")
+    decl_pin("DRUID", "thorns", "buff", { 467, 9910 }, "DRUID Thorns (class-utility long buff)")
+    local ls_decl = decl_pin("SHAMAN", "lightning_shield", "buff", { 324, 10432 }, "SHAMAN Lightning Shield (class-utility long buff)")
+    if ls_decl then
+        eq(ls_decl.show_stacks, true, "SHAMAN Lightning Shield slot: charges shown as stacks")
+    end
 
     -- Known-gate bypass: the warrior never learns Expose Armor, so with every EA id
     -- unknown the slot must still lay out (the scan decides present/absent).
@@ -535,7 +564,7 @@ do
         },
     })
     w.CTH.init(w.ST)
-    eq(#w.CTH.icons, 5, "WARRIOR: 5 left-side slots (4 upkeep + Expose Armor)")
+    eq(#w.CTH.icons, 7, "WARRIOR: 7 left-side slots (4 upkeep + Expose Armor + Commanding Shout + Oath of Light)")
     local ea_icon = w.CTH.icons[5]
     check(ea_icon ~= nil and ea_icon.slot.key == "expose_armor", "WARRIOR: slot 5 is Expose Armor")
     if ea_icon then
@@ -585,7 +614,7 @@ do
         },
     })
     p.CTH.init(p.ST)
-    eq(#p.CTH.icons, 5, "PALADIN: 5 slots (4 seals/RF + Retribution Aura identity)")
+    eq(#p.CTH.icons, 9, "PALADIN: 9 slots (seals/RF/Retribution + blessings + Oath of Light)")
     local ret_icon = p.CTH.icons[5]
     check(ret_icon ~= nil and ret_icon.slot.key == "retribution_aura", "PALADIN: slot 5 is Retribution Aura")
     if ret_icon then

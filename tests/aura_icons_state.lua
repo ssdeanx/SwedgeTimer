@@ -641,14 +641,14 @@ end
 local EXPECTED_BUFFS = {
     WARRIOR = {
         7384, 7887, 11584, 11585, 2565, 12319, 12320, 12966, 12967, 12968, 12969, 12970,
-        12292, 1719, 12328, 20230, 871, 12975, 23920, 18499, 30033, 2687, 29131, 12317,
+        12292, 1719, 12328, 20230, 871, 402913, 12975, 23920, 18499, 30033, 2687, 29131, 12317,
         12880, 14201, 14202, 14203, 14204, 23881, 23892, 23893, 23894,
         6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436, 1329555,
         1289681, 1289682, 1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966,
         402927, 1310222, 1240193,
     },
     PALADIN = {
-        31884, 642, 1020, 10278, 1022, 5599, 1044, 20925, 20927, 20928, 1239570, 498, 5573,
+        31884, 407788, 425600, 642, 1020, 10278, 1022, 5599, 1044, 20925, 20927, 20928, 1239570, 498, 5573,
         20049, 20050, 20052, 20053, 20054, 20055, 20178, 20216, 1310735, 1311015, 54149,
         1311703, 1311704, 437063, 1311701, 1311705, 1328198, 1328206, 20128, 1326084, 1311033,
         456544, 1328551, 1310925, 1310911, 1311590, 1311595, 1310909, 1310912,
@@ -660,7 +660,7 @@ local EXPECTED_BUFFS = {
         408521, 1239242, 1239243, 8179, 408341,
     },
     DRUID = {
-        16870, 5217, 6793, 9845, 9846, 22842, 22895, 22896, 22812, 16689, 16810, 16811,
+        16870, 5217, 6793, 9845, 9846, 22842, 22895, 22896, 22812, 408024, 16689, 16810, 16811,
         16812, 16813, 17329, 27009, 17116, 1850, 9821, 5229, 29166, 9913, 417141, 1322605,
         408255, 16886, 1328829, 1330763, 408120, 1238214, 1238215, 17080, 17081, 417053,
         407995, 16958, 1223246, 417051,
@@ -672,9 +672,9 @@ local EXPECTED_BUFFS = {
     },
     HUNTER = {
         19574, 3045, 34692, 34471, 6150, 34949, 35098, 35099, 19263, 24604, 24597, 24603,
-        24605, 34501, 34839, 34477, 19552, 1293241, 1293525, 1293526, 1293527, 19615,
+        24605, 34501, 34839, 34477, 19552, 415320, 19615,
         34460, 19577, 136, 3111, 3661, 3662, 13542, 13543, 13544, 415407, 1242512, 1242688,
-        1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, 1310532, 1310726,
+        1310612, 1310617, 1221416, 409580, 409583, 1310532, 1310726,
         1317257, 19306, 1495, 2973,
     },
 }
@@ -702,7 +702,7 @@ local EXPECTED_DEBUFFS = {
         9490, 9747, 9898, 6795, 5209, 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833,
         9834, 9835, 5570, 24974, 24975, 24976, 24977, 9005, 9823, 9827, 9007, 9824,
         9826, 5211, 6798, 8983, 339, 1062, 5195, 5196, 9852, 9853, 19675, 2637, 18657,
-        18658, 407995, 16958, 1223246, 417051,
+        18658, 414684, 414687, 414689, 407995, 16958, 1223246, 417051,
     },
     ROGUE = {
         1943, 8637, 8639, 8640, 11273, 11274, 11275, 26867, 8647, 8649, 8650, 11197,
@@ -719,7 +719,7 @@ local EXPECTED_DEBUFFS = {
         14300, 14301, 13813, 14303, 14304, 14305, 14316, 14317, 13812, 14314, 14315, 1499,
         14310, 14311, 3355, 14308, 14309, 13809, 13810, 19185, 19503, 19386, 24132, 24133,
         24131, 24134, 24135, 3034, 14279, 14280, 3043, 14275, 14276, 14277, 24394, 20909,
-        20910, 19434, 20900, 20901, 20902, 20903, 20904, 1130, 14323, 14324, 14325, 1310533,
+        20910, 1242634, 19434, 20900, 20901, 20902, 20903, 20904, 1130, 14323, 14324, 14325, 1310533,
         1265831, 1310536, 1265065, 1265066, 1265067, 1265068, 1265069, 3674, 14296,
         19410, 24423, 24577, 24578, 24579, 24640, 24583, 24586, 24587, 1317257, 19306, 1495,
         2973,
@@ -749,9 +749,9 @@ local EXPECTED_SHARED_LONG = {
 -- Per-class long buffs (follow-up): durations >181 s, moved out of the short
 -- BUFFS lists so the strict-> filter can paint them (DB2 census durations).
 local EXPECTED_LONG_CLASS = {
-    PALADIN = { 25780, 1328548 }, -- Righteous Fury 1800 s, Oath of Light 300 s
+    PALADIN = { 25780 }, -- Righteous Fury 1800 s. Oath of Light 300 s moved to the class-utility row (CTH, 2026-12-14)
     HUNTER = { 5384 }, -- Feign Death 360 s
-    WARRIOR = { 1328548 }, -- Oath of Light 300 s (long-only; no short occurrence)
+    WARRIOR = {}, -- Oath of Light + Commanding Shout moved to the warrior class-utility row (CTH, 2026-12-14)
 }
 
 -- The 18 FOREVER_NEW_ABILITY_CANDIDATES the reference merges into BOTH lists.
@@ -767,8 +767,8 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 56, PALADIN = 49, SHAMAN = 27, DRUID = 38, ROGUE = 35, HUNTER = 47 },
-    debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 67, ROGUE = 63, HUNTER = 105 },
+    buffs = { WARRIOR = 57, PALADIN = 51, SHAMAN = 27, DRUID = 39, ROGUE = 35, HUNTER = 42 },
+    debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 70, ROGUE = 63, HUNTER = 106 },
 }
 
 -- A representative stance id per class (the reference's single-slot tier; the row must
@@ -2108,9 +2108,16 @@ do
     local h = new_harness({ family = "FOREVER", class = "HUNTER", race = "Orc" })
     local buff_set = set_of(h.A.BUFFS.HUNTER)
     local debuff_set = set_of(h.A.DEBUFFS.HUNTER)
-    for _, id in ipairs({ 1293241, 1293525, 1293526, 1293527, 19615, 34460, 19577 }) do
+    for _, id in ipairs({ 19615, 34460, 19577 }) do
         check(buff_set[id] == 1, "wave1 hunter buff id present: " .. tostring(id))
     end
+    -- 2.2.9: the Summon Hawk cast/guardian ids can never paint (DB2: no self
+    -- aura; 1293248 is a creature summon) and left BUFFS.HUNTER; the count
+    -- badge (section 12) replaces them. 1221416 stays: Enchanted Flare proc.
+    for _, id in ipairs({ 1293241, 1293525, 1293526, 1293527, 1293248, 1312639 }) do
+        eq(buff_set[id], nil, "2.2.9 hunter buff excludes dead hawk id " .. tostring(id))
+    end
+    check(buff_set[1221416] == 1, "2.2.9 hunter buff keeps Enchanted Flare triggered 1221416")
     eq(buff_set[5384], nil, "wave1 hunter follow-up: Feign Death 5384 (360 s) left the short list")
     check((set_of(h.A.build_longbuff_list("HUNTER")))[5384] == 1,
         "wave1 hunter follow-up: Feign Death 5384 is a hunter LONG buff")
@@ -2213,19 +2220,85 @@ do
     check(set_of(hr.A.BUFFS.ROGUE)[462707] == 1, "v2.2.8 rogue buff includes Cutthroat 462707")
     check(set_of(hr.A.BUFFS.ROGUE)[462708] == nil, "v2.2.8 rogue buff excludes Cutthroat 462708 (Aura4/DurIdx0, not a rank)")
 
-    -- Hunter Summon Hawk never overlays a separate frame on top of the buff AuraContainer.
-    local active_count, active_rem, active_start = 1, 15, 97
-    local h = boot({ class = "HUNTER", race = "Orc" })
-    h.st.class_tools_hud = {
-        get_active_hawks = function()
-            return active_count, active_rem, active_start, 18, active_rem
-        end,
-    }
-    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: does not overlay buff AuraContainer at 1 hawk")
-    eq(h.A.state.hawk_badge, nil, "hawk badge: no overlay frame created")
-    active_count, active_rem, active_start = 2, 3, 85
-    eq(h.A.update_hawk_badge(h.ST, 100), false, "hawk badge: does not overlay buff AuraContainer at 2 hawks")
-    eq(h.A.state.hawk_badge, nil, "hawk badge: remains uncreated")
+    -- 2.2.9 census adds (bench/forever_census_2026-12-14.md sec 2, DB2-verified):
+    -- correct list only, never the other tier.
+    check(set_of(p.A.BUFFS.PALADIN)[407788] == 1, "2.2.9 paladin buff includes Avenging Wrath Forever 407788 (A1)")
+    check(set_of(p.A.BUFFS.PALADIN)[425600] == 1, "2.2.9 paladin buff includes Horn of Lordaeron 425600 (B3)")
+    check(set_of(d.A.BUFFS.DRUID)[408024] == 1, "2.2.9 druid buff includes Survival Instincts Forever 408024 (A2)")
+    check(set_of(w.A.BUFFS.WARRIOR)[402913] == 1, "2.2.9 warrior buff includes Enraged Regeneration 402913 (A3)")
+    check(set_of(hu.A.DEBUFFS.HUNTER)[1242634] == 1, "2.2.9 hunter debuff includes Counterattack landed 1242634 (A4)")
+    for _, id in ipairs({ 414684, 414687, 414689 }) do
+        check(set_of(d.A.DEBUFFS.DRUID)[id] == 1, "2.2.9 druid debuff includes Sunfire " .. tostring(id) .. " (A6)")
+    end
+    check(set_of(hu.A.BUFFS.HUNTER)[415320] == 1, "2.2.9 hunter buff includes Flanking Strike 415320 (B1)")
+    eq((set_of(w.A.build_longbuff_list("WARRIOR")))[403215], nil, "2.2.9 warrior long list excludes Commanding Shout 403215 (class-utility row)")
+    eq(set_of(w.A.BUFFS.WARRIOR)[403215], nil, "2.2.9 warrior short buffs exclude Commanding Shout 403215 (class-utility row)")
+    eq(set_of(hu.A.BUFFS.HUNTER)[1242634], nil, "2.2.9 hunter buffs exclude Counterattack landed 1242634 (debuff row)")
+
+    -- Hunter Summon Hawk badge (2.2.9): synthetic count badge seated beside
+    -- the buff container, driven by CTH, talent-guarded fail-closed. Each
+    -- subcase boots a fresh harness (the guard verdict caches per session).
+    local function boot_hawk(probe, icon, count, rem)
+        local hb = boot({ class = "HUNTER", race = "Orc" })
+        hb.st.api.is_spell_known_state = probe
+        hb.st.api.GetSpellInfo = function() return "Summon Hawk", nil, icon end
+        hb.st.class_tools_hud = {
+            get_active_hawks = function() return count, rem, 97, 18, rem end,
+        }
+        return hb
+    end
+    -- Ladder walk proof: only the OLDEST rank known still passes the guard.
+    local ladder_probe = function(id)
+        if id == 1293241 then return true, "known" end
+        return false, "not_known"
+    end
+    local hb = boot_hawk(ladder_probe, "hawk_icon", 1, 15)
+    eq(hb.A.update_hawk_badge(hb.ST, 100), true, "hawk badge: known talent + 1 hawk shows the badge")
+    local badge = hb.A.state.hawk_badge
+    check(badge ~= nil, "hawk badge: frame created on first show")
+    if badge ~= nil then
+        eq(badge.shown, true, "hawk badge: frame is shown at 1 hawk")
+        eq(badge._hawk_count_text.text, "1", "hawk badge: count text paints 1")
+        eq(badge._hawk_expiry_text.text, "15s", "hawk badge: expiry text paints soonest seconds")
+        eq(badge._hawk_icon.texture, "hawk_icon", "hawk badge: icon comes from GetSpellInfo(1293527)")
+        eq(badge._hawk_borders[1].color[1], 0.25, "hawk badge: 1-hawk border is the green face (utility_hud COLOR_HAWK_1)")
+        local buffs_frame = find_frame(hb, "SwedgeTimerAuraIconsBuffs")
+        check(badge.points[1] ~= nil and badge.points[1].relative == buffs_frame
+            and badge.points[1].point == "BOTTOMRIGHT" and badge.points[1].relative_point == "BOTTOMLEFT",
+            "hawk badge: seated left of the buff container (buff-row band, grow right)")
+    end
+    hb.st.class_tools_hud.get_active_hawks = function() return 2, 3, 97, 18, 3 end
+    eq(hb.A.update_hawk_badge(hb.ST, 100), true, "hawk badge: 2 hawks keeps the badge shown")
+    if badge ~= nil then
+        eq(badge._hawk_count_text.text, "2", "hawk badge: count text paints 2")
+        eq(badge._hawk_expiry_text.text, "3s", "hawk badge: expiry text paints 3s at 2 hawks")
+        eq(badge._hawk_borders[1].color[1], 1.00, "hawk badge: 2-hawk border is gold (utility_hud COLOR_HAWK_2)")
+        eq(badge._hawk_borders[1].color[2], 0.82, "hawk badge: gold border green channel matches")
+    end
+    hb.st.class_tools_hud.get_active_hawks = function() return 0, 0, nil, 18, 0 end
+    eq(hb.A.update_hawk_badge(hb.ST, 100), false, "hawk badge: zero hawks hides the badge")
+    check(badge == nil or badge.shown == false, "hawk badge: frame hidden at zero hawks")
+    -- Guard fail-closed: not_known hides and never creates the frame.
+    local hb2 = boot_hawk(function() return false, "not_known" end, "hawk_icon", 2, 10)
+    eq(hb2.A.update_hawk_badge(hb2.ST, 100), false, "hawk badge: not_known guard hides the badge")
+    eq(hb2.A.state.hawk_badge, nil, "hawk badge: not_known guard creates no frame")
+    -- Guard unknown hides now but is not latched: a later known answer shows.
+    local hb3 = boot_hawk(function() return false, "unknown" end, "hawk_icon", 1, 9)
+    eq(hb3.A.update_hawk_badge(hb3.ST, 100), false, "hawk badge: unknown guard hides the badge")
+    eq(hb3.A.state.hawk_badge, nil, "hawk badge: unknown guard creates no frame")
+    hb3.st.api.is_spell_known_state = function() return true, "known" end
+    eq(hb3.A.update_hawk_badge(hb3.ST, 100), true, "hawk badge: unknown is re-probed, a later known shows the badge")
+    -- No resolved icon: fail-closed hide even with talent + hawks.
+    local hb4 = boot_hawk(function() return true, "known" end, nil, 1, 12)
+    eq(hb4.A.update_hawk_badge(hb4.ST, 100), false, "hawk badge: unresolved icon hides the badge (fail-closed)")
+    check(hb4.A.state.hawk_badge == nil or hb4.A.state.hawk_badge.shown == false,
+        "hawk badge: no-icon frame never shown")
+    -- Non-hunter: the class gate hides regardless of probe/CTH.
+    local hw = boot({ class = "WARRIOR" })
+    hw.st.api.is_spell_known_state = function() return true, "known" end
+    hw.st.api.GetSpellInfo = function() return "Summon Hawk", nil, "hawk_icon" end
+    hw.st.class_tools_hud = { get_active_hawks = function() return 2, 10, 90, 18, 10 end }
+    eq(hw.A.update_hawk_badge(hw.ST, 100), false, "hawk badge: non-hunter never shows the badge")
 end
 
 --=========================================================================================
@@ -2674,9 +2747,9 @@ do
         for _, id in ipairs(EXPECTED_LONG_CLASS[class] or {}) do list[#list + 1] = id end
         return list
     end
-    same_set(h0.A.build_longbuff_list("PALADIN"), with_long("PALADIN"), "long-buff follow-up: paladin long list = shared + {25780, 1328548}")
+    same_set(h0.A.build_longbuff_list("PALADIN"), with_long("PALADIN"), "long-buff follow-up: paladin long list = shared + {25780}")
     same_set(h0.A.build_longbuff_list("HUNTER"), with_long("HUNTER"), "long-buff follow-up: hunter long list = shared + {5384}")
-    same_set(h0.A.build_longbuff_list("WARRIOR"), with_long("WARRIOR"), "long-buff follow-up: warrior long list = shared + {1328548}")
+    same_set(h0.A.build_longbuff_list("WARRIOR"), with_long("WARRIOR"), "long-buff follow-up: warrior long list = shared + {} (Oath of Light in class-utility row)")
     same_set(h0.A.LONG_BUFFS.PALADIN, EXPECTED_LONG_CLASS.PALADIN, "long-buff follow-up: A.LONG_BUFFS.PALADIN exact set")
     same_set(h0.A.LONG_BUFFS.HUNTER, EXPECTED_LONG_CLASS.HUNTER, "long-buff follow-up: A.LONG_BUFFS.HUNTER exact set")
     same_set(h0.A.LONG_BUFFS.WARRIOR, EXPECTED_LONG_CLASS.WARRIOR, "long-buff follow-up: A.LONG_BUFFS.WARRIOR exact set")
@@ -2693,7 +2766,7 @@ do
     local mutated = h0.A.build_longbuff_list("PALADIN")
     mutated[#mutated + 1] = 999999
     eq(#h0.A.SHARED_LONG, 21, "long-buff: build_longbuff_list returns a copy (shared source unmutated)")
-    eq(#h0.A.LONG_BUFFS.PALADIN, 2, "long-buff: build_longbuff_list returns a copy (class source unmutated)")
+    eq(#h0.A.LONG_BUFFS.PALADIN, 1, "long-buff: build_longbuff_list returns a copy (class source unmutated)")
 
     -- Filter semantics at the shipped caps (the mutation-proof core: revert
     -- LONG_BUFF_MAX_DURATION to 181 and the flask pins below fail).
@@ -2729,7 +2802,7 @@ do
         end
         eq(longbuffs.groups.longbuffs.options.candidateFilters.maxDuration, 7200,
             "long-buff: live maxDuration is 7200")
-        eq(long_set[1328548], true, "long-buff follow-up: warrior live long set carries Oath of Light 1328548")
+        eq(long_set[1328548], nil, "long-buff follow-up: warrior live long set carries no Oath of Light 1328548 (class-utility row)")
         eq(long_set[25780], nil, "long-buff follow-up: warrior live long set carries no paladin Righteous Fury")
         eq(long_set[5384], nil, "long-buff follow-up: warrior live long set carries no hunter Feign Death")
         -- Stacking (warrior harness: ranged bar top is the anchor, base gap 6,
@@ -2764,7 +2837,7 @@ do
         local pset = plong.groups.longbuffs.options.candidateFilters.includeSpellIDs
         local pshort = pbuffs.groups.buffs.options.candidateFilters.includeSpellIDs
         eq(pset[25780], true, "long-buff follow-up: paladin live long set carries Righteous Fury 25780")
-        eq(pset[1328548], true, "long-buff follow-up: paladin live long set carries Oath of Light 1328548")
+        eq(pset[1328548], nil, "long-buff follow-up: paladin live long set carries no Oath of Light 1328548 (class-utility row)")
         eq(pshort[25780], nil, "long-buff follow-up: paladin live short set carries no Righteous Fury")
         eq(pshort[1328548], nil, "long-buff follow-up: paladin live short set carries no Oath of Light")
         eq((set_of(hp.A.state.lists.longbuffs))[25780], 1, "long-buff follow-up: built paladin long list carries RF")

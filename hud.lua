@@ -250,7 +250,20 @@ local function spell_icon(spell_id)
     if not spell_id then
         return nil
     end
-    return select(3, api.GetSpellInfo(spell_id))
+    if type(api) ~= "table" or type(api.GetSpellInfo) ~= "function" then
+        return nil
+    end
+    local icon = select(3, api.GetSpellInfo(spell_id))
+    if type(icon) ~= "string" and type(icon) ~= "number" then
+        return nil
+    end
+    -- Secret belt (cast_bar.lua icon discipline): a secret icon degrades to
+    -- nil instead of reaching SetTexture. Missing probe = the classic no-op.
+    local probe = api.is_secret
+    if type(probe) == "function" and probe(icon) then
+        return nil
+    end
+    return icon
 end
 
 -- The db value when it looks like a colour table, else the fallback: the visuals must
@@ -816,7 +829,9 @@ function HUD.build_event_frame()
     local utils = rawget(_G, "C_EventUtils")
     local valid = not st.is_mainline
     if valid and type(utils) == "table" and type(utils.IsEventValid) == "function" then
-        valid = utils.IsEventValid("COMBAT_LOG_EVENT_UNFILTERED") and true or false
+        -- Pcall parity with cast_bar.lua: a throwing probe is not-valid.
+        local ok, answer = pcall(utils.IsEventValid, "COMBAT_LOG_EVENT_UNFILTERED")
+        valid = ok and answer == true
     end
     -- Fallback (hunter-audit item 5): the CLEU registration is probed +
     -- pcall-guarded because the classic combat log does not exist on every

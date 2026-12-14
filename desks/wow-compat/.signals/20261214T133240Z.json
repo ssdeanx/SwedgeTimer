@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T13:32:40Z",
+  "run_id": "wow-audit-compat-2026-12-14",
+  "agent_name": "wow-compat",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 4,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "wow_api_diff batches settled availability for ~80 names per flavor in two calls; Blizzard AuraUtil.UnpackAuraData and Blizzard_SwingTimer source closed aura-field-order and swing-payload questions without switching branches. F1 (numeric FileDataID vs string-only icon gates) fell out of diffing SpellInfo field types against consumer guards — a check lint cannot make.",
+    "what_hard": "secretArguments=AllowedWhenUntainted semantics for opaque duration-object handles (F5) and runtime presence of CVar-gated legacy shim globals cannot be settled from the index; both marked UNCONFIRMED with the exact in-client observation that closes them.",
+    "skill_gap": "No in-client runtime in this lane; F1/F5 Forever behaviour inferred from documented signatures + in-tree precedent (diag/hunter_ui numeric-icon acceptance), pending orchestrator in-client confirmation."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: bundle F1+F2 into the minor bump the user ordered (TOC + CHANGELOG + README sync); probe F5 in-client before touching cast_bar sink strategy."
+  },
+  "journal_marker": "desks/wow-compat/journal.md § 2026-12-14 — opened + audit done (READ-ONLY)"
+}

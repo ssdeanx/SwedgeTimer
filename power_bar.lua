@@ -113,13 +113,22 @@ pb.GAP = 2
 pb.BAR_PADDING = 1
 pb.PAINT_INTERVAL = 0.25
 pb.QUARANTINE_ROWS = 25
+-- Driver-quarantine recovery (mirror weave_range.lua B-6): the quarantine is
+-- RECOVERABLE - the driver stays armed, skips the body for a backoff window
+-- (10 s doubling to 60 s), keeps the last paint, and retries. The old shape
+-- removed the OnUpdate and hid the bar for the rest of the session.
+pb.RECOVERY_SECONDS = 10
+pb.RECOVERY_MAX_SECONDS = 60
 -- Diag-readable driver health (observe-only; read by diag.lua's pbq/drv lines):
 -- last_tick_at is stamped by pb.poll on the api.get_time() axis at every driver
--- attempt, so a frozen driver (OnUpdate removed at quarantine, or a hidden driver)
--- shows a GROWING age instead of looking merely quiet; quarantined mirrors the
--- threshold latch below (set at QUARANTINE_ROWS, cleared on the next success).
+-- attempt, so a frozen driver shows a GROWING age instead of looking merely
+-- quiet; quarantined mirrors the threshold latch below (set at QUARANTINE_ROWS,
+-- cleared when the backoff window closes and a poll succeeds). failures /
+-- last_error keep their diag semantics (consecutive-throw streak + last text).
 pb.last_tick_at = nil
 pb.quarantined = false
+pb.quarantine_until = nil
+pb.quarantine_streak = 0
 
 -- The flat white texture the StatusBar track tints with the power colour (the old fill
 -- was a flat-coloured texture). LibSharedMedia lists it as the "Solid" statusbar texture
@@ -794,15 +803,36 @@ function pb.refresh(ST)
 end
 
 -- Guarded driver entry (H3 discipline): one throwing tick must not break OnUpdate.
+-- Counts consecutive throws, announces the first of each burst once, and
+-- quarantines after QUARANTINE_ROWS CONSECUTIVE throws (a success resets the
+-- streak). The quarantine is RECOVERABLE (weave_range B-6 mirror): the driver
+-- stays armed, keeps the last paint, skips the body for a backoff window
+-- (10 s doubling to 60 s) and retries. The old shape removed the OnUpdate and
+-- hid the bar for the rest of the session.
 function pb.poll(ST)
     local now = st.api and type(st.api.get_time) == "function" and st.api.get_time() or nil
     if type(now) == "number" then
         pb.last_tick_at = now
     end
+    -- Quarantine window: the driver keeps ticking (cheap) and retries when the
+    -- window closes. The last paint stays on screen - a transient must not
+    -- blank the session. Events route through here too (register_events), so a
+    -- throwing event tick is counted exactly like a driver tick.
+    if pb.quarantined then
+        if type(now) ~= "number"
+            or (type(pb.quarantine_until) == "number" and now < pb.quarantine_until) then
+            return
+        end
+        pb.quarantined = false
+        pb.quarantine_until = nil
+        pb.failures = nil
+    end
     local ok, err = pcall(pb.update, ST, now)
     if ok then
         pb.failures = nil
         pb.quarantined = false
+        pb.quarantine_until = nil
+        pb.quarantine_streak = 0
         return
     end
     local failures = (pb.failures or 0) + 1
@@ -813,10 +843,12 @@ function pb.poll(ST)
     end
     if failures >= pb.QUARANTINE_ROWS then
         pb.quarantined = true
-        if pb.driver and type(pb.driver.SetScript) == "function" then
-            pb.driver:SetScript("OnUpdate", nil)
+        pb.quarantine_streak = (pb.quarantine_streak or 0) + 1
+        local backoff = pb.RECOVERY_SECONDS * (2 ^ (pb.quarantine_streak - 1))
+        if backoff > pb.RECOVERY_MAX_SECONDS then
+            backoff = pb.RECOVERY_MAX_SECONDS
         end
-        hide()
+        pb.quarantine_until = (type(now) == "number") and (now + backoff) or nil
     end
 end
 
@@ -849,7 +881,10 @@ local function register_events(frame, ST)
     local function register_one(event)
         local valid = true
         if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
-            valid = C_EventUtils.IsEventValid(event) and true or false
+            -- Pcall parity with cast_bar.lua: a throwing probe is not-valid,
+            -- never an error escaping registration.
+            local ok, answer = pcall(C_EventUtils.IsEventValid, event)
+            valid = ok and answer == true
         end
         if valid then
             frame:RegisterEvent(event)
@@ -887,7 +922,7 @@ local function register_events(frame, ST)
                 return
             end
         end
-        pb.update(ST)
+        pb.poll(ST)
     end)
 end
 

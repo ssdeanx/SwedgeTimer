@@ -189,6 +189,31 @@ function api.is_secret(value)
 	return (not ok) or answer == true
 end
 
+-- CVar setter ------------------------------------------------------------------------------
+-- The legacy global SetCVar is absent on every indexed modern flavour; the documented
+-- form is C_CVar.SetCVar(name, value?) -> success. Resolve C_CVar first, then the legacy
+-- global. pcall-wrapped: a refused/absent setter answers false, never raises. Legacy
+-- global returns nothing, so success ~= false is the success test.
+local set_cvar_probe
+do
+	local c_cvar = rawget(_G, "C_CVar")
+	if type(c_cvar) == "table" and type(c_cvar.SetCVar) == "function" then
+		set_cvar_probe = c_cvar.SetCVar
+	end
+	set_cvar_probe = set_cvar_probe or rawget(_G, "SetCVar")
+end
+
+function api.SetCVar(name, value)
+	if type(set_cvar_probe) ~= "function" then
+		return false
+	end
+	local ok, success = pcall(set_cvar_probe, name, value)
+	if not ok then
+		return false
+	end
+	return success ~= false
+end
+
 -- Spell info -----------------------------------------------------------------------------
 -- Classic shape: name, rank, icon, castTime, minRange, maxRange, spellID
 -- Retail shape:  C_Spell.GetSpellInfo returns a SpellInfo table.
@@ -818,7 +843,10 @@ function api.IsSpellUsable(spell)
 	if not spell_usable_probe then
 		return nil
 	end
-	local usable, insufficient = spell_usable_probe(spell)
+	local ok_call, usable, insufficient = pcall(spell_usable_probe, spell)
+	if not ok_call then
+		return nil, nil
+	end
 	-- A restricted reading reports unknown (nil), which every caller renders as "no
 	-- tint", never as a usable/insufficient claim.
 	if is_secret(usable) or is_secret(insufficient) then
@@ -851,7 +879,10 @@ end
 if GetSpellBaseCooldown then
 	local raw_get_spell_base_cooldown = GetSpellBaseCooldown
 	api.GetSpellBaseCooldown = function(spell)
-		local first, second = raw_get_spell_base_cooldown(spell)
+		local ok_call, first, second = pcall(raw_get_spell_base_cooldown, spell)
+		if not ok_call then
+			return 0, 0
+		end
 		-- A restricted reading reports the absent-client shape (0, 0): callers treat a
 		-- non-positive base cooldown as "no value" and fall back to their own constant.
 		if is_secret(first) or is_secret(second) then
@@ -1681,8 +1712,8 @@ elseif C_SpecializationInfo and C_SpecializationInfo.GetTalentInfo then
 			isPet = isPet,
 			groupIndex = groupIndex,
 		}
-		local info = C_SpecializationInfo.GetTalentInfo(query)
-		if not info then
+		local ok_call, info = pcall(C_SpecializationInfo.GetTalentInfo, query)
+		if not ok_call or not info then
 			return nil, nil, nil, nil, 0
 		end
 		return info.name, info.icon, info.tier, info.column, info.rank,
@@ -1790,13 +1821,17 @@ end
 
 if UnitAttackSpeed then
 	api.UnitAttackSpeed = function(unit)
-		local main_speed, off_speed = UnitAttackSpeed(unit)
-		-- Any restricted speed fails the whole read (nil): an unknown read must never be
-		-- mistaken for a weapon reading either way.
+		local main_speed, off_speed, ranged_speed = UnitAttackSpeed(unit)
+		-- Any restricted main/offhand speed fails the whole read (nil): an unknown read
+		-- must never be mistaken for a weapon reading either way. A restricted ranged
+		-- speed (Forever third return) degrades to nil for the third value only.
 		if is_secret(main_speed) or is_secret(off_speed) then
 			return nil
 		end
-		return main_speed, off_speed
+		if is_secret(ranged_speed) then
+			ranged_speed = nil
+		end
+		return main_speed, off_speed, ranged_speed
 	end
 else
 	api.UnitAttackSpeed = function()
@@ -2382,6 +2417,12 @@ do
 	end
 	item_info_probe = item_info_probe or rawget(_G, "GetItemInfo")
 	item_count_probe = item_count_probe or rawget(_G, "GetItemCount")
+	if not item_cooldown_probe then
+		local c_container = rawget(_G, "C_Container")
+		if type(c_container) == "table" and type(c_container.GetItemCooldown) == "function" then
+			item_cooldown_probe = c_container.GetItemCooldown
+		end
+	end
 	item_cooldown_probe = item_cooldown_probe or rawget(_G, "GetItemCooldown")
 end
 

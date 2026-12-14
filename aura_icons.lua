@@ -183,9 +183,12 @@ A.DURATION_FONT_SIZE = 12
 A.COUNT_FONT_SIZE = 11
 A.LOW_DURATION_THRESHOLD = 4.0
 A.HAWK_BADGE_NAME = addon_name .. "AuraIconsHawkBadge"
-A.HAWK_SPELL_ID = 1293241
+A.HAWK_SPELL_ID = 1293527 -- newest Summon Hawk rank (icon source); ladder below is the talent probe
+A.HAWK_SPELL_IDS = { 1293527, 1293526, 1293525, 1293241 } -- Summon Hawk ranks, newest first
 A.HAWK_FALLBACK_ICON = "Interface\\Icons\\Ability_Hunter_Pet_Owl"
-A.HAWK_MAX_BORDER_COLOR = { 1.0, 0.78, 0.20, 0.95 }
+-- Border colours mirror utility_hud.lua's hawk faces (COLOR_HAWK_1/2): green = 1 active, gold = 2.
+A.HAWK_ONE_BORDER_COLOR = { 0.25, 0.85, 0.35, 0.95 }
+A.HAWK_MAX_BORDER_COLOR = { 1.00, 0.82, 0.18, 0.95 }
 -- Native entry fade (2.2.8, bench/audit228_libanimate_taco_2026-12-13 Study B
 -- lane i1): one Alpha animation on the icon texture, played by the client on
 -- aura assignment. 0.25 s is inside the HUD <=0.3 s guardrail budget; the
@@ -253,6 +256,8 @@ A.state = {
 		debuffs = { container = nil, built = false, enabled = false },
 	},
 	hawk_badge = nil,
+	hawk_talent = nil, -- cached Summon Hawk talent verdict (true/false) once definitively probed; nil = not yet probed
+	hawk_talent_state = nil, -- "known" | "not_known" | "unknown" from the last probe (unknown re-probes; see update_hawk_badge)
 	lists = nil,
 	race_tokens = nil, -- { file=, localized= } snapshot the lists were built with (rebuild seam below)
 	race_rebuilds = 0, -- session count of successful race-token rebuilds (diag receipt; initial build not counted)
@@ -305,6 +310,7 @@ A.BUFFS = {
 		12328, -- Sweeping Strikes
 		20230, -- Retaliation
 		871, -- Shield Wall (Forever: 12 s)
+		402913, -- Enraged Regeneration (Forever: 10 s)
 		12975, -- Last Stand
 		23920, -- Spell Reflection
 		18499, -- Berserker Rage
@@ -320,6 +326,8 @@ A.BUFFS = {
 	},
 	PALADIN = {
 		31884, -- Avenging Wrath
+		407788, -- Avenging Wrath (Forever rank, 20 s)
+		425600, -- Horn of Lordaeron (Forever: 120 s party buff)
 		642, 1020, -- Divine Shield r1-r2
 		10278, 1022, 5599, -- Blessing of Protection r1-r3
 		1044, -- Blessing of Freedom
@@ -355,6 +363,7 @@ A.BUFFS = {
 		5217, 6793, 9845, 9846, -- Tiger's Fury r1-r4
 		22842, 22895, 22896, -- Frenzied Regeneration r1-r3
 		22812, -- Barkskin
+		408024, -- Survival Instincts (Forever: 20 s)
 		16689, 16810, 16811, 16812, 16813, 17329, 27009, -- Nature's Grasp r1-r7
 		17116, -- Nature's Swiftness
 		1850, 9821, -- Dash r1-r2
@@ -397,12 +406,12 @@ A.BUFFS = {
 		34839, -- Master Tactician proc buff
 		34477, -- Misdirection
 		19552, -- Deadly Aspects (Forever: new, +30% melee haste, 12 s)
-		1293241, 1293525, 1293526, 1293527, -- Summon Hawk r1-r4 (Forever)
+		415320, -- Flanking Strike (Forever: 10 s)
 		19615, -- Frenzy
 		34460, -- Ferocious Inspiration
 		19577, -- Intimidation
 		136, 3111, 3661, 3662, 13542, 13543, 13544, -- Mend Pet r1-r7
-		415407, 1242512, 1242688, 1310612, 1310617, 1221416, 1293248, 1312639, 409580, 409583, -- Rapid Killing Forever, Rapid Recuperation, Resourcefulness, Trickster's Dance, Enchanted Flare, Summon Hawk triggered, Heart of the Lion
+		415407, 1242512, 1242688, 1310612, 1310617, 1221416, 409580, 409583, -- Rapid Killing Forever, Rapid Recuperation, Resourcefulness, Trickster's Dance, Enchanted Flare triggered (2 s proc, DB2), Heart of the Lion
 		1310532, 1310726, -- Expose Prey (Forever: SELF-target buffs per SpellEffect Target1 - 1310532 Aura42 trigger carrier fires the timed 1310726; moved out of DEBUFFS, where a self aura can never paint)
 		1317257, 19306, 1495, 2973, -- candidates
 	},
@@ -450,6 +459,7 @@ A.DEBUFFS = {
 		99, 1735, 9490, 9747, 9898, -- Demoralizing Roar (Forever: 30 s)
 		6795, 5209, -- Growl, Challenging Roar
 		8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835, 5570, 24974, 24975, 24976, 24977, 9005, 9823, 9827, 9007, 9824, 9826, 5211, 6798, 8983, 339, 1062, 5195, 5196, 9852, 9853, 19675, 2637, 18657, 18658, -- Moonfire r1-r10, Insect Swarm r1-r5, Pounce + Bleed, Bash, Roots, Feral Charge root, Hibernate
+		414684, 414687, 414689, -- Sunfire r1-r3 (Forever: 12 s)
 		407995, 16958, 1223246, 417051, -- candidates
 		-- Mangle 33876/33878 and Faerie Fire (Feral) 16857 were REMOVED from Forever
 		-- 1.60.1 (Primal Bite 407995 replaces Mangle and has no debuff): never add back.
@@ -486,6 +496,7 @@ A.DEBUFFS = {
 		3043, 14275, 14276, 14277, -- Scorpid Sting r1-r4
 		24394, -- Intimidation stun
 		20909, 20910, -- Counterattack r2-r3 cast ranks (landed root only; the cast window is the hunter usable probe, audit228_procs §0)
+		1242634, -- Counterattack landed (Forever: 5 s root)
 		19434, 20900, 20901, 20902, 20903, 20904, -- Aimed Shot healing reduction debuff r1-r6
 		1130, 14323, 14324, 14325, -- Hunter's Mark (Forever ranks 1-4, 120 s)
 		1310533, -- Lacerating Strikes (Forever: 21 s bleed)
@@ -569,13 +580,11 @@ A.SHARED_LONG = {
 A.LONG_BUFFS = {
 	PALADIN = {
 		25780, -- Righteous Fury (1800 s; Forever prot prepull; class has_rf scan classes/paladin.lua; moved from BUFFS.PALADIN)
-		1328548, -- Oath of Light (300 s; moved from BUFFS.PALADIN dump line)
 	},
 	HUNTER = {
 		5384, -- Feign Death (360 s; moved from BUFFS.HUNTER)
 	},
 	WARRIOR = {
-		1328548, -- Oath of Light (300 s; long-row only, no short-list occurrence)
 	},
 }
 
@@ -1811,13 +1820,231 @@ function A.anchor(ST, force)
 end
 
 --=========================================================================================
--- Hunter Summon Hawk: tracked on Utility HUD (never overlaid on the AuraContainer)
+-- Hunter Summon Hawk badge: synthetic count badge in the buff-row band (2.2.9).
+-- DB2 wowf 1.60.1.71091 (bench/forever_census_2026-12-14.md sec 1.1) proves no
+-- player aura can paint a hawk count: the cast ranks apply no self aura and
+-- 1293248 is an 18 s creature summon, so the count comes from the CTH cast
+-- recorder (class_tools_hud.lua get_active_hawks), never from aura reads.
+-- Talent guard (hard requirement): the newest-first rank ladder is probed
+-- through api.is_spell_known_state; only known == true passes. not_known AND
+-- unknown (no probe could answer) both fail closed and hide the badge. A
+-- definitive verdict is cached for the session (respec needs a /reload, the
+-- same caveat as the aura lists built once at init); an "unknown" verdict is
+-- NOT latched, so a spellbook that answers late can still turn the badge on.
 --=========================================================================================
-function A.update_hawk_badge(_ST, _now)
+local function hawk_badge_hide()
 	if A.state.hawk_badge ~= nil then
 		pcall(A.state.hawk_badge.Hide, A.state.hawk_badge)
 	end
 	return false
+end
+
+local function hawk_talent_known(_ST)
+	if A.state.hawk_talent == true then
+		return true
+	end
+	if A.state.hawk_talent == false and A.state.hawk_talent_state == "not_known" then
+		return false
+	end
+	local api = st.api
+	if type(api) ~= "table" then
+		A.state.hawk_talent, A.state.hawk_talent_state = false, "unknown"
+		return false
+	end
+	local verdict, state = false, "unknown"
+	for index = 1, #A.HAWK_SPELL_IDS do
+		local spell_id = A.HAWK_SPELL_IDS[index]
+		if type(api.is_spell_known_state) == "function" then
+			local ok, known, answer_state = pcall(api.is_spell_known_state, spell_id)
+			if ok and known == true and not is_secret(known) then
+				verdict, state = true, "known"
+				break
+			elseif ok and answer_state == "not_known" then
+				state = "not_known"
+			end
+		elseif type(api.is_spell_known) == "function" then
+			local ok, known = pcall(api.is_spell_known, spell_id)
+			if ok and known == true and not is_secret(known) then
+				verdict, state = true, "known"
+				break
+			elseif ok then
+				state = "not_known"
+			end
+		else
+			break
+		end
+	end
+	A.state.hawk_talent, A.state.hawk_talent_state = verdict, state
+	return verdict
+end
+
+local function ensure_hawk_badge(ST)
+	if A.state.hawk_badge ~= nil then
+		return A.state.hawk_badge
+	end
+	if type(CreateFrame) ~= "function" or UIParent == nil then
+		return nil
+	end
+	local width = A.option_size(class_db(ST))
+	local height = A.option_height(class_db(ST))
+	local ok, frame = pcall(function()
+		local badge = CreateFrame("Frame", A.HAWK_BADGE_NAME, UIParent)
+		badge:SetSize(width, height)
+		badge:Hide()
+		local icon = badge:CreateTexture(nil, "OVERLAY")
+		icon:SetAllPoints(badge)
+		if type(icon.SetTexCoord) == "function" then
+			icon:SetTexCoord(A.ICON_TEXCOORD[1], A.ICON_TEXCOORD[2], A.ICON_TEXCOORD[3], A.ICON_TEXCOORD[4])
+		end
+		local borders = {}
+		local edges = {
+			{ "TOPLEFT", "TOPRIGHT", true },
+			{ "BOTTOMLEFT", "BOTTOMRIGHT", true },
+			{ "TOPLEFT", "BOTTOMLEFT", false },
+			{ "TOPRIGHT", "BOTTOMRIGHT", false },
+		}
+		for index = 1, #edges do
+			local edge = edges[index]
+			local line = badge:CreateTexture(nil, "OVERLAY")
+			line:SetColorTexture(A.HAWK_ONE_BORDER_COLOR[1], A.HAWK_ONE_BORDER_COLOR[2],
+				A.HAWK_ONE_BORDER_COLOR[3], A.HAWK_ONE_BORDER_COLOR[4])
+			line:SetPoint(edge[1], badge, edge[1], 0, 0)
+			line:SetPoint(edge[2], badge, edge[2], 0, 0)
+			if edge[3] then line:SetHeight(1) else line:SetWidth(1) end
+			borders[#borders + 1] = line
+		end
+		local count_text = badge:CreateFontString(nil, "OVERLAY")
+		count_text:SetPoint("BOTTOMLEFT", badge, "BOTTOMLEFT", 2, 1)
+		if type(count_text.SetFont) == "function" then
+			pcall(count_text.SetFont, count_text, font_path(), A.COUNT_FONT_SIZE, nil)
+		end
+		local expiry_text = badge:CreateFontString(nil, "OVERLAY")
+		expiry_text:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -2, 1)
+		expiry_text:SetJustifyH("RIGHT")
+		if type(expiry_text.SetFont) == "function" then
+			pcall(expiry_text.SetFont, expiry_text, font_path(), A.COUNT_FONT_SIZE, nil)
+		end
+		badge._hawk_icon, badge._hawk_borders = icon, borders
+		badge._hawk_count_text, badge._hawk_expiry_text = count_text, expiry_text
+		return badge
+	end)
+	if ok and frame ~= nil then
+		A.state.hawk_badge = frame
+		return frame
+	end
+	return nil
+end
+
+-- Seat the badge in the buff-row band, immediately outside the buff container
+-- on the grow side's opposite edge (leftmost slot for the default right grow):
+-- relative points only, so no (possibly secret) container geometry is ever
+-- measured. Re-seats only when grow, size, spacing or the container changes
+-- (the sync_layout latch pattern); the badge follows the container's anchor.
+local function seat_hawk_badge(ST, badge)
+	local container = A.state.rows.buffs.container
+	if container == nil then
+		return false
+	end
+	local db = class_db(ST)
+	local grow = A.option_grow(db)
+	local width = A.option_size(db)
+	local height = A.option_height(db)
+	local spacing = A.option_spacing(db)
+	local seat_key = grow .. "|" .. tostring(container) .. "|" .. width .. "x" .. height .. "+" .. spacing
+	if badge._hawk_seat_key == seat_key then
+		return true
+	end
+	local ok = pcall(function()
+		badge:ClearAllPoints()
+		badge:SetSize(width, height)
+		if grow == "left" then
+			badge:SetPoint("BOTTOMLEFT", container, "BOTTOMRIGHT", spacing, 0)
+		else
+			badge:SetPoint("BOTTOMRIGHT", container, "BOTTOMLEFT", -spacing, 0)
+		end
+	end)
+	if ok then
+		badge._hawk_seat_key = seat_key
+	end
+	return ok
+end
+
+function A.update_hawk_badge(ST, now)
+	ST = ST or A.state.addon
+	if A.available ~= true or type(ST) ~= "table" then
+		return hawk_badge_hide()
+	end
+	if plain_upper(ST.player_class) ~= "HUNTER" then
+		return hawk_badge_hide()
+	end
+	if not hawk_talent_known(ST) then
+		return hawk_badge_hide()
+	end
+	local cth = st.class_tools_hud
+	if type(cth) ~= "table" or type(cth.get_active_hawks) ~= "function" then
+		return hawk_badge_hide()
+	end
+	if A.state.ready ~= true or A.state.shown.buffs ~= true then
+		return hawk_badge_hide()
+	end
+	local at = now
+	if type(at) ~= "number" or is_secret(at) then
+		at = nil
+	end
+	local ok, count, remaining = pcall(cth.get_active_hawks, at)
+	if not ok or type(count) ~= "number" or is_secret(count) or count <= 0 then
+		return hawk_badge_hide()
+	end
+	count = math.floor(count)
+	local badge = ensure_hawk_badge(ST)
+	if badge == nil then
+		return hawk_badge_hide()
+	end
+	local icon = badge._hawk_icon_value
+	if icon == nil then
+		local api = st.api
+		if type(api) == "table" and type(api.GetSpellInfo) == "function" then
+			local ok_icon, _, _, resolved = pcall(api.GetSpellInfo, A.HAWK_SPELL_ID)
+			if ok_icon and (type(resolved) == "string" or type(resolved) == "number")
+				and not is_secret(resolved) then
+				icon = resolved
+				badge._hawk_icon_value = resolved
+				if badge._hawk_icon ~= nil and type(badge._hawk_icon.SetTexture) == "function" then
+					pcall(badge._hawk_icon.SetTexture, badge._hawk_icon, resolved)
+				end
+			end
+		end
+	end
+	if icon == nil then
+		return hawk_badge_hide()
+	end
+	if not seat_hawk_badge(ST, badge) then
+		return hawk_badge_hide()
+	end
+	if badge._hawk_count_text ~= nil then
+		pcall(badge._hawk_count_text.SetText, badge._hawk_count_text, string.format("%d", count))
+	end
+	if badge._hawk_expiry_text ~= nil then
+		local expiry = ""
+		if type(remaining) == "number" and not is_secret(remaining) and remaining > 0 then
+			expiry = string.format("%ds", math.ceil(remaining))
+		end
+		pcall(badge._hawk_expiry_text.SetText, badge._hawk_expiry_text, expiry)
+	end
+	local color = count >= 2 and A.HAWK_MAX_BORDER_COLOR or A.HAWK_ONE_BORDER_COLOR
+	if badge._hawk_border_color ~= color then
+		badge._hawk_border_color = color
+		if type(badge._hawk_borders) == "table" then
+			for index = 1, #badge._hawk_borders do
+				local line = badge._hawk_borders[index]
+				if type(line.SetColorTexture) == "function" then
+					pcall(line.SetColorTexture, line, color[1], color[2], color[3], color[4])
+				end
+			end
+		end
+	end
+	local shown = pcall(badge.Show, badge)
+	return shown == true
 end
 
 function A.on_target_changed()

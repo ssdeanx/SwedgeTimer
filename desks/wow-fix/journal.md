@@ -1,0 +1,7 @@
+# wow-fix — Journal
+
+## 2026-12-14 — 7 scoped WoW MCP audit fixes landed
+- Worked on: brief bench/briefs/brief_wow-fix_2026-12-14.md followed exactly; every cited line re-checked before editing (all matched). Fixes: api.SetCVar (compat.lua:192-215) + main.lua:3904-3905,3920-3921; C_Container item-cooldown probe (compat.lua:2420-2425); numeric-icon gates stance_icon.lua:331,604 / cast_bar.lua:310 / alert_group.lua:215 plus extra true texture gate alert_group.lua:195; UnitAttackSpeed 3rd return (compat.lua:1823-1835); pcall hardening x3 (compat.lua:846,882,1715); practice_ui legacy GetSpellTexture branch removed (no stub changes needed); TOC OptionalDeps + version 2.3.0 (SwedgeTimer.toc:6,8; main.lua:5), LF preserved.
+- Validation: targeted suites all exit 0 — smoke 251, stance_icon_state 327, cast_bar_state 190, alert_group_state 86, practice_ui_state 2752, practice_timeline_state 157, class_activation_state 70, dashboard_state 669; luac5.1 -p clean on all 6 touched .lua. /tmp probe 12/12 pass + mutant (C_CVar probe disabled) fails exit 1. tests/run.sh NOT run (orchestrator-owned).
+- Current state: report at bench/wow_fix_2026-12-14.md. CHANGELOG.md/README.md/whats_new.lua untouched (orchestrator-owned, verified empty diff).
+- Next step: orchestrator full tests/run.sh gate + doc sync (CHANGELOG/README/whats_new) + in-client Forever checks (SetCVar presence, numeric icon faces, secret cast face F5 from compat audit).

@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T13:32:12.257Z",
+  "run_id": "wow-linttoc-audit-2026-12-14",
+  "agent_name": "wow-linttoc",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Batching 147 lint runs by flavor (7-wide Promise.allSettled) inside one script and summarising by rule made the full sweep cheap; verifying each warning class against source diffs (wow_api_diff tables matched the gated sites flavour-for-flavour) separated the two real FIXes from the documented false positives cleanly. The inline toc_validate control (OptionalDeps vs OptDeps) refuted the validator own suggestion with Blizzard toc evidence.",
+    "what_was_hard": "The loadstring ERROR took source reading to refute (column 81 inside a Print string literal). Numeric-FileDataID safety per flavor cannot be proven with the flavorless file index - filed UNCONFIRMED with the closing probe instead of guessing.",
+    "skill_gap": "No in-client runtime here: SetCVar presence on Forever, live Mists Interface number, macOS backslash TOC load and per-flavor 130871 carriage stay UNCONFIRMED until an in-client probe. classes/*.lua were outside brief scope (root *.lua only) and remain unlinted by this desk."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: apply F1/F2 (F3 if live-confirmed, F4 optional), minor bump 2.2.8 -> 2.3.0 with CHANGELOG/README sync, run tests/run.sh."
+  },
+  "journal_marker": "desks/wow-linttoc/journal.md"
+}

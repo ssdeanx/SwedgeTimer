@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T13:35:24Z",
+  "run_id": "wow-fix-2026-12-14",
+  "agent_name": "wow-fix",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 5,
+    "accuracy": 5,
+    "completeness": 5
+  },
+  "patterns": {
+    "what_worked": "All 7 brief sites matched on re-check; targeted suites green first run (practice_ui removal needed no stub fix — suites already stub api.GetSpellInfo icon tuples). /tmp compat probe covered SetCVar/C_Container/UnitAttackSpeed3/pcall-throws in one script; C_CVar-disabled mutant failed exit 1 as required.",
+    "what_hard": "Nothing blocked. Extra icon gate alert_group.lua:195 (producer entry.icon) widened as a true texture gate and listed in report; name/identity string gates left alone.",
+    "skill_gap": "No in-client Forever runtime in this lane; C_CVar.SetCVar runtime presence / numeric icon painting remain for operator in-client confirmation (index evidence in audits)."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: run tests/run.sh final gate, then CHANGELOG/README/whats_new sync for 2.3.0; in-client Forever probe (SetCVar, stance/cast/alert numeric icons, SetTimerDuration secret face)."
+  },
+  "journal_marker": "desks/wow-fix/journal.md § 2026-12-14 — 7 scoped WoW MCP audit fixes landed"
+}

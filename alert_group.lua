@@ -192,8 +192,15 @@ function AG.resolve_icon(entry, now)
     if type(entry) ~= "table" then
         return nil
     end
-    if type(entry.icon) == "string" then
-        return entry.icon
+    if type(entry.icon) == "string" or type(entry.icon) == "number" then
+        -- Secret belt: a secret producer icon never reaches SetTexture;
+        -- fall through to the spell-id resolution below instead.
+        local api = api_table()
+        local icon_secret = api ~= nil and type(api.is_secret) == "function"
+            and api.is_secret(entry.icon)
+        if not icon_secret then
+            return entry.icon
+        end
     end
     local spell_id = entry.spell_id
     if type(spell_id) ~= "number" then
@@ -212,7 +219,7 @@ function AG.resolve_icon(entry, now)
         return nil
     end
     local ok, _, _, icon = pcall(api.GetSpellInfo, spell_id)
-    if ok and type(icon) == "string"
+    if ok and (type(icon) == "string" or type(icon) == "number")
         and (type(api.is_secret) ~= "function" or not api.is_secret(icon)) then
         AG.icon_cache[spell_id] = icon
         return icon

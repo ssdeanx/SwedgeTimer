@@ -594,6 +594,18 @@ do
     eq(sb.producer_calls, after_init + 1, "driver: accumulated interval polls once")
 end
 
+-- 11) F5 secret belt: a secret producer icon never resolves (falls through
+-- to the spell-id path / nil); a plain icon still wins outright.
+do
+    local sb = build({ spell_icons = { [7384] = "icon_op" } })
+    eq(sb.AG.resolve_icon({ icon = "plain_icon" }, 100), "plain_icon",
+        "F5: a plain producer icon still wins")
+    sb.st.api.is_secret = function(v) return v == "secret_icon" end
+    eq(sb.AG.resolve_icon({ icon = "secret_icon" }, 100), nil,
+        "F5: a secret producer icon resolves to nil, never a texture")
+    eq(sb.AG.resolve_icon({ icon = "secret_icon", spell_id = 7384 }, 100), "icon_op",
+        "F5: a secret producer icon falls through to the spell-id icon")
+end
 if failures == 0 then
     print("PASS  alert_group_state.lua (" .. tostring(checks) .. " checks)")
 else

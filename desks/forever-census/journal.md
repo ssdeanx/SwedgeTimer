@@ -1,0 +1,6 @@
+# desk journal: forever-census
+
+## 2026-12-14 census done
+- Worked on: Hunter Summon Hawk deep-dive (corrected headline; Aspect demoted to comparison) + per-class Forever buff/proc/debuff census vs current aura tables, wowf DB2 1.60.1.71091 joins, WoW MCP flavor=forever sweep (quoted in report), origin/forever branch greps, in-tree guard-pattern audit.
+- Current state: report at bench/forever_census_2026-12-14.md. Headline: Summon Hawk hawks are guardian creatures (1293248, Effect28 summon, 18s), NOT player auras - cast/guardian ids in A.BUFFS.HUNTER cannot paint a count; count today is the CTH cast-event synthetic clock (HAWK_DURATION=18) feeding Utility HUD + guide. Recommendation: talent-guarded synthetic hawk badge in the buff band (revive aura_icons update_hawk_badge stub, call site already wired in class_tools_hud), guard = api.is_spell_known_state over the rank ladder, fail-closed on unknown.
+- Next step: orchestrator picks ADD list + badge shape; implementer lane owns code + test pins (incl. filling classes/hunter summon_hawk_ids, pinned empty today).

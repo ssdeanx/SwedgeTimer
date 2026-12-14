@@ -328,7 +328,7 @@ function S.resolve_ids(lookup, resolve_all)
             and (type(is_secret) ~= "function" or not is_secret(name)) then
             lookup.names[name] = spell_id
             lookup.names_by_id[spell_id] = name
-            if type(icon) == "string" and (type(is_secret) ~= "function" or not is_secret(icon)) then
+            if (type(icon) == "string" or type(icon) == "number") and (type(is_secret) ~= "function" or not is_secret(icon)) then
                 lookup.textures[spell_id] = icon
                 resolved = true
             end
@@ -601,7 +601,7 @@ local function paint(detail)
         return false
     end
     local texture = type(detail) == "table" and detail.icon or nil
-    if type(texture) ~= "string" then
+    if type(texture) ~= "string" and type(texture) ~= "number" then
         hide()
         return false
     end

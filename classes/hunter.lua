@@ -536,17 +536,17 @@ local chimera_shot_sod_ids = get_tab({
 
 -- Summon Hawk, the Forever BM upkeep (wowtbc.gg Forever BM guide: "Cast Summon
 -- Hawk if less than two are active", max 2 hawks + pet; shares its cooldown
--- with Arcane Shot). UNCONFIRMED: the beta guides name the spell but publish
--- no spell id (guide pages carry names only, no spell links) - this table is
--- deliberately EMPTY until GetSpellInfo confirms an id in-client. An empty
--- table resolves nothing, so the upkeep prompt stays inert (never guessed).
--- NOT YET IMPLEMENTED (rule F1): even with a confirmed id, the live hawk
--- count has no client source yet (how hawks surface in-client - aura, pet
--- frame, other - is unconfirmed), so inputs.hawk_active_count stays nil and
--- F1 can never fire. The rule, the slot and this table stay declared as the
--- plug-in point; presenting them as live would be advertising an unfirable
--- prompt.
+-- with Arcane Shot). Ids DB2-verified on wowf 1.60.1.71091 (SpellName "Summon
+-- Hawk" on all four ranks, SkillLine 50): the cast ranks apply NO self aura
+-- (no Effect 6 to the caster) and 1293248 is an 18 s creature summon, so no
+-- aura id can paint a hawk count - the live count comes from the CTH cast
+-- recorder (class_tools_hud.lua), and knowing any rank is the talent probe.
+-- MCP-silent (Forever-custom content: no Summon Hawk spell/id data in the WoW
+-- MCP Forever indexes; bench/forever_census_2026-12-14.md sec 1.1/5).
+-- In-client probe P1 still pending (GetSpellInfo/IsSpellKnown + player-aura
+-- dump on a BM hunter with the talent, census sec 4).
 local summon_hawk_ids = get_tab({
+    1293527, 1293526, 1293525, 1293241,
 })
 
 -- Sniper Shot, the Forever MM signature (wowtbc.gg Forever MM guide: 4 s cast,
@@ -3906,12 +3906,11 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- every call (nil/false when the rank did not resolve at post_init); an
     -- unresolved rank adds no client query at all (get_guide_cooldown(nil) is
     -- (0, nil) without a probe), so families that resolve nothing keep their
-    -- exact old cooldown-query counts. hawk_active_count stays nil until the
-    -- hawk ids - and how hawks surface in-client (aura, pet frame, other) - are
-    -- confirmed: the engine never guesses the count, so the upkeep stays
-    -- silent. Rule F1 is therefore NOT YET IMPLEMENTED (declared + engine-
-    -- tested, but unreachable until the count source confirms - see the
-    -- summon_hawk_ids note at the top of this file); Sniper Shot's cast time
+    -- exact old cooldown-query counts. Summon Hawk ids are DB2-filled
+    -- (summon_hawk_ids note at the top of this file): hawk_known resolves via
+    -- the rank ladder, and hawk_active_count comes from the CTH cast recorder
+    -- on Forever (18 s guardian clock; no client aura exists — census sec 1).
+    -- In-client confirmation (probe P1) is still owed; Sniper Shot's cast time
     -- comes from the client's spell data with the per-client fallback (FOREVER
     -- 4.0 s), cached once the spell cache answers, and is read only while a
     -- Sniper rank is resolved.

@@ -2772,3 +2772,122 @@ retail-swing (live vs origin/forever branch docs + wiki API page verdict).
 
 Sequencing rule: one writer at a time on config_presets.lua / classes/druid.lua —
 lanes run sequentially, orchestrator reconciles + full harness between/after.
+
+## WoW MCP adoption + audit (2026-12-14, operator)
+
+Operator adopted WoW MCP (hated-wow-mcp) after the 2026-12-14 live trial
+(api_diff/search/event/ui_grep/lint/toc_validate against this repo).
+Docs: AGENTS.md Research tooling gained the WoW MCP subsection (orchestrator
+direct). Audit lanes are READ-ONLY; orchestrator owns any fixes, the minor
+version bump (2.2.8 -> 2.2.9; operator corrected from 2.3.0 on 2026-12-14) and CHANGELOG/README/whats_new sync.
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| wow-compat | compat.lua st.api surface per flavor (api_diff), stance/aura UnitAuraRaw vs C_UnitAuras AuraData, event payloads/gates, swing_source vs Blizzard_SwingTimer, power/cast secret faces | done — F1 FIX(HIGH) numeric-icon gates (stance/cast/alert), F2 FIX(MED) GetItemCooldown nil on Mists/Vanilla (add C_Container), F3 UnitAttackSpeed 3rd return, F4 pcall hardening x3, F5 SetTimerDuration UNCONFIRMED-leave; event/AuraData/secret scopes clean — bench/wow_audit_compat_2026-12-14.md; orchestrator re-verified F1/F2 sites + diffs 2026-12-14 | ses_d8b4241bfffeIz97TmEVH68HM5 |
+| wow-linttoc | wow_lua_lint all root lua x vanilla/mainline/forever (verify vs code), main.lua loadstring trace, OnUpdate perf notes, wow_toc_validate classification, texture/icon FileDataID checks, CVar checks | done — 147 lint runs (49 files x 3 flavors): F1 FIX dead global SetCVar at main.lua:3904-05,3920-21 (C_CVar.SetCVar all flavors, orchestrator re-verified via wow_api_diff); F2 FIX toc ## OptDeps: -> ## OptionalDeps: (Blizzard ground truth, X-OptDeps refuted); F3 Interface 50500/50504 UNCONFIRMED-leave; loadstring ERROR refuted (string literal); event/CLEU warnings all gated false positives; classes/*.lua unlinted (out of brief scope) — bench/wow_audit_linttoc_2026-12-14.md | ses_d8b4241beffexFVxxZF3hlm2dJ |
+| wow-fix | Single writer: api.SetCVar (compat+main), C_Container item-cooldown probe, numeric-icon gates (stance/cast/alert), UnitAttackSpeed 3rd return, pcall hardening x3, practice_ui legacy GetSpellTexture removal, toc OptionalDeps + version 2.2.9 (toc+main.lua) | done — all 7 fixes, diff orchestrator-verified; targeted suites exit 0; docs sync (CHANGELOG [2.3.0] + README + whats_new + TESTING sample) orchestrator-direct after; dashboard whatsnew pins updated to 2.3.0 with /tmp/opencode mutation proof (mutant exit 1, real exit 0) — bench/wow_fix_2026-12-14.md | ses_d8b3d9dfaffeuu5moFxXhx4mOk |
+
+## WoW MCP audit wave close (2026-12-14, orchestrator)
+
+**Version 2.2.9** (operator-corrected from 2.3.0 same day; toc + main.lua). Fixes shipped:
+numeric-icon gates (stance/cast/alert + entry.icon), api.SetCVar via C_CVar
+(main hide-Blizzard legs), C_Container.GetItemCooldown probe (Mists/Vanilla),
+UnitAttackSpeed ranged 3rd return, pcall hardening x3, practice_ui legacy
+GetSpellTexture removal, toc ## OptionalDeps:. Docs synced in the same pass:
+CHANGELOG [2.2.9], README What's New v2.2.9 (2.2.8 demoted), whats_new.lua
+2.2.9 entry (pending=false, 4 entries), TESTING.md sample version strings,
+AGENTS.md WoW MCP subsection, bench/lessons.md entry.
+
+Verification: full gate `bash tests/run.sh` **67 steps / 0 failed** +
+luacheck 0/0 in 120 files after code fixes (before docs); after docs,
+dashboard_state 669/0 (whatsnew pins updated, mutation-proved on
+/tmp/opencode copy), diag_state 570/0, smoke 251/0, toc_check 384/0.
+WoW MCP re-validation: toc OptDeps warning gone; remaining lint findings are
+the documented gated-registration / string-literal false positives.
+
+Open (filed, not fixed): Interface 50500 vs index-known Mists 50504 (needs a
+live Mists build); SetCVar runtime presence on Forever (probe in CHANGELOG);
+cast_bar SetTimerDuration tainted-call semantics (one in-client Forever cast
+probe); classes/*.lua wow_lua_lint sweep (outside both briefs' scopes).
+In-client behaviour UNCONFIRMED until the operator's Forever/mainline session.
+Correction (operator, same day): the bump is 2.2.9 — lane bench reports and
+desk journals retain their original 2.3.0 wording as filed; this ledger and
+the shipped docs carry the corrected number.
+No commit made (operator order only); untracked Libs/Logo files pre-date wave.
+Anniversary compatibility re-check (operator ask, same day, orchestrator direct):
+all 2.2.9 changes verified against flavor=vanilla (Era/Anniversary) — icons:
+global GetSpellInfo branch (compat first branch) still returns string paths,
+number branch inert (stance 327 / cast 190 / alert 86 pass); SetCVar: call
+sites FOREVER-family-gated, wrapper load-time probes nil-safe; item cooldown:
+C_Container.GetItemCooldown documented on Era/Anniversary AND used by
+Blizzard classic_era Collections UI (Blizzard_CollectionTemplates.lua:36)
+with identical returns; UnitAttackSpeed: classic 2-return, is_secret is the
+no-op stub there, third value nil; pcall hardening: success path unchanged;
+practice_ui: api.GetSpellInfo primary path covers Anniv (global exists);
+toc: ## OptionalDeps: present in classic_era Blizzard_EnvironmentCleanup_
+Classic.toc. Vanilla wow_lua_lint on all touched files: no new findings
+(main.lua same documented false positives). remains the final proof.
+
+## Forever deep audit + polish wave (2026-12-14, operator, for 2.2.9)
+
+Operator order: deeper audit + deep polish for the unreleased 2.2.9,
+WoW Forever focus; Hunter Aspect of the Hawk into the buff/proc icon group
+so it is easier to track; look for other classes missing important procs or
+buff durations to add. Two READ-ONLY lanes dispatched; single writer lane
+after orchestrator reconciliation. Version stays 2.2.9.
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| forever-census | Aura/buff/proc coverage per class on Forever (A.BUFFS/DEBUFFS/LONG_BUFFS vs forever_guide + APL casts); Summon Hawk placement deep-dive (operator corrections 2026-12-14: Summon Hawk the Forever BM ability, NOT Aspect of the Hawk — ids via WoW MCP forever, count/stacks semantics, hawk badge; TALENT-GUARDED treatment required, exact guard mechanism to name); ranked ID-verified ADD candidates; classic-safety | done — Summon Hawk cannot aura-track (DB2: no self aura, 1293248 creature summon; 1221416 = Enchanted Flare mislabel): ADD talent-guarded synthetic badge via CTH clock + fill summon_hawk_ids; ADD-ready A1-A6 (A5 99 already present — lane error, orchestrator-verified aura_icons.lua:450, dropped), ADD-low B1-B8 (orchestrator picks B1/B3/B4), UNCONFIRMED set held; MCP quoted in-session, Hawk ids MCP-SILENT DB2-verified — bench/forever_census_2026-12-14.md | ses_d8b30998bffe6UeGuFZuZzUq09 |
+| forever-polish | Forever execution polish: secret leaks, freeze/lifecycle, perf allocs, Forever probe pcall robustness, stale UNCONFIRMED comments settled by MCP forever / origin/forever (operator addendum: actually call MCP + quote returns, MCP-silent negatives labeled; Forever-only fixes, per-family impact stated, do not break other clients) | done — F1 FIX power_bar event/quarantine, F2 combo latches, F3 swing ordering, F4 IsEventValid parity, F5 icon belts, F6 comment cites; MCP quoted in-session; report orchestrator-filed verbatim (read-only desk) + orchestrator spot-verified all sites — bench/briefs/brief_forever-polish_2026-12-14.md; report bench/forever_polish_2026-12-14.md | ses_d8b30998affedmY0pRKWDF9IVD |
+| forever-fix | Single writer: talent-guarded Summon Hawk badge (remove dead aura ids, revive update_hawk_badge via CTH clock, fill summon_hawk_ids) + aura adds A1-A4/A6/B1/B3/B4 (A5 already present, dropped) + polish F1-F6 (power_bar recoverable quarantine, combo latches, swing ordering, IsEventValid parity, icon belts, header cites) | done — bench/briefs/brief_forever-fix_2026-12-14.md; report bench/forever_fix_2026-12-14.md; docs sync orchestrator-owned | ses_d8b2929c3ffeI66zTc5n2pGMap |
+
+Correction (operator, same day): the MCP `vanilla` index is sourced from
+`classic_era` (wow_api_stats), so the Era-based evidence above does not by
+itself cover Classic Anniversary. Re-verified on wow-ui-source branch
+`classic_anniversary` directly (HEAD 2cfec7c00): ## OptionalDeps: in
+Blizzard_EnvironmentCleanup_Classic.toc:5; C_Container.GetItemCooldown in
+Classic Collections templates:36 (identical returns; C_Item.GetItemCooldown
+only via the Deprecated_ItemScript shim); C_CVar.SetCVar used by anniversary
+SharedXMLBase CvarUtil.lua:11 (legacy global SetCVar still called in some
+Classic files — wrapper prefers C_CVar, both sites FOREVER-gated anyway);
+C_Spell.GetSpellTexture and global GetSpellTexture both used on anniversary
+(MultiCastActionBarFrame/Classic:684, ArenaUI:273) so the compat-resolved
+icon path + widened gate is branch-agnostic; UnitAttackSpeed read as 2
+returns in anniversary PaperDollFrame; PLAYER_TARGET_SET_ATTACKING documented
+anniversary UnitDocumentation.lua:2442; touched-API mention counts identical
+era<->anniversary (C_Container.GetItemCooldown 2/2, C_CVar.SetCVar 9/9,
+UnitAttackSpeed 14/14, issecretvalue 22/22). Conclusions unchanged; evidence
+base corrected here and in AGENTS.md (flavor note).
+
+## Forever deep-audit wave close (2026-12-14, orchestrator)
+
+Shipped in the unreleased 2.2.9 tree: talent-guarded Summon Hawk badge
+(aura_icons synthetic painter via CTH clock; dead hawk aura ids removed;
+1221416 relabeled Enchanted Flare; summon_hawk_ids DB2-filled), aura adds
+A1-A4/A6/B1/B3/B4, polish F1-F6. Orchestrator post-fix: full gate first run
+66/67 — hunter_guide_state pin on the old NOT-YET-IMPLEMENTED marker
+(writer brief targeted hunter_state, not hunter_guide_state; orchestrator
+-owned miss) repointed to DB2 provenance + stale gather-comment corrected in
+classes/hunter.lua; the pin's own red run is the revert proof. Final gate
+**67 steps / 0 failed**, luacheck 0/0 in 120 files; post-docs targeted
+dashboard/smoke/toc_check/hunter_guide all exit 0. Docs synced: CHANGELOG
+[2.2.9] Added + polish bullet, README 2.2.9 block, whats_new 2.2.9 items.
+Open probes owed in-client: census P1 (Summon Hawk surface), P2 (rank
+actually cast per A1-A3), P4 (party-buff self paint B3/B4); badge seat is
+container-relative and has had no in-client geometry pass. Operator
+correction same day: Commanding Shout 403215 moved from LONG_BUFFS to the
+warrior Class Tools (class-utility) row as a kind="buff" slot (classic
+ladder 469...47440 + Forever 403215, spell=469 mirroring Battle Shout);
+aura pins repointed to absence, CTH count 5->6 + declaration pin added;
+mutation proofs both red-on-mutant/green-on-real. Operator follow-up same
+day: long-duration buffs moved/added to the Class Tools (class-utility)
+row — paladin Blessings x3 + Oath of Light, warrior Oath of Light, druid
+Mark/Gift + Thorns, shaman Lightning Shield (stacks); Oath removed from
+LONG_BUFFS both classes (RF/Feign stay; Water/Earth Shield stay on
+stance_icon count paint; Mana Shield N/A — no mage support). CTH counts
+pins + declaration pins updated, mutation-proved. No commit made
+(operator order only).
+
+
+
