@@ -17,3 +17,8 @@
 - Verified consumers first: gates `== false` hides (`hunter_ui.lua:2337,2451`); ammo threshold accepts any number >=0 floored, nil/invalid → 100 (`:2409-2415,168`).
 - Landed: HUNTER presets feed=true, ammo=true, threshold=100; dashboard Pet Feed Warning + Ammo Badge toggles beside Pet Low Warning; Ammo Low Threshold slider 0-1000 step 10 with consumer-mirroring display validation + reset-to-100. §12 pins incl. exactly-once hunter-only occurrence checks.
 - Evidence: dashboard_state 655/0, appearance 416/0, luacheck 0/0; M7 (feed preset flip) + M8 (threshold 100→60) killed on /tmp copy (exit 1, named FAILs), pristine restored green. FOLLOW-UP #2 appended to bench report.
+
+## 2026-12-14 — REPAIR: slider OnMouseButtonUp in-client crash
+- Root cause (evidence): "OnMouseButtonUp" is zero-hit in Interface trees of origin/forever + origin/live + classic_era; real handler is OnMouseUp(self, buttonName, isDown). Creation order put the fault at :650 after legal OnValueChanged/OnMouseWheel.
+- Fix: sl:SetScript("OnMouseUp", ...) at dashboard.lua:655 (bare slider has no template Scripts block to clobber — UISliderTemplate forever:330). Full SetScript audit of dashboard/alert_group/cast_bar: all other sites legal; alert/castbar reported only.
+- Mock hardening: per-kind allowed-script sets; SetScript/HookScript raise bad-argument like the client. dashboard_state 669/0, smoke 251/0, luacheck 0/0, wowlua_ls clean. M9 revert-fix reproduces operator traceback offline (exit 1); M10b permissive-mock world builds silent except fidelity pins. REPAIR section in bench report.
