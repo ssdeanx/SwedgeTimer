@@ -645,9 +645,14 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     end)
 
     -- Right-click reset to the wired default (sliders without a default_v
-    -- simply have no reset handler).
+    -- simply have no reset handler). The handler is OnMouseUp (self, button):
+    -- "OnMouseButtonUp" is not a script name on any widget in any client
+    -- branch (origin/forever, origin/live, classic_era all have zero hits;
+    -- SetScript raises bad-argument on it in-client). A bare CreateFrame
+    -- Slider has no template script to clobber (UISliderTemplate declares
+    -- none; drag/value are widget-native), so SetScript is safe here.
     if default_v ~= nil then
-        sl:SetScript("OnMouseButtonUp", function(_, button)
+        sl:SetScript("OnMouseUp", function(_, button)
             if button == "RightButton" then
                 commit_value(default_v)
             end

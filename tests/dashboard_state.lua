@@ -72,7 +72,40 @@ local function make_widget(kind, name, parent)
     function w:SetVerticalScroll(v) self.vscroll = v end
     function w:GetVerticalScrollRange() return self.vscroll_range or 0 end
     function w:EnableMouseWheel(v) self.mouse_wheel = v end
-    function w:SetScript(ev, fn) self.scripts[ev] = fn end
+    -- Client-faithful script validation (repair 2026-12-14): the real client
+    -- raises bad-argument when SetScript gets a handler name the widget type
+    -- does not support (e.g. "OnMouseButtonUp" exists on NO widget in any
+    -- branch; the mouse-release handler is "OnMouseUp"). The old permissive
+    -- mock let that bug ship. Allowed sets encode the standard FrameXML
+    -- script objects per widget kind (Slider: OnValueChanged + generic frame
+    -- mouse/show scripts, no OnClick; regions accept none).
+    local ALLOWED_SCRIPTS = {
+        Frame = { OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnEvent = 1, OnDragStart = 1, OnDragStop = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
+        Button = { OnClick = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnEvent = 1, OnDragStart = 1, OnDragStop = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
+        CheckButton = { OnClick = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnEvent = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
+        Slider = { OnValueChanged = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
+        ScrollFrame = { OnMouseWheel = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1 },
+        EditBox = { OnEnterPressed = 1, OnEscapePressed = 1, OnEditFocusLost = 1, OnFocusGained = 1, OnTextChanged = 1, OnEnter = 1, OnLeave = 1, OnMouseDown = 1, OnMouseUp = 1, OnUpdate = 1, OnShow = 1, OnHide = 1 },
+        StatusBar = { OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
+    }
+    local function validate_script(self, ev, fn, verb)
+        local allowed = ALLOWED_SCRIPTS[self.kind]
+        if not allowed or not allowed[ev] then
+            error("bad argument #2 to '" .. verb .. "' (invalid script name '" .. tostring(ev) .. "' for widget type " .. tostring(self.kind) .. ")", 2)
+        end
+        if fn ~= nil and type(fn) ~= "function" then
+            error("bad argument #3 to '" .. verb .. "' (function expected, got " .. type(fn) .. ")", 2)
+        end
+    end
+    function w:SetScript(ev, fn)
+        validate_script(self, ev, fn, "SetScript")
+        self.scripts[ev] = fn
+    end
+    function w:HookScript(ev, fn)
+        validate_script(self, ev, fn, "HookScript")
+        self.hooks = self.hooks or {}
+        self.hooks[ev] = fn
+    end
     function w:Show() self.shown = true end
     function w:Hide() self.shown = false end
     function w:IsShown() return self.shown == true end
@@ -1419,14 +1452,24 @@ do
 
     check(width_card._reset_dot ~= nil and width_card._reset_dot.shown == true,
         "slider dot: modified-from-default shows the dot")
-    width_card.slider.scripts.OnMouseButtonUp(width_card.slider, "RightButton")
+    width_card.slider.scripts.OnMouseUp(width_card.slider, "RightButton")
     eq(class_db.ranged.bar_width, 275, "slider reset: right-click restores the wired default")
     check(width_card._reset_dot.shown == false, "slider dot: value at default hides the dot")
+    check(type(width_card.slider.scripts.OnMouseUp) == "function",
+        "slider reset: wired slider registers the legal OnMouseUp handler")
+    -- Mock fidelity (repair 2026-12-14): the mock now raises like the client
+    -- on handler names the widget type does not support, so the shipped
+    -- OnMouseButtonUp bug class fails offline instead of passing silently.
+    local bad_ok, bad_err = pcall(function() width_card.slider:SetScript("OnMouseButtonUp", function() end) end)
+    check(not bad_ok and tostring(bad_err):find("bad argument #2", 1, true) ~= nil,
+        "mock fidelity: SetScript rejects OnMouseButtonUp on a Slider like the client")
+    local bad2_ok = pcall(function() width_card.slider:SetScript("OnClick", function() end) end)
+    check(not bad2_ok, "mock fidelity: SetScript rejects OnClick on a Slider (widget-type script set)")
     local unwired = nil
     for _, ch in ipairs(page_children("design")) do
         if ch.slider and ch._tip_title == "Practice Weapon Speed" then unwired = ch end
     end
-    check(unwired ~= nil and unwired.slider.scripts.OnMouseButtonUp == nil,
+    check(unwired ~= nil and unwired.slider.scripts.OnMouseUp == nil,
         "slider reset: sliders without a wired default expose no reset handler")
 
     -- Animations: entrance stop-cancel, tab crossfade, exit fade lifecycle,
@@ -1571,7 +1614,7 @@ do
         eq(petlow_slider.slider.value, 25, "steer pet-low: stored fraction 0.25 displays as 25")
         petlow_slider.slider:SetValue(30)
         approx(class_db.hunter_pet_low_threshold, 0.3, "steer pet-low: slider 30 writes fraction 0.3")
-        petlow_slider.slider.scripts.OnMouseButtonUp(petlow_slider.slider, "RightButton")
+        petlow_slider.slider.scripts.OnMouseUp(petlow_slider.slider, "RightButton")
         approx(class_db.hunter_pet_low_threshold, 0.5,
             "steer pet-low: right-click reset restores the 0.5 consumer default")
         class_db.hunter_pet_low_threshold = nil
@@ -1618,7 +1661,7 @@ do
         eq(ammo_slider.slider.value, 250, "steer ammo: stored 250 displays as 250")
         ammo_slider.slider:SetValue(120)
         eq(class_db.hunter_ammo_low_threshold, 120, "steer ammo: slider 120 writes the exact count 120")
-        ammo_slider.slider.scripts.OnMouseButtonUp(ammo_slider.slider, "RightButton")
+        ammo_slider.slider.scripts.OnMouseUp(ammo_slider.slider, "RightButton")
         eq(class_db.hunter_ammo_low_threshold, 100, "steer ammo: right-click reset restores the 100 consumer default")
         class_db.hunter_ammo_low_threshold = nil
         ammo_slider:Sync()

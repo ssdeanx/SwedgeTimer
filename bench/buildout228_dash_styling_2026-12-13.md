@@ -307,3 +307,67 @@ Evidence: `dashboard_state` **655/0**, `appearance_defaults_state`
 copy (pristine 655/0 first): M7 feed preset flipped `false` → 2 named FAILs,
 exit 1; M8 threshold `100`→`60` → 2 named FAILs, exit 1; restored copy 655/0,
 scratch removed. `hunter_ui.lua`/`compat.lua` untouched.
+
+## REPAIR (2026-12-14, operator in-client bug): slider OnMouseButtonUp crash
+
+**Symptom (WoW Forever, RC test):** `8x bad argument #2 to '?' (Usage:
+self:SetScript(scriptTypeName [, script]))` at `dashboard.lua:650` in
+`create_slider_card` (default-wired sliders only), aborting dashboard
+creation on every `/st` toggle.
+
+**Root cause (evidence first, all three branches grepped):**
+"OnMouseButtonUp" is not a script name on any widget in any client.
+`git grep OnMouseButtonUp` over `Interface/AddOns/` returns **zero hits**
+on `origin/forever`, `origin/live`, and `classic_era` (and zero in the
+generated APIDocumentation on all three). The real mouse-release handler
+is `OnMouseUp(self, buttonName, isDown)`: XML `<OnMouseUp>` tags exist
+throughout Forever FrameXML, and Blizzard Lua registers it via
+`SetScript("OnMouseUp", function(button, mouseButtonName, _down) ...)`
+(e.g. `Blizzard_DamageMeter/DamageMeterSessionWindow.lua:540` on
+origin/forever). Creation order explains the trace: `OnValueChanged`
+(:608) and `OnMouseWheel` (:639) register first and are legal on Slider,
+so the fault lands exactly on the bogus name at :650 — and because the
+throw aborts `create_slider_card`, every later registration on that card
+(tooltips, `card.slider`, `Sync`) never ran either.
+
+**Fix:** `sl:SetScript("OnMouseUp", function(_, button) ... end)`
+(`dashboard.lua:655`). Safe by construction: a bare
+`CreateFrame("Slider")` has no template script to clobber —
+`UISliderTemplate` (origin/forever
+`Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml:330`) declares no
+`<Scripts>` block at all (drag/value are widget-native), and classic_era
+shows the same absence. No HammerScript needed; gesture, defaults, and
+tooltip text unchanged ("Right-click the slider to reset…").
+
+**Same-hazard audit (every SetScript site, handler × widget):**
+dashboard.lua — OnEnter/OnLeave (Button/Frame/Slider/EditBox/CheckButton
+via `attach_tooltip`: generic frame scripts, legal; OnEnter on Slider
+shipped since 2.2.6), OnClick (Button/CheckButton only), OnValueChanged
+(Slider), EditBox trio + OnFocusGained (EditBox), OnMouseWheel (Slider —
+proven legal in-client by the :650 fault line — and ScrollFrame),
+OnDragStart/Stop (Frame), OnUpdate (Frame diag page): all legal.
+`alert_group.lua` (:731 OnUpdate, :739 OnEvent on plain Frame driver)
+and `cast_bar.lua` (:808 OnEvent, :825 OnUpdate on plain Frame): both
+generic Frame scripts, legal — reported, not edited (other lanes).
+
+**Mock hardening (the real lesson):** `tests/dashboard_state.lua`'s widget
+mock now validates like the client — per-kind allowed-script sets
+(Slider: OnValueChanged + generic frame mouse/show scripts, no OnClick,
+no OnMouseButtonUp; regions accept none); `SetScript`/`HookScript`
+raise `bad argument #2/#3` on invalid combos. Reset pins drive the legal
+`OnMouseUp` surface; new fidelity pins assert the mock itself rejects
+`OnMouseButtonUp` and `OnClick` on a Slider.
+
+**Evidence:** `lua5.1 tests/dashboard_state.lua` **669/0** exit 0;
+`tests/smoke.lua` **251/0**; luacheck 0/0 (dashboard.lua +
+dashboard_state); `wowlua_ls check .` no errors/warnings. Mutations on
+`/tmp/opencode/dashmut4/` copy (pristine 669/0): M9 fix reverted
+(`OnMouseUp`→`OnMouseButtonUp`) → mock throws `bad argument #2 to
+'SetScript' (invalid script name 'OnMouseButtonUp' for widget type
+Slider)` with traceback through `create_slider_card → build_bars_page →
+create_dashboard → show → toggle` — the operator's in-client trace,
+reproduced offline — exit 1. M10b validation neutralized + old handler +
+old drives restored (pre-repair world): dashboard builds and reset drives
+pass silently through the permissive mock; the only failures are the two
+mock-fidelity pins — proving the mock validation is the guard that catches
+this class. Scratch removed; tree re-verified 669/0.
