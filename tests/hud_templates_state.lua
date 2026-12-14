@@ -104,7 +104,7 @@ local CLASSES = {
     { pretty = "Hunter", lower = "hunter", token = "HUNTER",
       templates = { "shot_rotation", "full_bm", "minimal_glow" },
       slots = { "steady", "raptor", "kill_command", "multi",
-          "bestial_wrath", "rapid_fire", "aimed", "trinket1", "trinket2" },
+          "bestial_wrath", "rapid_fire", "aimed", "counterattack", "trinket1", "trinket2" },
       geometry = {
           shot_rotation = { size = 36, spacing = 2, orientation = "horizontal", match = false },
           full_bm = { size = 36, spacing = 2, orientation = "horizontal", match = true },

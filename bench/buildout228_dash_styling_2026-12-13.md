@@ -239,3 +239,71 @@ left-group follow-up's edit, not this lane's.
 **Verdict:** landed, focused-green (620/0 dashboard, 251/0 smoke, 377/0
 toc_check, luacheck 0/0), mutation-proven (5/5 killed, pristine restored).
 Full harness + checkpoint commits are the orchestrator's.
+
+## FOLLOW-UP (2026-12-13, orchestrator steer): pandemic glow surface
+
+Parallel aura-glow lane shipped the client-native pandemic border glow
+gated on nil-safe `aura_icons_pandemic_glow` with no surface (same
+unreachable pattern as pet-low/costseg). Traced before editing:
+
+- **Consumer table:** `A.option_pandemic_glow(db)` (`aura_icons.lua:688-693`)
+  reads `db.aura_icons_pandemic_glow ~= false`; its only caller passes
+  `class_db(A.state.addon)` (`:1028`), where `class_db` resolves
+  `ST:get_class_table()` — the **per-class profile table**. Correct preset
+  home is therefore the shared `ST.class_defaults` aura block, not the
+  profile root and not a per-class block.
+- **`A.DEFAULTS` check:** preset-only is sufficient. `A.DEFAULTS`
+  (`aura_icons.lua:113-120`) is consulted only as the non-table-db fallback
+  for `option_enabled`/`option_debuffs` and the numeric clamps;
+  `option_pandemic_glow` hardcodes `true` for a nil db and never reads
+  `A.DEFAULTS`. The sync pins in `tests/aura_icons_state.lua:1937-1955`
+  are explicit per-key checks for the six existing keys (no set-equality
+  enumeration), so a preset-only key cannot drift-break them — verified
+  green below. **Orchestrator note (optional follow-up, aura lane owns
+  `aura_icons.lua`):** if symmetry is wanted, add `pandemic_glow = true`
+  to `A.DEFAULTS` plus a pin — behaviour-neutral today either way.
+- **Copy verified against shipped code:** class-colour 2 px border shown
+  by the client only inside its carry-over window (`:1003-1014`); the
+  absolute final-4s behaviour is the recoloured duration text curve.
+
+Landed:
+
+| File | Change |
+|---|---|
+| `config_presets.lua` | `aura_icons_pandemic_glow = true` in the aura block (:174), beside `aura_icons_grow` |
+| `dashboard.lua` HUD specs | "Pandemic Border Glow" toggle after Target Debuffs Row; getter mirrors `~= false`; tip states the creation-time read (reload to re-apply) |
+| `tests/dashboard_state.lua` §12 | Toggle exists, nil renders ON, click round-trips false→true; preset source pin |
+
+Evidence: `dashboard_state` **627/0**, `appearance_defaults_state`
+**416/0**, `aura_icons_state` **1753/0**, luacheck 0/0 on touched files.
+Mutation M6 (preset flipped to `false` on `/tmp/opencode/dashmut2/` copy):
+`FAIL steer pandemic: preset ships aura_icons_pandemic_glow = true …`,
+627 checks 1 failed, exit 1; pristine copy 627/0 before and after, scratch
+removed.
+
+## FOLLOW-UP #2 (2026-12-13, orchestrator steer): hunter reminders surface
+
+Parallel hunter-reminders lane (`bench/buildout228_hunter_reminders_2026-12-13.md`)
+shipped the FEED + ammo badges nil-safe with no preset/dashboard surface.
+Consumer validation verified in `hunter_ui.lua` before choosing ranges:
+
+- Gates: `hunter_pet_feed_badge_enabled == false` hides (`:2337`),
+  `hunter_ammo_badge_enabled == false` hides (`:2451`) — nil/true shows.
+- Threshold: `ammo_low_threshold` (`:2409-2415`) accepts any number `>= 0`
+  (floored); nil/NaN/negative → `AMMO_LOW_DEFAULT_THRESHOLD = 100` (`:168`).
+  No upper bound. FEED paints only at happiness 1 (Mad); ammo counts a
+  nil/secret read as hidden, never a fake 0 (`:2398-2404`).
+
+Landed (beside the Pet Low controls in HUNTER defaults / Class & Guide):
+
+| File | Change |
+|---|---|
+| `config_presets.lua` | `hunter_pet_feed_badge_enabled = true`, `hunter_ammo_badge_enabled = true`, `hunter_ammo_low_threshold = 100` in HUNTER defaults (after pet-low, with the default-on rationale comment) |
+| `dashboard.lua` | "Pet Feed Warning" + "Ammo Badge" toggles after Pet Low Warning; "Ammo Low Threshold" slider 0–1000 step 10 (inside the consumer's accepted `>= 0` domain; `to_display` mirrors the consumer validation; right-click reset to 100 via the wired-default pattern) |
+| `tests/dashboard_state.lua` §12 | Toggle round-trips + materialized-default ON renders; slider stored↔display round-trip (250/120), reset to 100, nil and invalid-negative display the 100 default, min/max domain pins; preset source pins + exactly-once (hunter-only) occurrence pins |
+
+Evidence: `dashboard_state` **655/0**, `appearance_defaults_state`
+**416/0**, luacheck 0/0 on touched files. Mutations on `/tmp/opencode/dashmut3/`
+copy (pristine 655/0 first): M7 feed preset flipped `false` → 2 named FAILs,
+exit 1; M8 threshold `100`→`60` → 2 named FAILs, exit 1; restored copy 655/0,
+scratch removed. `hunter_ui.lua`/`compat.lua` untouched.
