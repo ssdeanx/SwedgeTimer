@@ -1900,6 +1900,8 @@ do
             eq(ST:bar_entry_fade("mainhand"), true,
                 "entry fade: the real door starts the fade when animate_ui is on")
             eq(b.sb.libanimate_calls, before + 1, "entry fade: the real door reaches LibAnimate once")
+            eq(ST._anim_diag.calls, 1, "P2 anim tallies: a started fade counts one door call")
+            eq(ST._anim_diag.fails, nil, "P2 anim tallies: a clean LibAnimate call files no failure")
             eq(b.sb.libanimate_last and b.sb.libanimate_last.name, "fadeIn",
                 "entry fade: the real door passes fadeIn through")
             check(b.sb.libanimate_last ~= nil and b.sb.libanimate_last.frame == visuals(b, "mainhand"),
@@ -1908,6 +1910,15 @@ do
             eq(ST:bar_entry_fade("mainhand"), false,
                 "entry fade: animate_ui=false suppresses at the real door")
             eq(b.sb.libanimate_calls, before + 1, "entry fade: animate_ui=false never reaches LibAnimate")
+            eq(ST._anim_diag.calls, 2, "P2 anim tallies: the suppressed call still counts as a door call")
+            eq(ST._anim_diag.suppressed, 1, "P2 anim tallies: the reduced-motion gate counts suppressed")
+            -- A throwing LibAnimate answers false at the door and counts fails.
+            local real_animate = lib.Animate
+            lib.Animate = function() error("libanimate boom") end
+            ST.db.profile.animate_ui = true
+            eq(ST:bar_entry_fade("mainhand"), false, "P2 anim tallies: a throwing LibAnimate answers false")
+            eq(ST._anim_diag.fails, 1, "P2 anim tallies: the pcall failure counts fails")
+            lib.Animate = real_animate
             ST.db = saved_db
         end
     end

@@ -3802,6 +3802,9 @@ st.class_loaders["WARRIOR"] = function()
     -- UNKNOWN, never 0 = "ready"; the gather tail publishes inputs_unknown (the display
     -- suppression path), because nil alone would still pass forever_guide.is_ready(nil).
     local guide_reads_unknown = false
+    -- Diag reason latch (P2): the FIRST restricted-read category this gather
+    -- hit; published into ST.WARRIOR.guide_unknown_diag at the gather tail.
+    local guide_unknown_reason = nil
 
     -- Live cooldown for the guide, with the client's GCD echo filtered: GetSpellCooldown
     -- reports whichever cooldown ends later, so a reading of 1.51 s or less is a GCD echo
@@ -3820,6 +3823,7 @@ st.class_loaders["WARRIOR"] = function()
         local remaining, duration, restricted = api.get_cooldown_remaining(query)
         if restricted == true then
             guide_reads_unknown = true
+            if guide_unknown_reason == nil then guide_unknown_reason = "cd" end
             return nil, nil
         end
         if type(remaining) ~= "number" or type(duration) ~= "number" or (duration or 0) <= 1.51 then
@@ -4161,6 +4165,7 @@ st.class_loaders["WARRIOR"] = function()
         end
         if may == true then
             guide_reads_unknown = true
+            if guide_unknown_reason == nil then guide_unknown_reason = "aura" end
         end
         return nil, nil
     end
@@ -4215,6 +4220,7 @@ st.class_loaders["WARRIOR"] = function()
         local inputs = out or ST.WARRIOR.guide_inputs
         -- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
         guide_reads_unknown = false
+        guide_unknown_reason = nil
         local now = api.get_time()
         local d = self.mainhand
         local gcd = self.gcd
@@ -4255,6 +4261,7 @@ st.class_loaders["WARRIOR"] = function()
             local power_probe = api.power_may_be_secret
             if type(power_probe) == "function" and power_probe(1) == true then
                 guide_reads_unknown = true
+                if guide_unknown_reason == nil then guide_unknown_reason = "power" end
             end
         end
         inputs.hs_queued = self.hs_queued and true or false
@@ -4291,6 +4298,7 @@ st.class_loaders["WARRIOR"] = function()
             local hp_probe = api.health_max_may_be_secret
             if type(hp_probe) == "function" and hp_probe("target") == true then
                 guide_reads_unknown = true
+                if guide_unknown_reason == nil then guide_unknown_reason = "hp" end
             end
         end
 
@@ -4815,6 +4823,24 @@ st.class_loaders["WARRIOR"] = function()
             inputs.inputs_unknown = true
         else
             inputs.inputs_unknown = nil
+        end
+        -- Diag reason publish (P2): one increment per unknown gather under
+        -- the first latched reason (our own enum, never a formatted value).
+        do
+            local diag_state = ST.WARRIOR.guide_unknown_diag
+            if type(diag_state) ~= "table" then
+                diag_state = { counts = {} }
+                ST.WARRIOR.guide_unknown_diag = diag_state
+            end
+            if inputs.inputs_unknown == true then
+                local reason = guide_unknown_reason or "unknown"
+                diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+                diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+                diag_state.reason = reason
+                diag_state.last_reason = reason
+            else
+                diag_state.reason = nil
+            end
         end
         return inputs
     end

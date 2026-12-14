@@ -540,6 +540,11 @@ do
     g.UH.update(g.ST, 1000)
     eq(hawk_icon.count_text.shown, false, "utility_hud summon_hawk: hides count_text when 0 active")
     eq(hawk_icon.borders.TOP.h, 1, "utility_hud summon_hawk: restores 1px border when 0 active")
+    -- P2: face recount + drv stamp from the same updates (diag util2/drv).
+    eq(g.UH.last_tick_at, 1000, "P2 util2: UH.update stamps last_tick_at")
+    check(type(g.UH.face_counts) == "table"
+        and g.UH.face_counts.shown + g.UH.face_counts.hidden == #g.UH.icons,
+        "P2 util2: face_counts partitions the icons")
 end
 
 -- Per-ability dashboard switch gate (2026-12-12): utility_hud_show_<key> is

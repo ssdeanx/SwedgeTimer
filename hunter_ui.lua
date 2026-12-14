@@ -427,6 +427,15 @@ function ui.poll(self)
     if not self then
         return
     end
+    -- Driver stamp (diag expansion P1 residual 3): every poll attempt stamps
+    -- on the api clock the badges already use, so diag's hun line can age
+    -- this tick host (a quarantined host stops stamping and the age grows).
+    if type(api.get_time) == "function" then
+        local ok_stamp, stamp = pcall(api.get_time)
+        if ok_stamp and type(stamp) == "number" then
+            ui.last_tick_at = stamp
+        end
+    end
     local ok, err = pcall(tick_once, self)
     if ok then
         ui.tick_failures = nil
@@ -2163,6 +2172,13 @@ local function ensure_trap_badge()
 end
 
 function ui.update_trap_badge(self, db, now)
+    -- Tracker lifetime (P2, trap R2): expire/trigger-clear the hunter trap
+    -- tracker on this tick even when the badge itself is disabled, so
+    -- ST.hunter_trap cannot strand past its window while bars are off.
+    local H0 = self.HUNTER
+    if H0 and type(H0.update_trap) == "function" then
+        H0.update_trap(self, now)
+    end
     local badge = ui.trap_badge
     if db.hunter_trap_badge_enabled ~= true then
         if badge and badge:IsShown() then

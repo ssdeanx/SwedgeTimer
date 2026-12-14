@@ -1004,6 +1004,11 @@ function wr.poll(ST)
     if st.api and type(st.api.get_time) == "function" then
         now = st.api.get_time()
     end
+    -- Driver stamp (diag expansion P1 residual 3): diag's drv line reads
+    -- wr.last_tick_at on every poll attempt, quarantine window included.
+    if type(now) == "number" then
+        wr.last_tick_at = now
+    end
     -- Quarantine window: the driver keeps ticking (cheap) and retries when the window
     -- closes. The last paint stays on screen - a transient must not blank the session.
     if wr.quarantined then

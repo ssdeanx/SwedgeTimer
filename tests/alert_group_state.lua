@@ -149,6 +149,9 @@ local function build(opts)
     end
     env.InCombatLockdown = function() return sb.in_combat == true end
     env.PlaySoundFile = function(path, channel)
+        if sb.sound_throws == true then
+            error("sound rejected")
+        end
         sb.sound_calls[#sb.sound_calls + 1] = { path = path, channel = channel }
     end
     sb.env = env
@@ -353,6 +356,8 @@ do
     sb.AG.update(sb.ST)
     eq(animate_named(sb, "pulse"), 2, "latch: one pulse per entry edge over three ticks (T + mend)")
     eq(#sb.sound_calls, 2, "latch: one sound per entry edge over three ticks")
+    eq(sb.AG.sound_ok, 2, "P2 sound tallies: played sounds count sound_ok")
+    eq(sb.AG.sound_fail, 0, "P2 sound tallies: no failures yet")
     eq(sb.sound_calls[1].channel, "Master", "latch: sound channel defaults to Master (rawget shape)")
     -- Resolve both, then re-enter: the latch re-arms (a flicker out/in re-fires).
     sb.producer_state = nil
@@ -362,6 +367,7 @@ do
     sb.AG.update(sb.ST)
     eq(animate_named(sb, "pulse"), 3, "latch: re-entry after resolve pulses again")
     eq(#sb.sound_calls, 3, "latch: re-entry after resolve sounds again")
+    eq(sb.AG.sound_ok, 3, "P2 sound tallies: the re-entry sound counts too")
 end
 
 -- Sound off by default (twist precedent: only an explicit true sounds).
@@ -524,6 +530,28 @@ do
         "diag-p1 drv: guarded_update stamps last_tick_at on the api clock")
     eq(sb.AG.producer_failures, 2,
         "diag-p1 alertpf: a clean tick adds no producer failure")
+    -- P2: a rejecting PlaySoundFile counts sound_fail (the bare pcall used to
+    -- discard its verdict, reading exactly like a working sound).
+    local sb2 = build({ class_db = { proc_alert_sound_enabled = true } })
+    sb2.AG.init(sb2.ST)
+    sb2.sound_throws = true
+    sb2.producer_state = { transient = { key = "overpower", label = "OVERPOWER", held = true } }
+    sb2.AG.update(sb2.ST)
+    eq(sb2.AG.sound_fail, 1, "P2 sound tallies: a rejecting PlaySoundFile counts sound_fail")
+    eq(sb2.AG.sound_ok, 0, "P2 sound tallies: a rejecting PlaySoundFile never counts sound_ok")
+    -- P2 guard last_err: note stores the newest failure text per site (diag
+    -- qerr); refusals share the counter table but store no last_err.
+    check(type(sb2.st.guard) == "table" and type(sb2.st.guard.note) == "function",
+        "P2 guard: the real guard loaded in this sandbox")
+    sb2.st.guard.note(sb2.ST, "alert_group:update", "boom one")
+    eq(sb2.ST.bar_hook_errors.last_err["alert_group:update"], "boom one",
+        "P2 guard: note stores last_err per site")
+    sb2.st.guard.note(sb2.ST, "alert_group:update", "boom two")
+    eq(sb2.ST.bar_hook_errors.last_err["alert_group:update"], "boom two",
+        "P2 guard: the newest failure overwrites last_err")
+    sb2.st.guard.refusal(sb2.ST, "alert_group:update", "refused")
+    eq(sb2.ST.bar_hook_errors.last_err["alert_group:update"], "boom two",
+        "P2 guard: a refusal stores no last_err (throw evidence only)")
 end
 
 do

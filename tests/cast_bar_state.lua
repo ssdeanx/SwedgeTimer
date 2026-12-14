@@ -370,6 +370,10 @@ do
     eq(bar.icon.shown, true, "numeric: icon shown")
     eq(sb.CB.last_state.mode, "numeric", "numeric: receipt mode")
     eq(sb.CB.last_state.spell_id, 403, "numeric: receipt spell id")
+    -- P2 drv stamp: guarded_update stamps last_tick_at on the api clock.
+    sb.clock = 101.25
+    sb.CB.guarded_update(sb.ST)
+    eq(sb.CB.last_tick_at, 101.25, "P2 drv stamp: guarded_update stamps CB.last_tick_at")
 
     -- Advance the clock: progress + tenth update, same cast identity.
     sb.clock = 100.5

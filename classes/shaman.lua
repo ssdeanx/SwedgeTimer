@@ -3160,6 +3160,7 @@ local function get_guide_cooldown(spell)
 	local remaining, duration, restricted = api.get_cooldown_remaining(spell)
 	if restricted == true then
 		ST.SHAMAN.guide_reads_unknown = true
+		if ST.SHAMAN.guide_unknown_reason == nil then ST.SHAMAN.guide_unknown_reason = "cd" end
 		return nil, nil
 	end
 	local rem_n = type(remaining) == "number" and remaining or nil
@@ -3387,6 +3388,7 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 	local inputs = out or ST.SHAMAN.guide_inputs
 	-- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
 	ST.SHAMAN.guide_reads_unknown = false
+	ST.SHAMAN.guide_unknown_reason = nil
 	local now = api.get_time()
 	local d = self.mainhand
 	local gcd = self.gcd
@@ -3529,6 +3531,7 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 		end
 		if may == true then
 			ST.SHAMAN.guide_reads_unknown = true
+			if ST.SHAMAN.guide_unknown_reason == nil then ST.SHAMAN.guide_unknown_reason = "aura" end
 		end
 	end
 
@@ -3603,6 +3606,7 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 			if type(power_type) == "number" and type(power_probe) == "function"
 				and power_probe(power_type) == true then
 				ST.SHAMAN.guide_reads_unknown = true
+				if ST.SHAMAN.guide_unknown_reason == nil then ST.SHAMAN.guide_unknown_reason = "power" end
 			end
 		end
 	end
@@ -4057,6 +4061,24 @@ function ST.SHAMAN.gather_guide_inputs(self, out)
 		inputs.inputs_unknown = true
 	else
 		inputs.inputs_unknown = nil
+	end
+	-- Diag reason publish (P2): one increment per unknown gather under the
+	-- first latched reason (our own enum, never a formatted read value).
+	do
+		local diag_state = ST.SHAMAN.guide_unknown_diag
+		if type(diag_state) ~= "table" then
+			diag_state = { counts = {} }
+			ST.SHAMAN.guide_unknown_diag = diag_state
+		end
+		if inputs.inputs_unknown == true then
+			local reason = ST.SHAMAN.guide_unknown_reason or "unknown"
+			diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+			diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+			diag_state.reason = reason
+			diag_state.last_reason = reason
+		else
+			diag_state.reason = nil
+		end
 	end
 	return inputs
 end

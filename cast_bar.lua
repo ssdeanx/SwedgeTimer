@@ -729,6 +729,12 @@ function CB.guarded_update(ST)
     if type(ST) ~= "table" then
         return nil
     end
+    -- Driver stamp (diag expansion P1 residual 3): diag's drv line reads
+    -- CB.last_tick_at; stamped on every guarded attempt, success or throw.
+    local stamp = now_time()
+    if type(stamp) == "number" then
+        CB.last_tick_at = stamp
+    end
     local ok, state
     if type(st.guard) == "table" and type(st.guard.run) == "function" then
         ok, state = st.guard.run(ST, "cast_bar:update", CB.update, ST)

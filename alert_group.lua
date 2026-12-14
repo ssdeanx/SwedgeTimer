@@ -107,6 +107,9 @@ AG.driver = nil
 -- (a permanently throwing producer otherwise reads exactly as "no alerts").
 AG.last_tick_at = nil
 AG.producer_failures = 0
+-- Sound verdict tallies (diag expansion P2), written only by play_entry_sound.
+AG.sound_ok = 0
+AG.sound_fail = 0
 
 -- The guard's chat label (guard.lua owns the contract; absent is fine).
 if type(st.guard) == "table" and type(st.guard.label) == "function" then
@@ -167,7 +170,15 @@ local function play_entry_sound(db)
     if type(channel) ~= "string" then
         channel = "Master"
     end
-    pcall(PlaySoundFile, AG.SOUND_PATH, channel)
+    -- Sound outcome counters (diag expansion P2): the bare pcall used to
+    -- discard its verdict, so a permanently rejecting PlaySoundFile read
+    -- exactly like a working sound. Observe-only tallies beside the call.
+    local ok_sound = pcall(PlaySoundFile, AG.SOUND_PATH, channel)
+    if ok_sound then
+        AG.sound_ok = (AG.sound_ok or 0) + 1
+    else
+        AG.sound_fail = (AG.sound_fail or 0) + 1
+    end
 end
 
 --=========================================================================================

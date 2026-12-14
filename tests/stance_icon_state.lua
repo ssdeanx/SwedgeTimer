@@ -815,18 +815,23 @@ eq(icon.frame_level, 11, "placement: dropping draw_level falls back to the ancho
 -- 7. Paint / hide / the nil-safe toggle
 --=========================================================================================
 eq(fresh.S.update(fresh.ST), "battle_stance", "paint: a match shows")
+    eq(fresh.S.last_state, "battle_stance", "P2 stance publish: a match stores last_state")
+    eq(fresh.S.last_count, nil, "P2 stance publish: a count-less match stores no last_count")
 eq(icon.tex.texture, "Interface\\Icons\\battle_stance", "paint: the matched icon texture is applied")
 fresh.rows = {}
 eq(fresh.S.update(fresh.ST), false, "paint: false (scan complete, no stance) hides")
+eq(fresh.S.last_state, "none", "P2 stance publish: a false scan stores none (distinct from unknown)")
 eq(icon.shown, false, "paint: the false state hides the icon")
 fresh.rows = { { restricted = true } }
 eq(fresh.S.update(fresh.ST), nil, "paint: nil (cannot answer) hides")
+eq(fresh.S.last_state, "unknown", "P2 stance publish: a nil scan stores unknown, never none")
 eq(icon.shown, false, "paint: the nil state hides the icon (no placeholder face)")
 fresh.rows = { { name = "Battle Stance", spell_id = 2457 } }
 -- The explicit false toggle hides and skips the scan entirely.
 fresh.ST.class_db.stance_icon_enabled = false
 local _, reads_off = update(fresh)
 eq(reads_off, 0, "toggle: an explicit false skips the aura scan")
+eq(fresh.S.last_state, "off", "P2 stance publish: the explicit false toggle stores off")
 eq(icon.shown, false, "toggle: an explicit false hides the icon")
 -- nil reads ON (nil-safe: only an explicit false hides).
 fresh.ST.class_db.stance_icon_enabled = nil
@@ -874,6 +879,7 @@ fire(fresh, "UNIT_AURA", "target")
 eq(fresh.reads, 0, "driver: UNIT_AURA for another unit is ignored")
 fire(fresh, "UNIT_AURA", "player")
 eq(fresh.reads > 0, true, "driver: UNIT_AURA for the player scans")
+eq(fresh.S.last_tick_at, fresh.clock, "P2 drv stamp: request stamps last_tick_at beside next_scan_at")
 local reads_after_first = fresh.reads
 fire(fresh, "UNIT_AURA", "player")
 eq(fresh.reads, reads_after_first, "driver: a second event inside 0.15 s is throttled")
@@ -1028,6 +1034,7 @@ do
     -- Readable Lightning Shield charges paint; a change repaints.
     sb.rows = { { name = "Lightning Shield", spell_id = 325, count = 3 } }
     eq(sb.S.update(sb.ST), "lightning_shield", "count paint: lightning shield resolves")
+eq(sb.S.last_count, 3, "P2 stance publish: readable charges store last_count")
     eq(sicon.shown, true, "count paint: the icon shows")
     eq(ct.text, "3", "count paint: 3 charges paint as '3'")
     eq(ct.shown, true, "count paint: the count text shows with a readable count")
@@ -1038,6 +1045,7 @@ do
     -- Secret count: clears (never stale, never a fake 0); identity still shows.
     sb.rows = { { name = "Lightning Shield", spell_id = 325, count = SECRET_COUNT, restricted = true } }
     eq(sb.S.update(sb.ST), "lightning_shield", "count paint: a secret-count shield still resolves by id")
+eq(sb.S.last_count, nil, "P2 stance publish: a secret count stores no last_count (never stale, never fake 0)")
     eq(ct.text, "", "count paint: a secret count paints nothing (no fake 0)")
     eq(ct.shown, false, "count paint: a secret count hides the text")
     eq(sicon.shown, true, "count paint: the icon identity still shows with a secret count")

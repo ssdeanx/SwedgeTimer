@@ -509,6 +509,12 @@ UH.design_registered = UH.design_registered or false
 UH.update_elapsed = 0
 UH.built_race_signature = UH.built_race_signature or "?"
 UH.race_rebuilds = UH.race_rebuilds or 0 -- session count of successful race rebuilds (diag receipt; initial build not counted)
+-- Diag observability (diag expansion P1 residual 3 + P2 face counts): last_tick_at
+-- is stamped by UH.update on every attempt (diag drv line); face_counts is the
+-- shown/hidden recount the update loop already walks (diag util2 tokens).
+-- Observe-only: no paint or layout decision reads either field.
+UH.last_tick_at = UH.last_tick_at or nil
+UH.face_counts = UH.face_counts or nil
 
 if st.guard and type(st.guard.label) == "function" then
     st.guard.label("utility_hud", "Utility HUD")
@@ -1519,6 +1525,15 @@ function UH.update(self, now)
     if not frame then
         return
     end
+    -- Driver stamp (P1 residual 3): every update attempt stamps, even a
+    -- toggle-hidden early return below, so diag's drv age stays honest.
+    local stamp = now
+    if stamp == nil and type(api.get_time) == "function" then
+        stamp = api.get_time()
+    end
+    if type(stamp) == "number" then
+        UH.last_tick_at = stamp
+    end
     if not UH.should_show(self) then
         if frame:IsShown() then
             frame:Hide()
@@ -1532,16 +1547,23 @@ function UH.update(self, now)
     local db = class_db(self)
     local designing = db.utility_hud_locked == false
 
+    -- Face recount (P2): the loop already visits every icon; shown/hidden are
+    -- the IsShown faces this tick (preview included - the faces are built).
+    local shown_count, hidden_count = 0, 0
     for i = 1, #UH.icons do
         local icon = UH.icons[i]
         if icon:IsShown() then
+            shown_count = shown_count + 1
             if designing then
                 paint_preview(icon, i, now, db)
             else
                 paint_live_slot(icon, now, db)
             end
+        else
+            hidden_count = hidden_count + 1
         end
     end
+    UH.face_counts = { shown = shown_count, hidden = hidden_count }
 end
 
 --=========================================================================================

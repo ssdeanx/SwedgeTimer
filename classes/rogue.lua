@@ -401,6 +401,7 @@ local function spell_cooldown(self, query, now)
 	local remaining, duration, restricted = api.get_cooldown_remaining(query)
 	if restricted == true then
 		self.guide_reads_unknown = true
+		if self.guide_unknown_reason == nil then self.guide_unknown_reason = "cd" end
 		return nil
 	end
 	local rem_n = type(remaining) == "number" and remaining or nil
@@ -1025,6 +1026,7 @@ function ST.ROGUE.gather_guide_inputs(self, out)
 	local inputs = out or ST.ROGUE.guide_inputs
 	-- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
 	self.guide_reads_unknown = false
+	self.guide_unknown_reason = nil
 	local now = api.get_time()
 	local db = self:get_class_table() or {}
 	-- PROPER: {} reads every tunable as nil, which is exactly the engine's
@@ -1409,6 +1411,32 @@ function ST.ROGUE.gather_guide_inputs(self, out)
 	end
 	if rg == nil then
 		inputs.inputs_unknown = true
+	end
+	-- Diag reason publish (P2): one increment per unknown gather under the
+	-- first latched reason; the tail-local sources file as power/aura/engine.
+	do
+		local diag_state = ST.ROGUE.guide_unknown_diag
+		if type(diag_state) ~= "table" then
+			diag_state = { counts = {} }
+			ST.ROGUE.guide_unknown_diag = diag_state
+		end
+		if inputs.inputs_unknown == true then
+			local reason = self.guide_unknown_reason
+			if reason == nil and (type(energy) ~= "number" or type(cp) ~= "number") then
+				reason = "power"
+			elseif reason == nil and self.rogue_lust_unknown == true then
+				reason = "aura"
+			elseif reason == nil and rg == nil then
+				reason = "engine"
+			end
+			reason = reason or "unknown"
+			diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+			diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+			diag_state.reason = reason
+			diag_state.last_reason = reason
+		else
+			diag_state.reason = nil
+		end
 	end
 	return inputs
 end

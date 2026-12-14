@@ -2360,9 +2360,57 @@ function ST.HUNTER.note_trap_cast(self, spell_id)
         active_duration = ST.HUNTER.get_trap_active_duration(key, self.hunter_clever_rank) }
 end
 
+-- Trigger detection (diag expansion P2, trap-lane R2): springing a trap
+-- applies its effect aura to the victim and consumes the trap. While a trap
+-- is tracked, scan the target's HARMFUL auras at the update_trap tick for
+-- the placed trap's name (the client's localized spell name via
+-- api.GetSpellInfo, else the shipped English fallback TRAP_ENGLISH_NAMES)
+-- standing from "player"; a match clears the tracker. Secret rows never
+-- match (api.UnitAura sanitizes them away), other hunters' traps never
+-- match (the source gate), so the worst case remains the expiry clear in
+-- update_trap below. Returns true when this scan cleared the tracker.
+function ST.HUNTER.check_trap_trigger(self)
+    if type(self) ~= "table" then
+        return false
+    end
+    local trap = self.hunter_trap
+    if type(trap) ~= "table" or type(api.UnitAura) ~= "function" then
+        return false
+    end
+    local localized = nil
+    if trap.spell_id ~= nil and type(api.GetSpellInfo) == "function" then
+        local ok_name, name = pcall(api.GetSpellInfo, trap.spell_id)
+        if ok_name and type(name) == "string" then
+            localized = name
+        end
+    end
+    if localized ~= nil and type(api.is_secret) == "function" and api.is_secret(localized) then
+        localized = nil
+    end
+    local english = trap.spell_id ~= nil and TRAP_ENGLISH_NAMES[trap.spell_id] or nil
+    if localized == nil and english == nil then
+        return false
+    end
+    for index = 1, 40 do
+        local name, _, _, _, _, _, source = api.UnitAura("target", index, "HARMFUL")
+        if type(name) == "string" and source == "player"
+            and not (type(api.is_secret) == "function" and api.is_secret(name)) then
+            if name == localized or name == english then
+                self.hunter_trap = nil
+                return true
+            end
+        end
+        if name == nil then
+            break
+        end
+    end
+    return false
+end
+
 -- Expire a placed trap past its window. Nil-safe on any self shape; an unknown
 -- clock holds rather than guessing, while a malformed state clears (a state
--- that cannot tick must not linger).
+-- that cannot tick must not linger). A sprung trap (check_trap_trigger)
+-- clears here too, so the tracker never outlives its trigger by a tick.
 function ST.HUNTER.update_trap(self, now)
     if type(self) ~= "table" then
         return
@@ -2377,6 +2425,9 @@ function ST.HUNTER.update_trap(self, now)
     end
     if type(trap.placed_at) ~= "number" or type(trap.duration) ~= "number" then
         self.hunter_trap = nil
+        return
+    end
+    if ST.HUNTER.check_trap_trigger(self) then
         return
     end
     if now >= trap.placed_at + trap.duration then
@@ -3010,6 +3061,9 @@ end
 -- forever_guide.is_ready(nil) is true (forever_guide.lua:14-32), so a degraded read
 -- would still read as "ready".
 local guide_reads_unknown = false
+-- Diag reason latch (P2): the FIRST restricted-read category this gather hit;
+-- published into ST.HUNTER.guide_unknown_diag at the gather tail.
+local guide_unknown_reason = nil
 
 -- Live cooldown for the guide, with the client's GCD echo filtered: GetSpellCooldown
 -- reports whichever cooldown ends later, so a reading of 1.51 s or less is a GCD echo.
@@ -3027,6 +3081,7 @@ local function get_guide_cooldown(spell)
     local remaining, duration, restricted = api.get_cooldown_remaining(query)
     if restricted == true then
         guide_reads_unknown = true
+        if guide_unknown_reason == nil then guide_unknown_reason = "cd" end
         return nil, nil
     end
     if type(remaining) ~= "number" or type(duration) ~= "number" or (duration or 0) <= 1.51 then
@@ -3563,6 +3618,7 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     local inputs = out or ST.HUNTER.guide_inputs
     -- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
     guide_reads_unknown = false
+    guide_unknown_reason = nil
     local now = api.get_time()
     local ranged = self.ranged
 
@@ -3841,6 +3897,7 @@ function ST.HUNTER.gather_guide_inputs(self, out)
             local hp_probe = api.health_max_may_be_secret
             if type(hp_probe) == "function" and hp_probe("target") == true then
                 guide_reads_unknown = true
+                if guide_unknown_reason == nil then guide_unknown_reason = "hp" end
             end
         end
     end
@@ -3953,6 +4010,7 @@ function ST.HUNTER.gather_guide_inputs(self, out)
             if type(power_type) == "number" and type(power_probe) == "function"
                 and power_probe(power_type) == true then
                 guide_reads_unknown = true
+                if guide_unknown_reason == nil then guide_unknown_reason = "power" end
             end
         end
     else
@@ -4001,6 +4059,7 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         -- H4 (2026-11-06): a miss under the restricted-aura regime is unknown, so the
         -- whole advice goes unknown instead of re-cueing an upkeep that may already be up.
         guide_reads_unknown = true
+        if guide_unknown_reason == nil then guide_unknown_reason = "aura" end
     end
     inputs.serpent_active = serpent_active
     inputs.sniper_range_buff_active = nil
@@ -4118,6 +4177,24 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     -- raw_inputs.inputs_unknown for all six classes (1717), so a set-only write would
     -- latch one restricted read into a permanent suppression. Known ticks write false.
     inputs.inputs_unknown = (guide_reads_unknown == true)
+    -- Diag reason publish (P2): one increment per unknown gather under the
+    -- first latched reason (our own enum, never a formatted read value).
+    do
+        local diag_state = ST.HUNTER.guide_unknown_diag
+        if type(diag_state) ~= "table" then
+            diag_state = { counts = {} }
+            ST.HUNTER.guide_unknown_diag = diag_state
+        end
+        if inputs.inputs_unknown == true then
+            local reason = guide_unknown_reason or "unknown"
+            diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+            diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+            diag_state.reason = reason
+            diag_state.last_reason = reason
+        else
+            diag_state.reason = nil
+        end
+    end
     return inputs
 end
 

@@ -2538,6 +2538,7 @@ local function get_guide_cooldown_remaining(self, spell, latch_key, duration_key
     local remaining, duration, restricted = api.get_cooldown_remaining(query)
     if restricted == true then
         self.guide_reads_unknown = true
+        if self.guide_unknown_reason == nil then self.guide_unknown_reason = "cd" end
         return nil
     end
     if type(remaining) ~= "number" or type(duration) ~= "number" or duration == 0 then
@@ -3454,6 +3455,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- it into inputs_unknown (the display's suppression path), so a degraded read can
     -- never become advice.
     self.guide_reads_unknown = false
+    self.guide_unknown_reason = nil
     -- PROPER: {} reads every tunable as nil, which is exactly the engine's
     -- documented default for each; the live swing/GCD/aura reads below still run.
 
@@ -3470,6 +3472,11 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- together with this tick's restricted-read flag (see the tail below).
     local swing_unknown = not (d and type(d.speed) == "number" and d.speed > 0
         and d.ends_at and d.start and not d.is_full)
+    -- Diag reason latch (P2): the swing verdict is computed first in this
+    -- gather, so it wins the first-reason latch over later restricted reads.
+    if swing_unknown and self.guide_unknown_reason == nil then
+        self.guide_unknown_reason = "swing"
+    end
     inputs.gcd_remaining = (gcd and gcd.expires and math.max(0, gcd.expires - now)) or 0
     inputs.twist_window = self.PALADIN.get_twist_window_time_before_swing(self)
     local _reaction_ms = (type(db) == "table") and rawget(db, "nextaction_reaction_time_ms") or nil
@@ -3643,6 +3650,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     local mana_pct, mana_restricted = get_guide_mana_pct()
     if mana_restricted == true then
         self.guide_reads_unknown = true
+        if self.guide_unknown_reason == nil then self.guide_unknown_reason = "power" end
     end
     inputs.mana_pct = mana_pct
     inputs.creature_type = get_guide_creature_type()
@@ -3659,6 +3667,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     local jotc_remaining, jotc_restricted = get_guide_jotc_remaining(self, now)
     if jotc_restricted == true then
         self.guide_reads_unknown = true
+        if self.guide_unknown_reason == nil then self.guide_unknown_reason = "aura" end
     end
     inputs.jotc_remaining = jotc_remaining
     inputs.gcd_before_swing = self:get_gcd_time_before_swing_seconds("mainhand")
@@ -3915,6 +3924,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
         local target_hp_pct, hp_restricted = get_guide_target_health_pct()
         if hp_restricted == true then
             self.guide_reads_unknown = true
+            if self.guide_unknown_reason == nil then self.guide_unknown_reason = "hp" end
         end
         inputs.target_health_pct = target_hp_pct
     else
@@ -3936,6 +3946,24 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- for the rest of the session. The swing clock's verdict (carried from above)
     -- and this tick's restricted-read flag are the only two sources.
     inputs.inputs_unknown = swing_unknown or self.guide_reads_unknown == true
+    -- Diag reason publish (P2): one increment per unknown gather, filed under
+    -- the first latched reason (our own enum, never a formatted read value).
+    do
+        local diag_state = self.PALADIN.guide_unknown_diag
+        if type(diag_state) ~= "table" then
+            diag_state = { counts = {} }
+            self.PALADIN.guide_unknown_diag = diag_state
+        end
+        if inputs.inputs_unknown == true then
+            local reason = self.guide_unknown_reason or "unknown"
+            diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+            diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+            diag_state.reason = reason
+            diag_state.last_reason = reason
+        else
+            diag_state.reason = nil
+        end
+    end
     return inputs
 end
 

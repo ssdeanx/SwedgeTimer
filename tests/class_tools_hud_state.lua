@@ -668,6 +668,20 @@ do
     driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "v3", 13813)
     b.CTH.update(b.ST, 280)
     eq(explo.vbar.shown, true, "trap bar: fresh trap shows the bar again")
+    -- P2 trap trigger clear (R2): an unrelated target aura does not spring
+    -- the trap; the placed trap's own effect aura from the player does, at
+    -- the CTH.update tick entry.
+    b.sb.target_auras = { { name = "Sunder Armor", spell_id = 7386, duration = 30, expires = 400 } }
+    b.CTH.update(b.ST, 282)
+    check(b.CTH.placed_trap ~= nil, "P2 trap trigger: an unrelated target aura does not spring the trap")
+    b.sb.target_auras = { { name = "Explosive Trap", spell_id = 13813, duration = 20, expires = 400 } }
+    b.CTH.update(b.ST, 285)
+    eq(b.CTH.placed_trap, nil, "P2 trap trigger: the effect aura clears placed_trap at the tick entry")
+    eq(b.CTH.last_tick_at, 285, "P2 drv stamp: CTH.update stamps last_tick_at")
+    check(type(b.CTH.face_counts) == "table"
+        and b.CTH.face_counts.shown + b.CTH.face_counts.hidden == #b.CTH.icons,
+        "P2 cth2: face_counts partitions the icons")
+    b.sb.target_auras = {}
     b.sb.class_db.class_tools_hud_icon_size = 40
     b.CTH.layout(b.ST)
     eq(explo.vbar.width, 7, "trap bar: width follows icon_size 40 (floor(40*0.18)) after layout")
@@ -678,6 +692,11 @@ do
     b.CTH.layout(b.ST)
     eq(explo:IsShown(), false, "trap bar: dashboard switch hides the slot icon")
     eq(explo.vbar.shown, false, "trap bar: hidden slot hides its bar")
+    -- P2 expiry at the entry: an expired placed trap clears even while its
+    -- slot icon is hidden (the painter never runs for a hidden icon).
+    b.CTH.placed_trap = { key = "explosive_trap", start = 100, duration = 60, expires = 160 }
+    b.CTH.update(b.ST, 300)
+    eq(b.CTH.placed_trap, nil, "P2 trap expiry: entry clear runs while the slot is hidden")
 
     -- TOTEM plain path (Era numeric): full at drop, drains with remaining.
     local t = make_sandbox({

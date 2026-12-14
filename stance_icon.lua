@@ -246,6 +246,13 @@ S.ready = false
 S.frame = nil
 S.detail = nil
 S.lookups = nil
+-- Observe-only published face (diag expansion P2): last_state is the last
+-- S.update outcome ("off" | "unanchored" | "none" | "unknown" | a stance/stage
+-- key) and last_count its readable stack count (nil = unreadable/none). Written
+-- only by S.update's existing transitions above; diag reads them, never writes.
+S.last_state = nil
+S.last_count = nil
+S.last_tick_at = nil
 
 -- The guard's chat label (guard.lua owns the contract; a sandbox without it is fine).
 if type(st.guard) == "table" and type(st.guard.label) == "function" then
@@ -624,6 +631,12 @@ function S.update(ST)
     end
     local class_db = type(ST.get_class_table) == "function" and ST:get_class_table() or nil
     if type(class_db) == "table" and class_db.stance_icon_enabled == false then
+        -- Observe-only published state (diag expansion P2): the last evaluated
+        -- face plus its readable stack count, written at the same transitions
+        -- S.update already makes. Diag reads these two fields only - never
+        -- S.detail alone (a stale detail survives a nil evaluate, trap T12).
+        S.last_state = "off"
+        S.last_count = nil
         hide()
         return nil
     end
@@ -632,14 +645,30 @@ function S.update(ST)
         -- No built primary anchor frame (the swing bars are not built yet): there is no
         -- left-side position to use, so hide instead of guessing a screen corner. The
         -- always-shown driver re-runs this as soon as the anchor exists.
+        S.last_state = "unanchored"
+        S.last_count = nil
         hide()
         return nil
     end
     local state, detail = S.evaluate(ST)
     if type(state) ~= "string" then
+        -- nil (cannot answer) and false (no stance) stay distinct faces; the
+        -- count clears with the state (a stale count beside "none" would lie).
+        S.last_state = state == false and "none" or "unknown"
+        S.last_count = nil
         hide()
         return state
     end
+    S.last_state = state
+    local readable_count = type(detail) == "table" and detail.count or nil
+    if type(readable_count) == "number" then
+        local api = rawget(st, "api")
+        if type(api) == "table" and type(api.is_secret) == "function"
+            and api.is_secret(readable_count) then
+            readable_count = nil
+        end
+    end
+    S.last_count = readable_count
     paint(detail)
     return state
 end
@@ -681,6 +710,9 @@ function S.request(ST)
     end
     if now ~= nil then
         S.next_scan_at = now + S.SCAN_INTERVAL
+        -- Driver stamp (diag expansion P1 residual 3 polish): diag's drv line
+        -- prefers last_tick_at over the derived next_scan_at stamp.
+        S.last_tick_at = now
     end
     return S.guarded_update(ST)
 end

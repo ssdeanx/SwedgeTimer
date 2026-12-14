@@ -1090,6 +1090,13 @@ do
         "gather falls back to the module's reused table")
     check(ST2.ROGUE.gather_guide_inputs(ST2) == module_inputs,
         "repeated gathers reuse the same table")
+    -- Diag reason latch (P2): known gathers filed nothing; the unreadable
+    -- energy gather below files exactly one power increment.
+    local rog_diag = ST2.ROGUE.guide_unknown_diag
+    check(type(rog_diag) == "table" and type(rog_diag.counts) == "table",
+        "P2 latch: the rogue gather publishes guide_unknown_diag")
+    eq(rog_diag.reason, nil, "P2 latch: known rogue gathers leave no current reason")
+    eq(rog_diag.unknown_count or 0, 0, "P2 latch: known rogue gathers increment nothing")
 
     -- Unreadable core reads own the unknown bit (M6); the evaluate mapping forwards it
     -- while clearing every other frozen field.
@@ -1099,6 +1106,9 @@ do
     sb.power[3] = nil
     local unknown_gather = ST2.ROGUE.gather_guide_inputs(ST2, {})
     eq(unknown_gather.inputs_unknown, true, "an unreadable energy read is unknown (M6)")
+    eq(rog_diag.reason, "power", "P2 latch: an unreadable energy read latches reason power")
+    eq(rog_diag.counts.power, 1, "P2 latch: the rogue power counter increments")
+    eq(rog_diag.unknown_count, 1, "P2 latch: one unknown rogue gather increments once")
     local eval_out = ST2.ROGUE.guide.evaluate(unknown_gather, out)
     check(eval_out == out, "evaluate writes into the caller-owned table")
     eq(out.action, nil, "evaluate clears action on unknown")

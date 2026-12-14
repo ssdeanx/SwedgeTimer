@@ -113,6 +113,30 @@
 --                                    (the no-trigger-clear trap, made visible)
 --   diag.error_total / .error_dropped
 --                                    the errors summary totals (record_error writes)
+--   ST.<CLASS>.guide_unknown_diag { reason, counts, last_reason, unknown_count }
+--                                    per-gather guide-unknown reason latch (written
+--                                    ONLY by each class gather tail; reasons are the
+--                                    producers' own enums: cd/power/hp/aura/swing/
+--                                    engine/unknown - never formatted read values)
+--   st.nextaction_ui.out / .inputs   the guide frame's last emitted output and its
+--                                    live reused inputs table (read-only here)
+--   ST.<CLASS> tracker fields        the per-class section (war/pal/sha/dru/rog/hun
+--                                    lines): fields the class ticks already publish
+--                                    on ST (slam/shout expiries, twist score, weave
+--                                    stacks/storm/imbues, form/anchor, tick/riposte/
+--                                    poison tri-state, hunter_ui badge states)
+--   st.hud.icons (IsShown faces)     hud2 appended tokens (diag-build enumeration)
+--   UH/CTH.face_counts + last_tick_at  utility/class-tools face recounts and driver
+--                                    stamps (written by their update loops)
+--   S.last_state / S.last_count      stance published face (S.update transitions)
+--   CB.last_state                    cast-bar mode/why/spell face (CB.update)
+--   AG.last_transient_key / last_persistent_keys / sound_ok / sound_fail
+--                                    alert-group current faces + sound verdicts
+--   st.api.GetWeaponEnchantDetails   ench tri-state (diag-build live reads, the
+--                                    same precedent as the ids/power live reads)
+--   ST._anim_diag                    animate-door tallies (ST:animate_frame writes)
+--   guard errors.last_err            per-site last failure text (guard.note writes)
+--   diag._install_attempted / _install_ok  error-handler install outcome
 --=========================================================================================
 -- Single-source builder (2.2.8): diag.collect_lines(self, verbose) is THE builder of the
 -- ordered report lines. diag.report prints exactly what collect_lines returns, and the
@@ -136,13 +160,16 @@ local diag = st.diag
 -- sections (driver ages, power-bar private quarantine, silent-lib census, placed-trap
 -- state) plus the ids section (one line per wanted id, truncated with a +N count line
 -- when the cap binds) plus the error ring (summary line plus newest last, same cap
--- rule). The runtime counters line is NOT built here:
+-- rule) plus the diag-expansion P2 per-class sections (guide2 reason latch, the
+-- active class's tracker line, cth2 faces, stance/castbar/alerts/ench/profile).
+-- The runtime counters line is NOT built here:
 -- main.lua's ST:build_runtime_diag_lines is the single producer (R1), consumed by the
 -- dashboard pane directly and printed by print_runtime_diag - building it here too
 -- would double-print it in the pane. Worst case is
--- 5 + 3 + 1 + 1 + 1 + 1 + 5 + 4 + 67 + 9 = 96 lines, so the cap is 104 and the
--- cap-binding tails keep their headroom. This stays headroom, never a silent cut.
-local DEFAULT_MAX_LINES = 104
+-- 5 + 3 + 1 + 1 + 1 + 1 + 8 + 4 + 67 + 9 = 104 lines (P1's 96 plus the 8 P2 lines),
+-- so the cap is 112 and the cap-binding tails keep their headroom. This stays
+-- headroom, never a silent cut.
+local DEFAULT_MAX_LINES = 112
 diag.MAX_LINES = DEFAULT_MAX_LINES
 -- Bounded in-memory error ring (no SavedVariables writes; the report reads, the
 -- chained handler writes - same split as diag.tick_sites).
@@ -1277,10 +1304,14 @@ end
 -- volume (deterministic across sessions), capped with an explicit "+N more sites" tail.
 local QUARANTINE_SITES_MAX = 8
 
+-- Forward declaration: quarantine_line's qerr token (P2) sanitizes through the
+-- P1 helper defined below; the assignment there fills this local at load.
+local sanitize_diag_error
+
 local function quarantine_line(self)
     local errors = read(self, "bar_hook_errors")
     if type(errors) ~= "table" then
-        return PREFIX .. " quarantine total=? sites=? q=?"
+        return PREFIX .. " quarantine total=? sites=? q=? qerr=?"
     end
     local total = read(errors, "count")
     -- An unreadable or secret count is unknown, never a fake clean zero (and never
@@ -1305,6 +1336,7 @@ local function quarantine_line(self)
     if type(by_site) ~= "table" then
         -- A guard table without its per-site map cannot name anything: say so.
         return PREFIX .. " quarantine total=" .. total_text .. " sites=? q=" .. q_text
+            .. " qerr=?"
     end
     local sites = {}
     for site, count in pairs(by_site) do
@@ -1324,6 +1356,7 @@ local function quarantine_line(self)
     end
     if #sites == 0 then
         return PREFIX .. " quarantine total=" .. total_text .. " sites=none q=" .. q_text
+            .. " qerr=-"
     end
     table.sort(sites, function(a, b)
         if a.quarantined ~= b.quarantined then
@@ -1348,8 +1381,22 @@ local function quarantine_line(self)
     if #sites > shown_count then
         tail = ",+" .. tostring(#sites - shown_count) .. " more sites"
     end
+    -- qerr (diag expansion P2, trap T2): the top site's last failure text from
+    -- guard.note's last_err store, sanitized one-line like pbq's err. "-" when
+    -- no site ever threw (or the store holds nothing for it); "?" when the
+    -- store itself is unreadable.
+    local qerr_text
+    local top_site = sites[1].site
+    local last_err_map = read(errors, "last_err")
+    if type(last_err_map) ~= "table" then
+        qerr_text = top_site .. ":?"
+    else
+        qerr_text = top_site .. ":"
+            .. sanitize_diag_error(read(last_err_map, top_site), "-", 60)
+    end
     return PREFIX .. " quarantine total=" .. total_text
         .. " sites=" .. table.concat(parts, ",") .. tail .. " q=" .. q_text
+        .. " qerr=" .. qerr_text
 end
 
 --=========================================================================================
@@ -1490,8 +1537,39 @@ local function hud_line()
     end
     local icons = read(hud_module, "icons")
     local icons_text = type(icons) == "table" and tostring(#icons) or "?"
+    -- hud2 faces (diag expansion P2, diag-build enumeration): shown/hidden are
+    -- the icon frames' live IsShown faces; unknown counts icons whose face
+    -- cannot be asked (not a frame, or IsShown non-boolean - a never-painted
+    -- icon); trinket counts shown inventory-slot icons. hud.lua is outside
+    -- this lane's write scope, so no producer counters are read here (there
+    -- is no stored restricted face per icon either - hud2 carries no
+    -- restricted token by design, residually noted in the P2 bench).
+    local shown_text, hidden_text, unknown_text, trinket_text = "?", "?", "?", "?"
+    if type(icons) == "table" then
+        local shown_count, hidden_count, unknown_count, trinket_count = 0, 0, 0, 0
+        for i = 1, #icons do
+            local icon = icons[i]
+            local face = frame_read(icon, "IsShown")
+            if face == true then
+                shown_count = shown_count + 1
+                local slot = read(icon, "slot")
+                if type(slot) == "table" and read(slot, "inv_slot") ~= nil then
+                    trinket_count = trinket_count + 1
+                end
+            elseif face == false then
+                hidden_count = hidden_count + 1
+            else
+                unknown_count = unknown_count + 1
+            end
+        end
+        shown_text, hidden_text, unknown_text, trinket_text =
+            tostring(shown_count), tostring(hidden_count),
+            tostring(unknown_count), tostring(trinket_count)
+    end
     return PREFIX .. " hud icons=" .. icons_text
         .. " spec=" .. safe_token(read(hud_module, "created_spec"), "?")
+        .. " shown=" .. shown_text .. " hidden=" .. hidden_text
+        .. " unknown=" .. unknown_text .. " trinket=" .. trinket_text
 end
 
 -- The Forever aura rows: the built list sizes (state.lists, race-merged) when the rows
@@ -1680,6 +1758,13 @@ local function utility_line(self)
             end
         end
     end
+    -- util2 faces (diag expansion P2): the producer recount from UH.update's
+    -- own loop; "?" until the first shown update publishes it.
+    local face_counts = read(utility_hud, "face_counts")
+    local face_shown_text = strict_count_text(
+        type(face_counts) == "table" and read(face_counts, "shown") or nil)
+    local face_hidden_text = strict_count_text(
+        type(face_counts) == "table" and read(face_counts, "hidden") or nil)
     return PREFIX .. " utility class=" .. class
         .. " slots=" .. slots_text
         .. " cons_resolved=" .. tostring(cons_resolved)
@@ -1689,6 +1774,7 @@ local function utility_line(self)
         .. " race=" .. race_text
         .. " built=" .. safe_token(read(utility_hud, "built_race_signature"), "?")
         .. " rebuilds=" .. strict_count_text(read(utility_hud, "race_rebuilds"))
+        .. " us2shown=" .. face_shown_text .. " us2hidden=" .. face_hidden_text
 end
 
 --=========================================================================================
@@ -1748,7 +1834,7 @@ end
 -- error STRINGS from pcall of our own code (pb.last_error, the migration
 -- recorder) - never a possibly-secret return value; a secret/non-string input
 -- renders the fallback instead of reaching a format/concat.
-local function sanitize_diag_error(value, fallback, cap)
+sanitize_diag_error = function(value, fallback, cap)
     if type(value) ~= "string" or is_secret_value(value) then
         return fallback
     end
@@ -2058,22 +2144,31 @@ local function lib_probe_state(major)
     return "present"
 end
 
-local function libs_line()
+local function libs_line(self)
     local parts = {}
     for i = 1, #LIB_CENSUS do
         parts[#parts + 1] = LIB_CENSUS[i][1] .. "=" .. lib_probe_state(LIB_CENSUS[i][2])
     end
+    -- Animate-door tallies (diag expansion P2, P1 residual 1): appended to the
+    -- census line so no new line is spent. counter_text renders an absent
+    -- tally table as the truthful zero (the door has not been called yet).
+    local anim = read(self, "_anim_diag")
+    local anim_table = type(anim) == "table" and anim or nil
+    parts[#parts + 1] = "anim_calls="
+        .. counter_text(anim_table ~= nil and read(anim_table, "calls") or nil)
+    parts[#parts + 1] = "anim_suppressed="
+        .. counter_text(anim_table ~= nil and read(anim_table, "suppressed") or nil)
+    parts[#parts + 1] = "anim_fails="
+        .. counter_text(anim_table ~= nil and read(anim_table, "fails") or nil)
     return PREFIX .. " libs " .. table.concat(parts, " ")
 end
 
 --=========================================================================================
--- Placed-trap state (diag expansion P1, trap T12/#8): the class-tools placed
--- trap (CTH.placed_trap {key,start,duration,expires}) and the hunter guide's
--- own trap tracker (ST.hunter_trap {key,phase,placed_at,duration}) are cleared
--- only by expiry - no trigger clear exists in either producer - so a triggered
--- trap keeps reading "placed" until its window runs out. Age/remaining here
--- make that stale tail visible in one paste (the fix itself lives in the trap
--- producers, outside this lane). Read-only: diag never clears or paints.
+-- Placed-trap state (diag expansion P1, trap T12/#8; P2 adds the producer
+-- trigger/expiry clears): the class-tools placed trap (CTH.placed_trap
+-- {key,start,duration,expires}) and the hunter guide's own trap tracker
+-- (ST.hunter_trap {key,phase,placed_at,duration}). Age/remaining here make
+-- any stale tail visible in one paste. Read-only: diag never clears/paints.
 --=========================================================================================
 local function trap_line(self)
     local now = diag_now()
@@ -2103,6 +2198,405 @@ local function trap_line(self)
         .. " cage=" .. cage_text .. " cleft=" .. cleft_text
         .. " hun=" .. hun_text .. " hphase=" .. hphase_text
         .. " hage=" .. hage_text .. " hleft=" .. hleft_text
+end
+
+--=========================================================================================
+-- Diag expansion P2 per-class + face sections (2026-12-13): guide2 reason
+-- latch, the ACTIVE class's tracker line (war/pal/sha/dru/rog/hun), cth2
+-- faces, stance published face, castbar face, alert faces, enchant tri-state
+-- and the profile sanity token. Every field below is READ-ONLY here: class
+-- gathers publish guide_unknown_diag at their tails, the class ticks publish
+-- their tracker fields on ST, and the HUD/CTH/UH loops publish face counts.
+-- Diag never calls a gather/evaluate/provider function. Secrets degrade
+-- their own token to ?/unknown; reasons and enum tokens are our own strings,
+-- re-validated character-wise before they can join a line.
+--=========================================================================================
+
+-- A single-token enum string: non-empty, secret-free, and made only of
+-- token-safe characters (no spaces/pipes/commas to break the line shape).
+local function enum_token(value, fallback)
+    if type(value) ~= "string" or value == "" or is_secret_value(value) then
+        return fallback
+    end
+    if string.find(value, "^[%w_%-%.]+$") == nil then
+        return fallback
+    end
+    return value
+end
+
+-- Tri-state text for landed true/false/nil fields (present/absent/unknown).
+-- The secret probe runs BEFORE any branch on the value: branching on a
+-- secret boolean raises on the real client.
+local function tri_text(value)
+    if is_secret_value(value) then
+        return "unknown"
+    end
+    if value == true then
+        return "present"
+    end
+    if value == false then
+        return "absent"
+    end
+    return "unknown"
+end
+
+-- Remaining seconds to an expiry stamp, clamped like age_text's mirror:
+-- "Ns", or "?" when either stamp is unreadable/secret.
+local function remaining_text(expires, now)
+    local seconds = plain_seconds(expires, now)
+    if seconds == nil then
+        return "?"
+    end
+    return tostring(seconds) .. "s"
+end
+
+local GUIDE_REASON_ORDER = { "cd", "power", "hp", "aura", "swing", "engine", "unknown" }
+
+-- guide2: the active class's per-gather unknown-reason latch (counts per
+-- reason + currently-unknown reason) beside the guide frame's last emitted
+-- action/hold (st.nextaction_ui.out, the reused output table - read, never
+-- evaluated). unknown=? when the class never published a latch (no gather
+-- ran yet, or a class without the P2 latch).
+local function guide2_line(self)
+    local class = safe_token(read(self, "player_class"), "?")
+    local unknown_text, reason_text, counts_text = "?", "-", "?"
+    local class_mod = class ~= "?" and read(self, class) or nil
+    local state = type(class_mod) == "table" and read(class_mod, "guide_unknown_diag") or nil
+    if type(state) == "table" then
+        local reason = read(state, "reason")
+        if type(reason) == "string" and reason ~= "" and not is_secret_value(reason) then
+            unknown_text = "yes"
+            reason_text = enum_token(reason, "?")
+        elseif reason == nil then
+            unknown_text = "no"
+        end
+        local counts = read(state, "counts")
+        if type(counts) == "table" then
+            local parts = {}
+            for i = 1, #GUIDE_REASON_ORDER do
+                local key = GUIDE_REASON_ORDER[i]
+                local n = diag_number(read(counts, key))
+                if n ~= nil and n > 0 then
+                    parts[#parts + 1] = key .. ":" .. string.format("%d", n)
+                end
+            end
+            counts_text = #parts > 0 and table.concat(parts, ",") or "none"
+        end
+    end
+    local action_text, hold_text = "-", "?"
+    local guide_ui = read(st, "nextaction_ui")
+    local out = type(guide_ui) == "table" and read(guide_ui, "out") or nil
+    if type(out) == "table" then
+        action_text = enum_token(read(out, "action"), "-")
+        local hold_value = read(out, "hold")
+        if not is_secret_value(hold_value) then
+            hold_text = hold_value == true and "yes" or "no"
+        end
+    end
+    return PREFIX .. " guide2 class=" .. class
+        .. " unknown=" .. unknown_text .. " reason=" .. reason_text
+        .. " counts=" .. counts_text .. " action=" .. action_text
+        .. " hold=" .. hold_text
+end
+
+-- The active class's tracker line. One line, headed by the class token;
+-- fields are the ones each class tick already publishes on ST (cites in the
+-- P2 bench producer table). A class with no line (or no player class)
+-- renders the honest na face instead of guessing a section.
+local function class_section_line(self)
+    local class = read(self, "player_class")
+    local now = diag_now()
+    if class == "WARRIOR" then
+        local desync_text = enum_token(read(self, "warrior_desync_verdict"), nil)
+        if desync_text == nil then
+            desync_text = read(self, "warrior_desync_shown") == true and "shown" or "-"
+        end
+        return PREFIX .. " war slam=" .. yes_no(read(self, "warrior_slam_casting"))
+            .. " op_left=" .. remaining_text(read(self, "warrior_overpower_proc_until"), now)
+            .. " shout_b=" .. remaining_text(read(self, "warrior_battle_shout_expires"), now)
+            .. " shout_c=" .. remaining_text(read(self, "warrior_commanding_expires"), now)
+            .. " desync=" .. desync_text
+            .. " hs=" .. yes_no(read(self, "hs_queued"))
+            .. " cleave=" .. yes_no(read(self, "cleave_queued"))
+    end
+    if class == "PALADIN" then
+        local persist_text = "?"
+        local row = profile_class_row(self)
+        if type(row) == "table" then
+            local persist = rawget(row, "twist_score_persist")
+            if not is_secret_value(persist) then
+                persist_text = persist == true and "yes" or "no"
+            end
+        end
+        return PREFIX .. " pal att=" .. counter_text(read(self, "twist_score_attempts"))
+            .. " succ=" .. counter_text(read(self, "twist_score_successes"))
+            .. " persist=" .. persist_text
+            .. " pending=" .. yes_no(read(self, "twist_attempt_pending"))
+            .. " impossible=" .. yes_no(read(self, "twist_impossible"))
+            .. " seals=" .. strict_count_text(read(self, "twist_active_seals_count"))
+    end
+    if class == "SHAMAN" then
+        local mw_value = read(self, "weave_mw_stacks")
+        local mw_text = strict_count_text(mw_value)
+        local mw_unknown_text = "?"
+        if diag_number(mw_value) ~= nil then
+            mw_unknown_text = "no"
+        elseif read(self, "weave_mw_observed") == true then
+            mw_unknown_text = "yes"
+        end
+        local shield_text = enum_token(read(self, "weave_shield_type"), nil)
+        if shield_text == nil then
+            shield_text = read(self, "weave_shield_scanned") == true and "none" or "?"
+        end
+        return PREFIX .. " sha mw=" .. mw_text .. " mw_unknown=" .. mw_unknown_text
+            .. " storm=" .. tri_text(read(self, "weave_storm_active"))
+            .. " wf=" .. yes_no(read(self, "weave_windfury_active"))
+            .. " flurry=" .. strict_count_text(read(self, "weave_flurry_stacks"))
+            .. " shield=" .. shield_text
+            .. " imbue_mh=" .. tri_text(read(self, "weave_imbue_mh_present"))
+            .. " imbue_oh=" .. tri_text(read(self, "weave_imbue_oh_present"))
+            .. " drop_age=" .. age_text(read(self, "weave_twist_last_drop"), now)
+    end
+    if class == "DRUID" then
+        local omen_text = "unknown"
+        local guide_ui = read(st, "nextaction_ui")
+        local inputs = type(guide_ui) == "table" and read(guide_ui, "inputs") or nil
+        if type(inputs) == "table" then
+            local omen_ready = read(inputs, "omen_icd_ready")
+            if not is_secret_value(omen_ready) then
+                if omen_ready == true then
+                    omen_text = "ready"
+                elseif omen_ready == false then
+                    omen_text = "notready"
+                end
+            end
+        end
+        return PREFIX .. " dru form=" .. strict_count_text(read(self, "form_index"))
+            .. " anchor_age=" .. age_text(read(self, "druid_energy_anchor"), now)
+            .. " powertype=" .. strict_count_text(read(self, "druid_last_power_type"))
+            .. " omen=" .. omen_text
+    end
+    if class == "ROGUE" then
+        return PREFIX .. " rog tick_unknown=" .. yes_no(read(self, "rogue_tick_unknown"))
+            .. " tick_in=" .. number_text(read(self, "rogue_tick_in"))
+            .. " riposte_left=" .. remaining_text(read(self, "rogue_riposte_alert_until"), now)
+            .. " poison_mh=" .. tri_text(read(self, "rogue_poison_mh_present"))
+            .. " poison_oh=" .. tri_text(read(self, "rogue_poison_oh_present"))
+    end
+    if class == "HUNTER" then
+        local ui = read(st, "hunter_ui")
+        local ui_table = type(ui) == "table" and ui or nil
+        local function ui_read(key)
+            return ui_table ~= nil and read(ui_table, key) or nil
+        end
+        local cast_text = "?"
+        local cast_key = ui_read("cast_key")
+        if cast_key == nil then
+            cast_text = ui_table ~= nil and "none" or "?"
+        elseif type(cast_key) == "string" and not is_secret_value(cast_key) then
+            local cast_id = string.match(cast_key, "|(%d+)$")
+            cast_text = cast_id or "?"
+        end
+        local trap_text, hphase_text = "none", "-"
+        local hunter_trap = read(self, "hunter_trap")
+        if type(hunter_trap) == "table" then
+            trap_text = safe_token(read(hunter_trap, "key"), "?")
+            hphase_text = enum_token(read(hunter_trap, "phase"), "?")
+        end
+        local hawk_text = "?"
+        local guide_ui = read(st, "nextaction_ui")
+        local inputs = type(guide_ui) == "table" and read(guide_ui, "inputs") or nil
+        if type(inputs) == "table" then
+            hawk_text = strict_count_text(read(inputs, "hawk_active_count"))
+        end
+        return PREFIX .. " hun cast=" .. cast_text
+            .. " petlow=" .. enum_token(ui_read("pet_low_state"), "?")
+            .. " petpct=" .. number_text(ui_read("pet_low_pct"))
+            .. " petfeed=" .. enum_token(ui_read("pet_feed_state"), "?")
+            .. " happy=" .. strict_count_text(ui_read("pet_feed_happiness"))
+            .. " ammo=" .. enum_token(ui_read("ammo_state"), "?")
+            .. " ammo_n=" .. strict_count_text(ui_read("ammo_count"))
+            .. " trap=" .. trap_text .. " hphase=" .. hphase_text
+            .. " zone=" .. enum_token(ui_read("zone_state"), "?")
+            .. " tier=" .. enum_token(ui_read("zone_tier"), "?")
+            .. " yards=" .. number_text(ui_read("zone_yards"))
+            .. " hawk=" .. hawk_text
+    end
+    return PREFIX .. " class2 na"
+end
+
+-- cth2: class-tools faces from the producer recount (CTH.face_counts,
+-- written by CTH.update's loop) beside the built slot count.
+local function cth2_line()
+    local cth = read(st, "class_tools_hud")
+    if type(cth) ~= "table" then
+        return PREFIX .. " cth2 module=no"
+    end
+    local icons = read(cth, "icons")
+    local slots_text = type(icons) == "table" and tostring(#icons) or "?"
+    local fc = read(cth, "face_counts")
+    local fc_table = type(fc) == "table" and fc or nil
+    local function fc_text(key)
+        return strict_count_text(fc_table ~= nil and read(fc_table, key) or nil)
+    end
+    return PREFIX .. " cth2 slots=" .. slots_text
+        .. " shown=" .. fc_text("shown") .. " hidden=" .. fc_text("hidden")
+        .. " totem=" .. fc_text("totem") .. " trap=" .. fc_text("trap")
+        .. " aura=" .. fc_text("aura") .. " spell=" .. fc_text("spell")
+        .. " unknown=" .. fc_text("unknown")
+end
+
+-- stance: the published face (S.last_state/last_count, S.update writes) -
+-- never S.detail, which survives a nil evaluate stale (trap T12).
+local function stance_line()
+    local stance = read(st, "stance_icon")
+    if type(stance) ~= "table" then
+        return PREFIX .. " stance module=no"
+    end
+    return PREFIX .. " stance ready=" .. driver_state_text(stance)
+        .. " state=" .. enum_token(read(stance, "last_state"), "?")
+        .. " count=" .. strict_count_text(read(stance, "last_count"))
+end
+
+-- castbar: CB.last_state as published (mode numeric/secret, why token,
+-- spell identity). Renders mode=? why=never-ticked until CB.update ran.
+local function castbar_line()
+    local cb = read(st, "cast_bar")
+    if type(cb) ~= "table" then
+        return PREFIX .. " castbar module=no"
+    end
+    local state = read(cb, "last_state")
+    if type(state) ~= "table" then
+        return PREFIX .. " castbar mode=? why=never-ticked spell=- class="
+            .. safe_token(read(cb, "class"), "?")
+    end
+    local spell_text
+    local spell_id = diag_number(read(state, "spell_id"))
+    if spell_id ~= nil then
+        spell_text = string.format("%d", spell_id)
+    else
+        spell_text = enum_token(read(state, "name"), "-")
+    end
+    return PREFIX .. " castbar mode=" .. enum_token(read(state, "mode"), "?")
+        .. " why=" .. enum_token(read(state, "why"), "-")
+        .. " spell=" .. spell_text
+        .. " class=" .. safe_token(read(state, "class"), "?")
+end
+
+-- alerts: current zone faces (AG.last_transient_key/last_persistent_keys,
+-- written by AG.update) plus the sound verdict tallies.
+local function alerts_line()
+    local ag = read(st, "alert_group")
+    if type(ag) ~= "table" then
+        return PREFIX .. " alerts module=no"
+    end
+    local transient_text = "?"
+    local transient_key = read(ag, "last_transient_key")
+    local persistent_keys = read(ag, "last_persistent_keys")
+    if transient_key ~= nil then
+        transient_text = enum_token(transient_key, "?")
+    elseif type(persistent_keys) == "table" then
+        transient_text = "none"
+    end
+    local persistent_text, keys_text = "?", "?"
+    if type(persistent_keys) == "table" then
+        persistent_text = tostring(#persistent_keys)
+        local parts = {}
+        for i = 1, #persistent_keys do
+            parts[#parts + 1] = enum_token(persistent_keys[i], "?")
+        end
+        keys_text = #parts > 0 and table.concat(parts, ",") or "none"
+    end
+    return PREFIX .. " alerts transient=" .. transient_text
+        .. " persistent=" .. persistent_text .. " keys=" .. keys_text
+        .. " sound_ok=" .. counter_text(read(ag, "sound_ok"))
+        .. " sound_fail=" .. counter_text(read(ag, "sound_fail"))
+end
+
+-- ench: weapon-enchant tri-state per hand through compat's landed details
+-- accessor (diag-build live reads, the ids/power precedent). The accessor
+-- already collapses secret/unreadable slots to nil (unknown); the present
+-- boolean is secret-checked before any branch.
+local function ench_one(api_table, slot_name)
+    local accessor = type(api_table) == "table" and read(api_table, "GetWeaponEnchantDetails") or nil
+    if type(accessor) ~= "function" then
+        return "unknown"
+    end
+    local ok, detail = pcall(accessor, slot_name)
+    if not ok or type(detail) ~= "table" then
+        return "unknown"
+    end
+    return tri_text(read(detail, "present"))
+end
+
+local function ench_line()
+    local api_table = read(st, "api")
+    return PREFIX .. " ench mh=" .. ench_one(api_table, "mainhand")
+        .. " oh=" .. ench_one(api_table, "offhand")
+end
+
+-- profile: AceDB sanity token. classes counts class rows present by rawget
+-- (never a plain read - the '**' phantom-row trap); rootkeys counts the
+-- profile root's own keys by bounded pairs iteration (diag build only);
+-- unknown lists up to eight non-class root keys (migration latches and any
+-- stray keys), sorted, secret/non-string keys counted but never printed.
+local PROFILE_CLASSES = { "PALADIN", "WARRIOR", "DRUID", "SHAMAN", "HUNTER", "ROGUE" }
+
+local function profile_line(self)
+    local profile = read(read(self, "db"), "profile")
+    if type(profile) ~= "table" then
+        return PREFIX .. " profile classes=? rootkeys=? unknown=?"
+    end
+    local is_class_key = {}
+    local classes = 0
+    for i = 1, #PROFILE_CLASSES do
+        local name = PROFILE_CLASSES[i]
+        is_class_key[name] = true
+        if type(rawget(profile, name)) == "table" then
+            classes = classes + 1
+        end
+    end
+    local rootkeys, unknown_names, unknown_total = 0, {}, 0
+    local ok_pairs = pcall(function()
+        local guard = 0
+        for key in pairs(profile) do
+            guard = guard + 1
+            if guard > 128 then
+                break
+            end
+            rootkeys = rootkeys + 1
+            if is_class_key[key] ~= true then
+                unknown_total = unknown_total + 1
+                if type(key) == "string" and not is_secret_value(key) then
+                    unknown_names[#unknown_names + 1] = key
+                end
+            end
+        end
+    end)
+    if not ok_pairs then
+        return PREFIX .. " profile classes=" .. tostring(classes) .. "/6 rootkeys=? unknown=?"
+    end
+    table.sort(unknown_names)
+    local unknown_text = "none"
+    if unknown_total > 0 then
+        local shown = #unknown_names
+        if shown > 8 then
+            shown = 8
+        end
+        local parts = {}
+        for i = 1, shown do
+            parts[#parts + 1] = unknown_names[i]
+        end
+        unknown_text = table.concat(parts, ",")
+        if unknown_total > shown then
+            unknown_text = unknown_text .. ",+" .. tostring(unknown_total - shown)
+        end
+        if unknown_text == "" then
+            unknown_text = "?"
+        end
+    end
+    return PREFIX .. " profile classes=" .. tostring(classes) .. "/6"
+        .. " rootkeys=" .. tostring(rootkeys) .. " unknown=" .. unknown_text
 end
 
 --=========================================================================================
@@ -2215,6 +2709,12 @@ function diag.record_error(msg)
 end
 
 function diag.install_error_handler()
+    -- Install outcome (diag expansion P2, P1 residual 5): record the attempt
+    -- and its verdict on diag itself, so the errors lines can tell
+    -- never-attempted apart from attempted-and-failed (main.lua discards this
+    -- function's return; the flag is the evidence). Pre-install load errors
+    -- remain inherently unobservable and are not claimed here.
+    diag._install_attempted = true
     local ok, installed = pcall(function()
         local set_h = rawget(_G, "seterrorhandler")
         local get_h = rawget(_G, "geterrorhandler")
@@ -2248,6 +2748,7 @@ function diag.install_error_handler()
         end
         return false
     end)
+    diag._install_ok = (ok and installed == true)
     if ok and installed == true then
         return true
     end
@@ -2293,6 +2794,14 @@ local function error_lines()
         or tostring(ring_len)
     local dropped_value = diag_number(read(diag, "error_dropped"))
     local dropped_text = dropped_value ~= nil and tostring(dropped_value) or "?"
+    -- Install-outcome tokens (P2): attempted distinguishes "never tried" from
+    -- "tried and failed"; install_ok is ? only when no attempt was recorded.
+    local attempted_text = read(diag, "_install_attempted") == true and "yes" or "no"
+    local install_ok_text = "?"
+    if read(diag, "_install_attempted") == true then
+        install_ok_text = read(diag, "_install_ok") == true and "yes" or "no"
+    end
+    local install_tail = " attempted=" .. attempted_text .. " install_ok=" .. install_ok_text
     if ring_len == 0 then
         -- F1 (deep audit 2026-10-19): an empty ring means two different things and
         -- the report must say which one it is. With the chained handler installed,
@@ -2300,11 +2809,12 @@ local function error_lines()
         -- at all - a false negative that reads exactly like a clean session.
         if read(diag, "_error_handler_installed") == true then
             return { PREFIX .. " errors none total=" .. total_text
-                .. " dropped=" .. dropped_text
+                .. " dropped=" .. dropped_text .. install_tail
                 .. " (handler installed, nothing thrown)" }
         end
         return { PREFIX .. " errors not observed total=" .. total_text
-            .. " dropped=" .. dropped_text .. " (no error handler installed)" }
+            .. " dropped=" .. dropped_text .. install_tail
+            .. " (no error handler installed)" }
     end
     local out = {}
     if type(ring) ~= "table" then
@@ -2314,7 +2824,7 @@ local function error_lines()
         and "yes" or "no"
     out[#out + 1] = PREFIX .. " errors total=" .. total_text
         .. " dropped=" .. dropped_text .. " installed=" .. installed_text
-        .. " shown=" .. tostring(ring_len)
+        .. " shown=" .. tostring(ring_len) .. install_tail
     for i = 1, ring_len do
         local msg = ring[i]
         if type(msg) ~= "string" then
@@ -2451,12 +2961,41 @@ function diag.collect_lines(self, verbose)
             local pbq_ok, pbq = pcall(pbq_line)
             out[#out + 1] = (pbq_ok and type(pbq) == "string") and pbq
                 or (PREFIX .. " pbq=error")
-            local libs_ok, libs = pcall(libs_line)
+            local libs_ok, libs = pcall(libs_line, self)
             out[#out + 1] = (libs_ok and type(libs) == "string") and libs
                 or (PREFIX .. " libs=error")
             local trap_ok, trap = pcall(trap_line, self)
             out[#out + 1] = (trap_ok and type(trap) == "string") and trap
                 or (PREFIX .. " trap=error")
+            -- Diag-expansion P2 per-class + face sections, each under its own
+            -- pcall (degrades to its own "<name>=error" token, builder
+            -- continues): guide2 reason latch, the active class tracker line,
+            -- cth2 faces, stance published face, castbar face, alert faces,
+            -- enchant tri-state and the profile sanity token.
+            local guide2_ok, guide2 = pcall(guide2_line, self)
+            out[#out + 1] = (guide2_ok and type(guide2) == "string") and guide2
+                or (PREFIX .. " guide2=error")
+            local class_ok, class_text = pcall(class_section_line, self)
+            out[#out + 1] = (class_ok and type(class_text) == "string") and class_text
+                or (PREFIX .. " class2=error")
+            local cth2_ok, cth2 = pcall(cth2_line)
+            out[#out + 1] = (cth2_ok and type(cth2) == "string") and cth2
+                or (PREFIX .. " cth2=error")
+            local stance_ok, stance_text = pcall(stance_line)
+            out[#out + 1] = (stance_ok and type(stance_text) == "string") and stance_text
+                or (PREFIX .. " stance=error")
+            local castbar_ok, castbar = pcall(castbar_line)
+            out[#out + 1] = (castbar_ok and type(castbar) == "string") and castbar
+                or (PREFIX .. " castbar=error")
+            local alerts_ok, alerts = pcall(alerts_line)
+            out[#out + 1] = (alerts_ok and type(alerts) == "string") and alerts
+                or (PREFIX .. " alerts=error")
+            local ench_ok, ench = pcall(ench_line)
+            out[#out + 1] = (ench_ok and type(ench) == "string") and ench
+                or (PREFIX .. " ench=error")
+            local profile_ok, profile_text = pcall(profile_line, self)
+            out[#out + 1] = (profile_ok and type(profile_text) == "string") and profile_text
+                or (PREFIX .. " profile=error")
             local ids_ok, ids = pcall(ids_lines)
             if ids_ok and type(ids) == "table" then
                 local ok_app = pcall(append_section, out, ids, cap_inner, "ids")

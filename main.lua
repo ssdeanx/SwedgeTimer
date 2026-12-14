@@ -104,15 +104,33 @@ function ST:animate_ui_enabled()
 	return rawget(profile, "animate_ui") ~= false
 end
 
+-- Animate-door counters (diag expansion P2): observe-only tallies beside the
+-- door, read by /st diag's libs line. calls counts every entry; suppressed
+-- counts the reduced-motion gate; failed counts pcall failures of the library
+-- call itself. The lib-absent / unanchored silent returns stay uncounted by
+-- design (the libs census already names an absent LibAnimate); a counter
+-- table is created lazily on first use so a never-animated session reads the
+-- truthful zero face.
+local function anim_diag_tally(self, field)
+	local diag_counts = self._anim_diag
+	if type(diag_counts) ~= "table" then
+		diag_counts = {}
+		self._anim_diag = diag_counts
+	end
+	diag_counts[field] = (diag_counts[field] or 0) + 1
+end
+
 ---@param frame Frame
 ---@param name string
 ---@param opts table?
 ---@return boolean started
 function ST:animate_frame(frame, name, opts)
+	anim_diag_tally(self, "calls")
 	-- Reduced-motion gate (2.2.8): animate_ui == false makes every caller a
 	-- no-op instantly (exit fades fall back to instant Hide, entrances just
 	-- appear). Absent db/profile animates: no dashboard exists pre-init.
 	if not self:animate_ui_enabled() then
+		anim_diag_tally(self, "suppressed")
 		return false
 	end
     if LibAnimate == nil or frame == nil or name == nil then
@@ -135,6 +153,9 @@ function ST:animate_frame(frame, name, opts)
         end
     end
     local ok = pcall(LibAnimate.Animate, LibAnimate, frame, name, wrapped)
+    if ok ~= true then
+        anim_diag_tally(self, "fails")
+    end
     return ok == true
 end
 

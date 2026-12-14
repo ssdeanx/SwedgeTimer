@@ -145,6 +145,7 @@ CTH.SLOTS = {
 
 -- Build fast lookup sets for aura matching & trap spell casts.
 local TRAP_SPELL_TO_SLOT = {}
+local TRAP_KEY_TO_SLOT = {}
 for _, list in pairs(CTH.SLOTS) do
     for i = 1, #list do
         local slot = list[i]
@@ -155,6 +156,7 @@ for _, list in pairs(CTH.SLOTS) do
                 match_ids[id] = true
                 if slot.kind == "trap" then
                     TRAP_SPELL_TO_SLOT[id] = slot
+                    TRAP_KEY_TO_SLOT[slot.key] = slot
                 end
             end
         end
@@ -167,6 +169,7 @@ for _, list in pairs(CTH.SLOTS) do
             match_ids[slot.spell] = true
             if slot.kind == "trap" then
                 TRAP_SPELL_TO_SLOT[slot.spell] = slot
+                TRAP_KEY_TO_SLOT[slot.key] = slot
             end
         end
         slot._match_ids = match_ids
@@ -184,6 +187,11 @@ CTH.inert = CTH.inert or false
 CTH.pending_create = CTH.pending_create or false
 CTH.known_cache = CTH.known_cache or {}
 CTH.placed_trap = CTH.placed_trap or nil
+-- Diag observability (diag expansion P1 residual 3 + P2 face counts): last_tick_at
+-- stamped by CTH.update; face_counts recounts the update loop's faces.
+-- Observe-only: no paint or layout decision reads either field.
+CTH.last_tick_at = CTH.last_tick_at or nil
+CTH.face_counts = CTH.face_counts or nil
 CTH.active_hawks = CTH.active_hawks or {}
 CTH.design_registered = CTH.design_registered or false
 CTH.update_elapsed = 0
@@ -471,6 +479,63 @@ function CTH.on_spellcast_succeeded(unit, spell_id)
         duration = dur,
         expires = now + dur,
     }
+end
+
+-- Placed-trap lifetime (diag expansion P2, trap-lane R2): the single clear seam
+-- for CTH.placed_trap. Expiry and trigger both clear through here; the trap
+-- painter's own expiry clear stays as the paint-time backstop.
+function CTH.clear_placed_trap(key)
+    local placed = CTH.placed_trap
+    if type(placed) ~= "table" then
+        return false
+    end
+    if key ~= nil and placed.key ~= key then
+        return false
+    end
+    CTH.placed_trap = nil
+    return true
+end
+
+-- Trigger detection (R2): springing a trap applies its effect aura to the
+-- victim and consumes the trap. The scan below (run from CTH.update's tick
+-- entry, only while a trap is placed) looks for that aura on the target from
+-- "player": name = the slot's localized spell name (api.GetSpellInfo) or its
+-- shipped English spell_name, matched only after the secret guard. A secret
+-- regime row never matches (api.UnitAura sanitizes), other hunters' traps
+-- never match (source gate), so the worst case remains the expiry clear.
+-- Returns true when this scan cleared the placed trap.
+function CTH.check_trap_trigger()
+    local placed = CTH.placed_trap
+    if type(placed) ~= "table" or type(api.UnitAura) ~= "function" then
+        return false
+    end
+    local slot = TRAP_KEY_TO_SLOT[placed.key]
+    if type(slot) ~= "table" then
+        return false
+    end
+    local localized = nil
+    if type(api.GetSpellInfo) == "function" and slot.spell ~= nil then
+        local ok_name, name = pcall(api.GetSpellInfo, slot.spell)
+        if ok_name and type(name) == "string" then
+            localized = name
+        end
+    end
+    if localized ~= nil and type(api.is_secret) == "function" and api.is_secret(localized) then
+        localized = nil
+    end
+    for index = 1, AURA_SCAN_LIMIT do
+        local name, _, _, _, _, _, source = api.UnitAura("target", index, "HARMFUL")
+        if type(name) == "string" and source == "player"
+            and not (type(api.is_secret) == "function" and api.is_secret(name)) then
+            if name == localized or name == slot.spell_name or name == slot.title then
+                return CTH.clear_placed_trap(placed.key)
+            end
+        end
+        if name == nil then
+            break
+        end
+    end
+    return false
 end
 
 --=========================================================================================
@@ -1413,6 +1478,27 @@ function CTH.update(self, now)
     if not frame then
         return
     end
+    -- Driver stamp (P1 residual 3): every update attempt stamps, even a
+    -- toggle-hidden early return below (diag drv line).
+    local stamp = now
+    if stamp == nil and type(api.get_time) == "function" then
+        stamp = api.get_time()
+    end
+    if type(stamp) == "number" then
+        CTH.last_tick_at = stamp
+    end
+    -- Placed-trap lifetime (P2, trap R2): expiry and trigger clear at this
+    -- tick entry, not only inside the trap painter, so a trap that sprang
+    -- (or expired) while the HUD was hidden cannot strand a stale
+    -- placed_trap in diag's trap line until the next paint.
+    if type(CTH.placed_trap) == "table" and type(stamp) == "number" then
+        local placed = CTH.placed_trap
+        if type(placed.expires) == "number" and stamp >= placed.expires then
+            CTH.clear_placed_trap(placed.key)
+        else
+            CTH.check_trap_trigger()
+        end
+    end
     if not CTH.should_show(self) then
         if frame:IsShown() then
             frame:Hide()
@@ -1427,9 +1513,25 @@ function CTH.update(self, now)
     local designing = db.class_tools_hud_locked == false
     local show_text = cfg_val(db, "class_tools_hud_show_text") ~= false
 
+    -- Face recount (P2): shown faces by kind, recomputed on the loop the
+    -- painters already walk (preview faces count by their built kind too).
+    local fc = { shown = 0, hidden = 0, totem = 0, trap = 0, aura = 0, spell = 0, unknown = 0 }
     for i = 1, #CTH.icons do
         local icon = CTH.icons[i]
         if icon:IsShown() then
+            fc.shown = fc.shown + 1
+            local kind = type(icon.slot) == "table" and icon.slot.kind or nil
+            if kind == "totem" then
+                fc.totem = fc.totem + 1
+            elseif kind == "trap" then
+                fc.trap = fc.trap + 1
+            elseif kind == "buff" or kind == "debuff" then
+                fc.aura = fc.aura + 1
+            elseif kind == "spell" then
+                fc.spell = fc.spell + 1
+            else
+                fc.unknown = fc.unknown + 1
+            end
             if designing then
                 paint_preview(icon, i, now, show_text)
             elseif icon.slot.kind == "totem" then
@@ -1441,8 +1543,11 @@ function CTH.update(self, now)
             else
                 paint_spell_slot(icon, now, show_text)
             end
+        else
+            fc.hidden = fc.hidden + 1
         end
     end
+    CTH.face_counts = fc
 end
 
 --=========================================================================================

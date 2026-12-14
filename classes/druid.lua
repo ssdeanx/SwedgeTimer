@@ -2361,6 +2361,11 @@ end
 -- would still read as "ready"/"absent" - forever_guide.is_ready(nil) is true and a
 -- missing debuff means "re-cue it".
 local guide_reads_unknown = false
+-- Diag reason latch (P2): the FIRST restricted-read category this gather hit,
+-- carried on ST.DRUID.guide_unknown_reason (a table field, NOT a new local:
+-- gather_guide_inputs sits at the Lua 5.1 60-upvalue ceiling and one more
+-- captured local fails the load on every client) and published into
+-- ST.DRUID.guide_unknown_diag at the gather tail.
 
 -- "Could this debuff's target-aura row be hidden by the restricted-aura regime?"
 -- Specific rank probes answer first; the list-wide predicate is the fallback. Anything
@@ -2404,6 +2409,7 @@ local function get_guide_debuff_remaining(key, now)
         -- upkeep the client may be hiding. The gather publishes the unknown bit.
         if druid_debuff_found[key] ~= true and debuff_aura_may_be_secret(key) then
             guide_reads_unknown = true
+            if ST.DRUID.guide_unknown_reason == nil then ST.DRUID.guide_unknown_reason = "aura" end
         end
         return nil, nil
     end
@@ -2469,6 +2475,7 @@ local function guide_cooldown_remaining(query, now)
     local remaining, duration, restricted = api.get_cooldown_remaining(query)
     if restricted == true then
         guide_reads_unknown = true
+        if ST.DRUID.guide_unknown_reason == nil then ST.DRUID.guide_unknown_reason = "cd" end
         return nil
     end
     local rem_n = type(remaining) == "number" and remaining or nil
@@ -2724,6 +2731,7 @@ function ST.DRUID.gather_guide_inputs(self, out)
     local inputs = out or ST.DRUID.guide_inputs
     -- H1/H2/H4 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
     guide_reads_unknown = false
+    ST.DRUID.guide_unknown_reason = nil
     local now = api.get_time()
     local d = self.mainhand
     local gcd = self.gcd
@@ -2755,6 +2763,7 @@ function ST.DRUID.gather_guide_inputs(self, out)
         if type(power_type) == "number" and type(power_probe) == "function"
             and power_probe(power_type) == true then
             guide_reads_unknown = true
+            if ST.DRUID.guide_unknown_reason == nil then ST.DRUID.guide_unknown_reason = "power" end
         end
     end
     inputs.rage = nil
@@ -2835,6 +2844,7 @@ function ST.DRUID.gather_guide_inputs(self, out)
         local hp_probe = api.health_max_may_be_secret
         if type(hp_probe) == "function" and hp_probe("target") == true then
             guide_reads_unknown = true
+            if ST.DRUID.guide_unknown_reason == nil then ST.DRUID.guide_unknown_reason = "hp" end
         end
     end
     inputs.target_short_lived = nil
@@ -3243,6 +3253,24 @@ function ST.DRUID.gather_guide_inputs(self, out)
     -- The known tick clears it to false; the engine reads `== true`, so false and
     -- nil are both "known", but an honest false keeps the reused table exact.
     inputs.inputs_unknown = (guide_reads_unknown == true)
+    -- Diag reason publish (P2): one increment per unknown gather under the
+    -- first latched reason (our own enum, never a formatted read value).
+    do
+        local diag_state = ST.DRUID.guide_unknown_diag
+        if type(diag_state) ~= "table" then
+            diag_state = { counts = {} }
+            ST.DRUID.guide_unknown_diag = diag_state
+        end
+        if inputs.inputs_unknown == true then
+            local reason = ST.DRUID.guide_unknown_reason or "unknown"
+            diag_state.counts[reason] = (diag_state.counts[reason] or 0) + 1
+            diag_state.unknown_count = (diag_state.unknown_count or 0) + 1
+            diag_state.reason = reason
+            diag_state.last_reason = reason
+        else
+            diag_state.reason = nil
+        end
+    end
     return inputs
 end
 

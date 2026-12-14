@@ -812,6 +812,30 @@ do
     eq(out.hs_duration, nil, "warrior gather: a restricted HS cooldown has no length")
     eq(out.inputs_unknown, true,
         "warrior gather: a restricted cooldown marks the whole tick unknown")
+    -- Diag reason latch (P2): the secret gather above filed exactly one
+    -- unknown under its first latched reason; the control below files none.
+    local war_diag = ST.WARRIOR.guide_unknown_diag
+    check(type(war_diag) == "table" and type(war_diag.counts) == "table",
+        "P2 latch: the warrior gather publishes guide_unknown_diag")
+    eq(war_diag.unknown_count, 1,
+        "P2 latch: one unknown gather increments unknown_count once (not per restricted read)")
+    check(war_diag.reason ~= nil and war_diag.counts[war_diag.reason] == 1,
+        "P2 latch: the latched reason owns the single increment (got " .. tostring(war_diag.reason) .. ")")
+
+    -- CD-only induction: honest rage/health/costs with restricted cooldowns
+    -- must file under the cd category deterministically.
+    sb.power = 40
+    sb.health = 500
+    sb.power_cost = 15
+    out = {}
+    ok = pcall(ST.WARRIOR.gather_guide_inputs, ST, out)
+    check(ok, "P2 latch: the warrior cd-only gather does not throw")
+    eq(ST.WARRIOR.guide_unknown_diag.reason, "cd",
+        "P2 latch: a restricted-cooldown-only tick latches reason cd")
+    eq(ST.WARRIOR.guide_unknown_diag.counts.cd, 2,
+        "P2 latch: the cd counter increments (the multi-secret gather above also latched cd first)")
+    eq(ST.WARRIOR.guide_unknown_diag.unknown_count, 2,
+        "P2 latch: the second unknown gather increments the total once more")
 
     -- Control: honest readings flow through untouched.
     sb.power = 40
@@ -830,6 +854,10 @@ do
     eq(out.cleave_cost, 15, "warrior gather control: Cleave cost passes through")
     eq(out.hs_remaining, 5, "warrior gather control: HS cooldown remaining computes")
     eq(out.hs_duration, 10, "warrior gather control: HS cooldown duration passes through")
+    eq(ST.WARRIOR.guide_unknown_diag.reason, nil,
+        "P2 latch: a known warrior gather clears the current reason (no fake increment)")
+    eq(ST.WARRIOR.guide_unknown_diag.unknown_count, 2,
+        "P2 latch: the known gather leaves the unknown total untouched")
 end
 
 --=========================================================================================
@@ -878,6 +906,7 @@ do
     eq(out.rage, nil, "druid gather: a secret rage is unknown")
     eq(out.maul_cost, nil, "druid gather: a secret Maul cost is unknown")
 
+
     sb.power = SECRET_ENERGY
     ST.form_index = 3
     out = {}
@@ -885,6 +914,14 @@ do
     check(ok, "druid gather (cat, secret) does not throw")
     eq(out.energy, nil, "druid gather: a secret energy is unknown")
     eq(out.combo_points, nil, "druid gather: secret combo points are unknown")
+    -- P2 latch: secret-nil reads WITHOUT the regime probe are honest nils,
+    -- not unknown ticks - the latch must file nothing for them.
+    local dru_diag = ST.DRUID.guide_unknown_diag
+    check(type(dru_diag) == "table" and type(dru_diag.counts) == "table",
+        "P2 latch: the druid gather publishes guide_unknown_diag")
+    eq(dru_diag.unknown_count or 0, 0,
+        "P2 latch: secret-nil reads with no regime probe increment nothing (no fake reasons)")
+    eq(dru_diag.reason, nil, "P2 latch: no current reason without a restricted read")
 
     -- Control: honest readings flow through untouched.
     sb.power = 40
@@ -902,6 +939,28 @@ do
     ok = pcall(ST.DRUID.gather_guide_inputs, ST, out)
     check(ok, "druid gather (bear, control) does not throw")
     eq(out.rage, 40, "druid gather control: rage passes through")
+    -- P2 latch: with the regime probe answering, the same secret energy read
+    -- IS an unknown tick filed under power; removing the probe restores the
+    -- known tick (no fake increment on honest reads).
+    sb.env.C_Secrets = { ShouldUnitPowerBeSecret = function() return true end }
+    sb.power = SECRET_ENERGY
+    ST.form_index = 3
+    out = {}
+    ok = pcall(ST.DRUID.gather_guide_inputs, ST, out)
+    check(ok, "P2 latch: the druid secret-regime gather does not throw")
+    eq(out.inputs_unknown, true, "P2 latch: the secret-regime energy read marks the tick unknown")
+    eq(ST.DRUID.guide_unknown_diag.reason, "power", "P2 latch: the pool read latches reason power")
+    eq(ST.DRUID.guide_unknown_diag.counts.power, 1, "P2 latch: the power counter increments")
+    eq(ST.DRUID.guide_unknown_diag.unknown_count, 1, "P2 latch: unknown total increments once")
+    sb.env.C_Secrets = nil
+    sb.power = 40
+    out = {}
+    ok = pcall(ST.DRUID.gather_guide_inputs, ST, out)
+    check(ok, "P2 latch: the druid honest gather after the regime does not throw")
+    eq(ST.DRUID.guide_unknown_diag.reason, nil,
+        "P2 latch: a known druid gather clears the current reason (no fake increment)")
+    eq(ST.DRUID.guide_unknown_diag.unknown_count, 1,
+        "P2 latch: the known druid gather leaves the unknown total untouched")
 end
 
 --=========================================================================================
@@ -1232,6 +1291,14 @@ do
     eq(out.stormstrike_duration, nil, "shaman gather: a restricted cooldown has no length")
     eq(out.inputs_unknown, true,
         "shaman gather: a restricted cooldown marks the whole tick unknown")
+    -- Diag reason latch (P2): only the Stormstrike cooldown is restricted in
+    -- this fixture, so the filed reason must be cd deterministically.
+    local sha_diag = ST.SHAMAN.guide_unknown_diag
+    check(type(sha_diag) == "table" and type(sha_diag.counts) == "table",
+        "P2 latch: the shaman gather publishes guide_unknown_diag")
+    eq(sha_diag.reason, "cd", "P2 latch: a restricted-cooldown-only tick latches reason cd")
+    eq(sha_diag.counts.cd, 1, "P2 latch: the shaman cd counter increments")
+    eq(sha_diag.unknown_count, 1, "P2 latch: one unknown shaman gather increments once")
 
     sb.cooldowns = { [17364] = { 90, 30, 1, 1 } }
     out = {}
@@ -1239,6 +1306,10 @@ do
     check(ok, "shaman gather control does not throw")
     near(out.stormstrike_remaining, 20, 1e-9, "shaman gather control: cooldown remaining computes")
     eq(out.stormstrike_duration, 30, "shaman gather control: cooldown duration passes through")
+    eq(ST.SHAMAN.guide_unknown_diag.reason, nil,
+        "P2 latch: a known shaman gather clears the current reason (no fake increment)")
+    eq(ST.SHAMAN.guide_unknown_diag.unknown_count, 1,
+        "P2 latch: the known shaman gather leaves the unknown total untouched")
 end
 
 --=========================================================================================
@@ -1506,6 +1577,15 @@ do
         "paladin gather: a restricted CS cooldown is unknown, not ready")
     eq(out.inputs_unknown, true,
         "paladin gather: the restricted tick is marked unknown")
+    -- Diag reason latch (P2): the multi-secret gather files exactly one
+    -- increment under its first latched reason.
+    local pal_diag = ST.PALADIN.guide_unknown_diag
+    check(type(pal_diag) == "table" and type(pal_diag.counts) == "table",
+        "P2 latch: the paladin gather publishes guide_unknown_diag")
+    eq(pal_diag.unknown_count, 1,
+        "P2 latch: one unknown paladin gather increments once (not per restricted read)")
+    check(pal_diag.reason ~= nil and pal_diag.counts[pal_diag.reason] == 1,
+        "P2 latch: the paladin reason owns the increment (got " .. tostring(pal_diag.reason) .. ")")
 
     -- Control: honest readings flow through untouched.
     sb.creature_type = "Undead"
@@ -1518,6 +1598,19 @@ do
     eq(out.creature_type, "Undead", "paladin gather control: creature type passes through")
     eq(out.mana_pct, 50, "paladin gather control: mana percentage computes")
     near(out.cs_remaining, 5, 1e-9, "paladin gather control: CS cooldown remaining computes")
+    eq(ST.PALADIN.guide_unknown_diag.reason, "aura",
+        "P2 latch: the paladin control is still aura-unknown (C_Secrets auras stay installed)")
+    eq(ST.PALADIN.guide_unknown_diag.unknown_count, 2,
+        "P2 latch: the aura-restricted control increments the total once more")
+    sb.env.C_Secrets = nil
+    ST.guide_jotc_at = nil -- expire the jotc rescan latch so the probe-free read re-scans
+    out = {}
+    ok = pcall(ST.PALADIN.gather_guide_inputs, ST, out)
+    check(ok, "P2 latch: the paladin honest gather does not throw")
+    eq(ST.PALADIN.guide_unknown_diag.reason, nil,
+        "P2 latch: a truly known paladin gather clears the current reason (no fake increment)")
+    eq(ST.PALADIN.guide_unknown_diag.unknown_count, 2,
+        "P2 latch: the known paladin gather leaves the unknown total untouched")
 
     -- HUD exorcism slot: secret readings tint nothing wrongly and never error.
     ST.in_combat = true

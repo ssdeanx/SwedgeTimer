@@ -206,7 +206,7 @@ local function build(opts)
             if not entry then return nil end
             if entry.secret then return sb.secret_marker end
             return entry.name, nil, entry.count, nil, entry.duration, entry.expiration,
-                nil, nil, nil, entry.id
+                "player", nil, nil, entry.id
         end
         return nil
     end
@@ -3121,6 +3121,12 @@ do
         tui.class_db.hunter_trap_badge_enabled = nil
         tui.ST.HUNTER.on_bar_update(tui.ST, "ranged")
         check(tbadge.shown == false, "trap badge: the toggle off hides the badge")
+        -- P2: the badge tick expires the tracker even while the badge is off.
+        tui.ST.HUNTER.on_spellcast_succeeded(tui.ST, "player", nil, 1499)
+        check(tui.ST.hunter_trap ~= nil, "P2 trap badge tick: the re-armed trap tracks")
+        tui.now = 200
+        tui.ST.HUNTER.on_bar_update(tui.ST, "ranged")
+        eq(tui.ST.hunter_trap, nil, "P2 trap badge tick: expiry clears the tracker with the badge disabled")
     end
 
     -- Pet-low Mend badge (audit228_debuffs_topend §8): SHIPPED ON nil-safe
@@ -4150,8 +4156,32 @@ do
         eq(gathered.explosive_known, false, "Wrath MM: Explosive is unknown")
         eq(gathered.killshot_known, false, "an unlearned Kill Shot never prompts")
         eq(gathered.steady_known, true, "Steady stays data-gated (trained by all)")
+        -- Diag reason latch (P2): the known gather published the diag table
+        -- with nothing filed.
+        local hun_diag = ST.HUNTER.guide_unknown_diag
+        check(type(hun_diag) == "table" and type(hun_diag.counts) == "table",
+            "P2 latch: the hunter gather publishes guide_unknown_diag")
+        eq(hun_diag.reason, nil, "P2 latch: a known hunter gather leaves no current reason")
+        eq(hun_diag.unknown_count or 0, 0, "P2 latch: a known hunter gather increments nothing")
     end
 
+    -- Diag reason latch (P2): restricted cooldown reads file under cd.
+    do
+        local sb = build({ project = 11, GetSpellInfo = spell_info(WRATH_SPELLS),
+            known_spells = { [53209] = true, [49052] = true, [49050] = true },
+            GetSpellCooldown = function()
+                return "<secret spell data>", "<secret spell data>", 1, 1
+            end })
+        local ST = sb.ST
+        ST.HUNTER.post_init(ST)
+        local gathered = ST.HUNTER.gather_guide_inputs(ST, {})
+        eq(gathered.inputs_unknown, true,
+            "P2 latch: restricted hunter cooldowns mark the tick unknown")
+        local hun_diag = ST.HUNTER.guide_unknown_diag
+        eq(hun_diag.reason, "cd", "P2 latch: restricted hunter cooldowns latch reason cd")
+        eq(hun_diag.counts.cd, 1, "P2 latch: the hunter cd counter increments")
+        eq(hun_diag.unknown_count, 1, "P2 latch: one unknown hunter gather increments once")
+    end
     -- Wrath SV: Explosive learned -> explosive_known, Chimera dark.
     do
         local sb = build({ project = 11, GetSpellInfo = spell_info(WRATH_SPELLS),
@@ -5946,6 +5976,15 @@ do
         ST.HUNTER.update_trap(ST, 59.9)
         check(ST.hunter_trap ~= nil, "trap: 59.9 s holds the placed trap")
         near(ST.HUNTER.get_trap_remaining(ST, 59.9), 0.1, "trap: the remaining counts down")
+        -- P2 trigger clear (R2): the placed trap's effect aura on the target
+        -- from the player springs it inside the window.
+        sb.target_auras = { { name = "Freezing Trap", id = 1499, duration = 20, expiration = 30 } }
+        ST.HUNTER.update_trap(ST, 20)
+        eq(ST.hunter_trap, nil, "trap: the effect aura springs the placed trap inside its window (P2 trigger clear)")
+        sb.target_auras = nil
+        ST.HUNTER.on_spellcast_succeeded(ST, "player", nil, 1499)
+        ST.HUNTER.update_trap(ST, 30)
+        check(ST.hunter_trap ~= nil, "trap: no effect aura holds the placed trap (expiry still owns the tail)")
         ST.HUNTER.update_trap(ST, 60)
         eq(ST.hunter_trap, nil, "trap: the 60 s edge expires the trap")
         eq(ST.HUNTER.get_trap_remaining(ST, 60), nil, "trap: an expired window reads nil")

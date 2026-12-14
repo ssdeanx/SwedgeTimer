@@ -96,6 +96,14 @@ local function error_table(owner)
     if type(errors.count) ~= "number" then
         errors.count = 0
     end
+    -- last_err per site (diag expansion P2, trap T2): the most recent failure
+    -- text per site, stored by note() so /st diag can name what a quarantined
+    -- or repeatedly failing site last threw (the first-failure chat line was
+    -- the only evidence before, and it scrolls away). Observe-only: guard
+    -- mechanics, counts and announcements are unchanged.
+    if type(errors.last_err) ~= "table" then
+        errors.last_err = {}
+    end
     return errors
 end
 
@@ -117,6 +125,13 @@ function st.guard.note(owner, site, err)
     local errors = error_table(owner)
     errors.count = errors.count + 1
     errors.by_site[key] = (errors.by_site[key] or 0) + 1
+    -- Observe-only last-error store (P2): keep the newest failure text per
+    -- site for /st diag's qerr token. tostring is pcall'd (a hostile error
+    -- object must never break the guard) and the text is capped at 200 chars.
+    local ok_err_text, err_text = pcall(tostring, err)
+    if ok_err_text and type(err_text) == "string" then
+        errors.last_err[key] = string.sub(err_text, 1, 200)
+    end
     if not errors.first_reported[key] then
         errors.first_reported[key] = true
         announce(owner, label_for(key) .. " error in " .. key .. " (isolated): " .. tostring(err))
