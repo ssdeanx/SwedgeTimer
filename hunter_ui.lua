@@ -1467,11 +1467,97 @@ local function probe_is_false(value)
     return value == false or value == 0
 end
 
+-- Learned band edges (audit228 hunter range, option (c)): the Auto Shot and
+-- Sniper Shot min/max ranges from the client's own spell data, through
+-- compat's api.GetSpellInfo (minRange/maxRange are its 5th/6th returns).
+-- Read fresh on every call so a Hawk Eye rank change moves the edge with
+-- no event wiring; the last readable value is kept when a read goes cold,
+-- and hunter_window.range_edges fills any remaining hole with the DB2
+-- defaults (shot 8 / Auto 35 / Sniper 45). Every read is pcall'd and
+-- secret-checked: an unreadable edge is a fallback, never a guess.
+-- IsSpellInRange probes stay behind this file's per-subfeature guard
+-- (hunter_ui:range_helper), so one throwing probe degrades the strip only;
+-- the HU-24 protected-call watch on Forever stays an in-client probe (P4).
+local function spell_range_edge(spell_id)
+    if type(api.GetSpellInfo) ~= "function" then
+        return nil, nil
+    end
+    local ok, _, _, _, _, min_range, max_range = pcall(api.GetSpellInfo, spell_id)
+    if not ok then
+        return nil, nil
+    end
+    if type(min_range) ~= "number" or min_range ~= min_range or api.is_secret(min_range) then
+        min_range = nil
+    end
+    if type(max_range) ~= "number" or max_range ~= max_range or api.is_secret(max_range) then
+        max_range = nil
+    end
+    return min_range, max_range
+end
+
+-- The hunter band edges, learned. Sniper Shot exists only on Forever (DB2
+-- RangeIndex 582, 8-45), so off that family the Sniper edge collapses onto
+-- the Auto edge and classic bands never grow a sniper band.
+function ui.range_bounds()
+    local auto_min, auto_max = spell_range_edge(AUTO_SHOT_ID)
+    local sniper_min, sniper_max = spell_range_edge(SNIPER_SHOT_ID)
+    if sniper_max == nil then
+        local fb_min, fb_max = spell_range_edge(SNIPER_SHOT_FALLBACK_ID)
+        if fb_min ~= nil then
+            sniper_min = fb_min
+        end
+        if fb_max ~= nil then
+            sniper_max = fb_max
+        end
+    end
+    if auto_min ~= nil then
+        ui._learned_auto_min = auto_min
+    end
+    if auto_max ~= nil then
+        ui._learned_auto_max = auto_max
+    end
+    if sniper_min ~= nil then
+        ui._learned_sniper_min = sniper_min
+    end
+    if sniper_max ~= nil then
+        ui._learned_sniper_max = sniper_max
+    end
+    local edges = st.hunter_window.range_edges(
+        ui._learned_auto_min, ui._learned_auto_max,
+        ui._learned_sniper_min, ui._learned_sniper_max)
+    if st.family ~= "FOREVER" then
+        edges.sniper_max = edges.auto_max
+    end
+    return edges
+end
+
+-- The six full-band states the strip computes (hunter_window.range_state /
+-- zone_from_yards). ui.zone_state is that state verbatim, published by
+-- update_range_helper with its tier: "exact" (yards answered), "probe"
+-- (spell probes answered) or "swing" (only the native swing check did).
+local RANGE_ZONE_STATES = {
+    melee = true, deadzone = true, sweet_spot = true,
+    ranged = true, sniper_only = true, out_of_range = true,
+}
+
 -- Direct band for the horizontal distance bar from the LEFT indicator's own computed
--- state. The left strip is the proven working indicator; its helper_state is a plain
--- string (melee / sweet_spot / ranged / out_of_range) set by update_range_helper.
+-- state. The left strip is the proven working indicator; its zone_state is a plain
+-- string (melee / deadzone / sweet_spot / ranged / sniper_only / out_of_range) set by
+-- update_range_helper. On the exact and probe tiers the zone rides verbatim, so
+-- sniper_only reaches the bar as the sniper band instead of collapsing to out; only
+-- the swing tier keeps the legacy collapsed keys (melee / in_range / out), because a
+-- swing answer cannot see the Sniper band at all.
 function ui.range_band()
-    local state = ui.helper_state
+    local state = ui.zone_state or ui.helper_state
+    if type(state) ~= "string" then
+        return nil
+    end
+    if ui.zone_tier == "exact" or ui.zone_tier == "probe" then
+        if RANGE_ZONE_STATES[state] then
+            return state
+        end
+        return nil
+    end
     if state == "melee" then
         return "melee"
     end
@@ -1497,9 +1583,23 @@ function ui.spell_range_band()
         return "melee"
     end
     if probe_is_true(ranged) then
-        return "in_range"
+        return "ranged"
     end
     if probe_is_false(melee) and probe_is_false(ranged) then
+        -- Beyond Auto Shot: Sniper Shot (Forever only, 8-45 yd) still
+        -- reaches the target, else Scatter Shot (0-15 yd) puts the target
+        -- in the deadzone the shots cannot fire into. A nil probe answer
+        -- (unlearned spell) falls through to out, never a guessed band.
+        local sniper = nil
+        if st.family == "FOREVER" then
+            sniper = probe_in_range(SNIPER_SHOT_ID, SNIPER_SHOT_FALLBACK_ID)
+        end
+        if probe_is_true(sniper) then
+            return "sniper_only"
+        end
+        if probe_is_true(probe_in_range(nil, SCATTER_SHOT_ID)) then
+            return "deadzone"
+        end
         return "out"
     end
     if probe_is_false(melee) or probe_is_false(ranged) then
@@ -1512,6 +1612,7 @@ function ui.update_range_helper(self, db)
     local helper = ui.range_helper
     if db.hunter_range_helper_enabled == false then
         ui.helper_state = nil
+        ui.zone_state, ui.zone_tier, ui.zone_yards = nil, nil, nil
         if helper:IsShown() then
             helper:Hide()
         end
@@ -1537,30 +1638,49 @@ function ui.update_range_helper(self, db)
     -- is answerless (nil): a real 0 still reports out_of_range, an unknown one hides.
     if not self.has_attackable_target then
         ui.helper_state = nil
+        ui.zone_state, ui.zone_tier, ui.zone_yards = nil, nil, nil
         if helper:IsShown() then
             helper:Hide()
         end
         return
     end
-    local melee = api.is_target_in_swing_range and api.is_target_in_swing_range("mainhand")
+    -- Probe gathering, unchanged precedence: the native swing answer fills
+    -- each slot first, the spell probes fill only the slots it left nil.
+    -- spell_answered records whether any spell probe answered (the zone's
+    -- probe tier); a zone built only from swing answers stays swing-tier.
+    local spell_answered = false
+    local melee_swing = api.is_target_in_swing_range and api.is_target_in_swing_range("mainhand")
+    local melee = melee_swing
     if melee == nil then
         melee = probe_in_range(ui.wing_clip_token, WING_CLIP_ID)
     end
     if melee == nil then
         melee = probe_in_range(ui.raptor_token, RAPTOR_STRIKE_ID)
     end
+    if melee_swing == nil and melee ~= nil then
+        spell_answered = true
+    end
     local ranged = api.is_target_in_swing_range and api.is_target_in_swing_range("ranged")
     if ranged == nil then
         ranged = probe_in_range(ui.auto_shot_token, AUTO_SHOT_ID)
+        if ranged ~= nil then
+            spell_answered = true
+        end
     end
     local yards = api.UnitDistance("target")
     local scatter = nil
     if not probe_is_true(melee) then
         scatter = probe_in_range(nil, SCATTER_SHOT_ID)
+        if scatter ~= nil then
+            spell_answered = true
+        end
     end
     local sniper = nil
     if st.family == "FOREVER" and not probe_is_true(melee) and not probe_is_true(ranged) then
         sniper = probe_in_range(SNIPER_SHOT_ID, SNIPER_SHOT_FALLBACK_ID)
+        if sniper ~= nil then
+            spell_answered = true
+        end
     end
     local deadzone, sweet
     if yards ~= nil then
@@ -1571,15 +1691,36 @@ function ui.update_range_helper(self, db)
         deadzone = probe_is_false(melee) and probe_is_false(ranged) and probe_is_true(scatter)
         sweet = probe_is_false(melee) and probe_is_true(ranged) and probe_is_true(scatter)
     end
+    -- The learned edges ride along published (ui.zone_edges) even on the
+    -- all-unknown tick, so the other surfaces read the same bounds.
+    local edges = ui.range_bounds()
     if melee == nil and ranged == nil and yards == nil and scatter == nil and sniper == nil then
         ui.helper_state = nil
+        ui.zone_state, ui.zone_tier, ui.zone_yards = nil, nil, nil
+        ui.zone_edges = edges
         if helper:IsShown() then
             helper:Hide()
         end
         return
     end
 
-    local state = st.hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
+    -- One zone source: the strip's existing computation (the pinned
+    -- reference priority ladder, yards refining deadzone/sweet) publishes
+    -- verbatim; surfaces whose only input is exact yards (the weave bar's
+    -- exact tier, the guide gather) read the same band through
+    -- hunter_window.zone_from_yards instead. helper_state stays the strip.
+    local zone = st.hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
+    local tier
+    if yards ~= nil then
+        tier = "exact"
+    elseif spell_answered then
+        tier = "probe"
+    else
+        tier = "swing"
+    end
+    ui.zone_state, ui.zone_tier, ui.zone_yards, ui.zone_edges = zone, tier, yards, edges
+
+    local state = zone
     if ui.helper_state ~= state then
         ui.helper_state = state
         local c = RANGE_STATE_COLORS[state] or RANGE_STATE_COLORS.out_of_range

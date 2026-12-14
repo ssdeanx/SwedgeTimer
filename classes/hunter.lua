@@ -2716,12 +2716,15 @@ end
 -- family answers it); "ranged" is inside the hunter 35 yd checker;
 -- "out_of_range" is a known band beyond both; nil is unknown (never a guess
 -- -- the strip hides and the engine must not mistake unknown for far).
-function ST.HUNTER.get_weave_band(in_melee_range, in_ranged_range, min_range, max_range)
+function ST.HUNTER.get_weave_band(in_melee_range, in_ranged_range, min_range, max_range, in_sniper_range)
     if in_melee_range == true then
         return "melee"
     end
     if in_ranged_range == true then
         return "ranged"
+    end
+    if in_sniper_range == true then
+        return "sniper_only"
     end
     if type(min_range) == "number" or type(max_range) == "number" then
         return "out_of_range"
@@ -2950,6 +2953,56 @@ local aimed_cast_time
 -- base fallback), cached with the same retry discipline. Read only while a
 -- Sniper rank is resolved, so no other client spends a probe.
 local sniper_cast_time
+
+-- Sniper Shot knowledge probe (tri-state, the lone-wolf verdict shape
+-- below): the rank table above stays empty by the UNCONFIRMED rule, so the
+-- gather asks the client's knowledge seam directly for the Forever ids
+-- hunter_ui probes (1310687, fallback 1310786). known/not_known latch;
+-- unknown retries on the 5 s backoff, never per tick. Off Forever no
+-- probe runs and the publish stays false exactly as before.
+local sniper_known_latched
+local sniper_known_retry_at
+local function probed_sniper_known(now)
+    if sniper_current_id ~= nil then
+        return true
+    end
+    if st.family ~= "FOREVER" then
+        return false
+    end
+    if sniper_known_latched ~= nil then
+        return sniper_known_latched == "known"
+    end
+    if type(now) == "number" and sniper_known_retry_at ~= nil
+        and now < sniper_known_retry_at then
+        return nil
+    end
+    local probe = api.is_spell_known_state
+    if type(probe) ~= "function" then
+        return nil
+    end
+    local all_not_known = true
+    for _, spell_id in ipairs({ 1310687, 1310786 }) do
+        local ok, known, state = pcall(probe, spell_id)
+        if not ok then
+            known, state = nil, "unknown"
+        end
+        if known == true or state == "known" then
+            sniper_known_latched = "known"
+            return true
+        end
+        if state ~= "not_known" then
+            all_not_known = false
+        end
+    end
+    if all_not_known then
+        sniper_known_latched = "not_known"
+        return false
+    end
+    if type(now) == "number" then
+        sniper_known_retry_at = now + 5
+    end
+    return nil
+end
 
 -- H2 (2026-11-06): per-tick restricted-read flag. A restricted (secret) cooldown
 -- read records itself here; the gather tail ORs it into inputs_unknown, the display's
@@ -3821,7 +3874,16 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         end
     end
     inputs.sniper_cast_seconds = sniper_cast_time or ST.HUNTER.cast_time_fallback("sniper")
-    inputs.sniper_known = sniper_current_id ~= nil
+    -- Known when a rank resolved at post_init, else the tri-state knowledge
+    -- probe above (Forever only): true / false / nil(unknown), written every
+    -- call. The forever guide's is_known short-circuits on an explicit
+    -- false, so the old always-false publish (empty rank table) kept its
+    -- Sniper arm unreachable; the probe is what wires it.
+    if sniper_current_id ~= nil then
+        inputs.sniper_known = true
+    else
+        inputs.sniper_known = probed_sniper_known(now)
+    end
     inputs.sniper_remaining_cd = get_guide_cooldown(sniper_current_id)
 
     -- The APL UTILITY layer's live reads (the class's utility lines, 2026-10-20).
@@ -3952,14 +4014,79 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         inputs.target_in_range = api.IsSpellInRange(range_token, "target")
     end
 
-    -- The distance band for the WA Dynamic switch (see above): main's
-    -- LibRangeCheck poll, read off ST (no new probe, no family branch -- the
-    -- lib's init/deadline is main-owned). Band nil while the lib publishes
-    -- nothing. The engine reads nothing from it yet (filed arm); written on
-    -- every call per the frozen input discipline.
-    inputs.weave_band = ST.HUNTER.get_weave_band(
-        self.in_melee_range, self.in_ranged_range,
-        self.target_min_range, self.target_max_range)
+    -- Exact yards (main's published distance; nil = the client answered
+    -- nothing, never a guess) and the full-band weave band. The band rides
+    -- the one zone source: exact yards zone through
+    -- hunter_window.zone_from_yards on the learned edges when a reading
+    -- answers; otherwise main's published range flags (get_weave_band,
+    -- sniper band included). Band nil while nothing answers (unknown
+    -- hides, never a guess); written on every call per the frozen input
+    -- discipline.
+    local unit_distance = self.target_distance
+    if type(unit_distance) ~= "number" or unit_distance ~= unit_distance
+        or unit_distance == math.huge or unit_distance == -math.huge then
+        unit_distance = nil
+    end
+    inputs.unit_distance = unit_distance
+    inputs.weave_band = nil
+    if unit_distance ~= nil and hunter_window ~= nil
+        and type(hunter_window.zone_from_yards) == "function" then
+        local edges = nil
+        local ui = st.hunter_ui
+        if type(ui) == "table" and type(ui.range_bounds) == "function" then
+            local ok, bounds = pcall(ui.range_bounds)
+            if ok and type(bounds) == "table" then
+                edges = bounds
+            end
+        end
+        local ok, zone = pcall(hunter_window.zone_from_yards, unit_distance, edges)
+        if ok and type(zone) == "string" then
+            inputs.weave_band = zone
+        end
+    end
+    if inputs.weave_band == nil then
+        inputs.weave_band = ST.HUNTER.get_weave_band(
+            self.in_melee_range, self.in_ranged_range,
+            self.target_min_range, self.target_max_range, self.in_sniper_range)
+    end
+    -- Sniper-band producer for the forever guide arm (Mongoose-bridge
+    -- shape: true only, else nil): true when the zone is sniper_only, or,
+    -- on the probe tier (no exact yards, Forever only), when the Sniper
+    -- Shot probe answers in-range while Auto Shot answers out. Unknown
+    -- never reads as the sniper band.
+    local use_sniper = nil
+    if inputs.weave_band == "sniper_only" then
+        use_sniper = true
+    elseif st.family == "FOREVER" and unit_distance == nil
+        and self.in_melee_range ~= true and self.in_ranged_range ~= true
+        and type(api.IsSpellInRange) == "function" then
+        local function probe_true(v)
+            return v == true or v == 1
+        end
+        local function probe_false(v)
+            return v == false or v == 0
+        end
+        local auto_in = nil
+        local ok_auto, auto_answer = pcall(api.IsSpellInRange, 75, "target")
+        if ok_auto then
+            auto_in = auto_answer
+        end
+        local sniper_in = nil
+        local ok_sniper, sniper_answer = pcall(api.IsSpellInRange, 1310687, "target")
+        if ok_sniper then
+            sniper_in = sniper_answer
+        end
+        if sniper_in == nil then
+            local ok_fb, fb_answer = pcall(api.IsSpellInRange, 1310786, "target")
+            if ok_fb then
+                sniper_in = fb_answer
+            end
+        end
+        if probe_true(sniper_in) and probe_false(auto_in) then
+            use_sniper = true
+        end
+    end
+    inputs.use_sniper_shot = use_sniper
     -- Counterattack usable probe (alert-group producer + guide input arm,
     -- 2026-12-13): the spell is greyed until the dodge proc, then usable for a
     -- short client-side window - the Mongoose Bite bridge shape

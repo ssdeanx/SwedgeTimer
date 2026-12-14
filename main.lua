@@ -424,6 +424,15 @@ function ST:get_in_range(hand)
 	-- nil (unknown). Callers that need certainty must compare against the exact
 	-- token they require (`== false` to dim, `== true` to require range); a nil
 	-- must never be read as out of range.
+	-- Hunter Sniper band (exact tier): a proven in_sniper_range reading
+	-- (exact yards past the Auto edge, inside the Sniper edge) is in range
+	-- for the ranged bar even when the native swing answer stops at weapon
+	-- range - the dim edge is the learned Sniper edge. The 0.5 s dwell in
+	-- handle_oor_hand still governs every alpha change; only this edge
+	-- answer changes.
+	if hand == "ranged" and self.player_class == "HUNTER" and self.in_sniper_range == true then
+		return true
+	end
 	local cache = self.swing_range_cache
 	if type(cache) == "table" then
 		local entry = cache[hand]
@@ -3496,12 +3505,48 @@ end
 local RF_MELEE_RANGE = 5
 local RF_RANGED_RANGE = 30
 local RF_HUNTER_RANGED_RANGE = 35
+-- DB2 default for the Forever Sniper Shot edge (SpellRange 582, 8-45); the
+-- learned edge from hunter_ui.range_bounds overrides it when readable.
+local RF_HUNTER_SNIPER_RANGE = 45
+
+-- The learned hunter band edges (hunter_ui.range_bounds, the one zone
+-- source), or nil when that reader is absent/throwing: callers then read
+-- the DB2 defaults above. pcall'd: a bounds throw is a fallback, never a
+-- broken range poll.
+local function hunter_learned_edges()
+	local ui = st.hunter_ui
+	if type(ui) == "table" and type(ui.range_bounds) == "function" then
+		local ok, edges = pcall(ui.range_bounds)
+		if ok and type(edges) == "table" then
+			return edges
+		end
+	end
+	return nil
+end
 
 function ST:ranged_range_yards()
 	if self.player_class == "HUNTER" then
+		local edges = hunter_learned_edges()
+		if edges ~= nil and type(edges.auto_max) == "number" then
+			return edges.auto_max
+		end
 		return RF_HUNTER_RANGED_RANGE
 	end
 	return RF_RANGED_RANGE
+end
+
+-- The Sniper Shot far edge for a hunter, or nil where Sniper Shot does not
+-- exist (every family but Forever, DB2 RangeIndex 582): classic hunters
+-- keep the exact old Auto-edge behaviour, no sniper band is invented.
+function ST:sniper_range_yards()
+	if self.player_class ~= "HUNTER" or st.family ~= "FOREVER" then
+		return nil
+	end
+	local edges = hunter_learned_edges()
+	if edges ~= nil and type(edges.sniper_max) == "number" then
+		return edges.sniper_max
+	end
+	return RF_HUNTER_SNIPER_RANGE
 end
 
 function ST:disable_range_checking()
@@ -3549,13 +3594,21 @@ function ST:update_range_state()
 	if yards == nil then
 		self.in_melee_range = false
 		self.in_ranged_range = false
+		self.in_sniper_range = false
 		self.target_min_range = nil
 		self.target_max_range = nil
 		return
 	end
 	local in_melee = yards <= RF_MELEE_RANGE
 	self.in_melee_range = in_melee
-	self.in_ranged_range = (yards <= self:ranged_range_yards()) and not in_melee
+	local ranged_edge = self:ranged_range_yards()
+	self.in_ranged_range = (yards <= ranged_edge) and not in_melee
+	-- The Sniper band flag (Forever hunters): past the Auto edge but inside
+	-- the learned Sniper edge. Drives the ranged dim edge below; false
+	-- everywhere else, so unknown/classic behaviour is unchanged.
+	local sniper_edge = self:sniper_range_yards()
+	self.in_sniper_range = sniper_edge ~= nil and yards > ranged_edge
+		and yards <= sniper_edge
 	-- Text fields stay integers around the exact reading: floor/ceil never claim a
 	-- tighter band than the probe supports.
 	self.target_min_range = math.floor(yards)
@@ -3662,6 +3715,7 @@ function ST:init_range_finders()
 	self.target_distance = nil
 	self.in_melee_range = false
 	self.in_ranged_range = false
+	self.in_sniper_range = false
 	self.target_min_range = nil
 	self.target_max_range = nil
 	self.swing_range_cache = {}

@@ -1139,6 +1139,35 @@ do
     eq(s.ranged, true, "hunter: 35 yd (boundary) is ranged")
     s = state_after(hb, 36)
     eq(s.ranged, false, "hunter: 36 yd is out of range")
+
+    -- The Sniper band flag: Forever hunters only (main-owned publish; the
+    -- sandbox spell data reads 0/0 ranges, so the DB2 defaults stand in).
+    local fb = boot({ project = 18, class = "HUNTER" })
+    fire_stl_ready(fb)
+    fire_lrc_checkers(fb)
+    local FT, FF = fb.ST, fb.sb
+    eq(FT:ranged_range_yards(), 35, "forever hunter: the Auto edge defaults to 35")
+    eq(FT:sniper_range_yards(), 45, "forever hunter: the Sniper edge defaults to 45")
+    FF.target_yards = 40
+    FT:update_range_state()
+    eq(FT.in_ranged_range, false, "forever hunter: 40 yd is past the Auto edge")
+    eq(FT.in_sniper_range, true, "forever hunter: 40 yd is inside the Sniper band")
+    eq(FT:get_in_range("ranged"), true,
+        "forever hunter: the ranged dim edge is the Sniper edge, not 35")
+    FF.target_yards = 46
+    FT:update_range_state()
+    eq(FT.in_sniper_range, false, "forever hunter: 46 yd is past the Sniper edge")
+    FT.has_attackable_target = true
+    eq(FT:get_in_range("ranged"), false, "forever hunter: 46 yd dims (definitive out)")
+    FF.target_yards = nil
+    FT:update_range_state()
+    eq(FT.in_sniper_range, false, "forever hunter: unknown yards publish no sniper band")
+
+    -- Classic hunters never grow a sniper band (no Sniper Shot there).
+    eq(hb.ST:sniper_range_yards(), nil, "classic hunter: no sniper edge exists")
+    hb.sb.target_yards = 40
+    hb.ST:update_range_state()
+    eq(hb.ST.in_sniper_range, false, "classic hunter: 40 yd is not a sniper band")
 end
 
 --=========================================================================================

@@ -77,7 +77,7 @@ for _, name in ipairs({
     "cast_window", "hidden_window", "is_cast_safe", "is_stopped_position_safe",
     "time_until_next_shot", "sync_duration", "should_restart",
     "cast_bar_display", "latency_slice_fraction", "clip_tint", "range_state",
-    "hold_seconds",
+    "range_edges", "zone_from_yards", "range_zones", "hold_seconds",
 }) do
     check(type(hw[name]) == "function", "hunter_window." .. name .. " is a function")
 end
@@ -366,6 +366,90 @@ do
         "an answerless sweet spot does not fabricate a band")
     eq(call(hw.range_state, "yes", 0, 0), "out_of_range",
         "a non-boolean probe value is never in band")
+end
+
+--=========================================================================================
+-- 8b) Full-band zone source: range_edges / zone_from_yards / range_zones
+--     (audit228 hunter range: DB2 defaults, learned Hawk Eye edge, tiers)
+--=========================================================================================
+do
+    -- Defaults: the DB2 band with nothing readable.
+    local d = call(hw.range_edges)
+    eq(d.melee_max, 5, "edges: melee max is the DB2 combat edge")
+    eq(d.shot_min, 8, "edges: shot min defaults to the DB2 hunter min")
+    eq(d.sweet_min, 8, "edges: sweet min is the strip paint definition")
+    eq(d.sweet_max, 10, "edges: sweet max is the strip paint definition")
+    eq(d.auto_max, 35, "edges: Auto edge defaults to the DB2 hunter range")
+    eq(d.sniper_max, 45, "edges: Sniper edge defaults to the DB2 longer range")
+
+    -- Unreadable shapes (0/nil/junk) fall back, never a zero band.
+    local z = call(hw.range_edges, 0, 0, 0, 0)
+    eq(z.shot_min, 8, "edges: a 0 shot min is unreadable, not a band")
+    eq(z.auto_max, 35, "edges: a 0 Auto edge is unreadable, not a band")
+    eq(z.sniper_max, 45, "edges: a 0 Sniper edge is unreadable, not a band")
+    eq(call(hw.range_edges, nil, nil, nil, nil).auto_max, 35,
+        "edges: all-nil learns nothing")
+
+    -- Learned Hawk Eye: the Auto edge is the client's maxRange, never 41
+    -- hardcoded - a 41 read opens the hawk band, a 35 read does not.
+    local hawk = call(hw.range_edges, 8, 41, 8, 45)
+    eq(hawk.auto_max, 41, "edges: a learned 41 Auto edge is honoured")
+    eq(hawk.sniper_max, 45, "edges: the learned Sniper edge carries through")
+    eq(call(hw.range_edges, 8, 35, 8, 45).auto_max, 35,
+        "edges: a learned 35 Auto edge stays 35 (no invented hawk band)")
+
+    -- A Sniper edge below the Auto edge is not a band: the DB2 default wins.
+    eq(call(hw.range_edges, 8, 41, 8, 35).sniper_max, 45,
+        "edges: a Sniper edge under the Auto edge falls back to 45")
+
+    -- Exact-yards truth table on the default edges.
+    local cases = {
+        { 0, "melee" }, { 3, "melee" }, { 5, "melee" },
+        { 5.5, "deadzone" }, { 7, "deadzone" }, { 7.9, "deadzone" },
+        { 8, "sweet_spot" }, { 8.5, "sweet_spot" }, { 10, "sweet_spot" },
+        { 10.5, "ranged" }, { 20, "ranged" }, { 35, "ranged" },
+        { 35.5, "sniper_only" }, { 40, "sniper_only" }, { 45, "sniper_only" },
+        { 45.5, "out_of_range" }, { 50, "out_of_range" },
+    }
+    for _, c in ipairs(cases) do
+        eq(call(hw.zone_from_yards, c[1], d), c[2],
+            "zone: " .. tostring(c[1]) .. " yd on default edges -> " .. c[2])
+    end
+    eq(call(hw.zone_from_yards, nil, d), nil, "zone: nil yards is unknown, never out")
+    eq(call(hw.zone_from_yards, 0 / 0, d), nil, "zone: NaN yards is unknown")
+    eq(call(hw.zone_from_yards, "12", d), nil, "zone: a non-number is unknown")
+    eq(call(hw.zone_from_yards, 40), "sniper_only",
+        "zone: no edges table reads the DB2 defaults")
+
+    -- The Hawk band on learned edges: 38 yd is ranged, 42 yd sniper_only.
+    eq(call(hw.zone_from_yards, 38, hawk), "ranged",
+        "zone: 38 yd inside a learned 41 Auto edge is ranged (hawk band)")
+    eq(call(hw.zone_from_yards, 41, hawk), "ranged",
+        "zone: the learned Auto edge itself is still ranged")
+    eq(call(hw.zone_from_yards, 42, hawk), "sniper_only",
+        "zone: past the learned Auto edge is sniper_only")
+    eq(call(hw.zone_from_yards, 46, hawk), "out_of_range",
+        "zone: past the Sniper edge is out")
+
+    -- range_zones: exact yards first, probe conjunctions otherwise, and
+    -- unknown (all-nil) is nil - never out_of_range from silence.
+    eq(call(hw.range_zones, { yards = 40, edges = d }), "sniper_only",
+        "zones: exact yards zone by the edges")
+    eq(call(hw.range_zones, { yards = 6, edges = d }), "deadzone",
+        "zones: exact yards in the gap are deadzone")
+    eq(call(hw.range_zones, { melee = true }), "melee",
+        "zones: probe tier melee")
+    eq(call(hw.range_zones, { melee = false, sweet = true, ranged = true }), "sweet_spot",
+        "zones: probe tier sweet conjunction")
+    eq(call(hw.range_zones, { melee = false, ranged = false, sniper = true }), "sniper_only",
+        "zones: probe tier sniper")
+    eq(call(hw.range_zones, { melee = false, ranged = false, deadzone = true }), "deadzone",
+        "zones: probe tier deadzone")
+    eq(call(hw.range_zones, {}), nil, "zones: an empty input is unknown, never out")
+    eq(call(hw.range_zones, nil), nil, "zones: a nil input is unknown")
+    eq(call(hw.range_zones, "x"), nil, "zones: a non-table input is unknown")
+    eq(call(hw.range_zones, { yards = 40, edges = d, melee = true }), "sniper_only",
+        "zones: exact yards win over a stale melee probe")
 end
 
 --=========================================================================================

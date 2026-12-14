@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-13T00:00:00Z",
+  "run_id": "hunter-range-buildout-2026-12-13",
+  "agent_name": "hunter-range",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 4,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Promoting the strip computation into one published zone (state+tier+edges) let weave, main dim and the guide consume the same band without new probes; the pure hunter_window core made the truth tables mutation-pinnable offline.",
+    "what_was_hard": "The guide Sniper arm had a second missing producer the audit did not flag: gather published sniper_known=false unconditionally and forever_guide is_known short-circuits on false. Fixed producer-side with a Forever-only tri-state known probe, classic publish unchanged.",
+    "skill_gap": "Forever runtime truths stay UNCONFIRMED offline: exact-yards availability in instances (P1), Hawk Eye edge folding (P2), swing ranged edge (P3), protected-call status (P4)."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": null
+  },
+  "journal_marker": "desks/hunter-range/journal.md § 2026-12-13 BUILD lane landed"
+}

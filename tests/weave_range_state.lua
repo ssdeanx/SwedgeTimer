@@ -78,14 +78,27 @@ check(type(wr) == "table", "st.weave_range table exists")
 -- constants ----------------------------------------------------------------
 eq(wr.NEAR_YARDS, 5, "NEAR_YARDS == 5")
 eq(wr.FAR_YARDS, 30, "FAR_YARDS == 30 (non-hunter)")
-eq(wr.HUNTER_FAR_YARDS, 35, "HUNTER_FAR_YARDS == 35")
+eq(wr.HUNTER_FAR_YARDS, 35, "HUNTER_FAR_YARDS == 35 (the Auto edge default)")
+eq(wr.HUNTER_SNIPER_FAR_YARDS, 45, "HUNTER_SNIPER_FAR_YARDS == 45 (the Sniper edge default)")
+eq(wr.HUNTER_SHOT_MIN_YARDS, 8, "HUNTER_SHOT_MIN_YARDS == 8 (the DB2 shot minimum)")
 eq(wr.UPDATE_INTERVAL, 0.05, "UPDATE_INTERVAL == 0.05")
 eq(wr.DISABLED_INTERVAL, 0.5, "DISABLED_INTERVAL == 0.5")
 eq(wr.BAR_HEIGHT, 10, "BAR_HEIGHT == 10 (horizontal bar)")
 eq(wr.BG_COLOR[4], 0.85, "the backdrop ships near-opaque (operator report: not see-through)")
 
 -- far_yards_for ------------------------------------------------------------
-eq(wr.far_yards_for("HUNTER"), 35, "far: HUNTER gets the Auto Shot band")
+eq(wr.far_yards_for("HUNTER"), 45, "far: HUNTER gets the full-band (Sniper) span")
+eq(wr.far_yards_for("HUNTER", { sniper_max = 45, auto_max = 41 }), 45,
+    "far: learned edges carry the Sniper span")
+eq(wr.far_yards_for("HUNTER", { sniper_max = 41, auto_max = 41 }), 41,
+    "far: a family-collapsed Sniper edge (classic) spans only to Auto")
+eq(wr.far_yards_for("PALADIN", { sniper_max = 45 }), 30,
+    "far: edges never widen a non-hunter span")
+eq(wr.auto_yards_for("HUNTER"), 35, "auto far: HUNTER default is the Auto edge")
+eq(wr.auto_yards_for("HUNTER", { auto_max = 41 }), 41,
+    "auto far: a learned Hawk Eye edge is honoured, never hardcoded 41")
+eq(wr.auto_yards_for("PALADIN", { auto_max = 41 }), 30,
+    "auto far: non-hunter keeps the shared band")
 eq(wr.far_yards_for("PALADIN"), 30, "far: another class gets the shared band")
 eq(wr.far_yards_for(nil), 30, "far: an unknown class token gets the shared band")
 eq(wr.far_yards_for("hunter"), 30, "far: only the uppercase UnitClass token is a hunter")
@@ -180,6 +193,68 @@ eq(wr.band_fraction("in_range"), wr.BAND_IN_RANGE_FRACTION, "band fraction: in-r
 eq(wr.band_fraction("out"), 0, "band fraction: out is empty")
 eq(wr.band_fraction("out_melee"), 0, "band fraction: out_melee is empty")
 eq(wr.band_fraction(nil), nil, "band fraction: unknown key -> nil")
+
+-- Full hunter band (audit228): zone words, colours, labels and markers.
+-- The edges table is hunter_ui.range_bounds' learned shape; without it the
+-- DB2 defaults (shot 8 / Auto 35 / Sniper 45) stand in.
+do
+    local edges35 = { shot_min = 8, sweet_max = 10, auto_max = 35, sniper_max = 45 }
+    local edges41 = { shot_min = 8, sweet_max = 10, auto_max = 41, sniper_max = 45 }
+
+    -- zone_for_yards: the exact-tier ladder on this module's own defaults...
+    eq(wr.zone_for_yards(3), "melee", "zone: 3 yd melee")
+    eq(wr.zone_for_yards(6), "deadzone", "zone: 6 yd deadzone")
+    eq(wr.zone_for_yards(8.5), "sweet_spot", "zone: 8.5 yd sweet spot")
+    eq(wr.zone_for_yards(20), "ranged", "zone: 20 yd ranged")
+    eq(wr.zone_for_yards(35), "ranged", "zone: the Auto edge itself is ranged")
+    eq(wr.zone_for_yards(38), "sniper_only", "zone: 38 yd sniper band on defaults")
+    eq(wr.zone_for_yards(45), "sniper_only", "zone: the Sniper edge itself is sniper")
+    eq(wr.zone_for_yards(46), "out_of_range", "zone: past the Sniper edge is out")
+    eq(wr.zone_for_yards(nil), nil, "zone: nil is unknown, never out")
+    eq(wr.zone_for_yards("x"), nil, "zone: non-number is unknown")
+    -- ...and on learned Hawk Eye edges (41 opens the hawk band).
+    eq(wr.zone_for_yards(38, edges41), "ranged",
+        "zone: 38 yd is ranged under a learned 41 Auto edge (hawk band)")
+    eq(wr.zone_for_yards(42, edges41), "sniper_only",
+        "zone: 42 yd is sniper_only past a learned 41")
+
+    -- Words and colours ride the strip vocabulary.
+    eq(wr.state_label("deadzone"), "DEADZONE", "word: deadzone")
+    eq(wr.state_label("sweet_spot"), "SWEET SPOT", "word: sweet spot")
+    eq(wr.state_label("ranged"), "IN RANGE", "word: ranged")
+    eq(wr.state_label("sniper_only"), "SNIPER", "word: sniper")
+    eq(wr.state_label("out_of_range"), "OUT", "word: out_of_range")
+    eq(wr.state_color("sniper_only"), wr.SNIPER_COLOR, "colour: sniper purple")
+    eq(wr.state_color("deadzone"), wr.DEADZONE_COLOR, "colour: deadzone red")
+    eq(wr.state_color("sweet_spot"), wr.IN_RANGE_COLOR, "colour: sweet gold")
+    eq(wr.state_color("out_of_range"), wr.OUT_COLOR, "colour: out grey")
+
+    -- Band labels: legacy keys keep their shapes; zone keys print the
+    -- learned spans. Out claims stop at the Auto edge the probe proved.
+    eq(wr.band_label("ranged", 5, 45, edges35), "8-35 yd  IN RANGE",
+        "band label: probe ranged prints shot-min to learned Auto edge")
+    eq(wr.band_label("ranged", 5, 45, edges41), "8-41 yd  IN RANGE",
+        "band label: a learned 41 widens the ranged span (hawk band)")
+    eq(wr.band_label("deadzone", 5, 45, edges35), "5-8 yd  DEADZONE",
+        "band label: deadzone span")
+    eq(wr.band_label("sweet_spot", 5, 45, edges35), "SWEET SPOT",
+        "band label: probe sweet claims no yard window")
+    eq(wr.band_label("sniper_only", 5, 45, edges35), "35-45 yd  SNIPER",
+        "band label: sniper band on defaults (never >35 OUT)")
+    eq(wr.band_label("sniper_only", 5, 45, edges41), "41-45 yd  SNIPER",
+        "band label: sniper band starts at the learned Auto edge")
+    eq(wr.band_label("out_of_range", 5, 45, edges35), ">35 yd  OUT",
+        "band label: probe out stops at the proved Auto edge")
+    eq(wr.band_label("in_range", 5, 45, edges41), "5-41 yd  IN RANGE",
+        "band label: legacy in_range follows the learned Auto edge")
+
+    -- Markers: deadzone between melee and in-range, sniper beyond it.
+    eq(wr.band_fraction("deadzone"), wr.BAND_DEADZONE_FRACTION, "band fraction: deadzone")
+    eq(wr.band_fraction("sniper_only"), wr.BAND_SNIPER_FRACTION, "band fraction: sniper")
+    eq(wr.band_fraction("ranged"), wr.BAND_IN_RANGE_FRACTION, "band fraction: ranged")
+    eq(wr.band_fraction("sweet_spot"), wr.BAND_IN_RANGE_FRACTION, "band fraction: sweet")
+    eq(wr.band_fraction("out_of_range"), 0, "band fraction: out_of_range is empty")
+end
 
 -- format_yards / label -----------------------------------------------------
 eq(wr.format_yards(12), "12 yd", "label: whole yards -> 12 yd")

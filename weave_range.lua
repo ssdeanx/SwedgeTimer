@@ -25,15 +25,22 @@
 --      current target and is already used by the ranged swing bar. This tier is only
 --      reached when no exact yard reading is available.
 --   3. The hunter UI's own working left indicator: `ui.range_band()` first returns its
---      computed helper_state verbatim (melee / sweet spot / ranged / out of range), then
---      `ui.spell_range_band()` re-probes the same Auto Shot / Wing Clip / Raptor Strike
---      tokens and numeric IDs. This is the in-instance source when both native checks
+--      computed zone verbatim (melee / deadzone / sweet spot / ranged /
+--      sniper_only / out of range, the one zone source the strip publishes;
+--      a swing-tier zone is skipped here), then `ui.spell_range_band()` re-probes the
+--      same Auto Shot / Wing Clip / Raptor Strike tokens and numeric IDs, Sniper
+--      Shot included. This is the in-instance source when both native checks
 --      above are silent; it paints the band instead of the grey unknown face. A name-only
 --      duplicate remains for older loads. Never used on non-hunters.
 -- Tier 2/3 render the exact BAND (label "<=5 yd  MELEE", "5-35 yd  IN RANGE",
 -- ">35 yd  OUT") and a band marker fill; it never invents a yard count between the two
--- bounds. Tier 1 renders the exact yards. No tier reads LibRangeCheck, a protected
--- client call, or main.lua's range-poll band fields.
+-- bounds. The hunter band edges are the learned ones from
+-- `ui.range_bounds()` (Auto edge, Sniper edge, shot minimum; DB2 defaults
+-- 35/45/8 when unreadable), so the spell tier can paint the sniper band
+-- ("35-45 yd  SNIPER") while the swing tier stops at the Auto edge it
+-- proved. Tier 1 renders the exact yards against the same learned span and,
+-- for hunters, the zone word (DEADZONE / SWEET SPOT / SNIPER included). No tier
+-- reads LibRangeCheck, a protected client call, or main.lua's range-poll band fields.
 -- When every tier is silent the reading is UNKNOWN, not zero: the bar renders an
 -- explicit neutral "unknown" face (dim fill + "--") and STAYS VISIBLE (B-5, 2026-11-06
 -- operator requirement: the range aid must not disappear). It never paints an empty bar
@@ -89,12 +96,18 @@ st.weave_range = st.weave_range or {}
 local wr = st.weave_range
 
 -- Distance band the bar spans, in yards: full at melee, empty at (or beyond) the class's
--- far bound. HUNTER uses 35 yd because that is Auto Shot's range - the melee-weave
--- window this bar exists to show; every other class drains at the 30 yd band the old
--- bar used.
+-- far bound. HUNTER spans the full band the strip computes: the Auto Shot edge
+-- (35 yd by default, learned higher with Hawk Eye) and, where Sniper Shot
+-- exists, its 45 yd edge as the drain bound; every other class drains at the
+-- 30 yd band the old bar used. The constants below are the DB2 defaults
+-- (wowf 1.60.1 SpellRange: Hunter Range 8-35, Longer Range (Hunter) 8-45);
+-- the driver reads the learned edges from hunter_ui.range_bounds when that
+-- module is live and these defaults only fill an unreadable spell read.
 wr.NEAR_YARDS = 5
 wr.FAR_YARDS = 30
 wr.HUNTER_FAR_YARDS = 35
+wr.HUNTER_SNIPER_FAR_YARDS = 45
+wr.HUNTER_SHOT_MIN_YARDS = 8
 
 -- Driver cadence (seconds). UPDATE_INTERVAL matches main.lua's 0.05 s range poll so a
 -- faster read could not see new data; DISABLED_INTERVAL is the off-path gate cadence.
@@ -114,6 +127,10 @@ wr.BAR_COLOR = { 0.25, 0.85, 0.40, 0.90 }
 wr.MELEE_COLOR = { 0.20, 0.85, 0.25, 1.00 }
 wr.IN_RANGE_COLOR = { 0.98, 0.82, 0.18, 1.00 }
 wr.OUT_COLOR = { 0.55, 0.55, 0.55, 1.00 }
+-- Full-band hunter colours, matching the left strip's palette
+-- (hunter_ui RANGE_STATE_COLORS): deadzone red, sniper_only purple.
+wr.DEADZONE_COLOR = { 0.90, 0.18, 0.18, 1.00 }
+wr.SNIPER_COLOR = { 0.62, 0.32, 0.90, 1.00 }
 -- B-5 (2026-11-06): the target exists and is attackable but the client cannot answer
 -- the distance (UnitDistanceSquared checkedDistance=false, restricted, or no global).
 -- The operator wants the range aid STAY ON SCREEN, so the bar renders this explicit
@@ -125,6 +142,11 @@ wr.UNKNOWN_LABEL = "--"
 -- bounds is unknowable there, so the fill marks the BAND (never a yard position). MELEE
 -- fills the track, IN RANGE marks its midpoint, OUT is the 1 px sliver.
 wr.BAND_IN_RANGE_FRACTION = 0.5
+-- Band-marker fractions for the full hunter band (markers only, never yard
+-- positions): deadzone sits between melee and in-range, the sniper band
+-- beyond in-range toward the far end.
+wr.BAND_DEADZONE_FRACTION = 0.75
+wr.BAND_SNIPER_FRACTION = 0.25
 wr.BG_COLOR = { 0.0, 0.0, 0.0, 0.85 }
 wr.BORDER_COLOR = { 0.08, 0.08, 0.08, 0.95 }
 wr.LABEL_COLOR = { 1.0, 1.0, 1.0, 1.0 }
@@ -142,14 +164,70 @@ wr.RECOVERY_MAX_SECONDS = 60
 -- Pure helpers (WoW-free; the frame driver below is the only WoW-facing half)
 --=========================================================================================
 
--- The far bound for a class token. HUNTER (UnitClass's second return) gets the Auto Shot
--- band; an unknown or lowercase token falls back to the shared 30 yd band (never a
--- player-visible guess: it is the documented non-hunter default).
-function wr.far_yards_for(class_token)
+-- The far bound for a class token: the drain bound of the distance span. HUNTER
+-- (UnitClass's second return) gets the learned Sniper edge when the edges
+-- table carries one (45 yd by default; on families without Sniper Shot the
+-- learned Sniper edge collapses onto the Auto edge, so the span is unchanged
+-- there); an unknown or lowercase token falls back to the shared 30 yd band
+-- (never a player-visible guess: it is the documented non-hunter default).
+function wr.far_yards_for(class_token, edges)
     if class_token == "HUNTER" then
+        local sniper = type(edges) == "table" and tonumber(edges.sniper_max) or nil
+        if sniper ~= nil and sniper > wr.NEAR_YARDS then
+            return sniper
+        end
+        return wr.HUNTER_SNIPER_FAR_YARDS
+    end
+    return wr.FAR_YARDS
+end
+
+-- The Auto Shot edge for a class token: the bound the swing tier may claim
+-- (a swing answer cannot see past the Auto edge, Sniper band included).
+-- HUNTER gets the learned Auto edge when readable, else the 35 yd default.
+function wr.auto_yards_for(class_token, edges)
+    if class_token == "HUNTER" then
+        local auto = type(edges) == "table" and tonumber(edges.auto_max) or nil
+        if auto ~= nil and auto > wr.NEAR_YARDS then
+            return auto
+        end
         return wr.HUNTER_FAR_YARDS
     end
     return wr.FAR_YARDS
+end
+
+-- The hunter zone for one exact yards reading, on this module's own edge
+-- defaults when the learned edges are absent (the sandbox load). The live
+-- driver prefers hunter_window.zone_from_yards with the learned edges and
+-- falls back to this ladder; both implement the same DB2 band (melee,
+-- deadzone, sweet spot, ranged, sniper_only, out) and both are pinned by
+-- truth-table tests. nil for a non-number reading (unknown, never out).
+function wr.zone_for_yards(distance, edges)
+    local yards = tonumber(distance)
+    if yards == nil then
+        return nil
+    end
+    local e = type(edges) == "table" and edges or nil
+    local near = wr.NEAR_YARDS
+    local shot_min = (e and tonumber(e.shot_min)) or wr.HUNTER_SHOT_MIN_YARDS
+    local sweet_max = (e and tonumber(e.sweet_max)) or 10
+    local auto = (e and tonumber(e.auto_max)) or wr.HUNTER_FAR_YARDS
+    local sniper = (e and tonumber(e.sniper_max)) or wr.HUNTER_SNIPER_FAR_YARDS
+    if yards <= near then
+        return "melee"
+    end
+    if yards < shot_min then
+        return "deadzone"
+    end
+    if yards <= sweet_max then
+        return "sweet_spot"
+    end
+    if yards <= auto then
+        return "ranged"
+    end
+    if yards <= sniper then
+        return "sniper_only"
+    end
+    return "out_of_range"
 end
 
 -- The class's shipped default for the bar, delegated to the ONE reader the options copy
@@ -235,10 +313,19 @@ function wr.state_label(state)
     if state == "melee" then
         return "MELEE"
     end
-    if state == "in_range" then
+    if state == "in_range" or state == "ranged" then
         return "IN RANGE"
     end
-    if state == "out" then
+    if state == "deadzone" then
+        return "DEADZONE"
+    end
+    if state == "sweet_spot" then
+        return "SWEET SPOT"
+    end
+    if state == "sniper_only" then
+        return "SNIPER"
+    end
+    if state == "out" or state == "out_of_range" then
         return "OUT"
     end
     return nil
@@ -249,7 +336,13 @@ function wr.state_color(state)
     if state == "melee" then
         return wr.MELEE_COLOR
     end
-    if state == "out" or state == "out_melee" then
+    if state == "deadzone" then
+        return wr.DEADZONE_COLOR
+    end
+    if state == "sniper_only" then
+        return wr.SNIPER_COLOR
+    end
+    if state == "out" or state == "out_melee" or state == "out_of_range" then
         return wr.OUT_COLOR
     end
     return wr.IN_RANGE_COLOR
@@ -281,18 +374,42 @@ end
 
 -- The native-band label. "<=5 yd  MELEE" / "5-35 yd  IN RANGE" / ">35 yd  OUT" /
 -- ">5 yd  OUT" (outside melee, no ranged check available: the far bound is unknown, so
--- only the near bound is claimed). nil for an unknown band key.
-function wr.band_label(state, near_yards, far_yards)
+-- only the near bound is claimed). nil for an unknown band key. The optional
+-- edges table (hunter_ui.range_bounds, learned) carries the Auto edge and
+-- shot minimum: out claims then stop at the Auto edge actually proved, and
+-- the full-band keys (ranged / deadzone / sniper_only) print their learned
+-- spans. Without edges the historical shapes hold. Sweet spot prints no
+-- numbers: a probe-tier sweet reading proves only its conjunction, never
+-- the exact-tier yard window.
+function wr.band_label(state, near_yards, far_yards, edges)
     local near = tonumber(near_yards) or wr.NEAR_YARDS
     local far = tonumber(far_yards) or wr.FAR_YARDS
+    local e = type(edges) == "table" and edges or nil
+    local auto = (e and tonumber(e.auto_max)) or far
+    local shot_min = (e and tonumber(e.shot_min)) or wr.HUNTER_SHOT_MIN_YARDS
     if state == "melee" then
         return string.format("<=%d yd  MELEE", near)
     end
     if state == "in_range" then
-        return string.format("%d-%d yd  IN RANGE", near, far)
+        return string.format("%d-%d yd  IN RANGE", near, auto)
+    end
+    if state == "ranged" then
+        return string.format("%d-%d yd  IN RANGE", shot_min, auto)
+    end
+    if state == "deadzone" then
+        return string.format("%d-%d yd  DEADZONE", near, shot_min)
+    end
+    if state == "sweet_spot" then
+        return "SWEET SPOT"
+    end
+    if state == "sniper_only" then
+        return string.format("%d-%d yd  SNIPER", auto, far)
     end
     if state == "out" then
-        return string.format(">%d yd  OUT", far)
+        return string.format(">%d yd  OUT", auto)
+    end
+    if state == "out_of_range" then
+        return string.format(">%d yd  OUT", auto)
     end
     if state == "out_melee" then
         return string.format(">%d yd  OUT", near)
@@ -306,10 +423,16 @@ function wr.band_fraction(state)
     if state == "melee" then
         return 1
     end
-    if state == "in_range" then
+    if state == "in_range" or state == "ranged" or state == "sweet_spot" then
         return wr.BAND_IN_RANGE_FRACTION
     end
-    if state == "out" or state == "out_melee" then
+    if state == "deadzone" then
+        return wr.BAND_DEADZONE_FRACTION
+    end
+    if state == "sniper_only" then
+        return wr.BAND_SNIPER_FRACTION
+    end
+    if state == "out" or state == "out_melee" or state == "out_of_range" then
         return 0
     end
     return nil
@@ -387,6 +510,27 @@ local function bottom_anchor(ST)
     return best
 end
 
+-- The learned hunter band edges from hunter_ui (the one zone source).
+-- When that reader is absent (sandbox loads, degenerate clients) the DB2
+-- defaults stand in, so the labels keep their documented shapes; on a
+-- live client hunter_ui.range_bounds family-gates the Sniper edge, which
+-- is what keeps classic spans at the Auto edge.
+function wr.hunter_edges()
+    local ui = st.hunter_ui
+    if ui ~= nil and type(ui.range_bounds) == "function" then
+        local ok, edges = pcall(ui.range_bounds)
+        if ok and type(edges) == "table" then
+            return edges
+        end
+    end
+    return {
+        shot_min = wr.HUNTER_SHOT_MIN_YARDS,
+        sweet_max = 10,
+        auto_max = wr.HUNTER_FAR_YARDS,
+        sniper_max = wr.HUNTER_SNIPER_FAR_YARDS,
+    }
+end
+
 -- The client's OWN exact swing-range check for the current target, or nil when the
 -- client has no native check (every family except WoW Forever). This is tier 2 of the
 -- distance source: melee true wins; otherwise ranged true = inside the ranged band;
@@ -427,7 +571,9 @@ function wr.spell_band()
     local ui = st.hunter_ui
     -- Prefer the LEFT indicator's computed state verbatim: it is the proven working
     -- indicator the operator sees. Only if it has no state do we re-probe the APIs.
-    if ui ~= nil and type(ui.range_band) == "function" then
+    -- A swing-tier zone is skipped here: this tier answers only when the
+    -- swing band was silent, and a swing zone cannot see the Sniper band.
+    if ui ~= nil and ui.zone_tier ~= "swing" and type(ui.range_band) == "function" then
         local ok, band = pcall(ui.range_band)
         if ok and type(band) == "string" and not is_secret(band) then
             return band
@@ -474,6 +620,14 @@ function wr.spell_band()
         return "in_range"
     end
     if melee == false and ranged == false then
+        -- Beyond Auto Shot: Sniper Shot still reaches farther on Forever.
+        local sniper = probe(nil, "Sniper Shot", 1310687)
+        if sniper == nil then
+            sniper = probe(1310786, nil, nil)
+        end
+        if sniper == true then
+            return "sniper_only"
+        end
         return "out"
     end
     if melee == false or ranged == false then
@@ -697,7 +851,9 @@ function wr.update(ST, now)
     end
 
     local near = wr.NEAR_YARDS
-    local far = wr.far_yards_for(ST.player_class)
+    local edges = ST.player_class == "HUNTER" and wr.hunter_edges() or nil
+    local far = wr.far_yards_for(ST.player_class, edges)
+    local auto_far = wr.auto_yards_for(ST.player_class, edges)
     local yards
     if st.api and type(st.api.UnitDistance) == "function" then
         yards = plain_number(st.api.UnitDistance("target"))
@@ -732,7 +888,10 @@ function wr.update(ST, now)
                 local color = wr.state_color(band)
                 frame.fill:SetColorTexture(color[1], color[2], color[3], color[4])
             end
-            local band_text = wr.band_label(band, near, far)
+            -- Swing tier claims only the Auto edge; the spell tier may
+            -- claim the full learned span (sniper band included).
+            local band_text = wr.band_label(band, near,
+                band_source == "swing" and auto_far or far, edges)
             if wr.last_text ~= band_text then
                 wr.last_text = band_text
                 frame.text:SetText(band_text)
@@ -770,7 +929,33 @@ function wr.update(ST, now)
     end
 
     local fraction = wr.fill_fraction(yards, near, far)
+    -- Hunter exact tier: the zone word comes from the full band (deadzone /
+    -- sweet spot / sniper), never the plain in_range/out pair. The live
+    -- hunter_window core wins; the local ladder covers sandbox loads.
+    local state = nil
+    if ST.player_class == "HUNTER" then
+        local hw = st.hunter_window
+        if hw ~= nil and type(hw.zone_from_yards) == "function" then
+            local ok, zone = pcall(hw.zone_from_yards, yards, edges)
+            if ok then
+                state = zone
+            end
+        end
+        if state == nil then
+            state = wr.zone_for_yards(yards, edges)
+        end
+    end
+    if state == nil then
+        state = wr.range_state(yards, near, far)
+    end
     local text = wr.label(yards, near, far)
+    if ST.player_class == "HUNTER" then
+        local word = wr.state_label(state)
+        local yards_text = wr.format_yards(yards)
+        if word ~= nil and yards_text ~= nil then
+            text = yards_text .. "  " .. word
+        end
+    end
     if fraction == nil or text == nil then
         wr.last_reason = "bad-reading"
         hide_bar()
@@ -792,7 +977,6 @@ function wr.update(ST, now)
         wr.last_fraction = fraction
         frame.fill:SetWidth(fill_width)
     end
-    local state = wr.range_state(yards, near, far)
     if wr.last_state ~= state then
         wr.last_state = state
         local color = wr.state_color(state)

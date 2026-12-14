@@ -5378,6 +5378,105 @@ do
             "gather: a stale band is cleared when the lib goes quiet")
     end
 
+    -- Full-band zone publish + gather producers (audit228 hunter range):
+    -- the strip publishes zone/tier/edges; the gather publishes exact
+    -- yards, zones the weave band through the same edges, and produces
+    -- the sniper tri-state (true only in the sniper band).
+    do
+        local sb = build_ui({ has_target = true, in_range = { ["Auto Shot"] = 1 }, target_yards = 8.5 })
+        sb.ST.HUNTER.post_init(sb.ST)
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        local ui = sb.st.hunter_ui
+        eq(ui.zone_state, "sweet_spot", "zone publish: 8.5 yd reads the sweet zone")
+        eq(ui.zone_tier, "exact", "zone publish: yards answered -> exact tier")
+        eq(ui.zone_edges.auto_max, 35, "zone publish: unreadable spellinfo falls back to DB2 35")
+        eq(ui.zone_edges.sniper_max, 35,
+            "zone publish: a non-Forever family collapses the sniper edge onto Auto")
+
+        sb.target_yards = nil
+        sb.in_range = { ["Wing Clip"] = 0, ["Auto Shot"] = 0, [19503] = 1 }
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(ui.zone_state, "deadzone", "zone publish: probe-tier deadzone")
+        eq(ui.zone_tier, "probe", "zone publish: spell probes answered -> probe tier")
+
+        sb.in_range = nil
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(ui.zone_state, nil, "zone publish: all-unknown clears the zone, never out")
+        eq(ui.zone_tier, nil, "zone publish: all-unknown clears the tier")
+
+        -- Learned edges: a Hawk Eye 41 in the client spell data moves the
+        -- Auto edge (never hardcoded); a cold read keeps the last learned.
+        local prev_family = sb.st.family
+        sb.st.family = "FOREVER"
+        local prev_gsi = sb.st.api.GetSpellInfo
+        sb.st.api.GetSpellInfo = function(id)
+            if id == 75 then
+                return "Auto Shot", nil, "icon", 0, 8, 41, 75
+            end
+            if id == 1310687 then
+                return "Sniper Shot", nil, "icon", 4000, 8, 45, 1310687
+            end
+            return prev_gsi(id)
+        end
+        local bounds = ui.range_bounds()
+        eq(bounds.auto_max, 41, "learned edges: Hawk Eye 41 read from client spell data")
+        eq(bounds.sniper_max, 45, "learned edges: Sniper 45 on Forever")
+        eq(bounds.shot_min, 8, "learned edges: shot min 8 learned")
+        sb.st.api.GetSpellInfo = function() return nil end
+        eq(ui.range_bounds().auto_max, 41,
+            "learned edges: a cold spellinfo keeps the last learned edge")
+        sb.st.api.GetSpellInfo = prev_gsi
+        sb.st.family = prev_family
+
+        -- Band helper: the sniper flag slots under melee/ranged.
+        local band_hunter = sb.ST.HUNTER
+        eq(band_hunter.get_weave_band(false, false, nil, nil, true), "sniper_only",
+            "band: sniper flag reads sniper_only")
+        eq(band_hunter.get_weave_band(false, true, nil, nil, true), "ranged",
+            "band: ranged wins over sniper")
+        eq(band_hunter.get_weave_band(true, false, nil, nil, true), "melee",
+            "band: melee wins over sniper")
+
+        -- Exact-tier gather on Forever: yards publish, zone, sniper producer.
+        local fw = build_ui({ project = 18, has_target = true })
+        fw.ST.HUNTER.post_init(fw.ST)
+        local FST = fw.ST
+        FST.target_distance = 40
+        local inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.unit_distance, 40, "gather: unit_distance publishes the exact yards")
+        eq(inp.weave_band, "sniper_only", "gather: 40 yd on Forever zones sniper_only")
+        eq(inp.use_sniper_shot, true, "gather: the sniper-band producer fires")
+        FST.target_distance = 20
+        inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.weave_band, "ranged", "gather: 20 yd zones ranged")
+        eq(inp.use_sniper_shot, nil, "gather: no sniper band at 20 yd (nil, never a guess)")
+        FST.target_distance = 7
+        inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.weave_band, "deadzone", "gather: 7 yd zones deadzone")
+        FST.target_distance = 0 / 0
+        inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.unit_distance, nil, "gather: a NaN distance publishes unknown (nil)")
+
+        -- Probe-tier producer: no yards, sniper in range while auto is out.
+        FST.target_distance = nil
+        FST.in_melee_range, FST.in_ranged_range = false, false
+        fw.in_range = { [75] = 0, [1310687] = 1 }
+        inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.use_sniper_shot, true,
+            "gather: probe-tier sniper producer (auto out, sniper in)")
+        fw.in_range = { [75] = 1, [1310687] = 1 }
+        inp = FST.HUNTER.gather_guide_inputs(FST, {})
+        eq(inp.use_sniper_shot, nil, "gather: auto in range -> no sniper producer")
+
+        -- Sniper knowledge probe (tri-state publish, Forever only).
+        local known_sb = build({ project = 18, known_spells = { [1310687] = true } })
+        eq(known_sb.ST.HUNTER.gather_guide_inputs(known_sb.ST, {}).sniper_known, true,
+            "gather: a learned Sniper Shot publishes sniper_known true")
+        local unknown_sb = build({ project = 18 })
+        eq(unknown_sb.ST.HUNTER.gather_guide_inputs(unknown_sb.ST, {}).sniper_known, false,
+            "gather: an unlearned Sniper Shot publishes false (not_known)")
+    end
+
     -- Prog (the WA's per-frame integrator: speed/7*delta, 4.6 flip, cross
     -- reset, target-motion snap, +/-0.7 range) is FILED as a build spec in
     -- bench/hunter_weave_distance_2026-10-19.md: its live inputs (player

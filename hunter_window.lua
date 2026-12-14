@@ -328,6 +328,115 @@ function hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
 end
 
 --------------------------------------------------------------------------------
+-- Full-band zone source (audit228 hunter range, 2026-12-13, option (c))
+--------------------------------------------------------------------------------
+
+-- DB2 band edges (wowf 1.60.1 SpellRange rows: Combat 0-5, Hunter Range
+-- 8-35, Longer Range (Hunter) 8-45) as the documented defaults when the
+-- client spell data cannot be read. The runtime reader in hunter_ui learns
+-- the Auto Shot / Sniper Shot edges from api.GetSpellInfo and these
+-- defaults only fill the unreadable case: Hawk Eye is never hardcoded, so
+-- a learned Auto edge above 35 is what opens the Hawk band.
+hunter_window.RANGE_MELEE_MAX = 5
+hunter_window.RANGE_SHOT_MIN_DEFAULT = 8
+hunter_window.RANGE_AUTO_MAX_DEFAULT = 35
+hunter_window.RANGE_SNIPER_MAX_DEFAULT = 45
+hunter_window.RANGE_SWEET_MIN = 8
+hunter_window.RANGE_SWEET_MAX = 10
+
+local function valid_edge(value, lo, hi)
+    if type(value) ~= "number" or value ~= value then
+        return nil
+    end
+    if value < lo or value > hi then
+        return nil
+    end
+    return value
+end
+
+-- The validated band edges from learned spell ranges (any argument may be
+-- nil/unreadable; the DB2 defaults above fill those holes). A learned
+-- Sniper edge below the Auto edge is not a band, so it falls back too.
+function hunter_window.range_edges(auto_min, auto_max, sniper_min, sniper_max)
+    local shot_min = valid_edge(auto_min, 6, 20) or valid_edge(sniper_min, 6, 20)
+        or hunter_window.RANGE_SHOT_MIN_DEFAULT
+    local auto_edge = valid_edge(auto_max, shot_min + 1, 120)
+        or hunter_window.RANGE_AUTO_MAX_DEFAULT
+    local sniper_edge = valid_edge(sniper_max, auto_edge, 120)
+    if sniper_edge == nil then
+        sniper_edge = math.max(hunter_window.RANGE_SNIPER_MAX_DEFAULT, auto_edge)
+    end
+    return {
+        melee_max = hunter_window.RANGE_MELEE_MAX,
+        shot_min = shot_min,
+        sweet_min = hunter_window.RANGE_SWEET_MIN,
+        sweet_max = hunter_window.RANGE_SWEET_MAX,
+        auto_max = auto_edge,
+        sniper_max = sniper_edge,
+    }
+end
+
+-- The zone from one exact yards reading against the band edges: melee at
+-- or inside melee_max, the (melee, shot_min) deadzone, the [shot_min,
+-- sweet_max] sweet spot (the strip's existing paint definition), ranged up
+-- to the Auto edge, sniper_only up to the Sniper edge, then out_of_range.
+-- nil when the reading is not a finite number (unknown, never out).
+function hunter_window.zone_from_yards(yards, edges)
+    if type(yards) ~= "number" or yards ~= yards then
+        return nil
+    end
+    local e = type(edges) == "table" and edges or hunter_window.range_edges()
+    local function edge_num(value, fallback)
+        if type(value) == "number" and value == value then
+            return value
+        end
+        return fallback
+    end
+    local melee_max = edge_num(e.melee_max, hunter_window.RANGE_MELEE_MAX)
+    local shot_min = edge_num(e.shot_min, hunter_window.RANGE_SHOT_MIN_DEFAULT)
+    local sweet_min = edge_num(e.sweet_min, shot_min)
+    local sweet_max = edge_num(e.sweet_max, hunter_window.RANGE_SWEET_MAX)
+    local auto_max = edge_num(e.auto_max, hunter_window.RANGE_AUTO_MAX_DEFAULT)
+    local sniper_max = edge_num(e.sniper_max, hunter_window.RANGE_SNIPER_MAX_DEFAULT)
+    if yards <= melee_max then
+        return "melee"
+    end
+    if yards < shot_min then
+        return "deadzone"
+    end
+    if yards >= sweet_min and yards <= sweet_max then
+        return "sweet_spot"
+    end
+    if yards <= auto_max then
+        return "ranged"
+    end
+    if yards <= sniper_max then
+        return "sniper_only"
+    end
+    return "out_of_range"
+end
+
+-- The one zone producer every hunter surface reads: exact yards win when
+-- the reading answers (zone_from_yards); otherwise the probe conjunctions
+-- of range_state. An all-nil input is unknown (nil), never out_of_range -
+-- the caller decides whether unknown hides its surface.
+function hunter_window.range_zones(input)
+    if type(input) ~= "table" then
+        return nil
+    end
+    local yards = input.yards
+    if type(yards) == "number" and yards == yards then
+        return hunter_window.zone_from_yards(yards, input.edges)
+    end
+    if input.melee == nil and input.sweet == nil and input.ranged == nil
+        and input.deadzone == nil and input.sniper == nil then
+        return nil
+    end
+    return hunter_window.range_state(input.melee, input.sweet, input.ranged,
+        input.deadzone, input.sniper)
+end
+
+--------------------------------------------------------------------------------
 -- Next-shot timing
 --------------------------------------------------------------------------------
 

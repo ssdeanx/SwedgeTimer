@@ -128,7 +128,7 @@ local now_clock = 100
 -- Native swing-range fallback (tier 2, 2026-11-07): the client's own exact check.
 local swing = { melee = nil, ranged = nil }
 -- Tier 3: the same spell probes the left hunter range helper uses.
-local spell_melee, spell_ranged = nil, nil
+local spell_melee, spell_ranged, spell_sniper = nil, nil, nil
 st.api = {
     UnitDistance = function(unit)
         dist_calls = dist_calls + 1
@@ -153,6 +153,9 @@ st.api = {
         end
         if spell == "Wing Clip" or spell == "Raptor Strike" then
             return spell_melee
+        end
+        if spell == "Sniper Shot" or spell == 1310687 or spell == 1310786 then
+            return spell_sniper
         end
         return nil
     end,
@@ -268,8 +271,9 @@ eq(wr.gate_interval, 0.05, "cadence: the enabled feature polls at UPDATE_INTERVA
 eq(bar.points[1].point, "CENTER", "layout: no ranged bar centres the bar on UIParent")
 eq(bar.points[1].relative, env.UIParent, "layout: the fallback parent is UIParent")
 eq(bar.width, wr.BAR_WIDTH, "layout: no ranged bar keeps the default width")
--- 20 yd on the hunter 5-35 band = 0.5; inner width = 200 - 2.
-near(fill.width, 0.5 * 198, "paint: 20 yd on the hunter band fills half")
+-- 20 yd on the hunter 5-45 band = 25/40; inner width = 200 - 2. (The span
+-- grew from the old 35 yd Auto bound to the learned Sniper edge, 2026-12-13.)
+near(fill.width, ((45 - 20) / 40) * 198, "paint: 20 yd on the hunter band fills 25/40")
 eq(bar.fontstrings[1].text, "20 yd  IN RANGE", "paint: the label is yards + state word")
 eq(fill.color[1], wr.IN_RANGE_COLOR[1], "paint: the in-range colour")
 
@@ -280,12 +284,13 @@ near(fill.width, 198, "paint: inside melee the fill is full")
 eq(bar.fontstrings[1].text, "3 yd  MELEE", "paint: the melee word")
 eq(fill.color[1], wr.MELEE_COLOR[1], "paint: the melee colour")
 
--- 40 yd: a 1 px sliver, OUT word + grey (hunter far bound is 35).
+-- 40 yd: inside the Sniper band (35-45), not past the bound - the fill is
+-- the remaining span, the word is SNIPER, the colour is the strip purple.
 yards = 40
 tick()
-near(fill.width, 1, "paint: past the far bound the fill is the 1 px sliver")
-eq(bar.fontstrings[1].text, "40 yd  OUT", "paint: the out word")
-eq(fill.color[1], wr.OUT_COLOR[1], "paint: the out colour")
+near(fill.width, ((45 - 40) / 40) * 198, "paint: 40 yd drains only the sniper span")
+eq(bar.fontstrings[1].text, "40 yd  SNIPER", "paint: the sniper word")
+eq(fill.color[1], wr.SNIPER_COLOR[1], "paint: the sniper colour")
 
 -- The nil answer is DELEGATED to ST.weave_range_default_enabled (config_presets), the
 -- same reader the options getter falls back to: a helper that says off turns a hunter's
@@ -478,6 +483,72 @@ tick()
 eq(bar.fontstrings[1].text, ">35 yd  OUT",
     "spell band: numeric 0/0 from compat.IsSpellInRange paints OUT")
 
+-- Full band on the spell tier (audit228): a strip zone of sniper_only
+-- paints the SNIPER band, never ">35 yd OUT" (the old collapse).
+yards = nil
+swing.melee, swing.ranged = nil, nil
+st.hunter_ui = {
+    zone_tier = "probe",
+    range_band = function() return "sniper_only" end,
+}
+tick()
+eq(bar.fontstrings[1].text, "35-45 yd  SNIPER",
+    "spell band: strip sniper_only paints the sniper band, never OUT")
+near(fill.width, wr.BAND_SNIPER_FRACTION * 198, "spell band: sniper marker fill")
+eq(fill.color[1], wr.SNIPER_COLOR[1], "spell band: sniper purple")
+eq(wr.last_source, "spell", "spell band: sniper source is spell")
+
+-- A swing-tier zone is skipped by the spell tier (it cannot see sniper);
+-- the local probe ladder answers instead, sniper arm included.
+st.hunter_ui = {
+    zone_tier = "swing",
+    range_band = function() return "out" end,
+    auto_shot_token = "Auto Shot", wing_clip_token = "Wing Clip",
+    raptor_token = "Raptor Strike",
+}
+spell_melee, spell_ranged, spell_sniper = false, false, true
+tick()
+eq(bar.fontstrings[1].text, "35-45 yd  SNIPER",
+    "spell band: local Sniper probe paints the sniper band past Auto")
+spell_sniper = false
+tick()
+eq(bar.fontstrings[1].text, ">35 yd  OUT",
+    "spell band: Sniper probe false is out at the Auto edge")
+spell_sniper = nil
+
+-- Learned Hawk Eye edge (41) on the swing tier: the swing labels follow
+-- the learned Auto edge, and never claim the Sniper span.
+st.hunter_ui = {
+    range_bounds = function()
+        return { shot_min = 8, sweet_max = 10, auto_max = 41, sniper_max = 45 }
+    end,
+}
+swing.melee, swing.ranged = false, true
+tick()
+eq(bar.fontstrings[1].text, "5-41 yd  IN RANGE",
+    "swing band: the learned 41 Auto edge is the swing span")
+swing.melee, swing.ranged = false, false
+tick()
+eq(bar.fontstrings[1].text, ">41 yd  OUT",
+    "swing band: out stops at the learned Auto edge, not the Sniper span")
+
+-- Learned edges on the exact tier: 38 yd is inside the hawk band.
+st.hunter_ui = {
+    range_bounds = function()
+        return { shot_min = 8, sweet_max = 10, auto_max = 41, sniper_max = 45 }
+    end,
+}
+yards = 38
+tick()
+eq(bar.fontstrings[1].text, "38 yd  IN RANGE",
+    "exact: 38 yd inside a learned 41 Auto edge is IN RANGE (hawk band)")
+near(fill.width, ((45 - 38) / 40) * 198, "exact: the fill spans to the Sniper edge")
+yards = 42
+tick()
+eq(bar.fontstrings[1].text, "42 yd  SNIPER", "exact: 42 yd past the hawk band is SNIPER")
+st.hunter_ui = nil
+spell_sniper = nil
+
 st.hunter_ui = nil
 spell_melee, spell_ranged = nil, nil
 
@@ -552,7 +623,7 @@ eq(bar.points[1].relative_point, "BOTTOMLEFT",
     "anchor: the power bar's bottom edge owns the placement")
 eq(bar.points[1].y, -wr.BAR_GAP, "anchor: the gap is the shared BAR_GAP")
 eq(bar.width, 275, "anchor: the bar takes the power bar's width")
-near(fill.width, ((35 - 12) / 30) * 273, "anchor: the fill maths follows the new inner width")
+near(fill.width, ((45 - 12) / 40) * 273, "anchor: the fill maths follows the new inner width")
 
 -- Power bar hidden -> the bottom-most visible melee bar is the anchor.
 st.power_bar.frame.shown = false
@@ -714,8 +785,8 @@ do
     check(text:find("on", 1, true) ~= nil and text:find("yes", 1, true) ~= nil,
         "B-7: the diag text reports enabled + shown")
     check(text:find("shown", 1, true) ~= nil and text:find("12yd", 1, true) ~= nil
-        and text:find("in_range", 1, true) ~= nil,
-        "B-7: the diag text reports why/distance/state")
+        and text:find("ranged", 1, true) ~= nil,
+        "B-7: the diag text reports why/distance/state (zone vocabulary)")
     check(text:find("src=exact", 1, true) ~= nil,
         "B-7: the diag text reports the exact source")
 
