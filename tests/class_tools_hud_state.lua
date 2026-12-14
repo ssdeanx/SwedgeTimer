@@ -753,6 +753,12 @@ do
     snum.CTH.init(snum.ST)
     eq(snum.CTH.icons[1]:GetAlpha(), 1, "totem bar secret numbers: icon stays active")
     check(snum.CTH.icons[1].vbar == nil, "totem bar secret numbers: bar hidden (is_secret fail-closed, no arithmetic)")
+    -- S1 (audit228 polish): the plain gate covers the WHOLE cooldown branch,
+    -- not only the vertical bar: secret numbers are never fed to SetCooldown,
+    -- the swipe stays hidden and no countdown text paints.
+    eq(snum.CTH.icons[1].cooldown.cd_start, nil, "S1 secret numbers: cooldown never fed (no arithmetic path)")
+    eq(snum.CTH.icons[1].cooldown.shown, false, "S1 secret numbers: cooldown swipe hidden")
+    eq(snum.CTH.icons[1].text.shown, false, "S1 secret numbers: countdown text hidden")
     SECRETS[85] = nil
     SECRETS[55] = nil
 

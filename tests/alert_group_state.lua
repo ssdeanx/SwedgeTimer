@@ -180,6 +180,14 @@ local function build(opts)
             return desc
         end,
     }
+    -- Font-chain recorder (utils.apply_font equivalent): the N4 pin counts calls.
+    sb.font_applies = 0
+    st.utils = {
+        apply_font = function(fs)
+            sb.font_applies = sb.font_applies + 1
+            fs.font_applied = true
+        end,
+    }
     sb.st = st
 
     -- The REAL guard, when it loads in this sandbox (the module falls back to a
@@ -261,6 +269,11 @@ do
     check(sb.load_ok, "init: alert_group.lua loads in the sandbox")
     eq(sb.AG.init(sb.ST), true, "init: returns true")
     eq(sb.AG.init(sb.ST), true, "init: idempotent second call")
+    -- N4/N2 (audit228 polish): alert rows route through the shared font chain;
+    -- the dead fading_key field (no consumers) is gone.
+    check(sb.font_applies >= 2, "N4 fonts: alert label/value strings route through apply_font (cast_bar shape)")
+    local ag_src = assert(io.open(ROOT .. "alert_group.lua")):read("*a")
+    check(ag_src:find("fading_key", 1, true) == nil, "N2: dead row.fading_key field and writes removed (no consumers)")
     local group = sb.by_name["SwedgeTimerProcAlertGroup"]
     check(group ~= nil, "init: group frame created on UIParent")
     eq(group.strata, "MEDIUM", "init: MEDIUM strata set at creation")

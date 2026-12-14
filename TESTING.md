@@ -13,16 +13,15 @@ Supported clients under test:
 | TBC Anniversary | `20506` | vendored `LibClassicSwingTimerAPI` |
 | WotLK Titanforge | `38002` | vendored `LibClassicSwingTimerAPI` |
 | WoW Forever | `16001` | native `PLAYER_SWING` (`swing_source.lua`) |
-| Retail / Live (Midnight) | `12.1.x (120100, 120105)` | inert stand-in (bars intentionally static) |
+| Retail / Live (Midnight) | `12.1.x (120107, 120105)` | inert stand-in (bars intentionally static) |
 
-The build also ships two **Cata/Mists flavours** — `SwedgeTimer_Cata.toc` (`40402`) and
-`SwedgeTimer_Mists.toc` (`50500`). They deliberately ship **without**
-`LibClassicSwingTimerAPI` (the library is not in those TOC variants), so on those clients the
-addon loads with the **inert stand-in** — the same shape as Retail: the bars never move and a
-one-time notice says "Swing timer bars are unavailable on this client; range and GCD features
-remain active." (`main.lua:12,31-44,663`). They are **not supported clients**: there is no live
-swing engine, so the rotation scenario is refused there too. Do not file a defect for a static
-bar on Cata/Mists — record it and move on.
+The build is **one universal TOC** (`SwedgeTimer.toc`, Interfaces `40402`/`50500` included):
+there are no per-flavour TOC files. On Cata/Mists the swing-library gate neutralises
+`LibClassicSwingTimerAPI`, so the addon loads with the **inert stand-in** — the same shape as
+Retail: the bars never move and a one-time notice says "Swing timer bars are unavailable on
+this client; range and GCD features remain active." They are **not supported clients**: there
+is no live swing engine, so the rotation scenario is refused there too. Do not file a defect
+for a static bar on Cata/Mists — record it and move on.
 
 ---
 
@@ -40,13 +39,13 @@ bar on Cata/Mists — record it and move on.
 2. The addon prints a **login one-liner by itself at login** (`main.lua:673-677`) — record it
    verbatim:
    ```
-   SwedgeTimer diag: family=WRATH iface=38002 version=2.1.5 engine=vendored-lib lrc=ready lcd=present ldb=pending guides=PALADIN:on WARRIOR:on DRUID:on SHAMAN:on HUNTER:on ROGUE:on
+   SwedgeTimer diag: family=WRATH iface=38002 version=2.2.8 engine=vendored-lib lrc=ready lcd=present ldb=pending guides=PALADIN:on WARRIOR:on DRUID:on SHAMAN:on HUNTER:on ROGUE:on
    ```
    Then run **`/st diag`**. There is **no `verbose` sub-command**: the slash handler matches only
    `` / `practice` / `design` / `diag` (`main.lua:2013-2046`), so `/st diag` **is** the verbose
    report. Expected shape (values change per client):
    ```
-   SwedgeTimer diag: family=WRATH iface=38002 version=2.1.5 engine=vendored-lib lrc=ready lcd=present ldb=pending guides=PALADIN:on WARRIOR:on DRUID:on SHAMAN:on HUNTER:on ROGUE:on
+   SwedgeTimer diag: family=WRATH iface=38002 version=2.2.8 engine=vendored-lib lrc=ready lcd=present ldb=pending guides=PALADIN:on WARRIOR:on DRUID:on SHAMAN:on HUNTER:on ROGUE:on
    SwedgeTimer diag: flags stl_ready=true llm_ready=false lrc_ready=true lrc_unavailable=false deadline=no init=yes
    SwedgeTimer diag: modules practice=yes hud=yes rotation=yes design=yes providers=6/6
    SwedgeTimer diag: ticks on=yes mainhand=<count> offhand=<count> ranged=<count or ?> cpu=<n.nn>s
@@ -368,7 +367,7 @@ Everything above (including the R1 `/dump` and the P3/H2 lust checks), plus:
 ### Power bar and hunter melee stack (2.1.3)
 - [ ] Hunter: the ranged bar is on top, the thin mainhand sits directly under it at the same width,
       and the offhand (when used) sits under the mainhand. The power bar (mana) is under the melee
-      stack, 14 px tall, with the current value text.
+      stack, 15 px tall, with the current value text.
 - [ ] Power types: warrior shows rage, rogue shows energy, cat druid energy, bear druid rage,
       paladin/shaman mana. Shapeshifting swaps the bar type and colour without a reload.
 - [ ] Drag the ranged bar: the melee stack and power bar follow. Drag the mainhand while the stack
@@ -378,8 +377,8 @@ Everything above (including the R1 `/dump` and the P3/H2 lust checks), plus:
       the number. With every swing bar hidden the power bar hides too.
 - [ ] Combat: no Lua error and no ADDON_ACTION_BLOCKED; the bars keep their strata/level.
 
-### Retail / Live (12.1.x — 120100, 120105)
-- [ ] Load on each live patch (12.1.0 and 12.1.5) — **no out-of-date flag**, no Lua errors.
+### Retail / Live (12.1.x — 120107, 120105)
+- [ ] Load on each live patch (12.1.7 and 12.1.5) — **no out-of-date flag**, no Lua errors.
 - [ ] Load, `/reload`, open options — **no Lua errors**.
 - [ ] A one-time notice says the swing timer bars are unavailable (inert stand-in) — expected.
 - [ ] HUD, rotation label, design mode and the options UI all work; bars deliberately do not move.
@@ -393,8 +392,9 @@ Everything above (including the R1 `/dump` and the P3/H2 lust checks), plus:
       each exactly. Ten unknown steps instead of a refusal is a defect.
 
 ### Cataclysm Classic (40402) and Mists Classic (50500) — not supported clients
-The build ships these two TOC flavours, but they deliberately omit
-`LibClassicSwingTimerAPI`, so they load with the **inert stand-in** (the Retail shape).
+One universal TOC covers every client (Interfaces `40402`/`50500` included); the
+swing-library gate neutralises `LibClassicSwingTimerAPI` there, so it loads with the
+**inert stand-in** (the Retail shape).
 - [ ] Load: **no Lua error**, the options UI, the HUD, the rotation label and design mode all
       work.
 - [ ] The bars do **not** move, and the one-time notice "Swing timer bars are unavailable on

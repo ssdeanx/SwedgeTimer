@@ -8,13 +8,13 @@
 -- the trigger in main.lua (PLAYER_ENTERING_WORLD / PLAYER_REGEN_ENABLED).
 --
 -- Data sources (2026-12-13): 2.2.7/2.2.6 headlines from CHANGELOG.md's
--- [2.2.7]/[2.2.6] Added/Fixed sections; the pending 2.2.8 entry from the wave
+-- [2.2.7]/[2.2.6] Added/Fixed sections; the 2.2.8 entry from the wave
 -- lanes recorded in desks/journal.md (Forever debuff dedupe, combo controls,
 -- consumables/racials id verification, HUD core defaults, dashboard census +
 -- diag pane, family-probe hardening) plus this lane (dashboard styling +
--- What's New popup). The 2.2.8 entry is marked pending: it becomes the shown
--- release when ST.addon_version reaches 2.2.8 (resolve_release prefers the
--- exact version match, so pre-release builds keep showing 2.2.7).
+-- What's New popup). The 2.2.8 entry ships current (pending = false):
+-- resolve_release prefers the exact version match, so a 2.2.7 build keeps
+-- showing the shipped 2.2.7 notes.
 --=========================================================================================
 local addon_name, st = ...
 st = st or {}
@@ -29,10 +29,10 @@ st.whats_new = WN
 WN.releases = {
     {
         version = "2.2.8",
-        date = "In development",
-        pending = true,
+        date = "2026-12",
+        pending = false,
         headline = "2.2.8 — combo points, cost segment, verified ids and a fresher dashboard",
-        summary = "In development: the 2.2.8 wave covers combo points for Rogue/Druid, a power-bar spell-cost segment, center-screen proc alerts, cast bars for Shaman/Druid, DB2-verified consumable/racial/flask ids with potion-buff tracking, top-end aura/completeness fixes, pet reminders (Mend/Feed/ammo), trap/totem duration bars, aura + bar entry animations with class-colour expiry glow, spec-resolved Forever HUD defaults, the dashboard completeness pass with live Diagnostics, dead-setting cleanup, family-probe hardening — plus this styling update and the popup you are reading.",
+        summary = "The 2.2.8 wave covers combo points for Rogue/Druid, a power-bar spell-cost segment, center-screen proc alerts, cast bars for Shaman/Druid, DB2-verified consumable/racial/flask ids with potion-buff tracking, top-end aura/completeness fixes, pet reminders (Mend/Feed/ammo), trap/totem duration bars, aura + bar entry animations with class-colour expiry glow, spec-resolved Forever HUD defaults, the dashboard completeness pass with live Diagnostics, dead-setting cleanup, family-probe hardening — plus this styling update and the popup you are reading.",
         items = {
             { tag = "NEW", title = "Combo points (Rogue & Druid)", desc = "On by default with three styles (pips, segments, bar) in Class & Guide. The segments default stays accurate in combat on WoW Forever even when the client hides the raw count." },
             { tag = "NEW", title = "Power-bar spell cost segment", desc = "While you cast, the power bar shows how much resource the cast will consume as a segment of the fill (queued Heroic Strike/Cleave/Maul preview too). Toggle in Bars & Power." },
@@ -123,7 +123,7 @@ function WN.mark_seen(profile, version)
 end
 
 -- The release entry to render for a version string: exact match wins (so a
--- 2.2.7 build shows the shipped 2.2.7 notes even while 2.2.8 is pending);
+-- 2.2.7 build shows the shipped 2.2.7 notes);
 -- anything else falls back to the newest entry.
 function WN.resolve_release(version)
     local releases = WN.releases

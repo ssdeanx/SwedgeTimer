@@ -63,6 +63,7 @@ local function build(opts)
         },
         secret_marks = {},          -- value -> true (api.is_secret answers true)
         timer_throws = false,
+        text_throws = false,
         timer_arg = nil,
         timer_calls = 0,
         dm_registered = nil,
@@ -107,7 +108,7 @@ local function build(opts)
         function region:SetShadowColor(r, g, b, a) self.shadow_color = { r, g, b, a } end
         function region:SetShadowOffset(x, y) self.shadow_offset = { x, y } end
         function region:SetJustifyH(j) self.justify = j end
-        function region:SetText(t) self.text = t; self.text_sets = (self.text_sets or 0) + 1 end
+        function region:SetText(t) if sb.text_throws then error("SetText rejected the feed") end; self.text = t; self.text_sets = (self.text_sets or 0) + 1 end
         function region:GetText() return self.text end
         function region:SetStatusBarTexture(t) self.bar_texture = t end
         function region:SetStatusBarColor(r, g, b, a) self.bar_color = { r, g, b, a } end
@@ -465,6 +466,28 @@ do
     check(ok_name, "secret: secret raw name/spell id never throw")
     eq(bar.shown, true, "secret: bar still shows with an unreadable name")
     check(bar.secret_bar.text.text ~= secret_name, "secret: sentinel name never reaches SetText")
+
+    -- S3 (audit228 polish): a secret STRING name is never fed to the sink and
+    -- the previous cast's name must not stay painted (text hides); a SetText
+    -- rejection hides too instead of leaving the stale name up.
+    sb.secret_marks["Wrath"] = true
+    sb.secret_cast = { dur = dur, is_channel = false, raw_name = "Wrath", raw_spell_id = 5178 }
+    local ok_secstr = pcall(sb.CB.update, sb.ST)
+    check(ok_secstr, "S3 secret-string: update does not throw")
+    eq(bar.shown, true, "S3 secret-string: bar still shows")
+    eq(bar.secret_bar.text.shown, false, "S3 secret-string: stale name hidden, never repainted")
+    sb.secret_marks["Wrath"] = nil
+    sb.secret_cast = { dur = dur, is_channel = false, raw_name = "Starfire", raw_spell_id = 2913 }
+    sb.CB.update(sb.ST)
+    eq(bar.secret_bar.text.text, "Starfire", "S3 recovery: a readable name paints again")
+    eq(bar.secret_bar.text.shown, true, "S3 recovery: text shown again")
+    sb.text_throws = true
+    sb.secret_cast = { dur = dur, is_channel = false, raw_name = "Moonfire", raw_spell_id = 8921 }
+    local ok_rej = pcall(sb.CB.update, sb.ST)
+    check(ok_rej, "S3 rejection: a throwing SetText never escapes update")
+    eq(bar.secret_bar.text.shown, false, "S3 rejection: text hides instead of keeping the stale name")
+    eq(bar.shown, true, "S3 rejection: bar still shows (sink face intact)")
+    sb.text_throws = false
 end
 
 -- Secret-marked numeric fields: discarded before any comparison/arithmetic.
@@ -651,6 +674,15 @@ do
     eq(row_count, 3, "source: dashboard carries exactly the shaman/druid/paladin Cast Bar toggles")
     local toc_src = read_file("SwedgeTimer.toc")
     check(toc_src:find("cast_bar.lua", 1, true) ~= nil, "source: TOC lists cast_bar.lua")
+end
+
+-- N1 (audit228 polish): CB.class is published at init/update so diag's
+-- never-ticked castbar line names the class instead of class=?.
+do
+    local sb = build({ class = "SHAMAN" })
+    eq(sb.CB.class, nil, "N1: no class published before init")
+    sb.CB.init(sb.ST)
+    eq(sb.CB.class, "SHAMAN", "N1: init publishes CB.class for the diag never-ticked face")
 end
 
 print(string.format("cast_bar_state: %d checks, %d failures", checks, failures))

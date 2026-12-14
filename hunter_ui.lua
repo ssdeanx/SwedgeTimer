@@ -2320,7 +2320,7 @@ local function ensure_pet_low_badge()
     if ui.mend_texture == nil then
         for i = 1, #MEND_PET_SPELL_IDS do
             local _, _, icon = api.GetSpellInfo(MEND_PET_SPELL_IDS[i])
-            if icon then
+            if icon and not api.is_secret(icon) then
                 ui.mend_texture = icon
                 break
             end
@@ -2478,7 +2478,7 @@ local function ensure_pet_feed_badge()
     if ui.feed_texture == nil then
         for i = 1, #FEED_PET_SPELL_IDS do
             local _, _, icon = api.GetSpellInfo(FEED_PET_SPELL_IDS[i])
-            if icon then
+            if icon and not api.is_secret(icon) then
                 ui.feed_texture = icon
                 break
             end

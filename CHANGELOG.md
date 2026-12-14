@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.2.8]
 
-**Verification status:** offline gate only — `bash tests/run.sh` **65 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 116 files**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — the 2.2.8 wave has had no in-client pass yet (combo points, cost segment, pet badge, aura entry animations, dashboard styling and the What's New popup all need their first Forever session; `/st diag` receipts are the probe surface). Evidence per lane in `bench/buildout228_*.md`; the prep audit is `bench/audit228_synthesis_2026-12-13.md`. Version stays 2.2.7 until release.
+**Verification status:** offline gate only — `bash tests/run.sh` **67 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 120 files**. **ALL in-client behaviour on WoW Forever/Camelot and the classic clients remains UNCONFIRMED** — the 2.2.8 wave has had no in-client pass yet (combo points, cost segment, pet badge, aura entry animations, dashboard styling and the What's New popup all need their first Forever session; `/st diag` receipts are the probe surface). Evidence per lane in `bench/buildout228_*.md`; the prep audit is `bench/audit228_synthesis_2026-12-13.md`.
 
 ### Added
 
@@ -40,7 +40,7 @@
 
 ### Tests
 
-- Every lane above landed with focused suites + mutation proofs on isolated `/tmp` copies (each mutant killed with exit 1 and named FAILs, pristine re-verified): aura/stance/hunter/shaman/forever-guide (top-end fixes), utility/aura/secret-guard (consumables + racials + ids), combo-points (new 193-check suite), power-bar (444), dashboard (655), diag (502), options (4174), appearance (416), alert-group (new 71-check suite), cast-bar (new 179-check suite), aura (2273), utility (872), hunter (2418). Final gate after the wave: `bash tests/run.sh` **65 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 116 files**. In-client behaviour remains UNCONFIRMED pending the operator's Forever sea trial.
+- Every lane above landed with focused suites + mutation proofs on isolated `/tmp` copies (each mutant killed with exit 1 and named FAILs, pristine re-verified): aura/stance/hunter/shaman/forever-guide (top-end fixes), utility/aura/secret-guard (consumables + racials + ids), combo-points (new 193-check suite), power-bar (444), dashboard (655), diag (502), options (4174), appearance (416), alert-group (new 71-check suite), cast-bar (new 179-check suite), aura (2273), utility (872), hunter (2418). Final gate after the wave: `bash tests/run.sh` **67 steps / 0 failed**; `luacheck .` **0 warnings / 0 errors in 120 files**. In-client behaviour remains UNCONFIRMED pending the operator's Forever sea trial.
 
 ## [2.2.7]
 

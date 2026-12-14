@@ -3317,6 +3317,41 @@ do
         eq(fb.st.hunter_ui.pet_low_state, "unknown", "pet-feed: pet-low state is independent (no pet-health fixture)")
     end
 
+    -- S2 (audit228 polish): icon ladders carry the is_secret belt — a secret
+    -- first-ladder icon is never painted (ladder falls through), and the ammo
+    -- badge icon degrades through compat's GetItemIcon belt to no texture.
+    do
+        local mb = build_ui({ pet_health = { cur = 40, max = 100 } })
+        mb.secret_marker = "icon_13544"
+        mb.ST.HUNTER.post_init(mb.ST)
+        mb.ST.HUNTER.on_bar_update(mb.ST, "ranged")
+        local mbadge = mb.st.hunter_ui.pet_low_badge
+        check(mbadge ~= nil and mbadge.shown == true, "S2 mend ladder: low tick still shows the badge")
+        if mbadge then
+            eq(mbadge.text.text, "MEND", "S2 mend ladder: text face unaffected")
+            check(mbadge.tex.texture ~= "icon_13544", "S2 mend ladder: secret Mend icon never reaches SetTexture")
+        end
+        local fb2 = build_ui({ pet_happiness = { happiness = 1, damage = -25, loyalty = 0 } })
+        fb2.secret_marker = "icon_1584"
+        fb2.ST.HUNTER.post_init(fb2.ST)
+        fb2.ST.HUNTER.on_bar_update(fb2.ST, "ranged")
+        local fbadge = fb2.st.hunter_ui.pet_feed_badge
+        check(fbadge ~= nil and fbadge.shown == true, "S2 feed ladder: Mad tick still shows the badge")
+        if fbadge then
+            check(fbadge.tex.texture ~= "icon_1584", "S2 feed ladder: secret Feed icon never reaches SetTexture")
+        end
+        local ab2 = build_ui({ ammo = true, ammo_slot = 18042, item_counts = { [18042] = 250 } })
+        ab2.secret_marker = "itemicon_18042"
+        ab2.ST.HUNTER.post_init(ab2.ST)
+        ab2.ST.HUNTER.on_bar_update(ab2.ST, "ranged")
+        local abadge = ab2.st.hunter_ui.ammo_badge
+        check(abadge ~= nil and abadge.shown == true, "S2 ammo icon: badge still shows on a known count")
+        if abadge then
+            eq(abadge.text.text, "250", "S2 ammo icon: count text unaffected")
+            check(abadge.tex.texture ~= "itemicon_18042", "S2 ammo icon: secret item icon degrades via compat (never SetTexture(secret))")
+        end
+    end
+
     -- Ammo count badge (audit228_reminders §5B/§8 #4): SHIPPED ON nil-safe,
     -- plain slot-0 item count (never derived shots); nil count hides as
     -- unknown (never fake 0); a real answered 0 renders as the low "0".

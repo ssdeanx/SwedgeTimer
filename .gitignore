@@ -14,7 +14,12 @@ Media/Background/
 Media/blizz_textures/
 Media/Platynator/
 Media/Textures/
-Media/StatusBar/
+# Wglass.tga is the shipped DEFAULT status-bar texture (registered in
+# main.lua; bar_texture_key = "Wglass"), so it must ship. The rest of
+# Media/StatusBar/ is local-only art. (Contents pattern, not a dir pattern:
+# git cannot re-include a file under an excluded directory.)
+Media/StatusBar/*
+!Media/StatusBar/Wglass.tga
 .serena/
 .omg/
 .dsh-progress/

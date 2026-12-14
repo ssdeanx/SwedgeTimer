@@ -448,6 +448,29 @@ function ST:aura_icon_options_args()
             end,
             hidden = hidden,
         },
+        aura_icons_pandemic_glow = {
+            type = "toggle",
+            order = 2.97,
+            name = "Pandemic glow",
+            desc = "Class-colour border while an aura is inside its pandemic (carry-over) "..
+                "refresh window. Read when aura icons are created, so reload to re-apply.",
+            get = function()
+                local class_db = class_row()
+                if class_db == nil then
+                    return true
+                end
+                return class_db.aura_icons_pandemic_glow ~= false
+            end,
+            set = function(_, value)
+                local class_db = class_row()
+                if class_db == nil then
+                    return
+                end
+                class_db.aura_icons_pandemic_glow = value and true or false
+                apply()
+            end,
+            hidden = hidden,
+        },
     }
 end
 
@@ -1027,6 +1050,29 @@ function ST:generate_top_level_options_table()
         end,
         set = function(_, value)
             ST:get_class_table().power_bar_text_enabled = value and true or false
+            if st.power_bar and type(st.power_bar.refresh) == "function" then
+                st.power_bar.refresh(ST)
+            end
+        end,
+        disabled = function()
+            local db = ST:get_class_table()
+            return not db.class_enabled or db.power_bar_enabled == false
+        end,
+    }
+    -- Cost segment (power_bar.lua): gate is == true (the consumer only shows
+    -- on an explicit true), so the getter mirrors it exactly instead of the
+    -- ~= false sibling shape; the shipped preset true fills fresh profiles.
+    self.opts_table.args.power_bar_costseg_enabled = {
+        type = "toggle",
+        order = 1.165,
+        name = "Power bar cost segment",
+        desc = "Show the part of the power-bar fill your current (or queued) cast will "..
+            "consume while casting. Ships ON.",
+        get = function()
+            return ST:get_class_table().power_bar_costseg_enabled == true
+        end,
+        set = function(_, value)
+            ST:get_class_table().power_bar_costseg_enabled = value and true or false
             if st.power_bar and type(st.power_bar.refresh) == "function" then
                 st.power_bar.refresh(ST)
             end
@@ -5247,6 +5293,23 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = "getter",
             set = "setter",
         },
+        proc_alerts_enabled = {
+            type = "toggle",
+            order = 3.29,
+            name = "Proc alerts",
+            desc = "Show the center-screen proc-alert group (latest proc wins above your "..
+                "character). Off hides the whole group.",
+            get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
+        },
+        proc_alert_sound_enabled = {
+            type = "toggle",
+            order = 3.30,
+            name = "Proc alert sound",
+            desc = "Play a short sound when a proc alert first appears. Off by default.",
+            get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
+        },
         nag_header = {
             type = "header",
             order = 4.0,
@@ -5904,6 +5967,58 @@ function ST.class_opts_funcs.HUNTER(self)
             get = "getter",
             set = "setter",
         },
+        hunter_pet_low_badge_enabled = {
+            type = "toggle",
+            order = 6.54,
+            name = "Pet low-health badge (MEND)",
+            desc = "Show a MEND badge while pet health is at or below the threshold below. "..
+                "Ships ON; hidden when healthy, unknown or no pet.",
+            get = function() return ST:get_class_table().hunter_pet_low_badge_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().hunter_pet_low_badge_enabled = value and true or false end,
+        },
+        hunter_pet_low_threshold = {
+            type = "range",
+            order = 6.55,
+            name = "Pet low threshold",
+            desc = "Pet health percent at or below which the MEND badge appears (default 50%). Stored as a 0-1 fraction.",
+            min = 5, max = 90, step = 5,
+            get = function()
+                local v = tonumber(ST:get_class_table().hunter_pet_low_threshold)
+                if v == nil or v ~= v or v <= 0 or v > 1 then return 50 end
+                return v * 100
+            end,
+            set = function(_, value) ST:get_class_table().hunter_pet_low_threshold = value / 100 end,
+        },
+        hunter_pet_feed_badge_enabled = {
+            type = "toggle",
+            order = 6.56,
+            name = "Pet feed badge (FEED)",
+            desc = "Show a FEED badge while the pet is unhappy (Mad, damage penalty active). Ships ON.",
+            get = function() return ST:get_class_table().hunter_pet_feed_badge_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().hunter_pet_feed_badge_enabled = value and true or false end,
+        },
+        hunter_ammo_badge_enabled = {
+            type = "toggle",
+            order = 6.57,
+            name = "Ammo badge",
+            desc = "Show the carried ammo count beside the pet badges, glowing at or below the threshold below. Ships ON; hidden on unreadable counts.",
+            get = function() return ST:get_class_table().hunter_ammo_badge_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().hunter_ammo_badge_enabled = value and true or false end,
+        },
+        hunter_ammo_low_threshold = {
+            type = "range",
+            order = 6.58,
+            name = "Ammo low threshold",
+            desc = "Carried ammo count at or below which the ammo badge glows (default 100).",
+            min = 0, max = 1000, step = 10,
+            get = function()
+                local v = tonumber(ST:get_class_table().hunter_ammo_low_threshold)
+                if v == nil or v ~= v or v < 0 then return 100 end
+                return math.floor(v)
+            end,
+            set = function(_, value) ST:get_class_table().hunter_ammo_low_threshold = tonumber(value) or 100 end,
+        },
+
 
         -- Next Action Guide (shared nextaction_ui frame; provider ST.HUNTER.guide).
         nag_header = {
@@ -6059,6 +6174,24 @@ function ST.class_opts_funcs.HUNTER(self)
             get = "getter",
             set = "setter",
         },
+        proc_alerts_enabled = {
+            type = "toggle",
+            order = 7.46,
+            name = "Proc alerts",
+            desc = "Show the center-screen proc-alert group (latest proc wins above your "..
+                "character). Off hides the whole group.",
+            get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
+        },
+        proc_alert_sound_enabled = {
+            type = "toggle",
+            order = 7.47,
+            name = "Proc alert sound",
+            desc = "Play a short sound when a proc alert first appears. Off by default.",
+            get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
+        },
+
         hunter_practice_header = {
             type = "header",
             order = 7.6,
@@ -6210,6 +6343,7 @@ function ST.class_opts_funcs.HUNTER(self)
         { key = "hud_show_bestial_wrath", name = "Bestial Wrath", desc = "Show the Bestial Wrath icon." },
         { key = "hud_show_rapid_fire", name = "Rapid Fire", desc = "Show the Rapid Fire icon." },
         { key = "hud_show_aimed", name = "Aimed Shot", desc = "Show the Aimed Shot icon (with its GCD swipe)." },
+        { key = "hud_show_counterattack", name = "Counterattack", desc = "Show the Counterattack icon (glows while usable)." },
         { key = "hud_show_trinket1", name = "Trinket 1", desc = "Show the top trinket slot (hidden while the slot is empty)." },
         { key = "hud_show_trinket2", name = "Trinket 2", desc = "Show the bottom trinket slot (hidden while the slot is empty)." },
     }),
@@ -7250,6 +7384,23 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = "getter",
             set = "setter",
         },
+        proc_alerts_enabled = {
+            type = "toggle",
+            order = 2.93,
+            name = "Proc alerts",
+            desc = "Show the center-screen proc-alert group (latest proc wins above your "..
+                "character). Off hides the whole group.",
+            get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
+        },
+        proc_alert_sound_enabled = {
+            type = "toggle",
+            order = 2.94,
+            name = "Proc alert sound",
+            desc = "Play a short sound when a proc alert first appears. Off by default.",
+            get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
+        },
 
         -- Practice (the archive's Guides & Practice page shape, shaman entry):
         -- the same session every class shares, started both ways (this toggle or
@@ -7925,6 +8076,23 @@ function ST.class_opts_funcs.ROGUE(self)
             disabled = function()
                 return not ST:get_class_table().show_rogue_poison_cue
             end,
+        },
+        proc_alerts_enabled = {
+            type = "toggle",
+            order = 3.32,
+            name = "Proc alerts",
+            desc = "Show the center-screen proc-alert group (latest proc wins above your "..
+                "character). Off hides the whole group.",
+            get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
+        },
+        proc_alert_sound_enabled = {
+            type = "toggle",
+            order = 3.33,
+            name = "Proc alert sound",
+            desc = "Play a short sound when a proc alert first appears. Off by default.",
+            get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
         },
 
         -- Next Action Guide (shared nextaction_ui frame; provider ST.ROGUE.guide).

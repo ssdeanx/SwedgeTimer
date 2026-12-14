@@ -651,6 +651,65 @@ do
 end
 
 --=========================================================================================
+-- 5f) 2.2.8 polish M2: druid deliberate-off preservation (show_druid_pips=false)
+--=========================================================================================
+do
+    check(type(ST.migrate_druid_combo_228) == "function",
+        "config.lua defines ST.migrate_druid_combo_228")
+    eq(ST.DRUID_COMBO_228_FLAG, "druid_combo_points_228",
+        "druid combo migration: the flag is the versioned profile key")
+    -- Legacy deliberate-off (AceDB has already filled the shipped true) flips off.
+    local off_profile = { DRUID = { show_druid_pips = false, combo_points_enabled = true } }
+    eq(ST.migrate_druid_combo_228(off_profile), 1,
+        "druid combo migration: a legacy deliberate-off is rewritten once")
+    eq(rawget(off_profile.DRUID, "combo_points_enabled"), false,
+        "druid combo migration: legacy false disables combo points after migration")
+    eq(rawget(off_profile, "druid_combo_points_228"), true,
+        "druid combo migration: the one-time flag is latched")
+    -- Marker idempotence: a post-migration re-toggle ON is never flipped again.
+    off_profile.DRUID.combo_points_enabled = true
+    eq(ST.migrate_druid_combo_228(off_profile), 0,
+        "druid combo migration: a second run changes nothing (marker idempotent)")
+    eq(rawget(off_profile.DRUID, "combo_points_enabled"), true,
+        "druid combo migration: a post-migration user ON survives later logins")
+    -- Legacy true and legacy absent both keep the shipped default untouched.
+    local on_profile = { DRUID = { show_druid_pips = true } }
+    eq(ST.migrate_druid_combo_228(on_profile), 0,
+        "druid combo migration: legacy true is untouched")
+    eq(rawget(on_profile.DRUID, "combo_points_enabled"), nil,
+        "druid combo migration: legacy true leaves the shipped default to fill")
+    local druid_fresh_profile = { DRUID = {} }
+    eq(ST.migrate_druid_combo_228(druid_fresh_profile), 0,
+        "druid combo migration: absent legacy is untouched")
+    eq(rawget(druid_fresh_profile.DRUID, "combo_points_enabled"), nil,
+        "druid combo migration: absent legacy keeps combo points enabled by default")
+    -- DRUID-table-only scoping: other class rows are never read or written.
+    local scoped = { ROGUE = { show_druid_pips = false }, DRUID = {} }
+    eq(ST.migrate_druid_combo_228(scoped), 0,
+        "druid combo migration: non-DRUID rows are out of scope")
+    eq(rawget(scoped.ROGUE, "combo_points_enabled"), nil,
+        "druid combo migration: the ROGUE row is never written")
+    -- Chained into migrate_bars_polish_228 (the ST:set_opts login path), under
+    -- its own flag even when the bars-polish flag latched earlier.
+    local chained = { DRUID = { show_druid_pips = false, combo_points_enabled = true } }
+    ST.migrate_bars_polish_228(chained)
+    eq(rawget(chained.DRUID, "combo_points_enabled"), false,
+        "druid combo migration: the bars-polish chain applies the deliberate-off")
+    local latched = { bars_polish_228 = true,
+        DRUID = { show_druid_pips = false, combo_points_enabled = true } }
+    eq(ST.migrate_bars_polish_228(latched), 1,
+        "druid combo migration: still runs once when bars_polish latched earlier")
+    eq(rawget(latched.DRUID, "combo_points_enabled"), false,
+        "druid combo migration: the own-flag pass applies after bars_polish latched")
+    -- nil / corrupt input is skipped, never thrown on.
+    local ok_bad, count_bad = pcall(ST.migrate_druid_combo_228, false)
+    check(ok_bad, "druid combo migration: a non-table profile does not throw")
+    eq(count_bad, 0, "druid combo migration: a non-table profile migrates nothing")
+    check(pcall(ST.migrate_druid_combo_228, { DRUID = 5 }),
+        "druid combo migration: a corrupt DRUID row does not throw")
+end
+
+--=========================================================================================
 -- 5d) Hunter Auto Shot appearance (2.2.7): white ranged fill, translucent hunter
 --     backdrop, blue cast bar; exact-match migration for saved profiles
 --=========================================================================================

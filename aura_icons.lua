@@ -767,8 +767,9 @@ end
 
 -- Pandemic glow opt-out (nil = on, == false = off), read at registration
 -- time only; buttons created while off stay off until reload, matching the
--- entry-fade creation-time caveat. Dashboard/preset wiring is owed by the
--- options pass (keys ship nil-safe in the class_db, like the aura toggles).
+-- entry-fade creation-time caveat. Shipped ON: preset true (shared aura
+-- block in config_presets.lua) with dashboard + options toggles; keys ship
+-- nil-safe in the class_db, like the aura toggles.
 function A.option_pandemic_glow(db)
 	if type(db) ~= "table" then
 		return true

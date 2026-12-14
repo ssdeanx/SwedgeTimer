@@ -497,8 +497,10 @@ ST.DRUID.defaults = {
     -- Legacy show_druid_pips is deliberately NOT shipped: the consumer tri-state
     -- (new key wins, else legacy true/false, else this default) needs its absence
     -- to mean "never chose". AceDB copyDefaults fills combo_points_enabled=true
-    -- into existing profiles on upgrade, so a legacy deliberate-off flips on once
-    -- (documented nil-flip residual in the bench report); toggling off writes
+    -- into existing profiles on upgrade, so the one-time druid_combo_points_228
+    -- migration (config.lua, chained into migrate_bars_polish_228) rewrites a
+    -- legacy deliberate-off (show_druid_pips == false) to
+    -- combo_points_enabled=false before the resolver reads; toggling off writes
     -- combo_points_enabled=false, which wins thereafter.
     combo_points_enabled = true,
     combo_points_style = "segments",

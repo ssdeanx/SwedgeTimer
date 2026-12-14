@@ -2487,6 +2487,7 @@ function ST:new_combo_points(parent, opts)
 
     local state = {
         style = normalize_style(opts.style),
+        style_painted = false, -- S7 latch: set_style repaints only on a real switch
         mode = "unknown", -- "unknown" | "readable" | "raw"
         n = nil,
         value = nil,
@@ -2649,7 +2650,16 @@ function ST:new_combo_points(parent, opts)
     end
 
     local function set_style(style)
-        state.style = normalize_style(style)
+        -- S7 latch (audit228 polish): both class drivers call set_style every
+        -- tick before painting the value. A same-style call must not repaint:
+        -- the caller's set/set_raw in the same tick repaints the value, so
+        -- only a real style switch (or the first build paint) shows/repaints.
+        local normalized = normalize_style(style)
+        if state.style_painted and state.style == normalized then
+            return
+        end
+        state.style = normalized
+        state.style_painted = true
         frame.combo_style = state.style
         show_only(state.style)
         if state.mode == "readable" then

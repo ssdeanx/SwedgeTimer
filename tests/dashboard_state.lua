@@ -163,7 +163,7 @@ local class_db = {
 }
 
 local ST = {
-    addon_version = "2.2.7",
+    addon_version = "2.2.8",
     player_class = "HUNTER",
     swing_engine = "forever-source",
     db = { profile = {
@@ -303,7 +303,7 @@ for _, tab_name in ipairs({ "bars", "appearance", "hud", "class", "design", "dia
 end
 
 local diag_text = D.build_diag_text(ST)
-check(diag_text:find("SwedgeTimer 2.2.7", 1, true) ~= nil, "dashboard: diag text includes version")
+check(diag_text:find("SwedgeTimer 2.2.8", 1, true) ~= nil, "dashboard: diag text includes version")
 check(diag_text:find("WoW Forever", 1, true) ~= nil, "dashboard: diag text includes Forever label")
 check(diag_text:find("forever_diag=ok", 1, true) ~= nil, "dashboard: diag text includes runtime lines")
 
@@ -1259,9 +1259,12 @@ end
 do
     local WN = st.whats_new
     check(type(WN) == "table", "whatsnew: whats_new.lua registers st.whats_new")
-    eq(WN.releases[1].version, "2.2.8", "whatsnew data: newest entry is the pending 2.2.8")
-    eq(WN.releases[1].pending, true, "whatsnew data: 2.2.8 entry marked pending/in-development")
-    eq(WN.resolve_release("2.2.7").version, "2.2.7", "whatsnew data: exact version match wins over the pending entry")
+    eq(WN.releases[1].version, "2.2.8", "whatsnew data: newest entry is the shipped 2.2.8")
+    eq(WN.releases[1].pending, false, "whatsnew data: 2.2.8 entry shipped (pending = false after the release flip)")
+    eq(WN.releases[1].date, "2026-12", "whatsnew data: 2.2.8 entry carries the release-flip date (not in-development)")
+    eq(WN.releases[1].summary:find("In development: ", 1, true), nil, "whatsnew data: 2.2.8 summary prefix stripped at release flip")
+    eq(WN.resolve_release("2.2.7").version, "2.2.7", "whatsnew data: exact version match wins over the newest entry")
+    eq(WN.resolve_release("2.2.8").pending, false, "whatsnew data: resolve_release(2.2.8) returns the flipped entry")
     eq(WN.resolve_release("2.2.8").version, "2.2.8", "whatsnew data: 2.2.8 resolves once shipped")
     eq(WN.resolve_release("9.9.9").version, "2.2.8", "whatsnew data: unknown version falls back to newest entry")
     local tag_ok = true
@@ -1294,11 +1297,17 @@ do
     eq(WN.should_show(prof, "2.2.7"), true, "whatsnew gate: seen older version shows again")
     rawset(prof, "show_whats_new", false)
     eq(WN.should_show(prof, "2.2.7"), false, "whatsnew gate: toggle off suppresses permanently")
+    -- Release-flip gate (2.2.8): a profile stamped with the previous release
+    -- sees the new release exactly once, then suppresses.
+    local upgraded = { whats_new_seen_version = "2.2.7" }
+    eq(WN.should_show(upgraded, "2.2.8"), true, "whatsnew gate: stored 2.2.7 seen shows 2.2.8 once")
+    WN.mark_seen(upgraded, "2.2.8")
+    eq(WN.should_show(upgraded, "2.2.8"), false, "whatsnew gate: 2.2.8 stamp suppresses thereafter")
 
     -- Login controller: stamp-before-show, combat deferral + regen flush,
     -- force semantics (bypasses gate + combat, per TacoTip), session latch.
     local function fake_owner(profile)
-        return { addon_version = "2.2.7", db = { profile = profile or {} } }
+        return { addon_version = "2.2.8", db = { profile = profile or {} } }
     end
     local show_calls, stamped_at_show = 0, nil
     local function fake_show(s)
@@ -1310,8 +1319,8 @@ do
     local deps = { in_combat = function() return combat end, show = fake_show }
     local o1 = fake_owner()
     eq(WN.try_show(o1, deps), "shown", "whatsnew login: unseen + peaceful shows")
-    eq(stamped_at_show, "2.2.7", "whatsnew login: seen stamped BEFORE show runs")
-    eq(rawget(o1.db.profile, "whats_new_seen_version"), "2.2.7", "whatsnew login: stamp persists after show")
+    eq(stamped_at_show, "2.2.8", "whatsnew login: seen stamped BEFORE show runs")
+    eq(rawget(o1.db.profile, "whats_new_seen_version"), "2.2.8", "whatsnew login: stamp persists after show")
 
     local o2 = fake_owner()
     combat = true
@@ -1344,8 +1353,8 @@ do
     eq(timer_delay, 2, "whatsnew schedule: 2s deferral after world entry")
     eq(WN.schedule_login(o4, sdeps), "skipped", "whatsnew schedule: once-per-session latch holds")
     timer_fn()
-    eq(rawget(o4.db.profile, "whats_new_seen_version"), "2.2.7", "whatsnew schedule: timer fire shows + stamps")
-    eq(WN.schedule_login(fake_owner({ whats_new_seen_version = "2.2.7" }), sdeps), "skipped",
+    eq(rawget(o4.db.profile, "whats_new_seen_version"), "2.2.8", "whatsnew schedule: timer fire shows + stamps")
+    eq(WN.schedule_login(fake_owner({ whats_new_seen_version = "2.2.8" }), sdeps), "skipped",
         "whatsnew schedule: seen current version never schedules")
     local o6 = fake_owner()
     eq(WN.schedule_login(o6, {}), "skipped", "whatsnew schedule: missing timer seam skips")
@@ -1471,9 +1480,9 @@ do
     eq(D.show_whats_new(ST, false), true, "whatsnew popup: unseen release shows via the login path")
     local wn = D.get_whats_new_frame()
     check(wn ~= nil and wn:IsShown(), "whatsnew popup: frame shown")
-    check(wn._wn_hero_headline.text:find("2.2.7", 1, true) ~= nil,
-        "whatsnew popup: hero renders the CURRENT version entry (2.2.7 fixture)")
-    eq(ST.db.profile.whats_new_seen_version, "2.2.7", "whatsnew popup: seen version stamped on show")
+    check(wn._wn_hero_headline.text:find("2.2.8", 1, true) ~= nil,
+        "whatsnew popup: hero renders the CURRENT version entry (2.2.8 fixture)")
+    eq(ST.db.profile.whats_new_seen_version, "2.2.8", "whatsnew popup: seen version stamped on show")
     local in_special = false
     for _, n in ipairs(env.UISpecialFrames) do
         if n == "SwedgeTimerWhatsNewFrame" then in_special = true end
@@ -1494,9 +1503,11 @@ do
     ST.db.profile.show_whats_new = nil
     wn._wn_chips[1].btn.scripts.OnClick(wn._wn_chips[1].btn)
     check(wn._wn_hero_headline.text:find("2.2.8", 1, true) ~= nil,
-        "whatsnew popup: chip renders the pending 2.2.8 entry")
-    check(wn._wn_subtitle.text:find("in development", 1, true) ~= nil,
-        "whatsnew popup: pending entry is labelled in development")
+        "whatsnew popup: chip renders the shipped 2.2.8 entry")
+    check(wn._wn_subtitle.text:find("in development", 1, true) == nil,
+        "whatsnew popup: shipped entry carries no in-development label")
+    check(wn._wn_subtitle.text:find("SwedgeTimer v2.2.8", 1, true) ~= nil,
+        "whatsnew popup: subtitle shows the shipped version cleanly")
     check(wn._wn_auto_box:GetChecked() == true, "whatsnew popup: footer checkbox reflects profile (nil = on)")
     wn._wn_auto_box.scripts.OnClick(wn._wn_auto_box)
     eq(ST.db.profile.show_whats_new, false, "whatsnew popup: footer checkbox writes show_whats_new=false")
@@ -1676,6 +1687,21 @@ do
         "steer ammo: shipped exactly once (hunter-only, other classes unaffected)")
     eq(preset_occurrences("hunter_ammo_low_threshold = 100"), 1,
         "steer ammo threshold: shipped exactly once (hunter-only)")
+    -- N7 (audit228 polish): all three generic Cast Bar toggle gets mirror the
+    -- CB.enabled_for masters (class_enabled + profile enabled), so a card can
+    -- never read ON while a master hides the bar.
+    local dash_src = assert(io.open(ROOT .. "dashboard.lua")):read("*a")
+    local function dash_occurrences(needle)
+        local n, init = 0, 1
+        while true do
+            local s = dash_src:find(needle, init, true)
+            if not s then return n end
+            n = n + 1
+            init = s + 1
+        end
+    end
+    eq(dash_occurrences("d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled"), 3,
+        "N7 cast gets: all three Cast Bar toggles mirror the CB.enabled_for masters")
 
     -- main.lua door/trigger source pins (main.lua is not loadable in this
     -- sandbox; the gate position + wiring strings are the contract).

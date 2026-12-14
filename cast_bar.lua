@@ -146,6 +146,7 @@ CB.inert = false
 CB.frame = nil
 CB.driver = nil
 CB.last_state = nil
+CB.class = nil -- diag never-ticked face (diag.lua castbar_line reads cb.class there); ticked states carry class in last_state
 CB.icon_cache = {}
 CB.icon_retry_at = {}
 
@@ -664,10 +665,18 @@ local function paint_secret(ST, db, dur_obj, raw_name)
         CB.last_state = { why = "secret-sink-threw", class = CB.class_of(ST) }
         return false
     end
-    if type(raw_name) == "string" then
-        pcall(sb.text.SetText, sb.text, raw_name)
-        if not sb.text:IsShown() then
-            sb.text:Show()
+    -- Name face: a secret string is never fed to the font sink (mirrors
+    -- read_secret_cast's readable-only compare). A SetText rejection also
+    -- hides the text: either way a previous cast's name can never stay
+    -- painted on this face.
+    if type(raw_name) == "string" and not is_secret_value(api_table(), raw_name) then
+        local ok_text = pcall(sb.text.SetText, sb.text, raw_name)
+        if ok_text then
+            if not sb.text:IsShown() then
+                sb.text:Show()
+            end
+        elseif sb.text:IsShown() then
+            sb.text:Hide()
         end
     elseif sb.text:IsShown() then
         sb.text:Hide()
@@ -690,6 +699,7 @@ function CB.update(ST)
         return nil
     end
     local class = CB.class_of(ST)
+    CB.class = class
     if class == nil or CB.SUPPORTED[class] ~= true then
         hide()
         CB.last_state = { why = "unsupported", class = class }
@@ -872,6 +882,7 @@ function CB.init(ST)
     if type(ST) ~= "table" then
         return false
     end
+    CB.class = CB.class_of(ST)
     if not CB.supported_class(ST) then
         return false
     end

@@ -230,6 +230,10 @@ local function build(opts)
         end
     end
 
+    if opts.item_icon ~= nil then
+        env.C_Item = { GetItemIconByID = opts.item_icon }
+    end
+
     if opts.c_spell ~= false then
         env.C_Spell = {
             GetSpellCooldown = function(spell)
@@ -1314,6 +1318,19 @@ do
     rgx_ready = true
     eq(sb5.st.api.aura_state("target", 1130, "HARMFUL"), "present",
         "rgx seam: once ready, RGX answers")
+end
+
+-- S2 (audit228 polish): api.GetItemIcon carries the same is_secret belt as
+-- GetInventoryItemTexture: a secret icon degrades to nil (never a texture a
+-- consumer can SetTexture), a plain icon passes through untouched.
+do
+    local secret_icon = secret("secret_item_icon")
+    local sbx = build({ item_icon = function() return secret_icon end })
+    eq(sbx.st.api.GetItemIcon(18042), nil,
+        "S2 GetItemIcon: a secret icon degrades to nil (never SetTexture(secret))")
+    local plain = build({ item_icon = function() return "plain_item_icon" end })
+    eq(plain.st.api.GetItemIcon(18042), "plain_item_icon",
+        "S2 GetItemIcon: a plain icon passes through")
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

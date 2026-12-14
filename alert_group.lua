@@ -44,9 +44,8 @@
 -- Producers: warrior Overpower (the existing warrior_overpower_proc_until stamp),
 -- rogue Riposte + missing poison, hunter Counterattack + pet mend/summon/revive,
 -- shaman missing imbue. A producer that cannot answer returns NO entry: unknown is
--- hidden, never guessed (the whole tree's fail-closed rule). When no producer is
--- published (classic family inert pin: module present, nothing wired), every row
--- stays hidden and the tick is a no-op.
+-- hidden, never guessed (the whole tree's fail-closed rule). When the active
+-- class publishes no producer, every row stays hidden and the tick is a no-op.
 --
 -- ENTRY ANIMATION + SOUND (audit 0B.1/0C.4): on a row's entry edge only (key appears
 -- or changes), one finite alpha-only pulse through the ST:animate_frame door
@@ -454,7 +453,6 @@ end
 local function tick_row(ST, row, entry, now, db, persistent)
     if entry == nil then
         if row.key ~= nil then
-            local was_key = row.key
             row.key = nil
             row.label = nil
             row.text = nil
@@ -470,7 +468,6 @@ local function tick_row(ST, row, entry, now, db, persistent)
                 if not started then
                     hide_row_instant(ST, row)
                 end
-                row.fading_key = was_key
             else
                 hide_row_instant(ST, row)
             end
@@ -480,7 +477,6 @@ local function tick_row(ST, row, entry, now, db, persistent)
     if row.key ~= entry.key then
         row.key = entry.key
         row.opened_at = now
-        row.fading_key = nil
         paint_row(ST, row, entry, now, db)
         entry_edge(ST, row, db)
     else
@@ -636,9 +632,18 @@ local function build_row(group, name, y_offset)
     icon_tex:SetPoint("LEFT", row, "LEFT", 2, 0)
     icon_tex:Hide()
     local label_text = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    -- Shared font chain (cast_bar shape): the user's font choice applies here
+    -- too instead of the template face surviving alone. Guarded: a missing
+    -- chain keeps the template font, which always renders (fail-safe).
+    if st.utils and type(st.utils.apply_font) == "function" then
+        st.utils.apply_font(label_text, nil, 12, "")
+    end
     label_text:SetPoint("LEFT", row, "LEFT", 2 + AG.ICON_SIZE + 6, 8)
     label_text:SetJustifyH("LEFT")
     local value_text = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    if st.utils and type(st.utils.apply_font) == "function" then
+        st.utils.apply_font(value_text, nil, 12, "")
+    end
     value_text:SetPoint("RIGHT", row, "RIGHT", -6, 8)
     value_text:SetJustifyH("RIGHT")
     local bar = CreateFrame("StatusBar", addon_name .. name .. "Bar", row)
@@ -654,7 +659,7 @@ local function build_row(group, name, y_offset)
     row.bar = bar
     row:Hide()
     return { frame = row, key = nil, label = nil, text = nil, icon = nil,
-        opened_at = nil, bar_shown = false, fading_key = nil }
+        opened_at = nil, bar_shown = false }
 end
 
 -- Design-mode descriptor (designmode.lua DM.register_element seam, paladin shape):

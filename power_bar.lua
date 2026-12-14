@@ -63,8 +63,11 @@
 -- aura fields or cast id => that entry / the whole segment hides, never a guess,
 -- never a throw). Percent-cost spells (plain cost 0, costPercent > 0) paint
 -- MinMax(0,100)/Value(costPercent). Toggle power_bar_costseg_enabled ships
--- nil-safe OFF (only == true shows) until the in-client geometry probe P-geo
--- passes; the preset key + options widget are the later presets-pass follow-up.
+-- ON (preset true, dashboard + options toggles); the gate is == true, so an
+-- unfilled/absent key reads OFF until AceDB fills the shipped default. The
+-- in-client geometry probe (P-geo) is still UNCONFIRMED pending the Forever
+-- sea trial -- the segment face is fail-closed until then only in the sense
+-- that unreadable costs hide it, never that the toggle defaults off.
 -- Triggers, cast first: the player UNIT_SPELLCAST_START/CHANNEL_START spellID
 -- latch, the api.UnitCastingSpell poll backstop, then the shared
 -- st.power_bar_preview latch the warrior/druid queued hooks publish (phase
@@ -255,10 +258,11 @@ function pb.fill_dimensions(width, height)
     return track_width, track_height
 end
 
--- Cost-segment toggle: nil-safe OFF (only an explicit true shows). The shipped
--- default stays off until the in-client P-geo probe proves the reverse-fill
--- texture-anchored geometry under Forever restrictions; the preset key and the
--- options widget land in the presets pass (bench/audit228_castcost §7 phase i).
+-- Cost-segment toggle: only an explicit true shows (== true gate; an
+-- unfilled profile reads OFF until AceDB fills the shipped true). Shipped ON
+-- via config_presets.lua with dashboard + options toggles; the reverse-fill
+-- geometry remains UNCONFIRMED in-client until the P-geo probe passes on
+-- Forever (bench/audit228_castcost §7 phase i).
 function pb.costseg_enabled_for(class_db)
     return type(class_db) == "table" and class_db.power_bar_costseg_enabled == true
 end

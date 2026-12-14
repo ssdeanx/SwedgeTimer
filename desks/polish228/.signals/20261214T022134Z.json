@@ -1,0 +1,24 @@
+{
+  "signal_type": "execution",
+  "subtype": "done",
+  "timestamp": "2026-12-14T02:21:34Z",
+  "run_id": "polish228-build-2026-12-13",
+  "agent_name": "polish228",
+  "self_assessment": {
+    "intent": 5,
+    "confidence": 5,
+    "accuracy": 5,
+    "completeness": 4
+  },
+  "patterns": {
+    "what_worked": "Chaining the M2 migration inside migrate_bars_polish_228 under its own flag made the set_opts path cover it with no option_tables wiring change, and the own-flag-first ordering handled profiles that latched bars_polish during 2.2.8 dev. The .gitignore contents-pattern variant (Media/StatusBar/* + negation) proved clean by git status --ignored where the naive dir-pattern negation was dead.",
+    "what_was_hard": "Two items stopped at the write-scope boundary (S8b aura_icons comment, N9 lazy ensure in classes/*) - both documented with exact follow-up shape in the bench report. N1's init publish is belt-and-braces: CB.init ends in guarded_update, so the pin only bites when both publish sites are removed (verified).",
+    "skill_gap": "In-client Forever behaviour remains UNCONFIRMED (secret faces, combo segments, cost geometry) until the operator session; offline suites cannot observe it."
+  },
+  "escalation": {
+    "reason": null,
+    "blocked_on": null,
+    "recommendation": "Orchestrator: checkpoint-commit (Wglass staged), optionally land S8b one-liner; operator in-client pass before release tag."
+  },
+  "journal_marker": "desks/polish228/journal.md § 2026-12-13 Deep-polish BUILD lane done"
+}

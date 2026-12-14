@@ -1233,16 +1233,17 @@ local function paint_totem_slot(icon, now, show_text)
         -- Vertical-bar plain gate: GetTotemInfo is SecretWhenTotemSlotSecret on
         -- Forever (TotemDocumentation.lua) and compat degrades a secret read to
         -- nil whole-read, so have_totem==true here is proven plain in-client.
-        -- The is_secret re-guard keeps the bar fail-closed (hidden, icon kept)
-        -- if a secret value ever reaches this seam: secret => NO Lua arithmetic
-        -- on the values, bar hidden below. The restricted Forever face has no
-        -- numeric source at all (duration object) and also hides the bar.
+        -- The is_secret re-guard keeps the whole cooldown face fail-closed
+        -- (hidden, icon kept) if a secret value ever reaches this seam: the
+        -- branch below is plain-gated, so secret => NO Lua arithmetic or
+        -- comparisons on the values at all. The restricted Forever face has
+        -- no numeric source at all (duration object) and also hides the bar.
         local plain = st_n ~= nil and dur_n ~= nil
         if plain and type(api.is_secret) == "function"
             and (api.is_secret(start_time) or api.is_secret(duration)) then
             plain = false
         end
-        if st_n and dur_n and dur_n > 0 and st_n > 0 then
+        if plain and st_n and dur_n and dur_n > 0 and st_n > 0 then
             local rem = (st_n + dur_n) - now
             if rem < 0 then
                 rem = 0

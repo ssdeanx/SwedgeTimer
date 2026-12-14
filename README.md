@@ -5,7 +5,7 @@
 
 ![hunter](https://media.forgecdn.net/attachments/2203/260/hunter-png.png)
 
-<p style="text-align:center;">![Status](<https://img.shields.io/badge/Status-Feature Complete-brightgreen?style=for-the-badge>) ![WoW Forever](<https://img.shields.io/badge/WoW Forever-1.60.1 Ready-blueviolet?style=for-the-badge>) ![Classic Support](<https://img.shields.io/badge/Classic-Era | SoD | TBC | Wrath-blue?style=for-the-badge>) ![License](https://img.shields.io/badge/License-GPLv3-orange?style=for-the-badge)</p>
+<p style="text-align:center;">![Status](<https://img.shields.io/badge/Status-Feature Complete-brightgreen?style=for-the-badge>) ![WoW Forever](<https://img.shields.io/badge/WoW Forever-1.60.1 Ready-blueviolet?style=for-the-badge>) ![Classic Support](<https://img.shields.io/badge/Classic-Era | SoD | TBC | Wrath-blue?style=for-the-badge>) ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)</p>
 
 ---
 
@@ -29,13 +29,13 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.2.8 (in development)
+## 🚀 What's New in v2.2.8
 
 > [!IMPORTANT]
 > **<span style="color:#FFD700">Completeness pass — combo points, consumables, spell-cost segment, pet reminder, live diagnostics & a What's New popup!</span>** SwedgeTimer v2.2.8 is the Forever-first quality wave: **Rogue and Druid combo points are now on by default** (three styles each — pips, segments, bar — secret-safe on WoW Forever); the **power bar previews spell cost** as a segment while you cast (plus queued Heroic Strike/Cleave/Maul), so the bar itself shows what the cast will consume; **consumables are tracked in the Utility HUD** (healing/DPS potions + healthstone, with their buff durations in the Buff/Proc row); hunters get a **pet-low MEND reminder** and **vertical duration bars on traps and totems**; aura icons **fade in** when they appear; the **dashboard is complete** (every shipped setting reachable and functional, section headers with descriptions, progress-bar sliders with numeric entry/wheel/reset, exit fade + reduced-motion toggle) with a **live, copyable Diagnostics pane**; and a **What's New popup greets you once per release** (`/st whatsnew` to reopen). Under the hood: Forever debuff bars deduped onto the aura rows, HUD core presets now match the actual rotation per spec, racials race-gated with Skyborne covered, a batch of DB2-verified Forever id fixes (Water Shield, Lacerate, serpent ranks, Expose Prey, Cutthroat), and tighter Forever detection that Retail can never trip. Defaults refreshed: swing spark **4px**, power bar **15px** (exact-match migration only touches profiles still on the old defaults).
 
 > [!NOTE]
-> **In-client validation pending:** all v2.2.8 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED** (combo points, cost segment, pet badge, aura entry animations, dashboard animations and the What's New popup need their first Forever session; `/st diag` receipts are the probe surface). Offline verification: `bash tests/run.sh` **65 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 116 files**.
+> **In-client validation pending:** all v2.2.8 in-client behaviour on Forever/Camelot and classic clients is **UNCONFIRMED** (combo points, cost segment, pet badge, aura entry animations, dashboard animations and the What's New popup need their first Forever session; `/st diag` receipts are the probe surface). Offline verification: `bash tests/run.sh` **67 steps / 0 failed**, `luacheck .` **0 warnings / 0 errors in 120 files**.
 
 ## 🚀 Previous Release — What's New in v2.2.7
 

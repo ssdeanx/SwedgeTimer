@@ -92,7 +92,7 @@ local function make_region(sb, kind, name, parent)
     function r:SetStatusBarTexture(t) self.statusbar_texture = t end
     function r:SetStatusBarColor(a, b, c, d) self.color = { a, b, c, d } end
     function r:SetMinMaxValues(mn, mx) self.min_value, self.max_value = mn, mx end
-    function r:SetValue(v) self.value = v end
+    function r:SetValue(v) self.value = v; self.value_sets = (self.value_sets or 0) + 1 end
     function r:GetValue() return self.value end
     function r:GetMinMaxValues() return self.min_value, self.max_value end
     function r:CreateTexture() return make_region(sb, "Texture", nil, self) end
@@ -202,6 +202,23 @@ do
         if desc.key == "combo_test" and type(desc.get_frame) == "function" then found = true end
     end
     check(found, "A: the widget registers with design mode (register_element seam)")
+    -- N9 follow-up (polish micro-lane): factory registration contract.
+    -- Registration happens at construction: both class wirings construct via
+    -- ensure_* at init-build (rogue setup_rogue_visuals, druid build site),
+    -- so the element exists from build exactly once per session widget
+    -- (ensure caches it; the factory itself registers per construction).
+    local once_key = "combo_once_test"
+    local function once_count()
+        local n = 0
+        for _, d in ipairs(sbA.design_regs) do if d.key == once_key then n = n + 1 end end
+        return n
+    end
+    eq(once_count(), 0, "N9: no design element registered before construction")
+    local w_once = new_widget("segments", { design = { key = once_key, title = "Combo Points" } })
+    eq(once_count(), 1, "N9: exactly one design element registered by construction")
+    local once_desc = nil
+    for _, d in ipairs(sbA.design_regs) do if d.key == once_key then once_desc = d end end
+    check(once_desc ~= nil and once_desc.get_frame() == w_once, "N9: registered get_frame returns the constructed widget")
 end
 
 -- Pips: readable paint, glow at 5, restricted/unknown face (never fake 0).
@@ -303,6 +320,31 @@ do
     eq(w.combo_segments[3].value, 2, "A switch: readable state repaints into segments")
     w:set_style("bogus")
     eq(w.combo_style, "segments", "A switch: a bogus style resolves to segments")
+end
+
+-- S7 latch (audit228 polish): same-style set_style ticks repaint nothing
+-- (mock count over every segment + the bar); a real switch still repaints
+-- from the last state, and the caller's same-tick set still paints the value.
+do
+    local w = new_widget("segments")
+    w:set_readable(3)
+    local function repaint_count()
+        local total = 0
+        for i = 1, #w.combo_segments do total = total + (w.combo_segments[i].value_sets or 0) end
+        total = total + (w.combo_bar.value_sets or 0)
+        return total
+    end
+    local before = repaint_count()
+    w:set_style("segments")
+    w:set_style("segments")
+    w:set_style("bogus") -- normalizes to segments: still same-style
+    eq(repaint_count(), before, "S7 latch: same-style set_style ticks perform zero repaints")
+    w:set_style("bar")
+    check(repaint_count() > before, "S7 latch: a real style switch still repaints")
+    eq(w.combo_bar.value, 3, "S7 latch: the switch repaints the last readable value")
+    local after_switch = repaint_count()
+    w:set_style("bar")
+    eq(repaint_count(), after_switch, "S7 latch: the new style latches too")
 end
 
 --=========================================================================================

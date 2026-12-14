@@ -2405,7 +2405,7 @@ function api.GetItemIcon(item_id)
 		return nil
 	end
 	local ok, icon = pcall(item_icon_probe, item_id)
-	if not ok then
+	if not ok or is_secret(icon) then
 		return nil
 	end
 	return icon

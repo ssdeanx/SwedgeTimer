@@ -2695,7 +2695,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "cd_icons_enabled",            title = "Seal Cooldown Icons",   desc = "Standalone CD icons.",         tip = "Show the standalone seal cooldown icons." },
             { key = "jotc_bar_enabled",            title = "Judgement of the Crusader Bar", desc = "JotC mini-bar on target.", tip = "Show the Judgement of the Crusader mini-bar (off by default; the Forever aura row tracks JotC)." },
             { key = "cast_bar_enabled",            title = "Cast Bar",            desc = "Hammer of Wrath progress.", tip = "Show the generic cast bar (opt-in for Paladin: ships OFF; only Hammer of Wrath is a timed rotation cast).",
-                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "reseal_marker_enabled",       title = "Reseal Marker",         desc = "Reseal timing marker.",        tip = "Show the reseal timing marker on the swing bar." },
             { key = "twist_score_enabled",         title = "Twist Score Badge",     desc = "Hit-rate badge in combat.",    tip = "Show the twist hit-rate badge while in combat." },
@@ -2716,7 +2716,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "proc_alerts_enabled",           title = "Proc Alerts",          desc = "Center-screen proc alerts.",   tip = "Show the center-screen proc-alert group (missing imbue). Off hides the whole group." },
             { key = "proc_alert_sound_enabled",      title = "Proc Alert Sound",     desc = "Sound on proc-alert entry.",   tip = "Play a short sound when a proc alert first appears. Off by default." },
             { key = "cast_bar_enabled",              title = "Cast Bar",            desc = "Lightning Bolt / Chain Lightning progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting (ships ON for Shaman).",
-                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_shaman_spell_positions",   title = "Spell Weave Positions", desc = "Cast position markers.",      tip = "Show spell-weave position markers (needs Spell Weaving Assist)." },
             { key = "show_shaman_stormstrike_bar",   title = "Stormstrike Bar",      desc = "Stormstrike cooldown bar.",    tip = "Show the Stormstrike cooldown bar." },
@@ -2775,7 +2775,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_druid_maul_badge",   title = "Maul Badge",            desc = "Queued Maul badge.",           tip = "Show the queued Maul badge." },
             { key = "show_druid_omen_glow",    title = "Omen of Clarity Glow",  desc = "Omen proc glow.",              tip = "Glow the bar on Omen of Clarity procs." },
             { key = "cast_bar_enabled",        title = "Cast Bar",            desc = "Wrath / Starfire / Hurricane progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting or channeling (ships ON for Druid).",
-                get = function(cur) local d = get_class_db(cur); return d and d.cast_bar_enabled ~= false or false end,
+                get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_druid_shred_countdown", title = "Shred Countdown",     desc = "Shred window countdown.",      tip = "Show the Shred window countdown." },
             { key = "show_druid_ttd_readout",  title = "Time-To-Die Readout",   desc = "TTD text readout.",            tip = "Show the time-to-die readout in Cat Form." },
@@ -2863,6 +2863,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "aow_glow_freq",                  label = "AoW Glow Frequency",   min = 0.01, max = 1, step = 0.01, fmt = "%0.2f", tip = "Rotation frequency of the Art of War glow effect." },
             { key = "aow_glow_line_length",           label = "AoW Glow Line Length", min = 1,  max = 30, step = 1, fmt = "%d px", tip = "Length of the Art of War glow lines." },
             { key = "twist_success_glow_duration",    label = "Success Glow Duration", min = 0.2, max = 2, step = 0.1, fmt = "%0.1f s", tip = "How long the twist attempt glow stays on screen." },
+            { key = "cast_bar_height", label = "Cast Bar Height", min = 6, max = 40, step = 1, fmt = "%d px", default = 15, tip = "Height of the generic cast bar (icon, name and progress). Consumer clamp is 6-40 px." },
         },
         SHAMAN = {
             { key = "guide_flameshock_refresh", label = "Flame Shock Refresh", min = 0, max = 6,  step = 1, fmt = "%d s",  tip = "Seconds remaining on Flame Shock before refreshing." },
@@ -2871,11 +2872,13 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "weave_spark_height",       label = "Weave Spark Height",  min = 8, max = 28, step = 1, fmt = "%d px", tip = "Height of the cast-time weave spark." },
             { key = "weave_marker_alpha",       label = "Weave Marker Alpha",  min = 0, max = 1, step = 0.05, fmt = "%0.2f", tip = "Opacity of the breakpoint spell icon (dimmed while the cast would clip)." },
             { key = "weave_spark_alpha",        label = "Weave Spark Alpha",   min = 0, max = 1, step = 0.05, fmt = "%0.2f", tip = "Opacity of the moving cast spark." },
+            { key = "cast_bar_height", label = "Cast Bar Height", min = 6, max = 40, step = 1, fmt = "%d px", default = 15, tip = "Height of the generic cast bar (icon, name and progress). Consumer clamp is 6-40 px." },
         },
         DRUID = {
             { key = "guide_rip_min_cp",   label = "Rip Min Combo Pts", min = 1, max = 5, step = 1, fmt = "%d CP", tip = "Minimum combo points required before suggesting Rip." },
             { key = "guide_rip_refresh",  label = "Rip Refresh",       min = 0, max = 8, step = 1, fmt = "%d s",  tip = "Seconds remaining on Rip before refreshing." },
             { key = "guide_rake_refresh", label = "Rake Refresh",      min = 0, max = 8, step = 1, fmt = "%d s",  tip = "Seconds remaining on Rake before refreshing." },
+            { key = "cast_bar_height", label = "Cast Bar Height", min = 6, max = 40, step = 1, fmt = "%d px", default = 15, tip = "Height of the generic cast bar (icon, name and progress). Consumer clamp is 6-40 px." },
         },
         ROGUE = {
             { key = "rogue_finisher_min_cp",  label = "Finisher Min CP",     min = 1,  max = 5,  step = 1, fmt = "%d CP", tip = "Minimum combo points before Eviscerate/Envenom." },
@@ -2914,6 +2917,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "form_color_tree",         title = "Tree Form Color",       desc = "Bar tint in Tree of Life." },
             { key = "form_color_travel",       title = "Travel Form Color",     desc = "Bar tint in Travel form." },
             { key = "form_color_flight",       title = "Flight Form Color",     desc = "Bar tint in Flight form." },
+            { key = "cast_bar_color", title = "Cast Bar Color", desc = "Generic cast bar fill color." },
         },
         ROGUE = {
             { key = "rogue_energy_tick_color", title = "Energy Tick Color", desc = "2s energy tick spark color." },
@@ -2949,6 +2953,10 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "twist_success_text_color", title = "Twist Success Text Color", desc = "Success popup text color." },
             { key = "twist_success_glow_color", title = "Twist Success Glow Color", desc = "Success glow flash color." },
             { key = "aow_glow_color", title = "Art of War Glow Color", desc = "AoW proc glow color." },
+            { key = "cast_bar_color", title = "Cast Bar Color", desc = "Generic cast bar fill color." },
+        },
+        SHAMAN = {
+            { key = "cast_bar_color", title = "Cast Bar Color", desc = "Generic cast bar fill color." },
         },
     }
 
@@ -3108,10 +3116,12 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                     local cur = frame.ST or get_addon()
                     local d = get_class_db(cur)
                     if not d then return end
-                    if cs.key == "hunter_cast_bar_color" then
-                        -- hunter_ui.lua reads this key in the 0-1 domain (its
-                        -- options widgets store 0-1); the dashboard picker
-                        -- produces 0-255, so convert on write.
+                    if cs.key == "hunter_cast_bar_color" or cs.key == "cast_bar_color" then
+                        -- hunter_ui.lua / cast_bar.lua read these keys in the
+                        -- 0-1 domain (their options widgets store 0-1); the
+                        -- dashboard picker produces 0-255, so convert on write.
+                        -- (The getter needs no conversion: db_color_to_rgb
+                        -- reads 0-1 tables raw.)
                         d[cs.key] = { new_col[1] / 255, new_col[2] / 255, new_col[3] / 255, new_col[4] }
                     else
                         d[cs.key] = new_col
@@ -3730,7 +3740,7 @@ local function create_dashboard(ST)
     local title = header:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
     title:SetText("|cffe836ffSWEDGE|r|cffffffffTIMER|r  |cffb070ffv" ..
-        tostring((ST and ST.addon_version) or "2.2.7") .. "|r")
+        tostring((ST and ST.addon_version) or "2.2.8") .. "|r")
 
     local subtitle = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)

@@ -36,6 +36,8 @@ local addon_name, st = ...
 ---@field migrate_forever_debuff_bars_228 fun(profile: table): number
 ---@field BARS_POLISH_228_FLAG string
 ---@field migrate_bars_polish_228 fun(profile: table): number
+---@field DRUID_COMBO_228_FLAG string
+---@field migrate_druid_combo_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -718,14 +720,56 @@ end
 -- after a full pass, so a second run changes nothing.
 ST.BARS_POLISH_228_FLAG = "bars_polish_228"
 
+--=========================================================================================
+-- One-time druid combo-points deliberate-off preservation (2.2.8 polish, M2)
+--=========================================================================================
+-- The 2.2.7 druid pips toggle (show_druid_pips == false = deliberately off) was
+-- superseded by combo_points_enabled (shipped true, config_presets.lua). AceDB
+-- copyDefaults fills that shipped true into every existing profile at login, so
+-- the consumer resolver's legacy branch (classes/druid.lua) can never fire
+-- in-client and a deliberate off would flip ON at upgrade. This pass runs BEFORE
+-- the resolver ever reads (chained at the top of migrate_bars_polish_228, which
+-- ST:set_opts pcalls on every login): a legacy exact false in the DRUID row only
+-- writes combo_points_enabled = false once. Order-safe against the AceDB fill
+-- (an explicit false is never overwritten by filling an absent key, and after
+-- the fill this overwrites the filled true). Legacy true/absent is untouched
+-- and reads the shipped default. The flag latches after one pass, so a player
+-- who toggles combo points back ON afterwards is never flipped again; a player
+-- who toggled ON before this first pass while legacy false still sat in the
+-- profile flips off once (accepted one-time residual, re-toggleable).
+ST.DRUID_COMBO_228_FLAG = "druid_combo_points_228"
+
+function ST.migrate_druid_combo_228(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.DRUID_COMBO_228_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	local druid_db = rawget(profile, "DRUID")
+	if type(druid_db) == "table" and rawget(druid_db, "show_druid_pips") == false then
+		druid_db.combo_points_enabled = false
+		changed = changed + 1
+	end
+	rawset(profile, ST.DRUID_COMBO_228_FLAG, true)
+	return changed
+end
+
 function ST.migrate_bars_polish_228(profile)
 	if type(profile) ~= "table" then
 		return 0
 	end
-	if rawget(profile, ST.BARS_POLISH_228_FLAG) == true then
-		return 0
-	end
 	local changed = 0
+	-- Druid deliberate-off pass first, under its OWN flag: a profile that already
+	-- latched bars_polish_228 during 2.2.8 development must still get its one
+	-- druid pass, and this pass must never re-run after latching.
+	if type(ST.migrate_druid_combo_228) == "function" then
+		changed = changed + ST.migrate_druid_combo_228(profile)
+	end
+	if rawget(profile, ST.BARS_POLISH_228_FLAG) == true then
+		return changed
+	end
 	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
