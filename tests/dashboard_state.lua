@@ -85,7 +85,7 @@ local function make_widget(kind, name, parent)
         CheckButton = { OnClick = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnEvent = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
         Slider = { OnValueChanged = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
         ScrollFrame = { OnMouseWheel = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1 },
-        EditBox = { OnEnterPressed = 1, OnEscapePressed = 1, OnEditFocusLost = 1, OnFocusGained = 1, OnTextChanged = 1, OnEnter = 1, OnLeave = 1, OnMouseDown = 1, OnMouseUp = 1, OnUpdate = 1, OnShow = 1, OnHide = 1 },
+        EditBox = { OnEnterPressed = 1, OnEscapePressed = 1, OnEditFocusLost = 1, OnEditFocusGained = 1, OnTextChanged = 1, OnEnter = 1, OnLeave = 1, OnMouseDown = 1, OnMouseUp = 1, OnUpdate = 1, OnShow = 1, OnHide = 1 },
         StatusBar = { OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
     }
     local function validate_script(self, ev, fn, verb)
@@ -1250,7 +1250,7 @@ do
     check(edit.highlight_args ~= nil and edit.highlight_args[1] == 0,
         "diag-pane copy: Copy highlights from the start")
     edit.highlight_count = 0
-    edit.scripts.OnFocusGained(edit)
+    edit.scripts.OnEditFocusGained(edit)
     eq(edit.highlight_count, 1, "diag-pane copy: focusing the EditBox selects all text")
 
     before = builds

@@ -1,0 +1,16 @@
+## Interface: 11509
+## Title: |cffFF8000Lib: Graph-2.0|r
+## Notes: A library allowing for easy creation of graphs
+## Author: Cryect, Xinhuan (maintained by Pimptasty)
+## Version: LibGraph-2.0-v2.0.10
+## Category: Library
+## X-Category: Libraries
+## X-License: See LICENSE (original All Rights Reserved; later changes MIT)
+## X-Website: https://github.com/Pimptasty/LibGraph
+## X-Curse-Project-ID: 1668535
+## Dependencies: Ace3, VersionCheck-1.0
+## LoadOnDemand: 1
+## DefaultState: enabled
+
+LibStub.lua
+LibGraph-2.0\LibGraph-2.0.lua

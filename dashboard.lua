@@ -4133,7 +4133,7 @@ local function create_dashboard(ST)
             end
             pcall(edit.HighlightText, edit, 0, #text)
         end
-        edit:SetScript("OnFocusGained", function()
+        edit:SetScript("OnEditFocusGained", function()
             select_all_diag()
         end)
 
