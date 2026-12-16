@@ -1099,6 +1099,13 @@ local function check_hand_regions(b, hand)
     check(vf.bar.texcoord == nil or type(vf.bar.texcoord) == "table", hand .. ": bar texture ready")
     check(type(vf.left_text.font) == "table", hand .. ": left text font applied")
     eq(vf.left_text.font[1], "Fonts\\LSM.ttf", hand .. ": left text uses the media font")
+    -- v2.3.0 text pass: all three bar texts carry the guarded 1px shadow.
+    eq(vf.left_text.shadow_offset and vf.left_text.shadow_offset[1], 1,
+        hand .. ": left text shadow offset x is 1")
+    eq(vf.center_text.shadow_offset and vf.center_text.shadow_offset[1], 1,
+        hand .. ": center text shadow offset x is 1")
+    eq(vf.right_text.shadow_offset and vf.right_text.shadow_offset[1], 1,
+        hand .. ": right text shadow offset x is 1")
     eq(vf.gcd1a_marker.thickness, hand_db(b, hand).gcd1a_marker_width,
         hand .. ": gcd1a marker thickness from the db")
     eq(vf.gcd1b_marker.thickness, hand_db(b, hand).gcd1b_marker_width,

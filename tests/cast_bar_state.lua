@@ -447,7 +447,26 @@ do
     eq(sb.timer_calls, 1, "secret: sink fed once per tick")
     eq(bar.secret_bar.text.text, "Wrath", "secret: raw name text only, no tenths arithmetic")
     eq(bar.secret_bar.bar_color and bar.secret_bar.bar_color[1], 1, "secret: shipped white applied to the sink face")
+    -- v2.3.0: the secret face mirrors the numeric fill rectangle (left of it
+    -- is the spell icon slot), never SetAllPoints(frame) which covered the icon.
+    local sp1, sp2 = bar.secret_bar.points[1], bar.secret_bar.points[2]
+    check(sp1 ~= nil and sp1.point == "TOPLEFT" and sp1.relative == bar.fill,
+        "secret v230: secret bar TOPLEFT mirrors the fill (icon slot stays clear)")
+    check(sp2 ~= nil and sp2.point == "BOTTOMRIGHT" and sp2.relative == bar.fill,
+        "secret v230: secret bar BOTTOMRIGHT mirrors the fill")
     eq(sb.CB.last_state.mode, "secret", "secret: receipt mode")
+
+    -- Review fix: a height change must re-anchor the fill's LEFT inset to the
+    -- new height+2; SetSize alone left the stale inset, so the secret bar
+    -- (mirrored to the fill) covered the icon at taller heights.
+    sb.ST.class_db.cast_bar_height = 30
+    sb.CB.update(sb.ST)
+    local fp = bar.fill.points[#bar.fill.points]
+    check(fp ~= nil and fp.point == "LEFT" and fp.relative == bar and fp.x == 32,
+        "secret v230 fix: fill re-anchors to LEFT height+2 (32) at height 30")
+    eq(bar.fill.width, 275 - 30 - 2, "secret v230 fix: fill width follows height 30")
+    eq(bar.secret_bar.points[1].relative, bar.fill,
+        "secret v230 fix: secret bar still mirrors the re-anchored fill")
 
     -- Sink throws (study P2 taint): hidden, no throw escapes, tick survives.
     sb.timer_throws = true

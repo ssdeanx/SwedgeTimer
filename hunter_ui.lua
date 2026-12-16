@@ -702,6 +702,16 @@ local function create_rapid_fire_bar(parent, ranged_frame, texture, font_path, t
     -- The label is written per frame, so it carries a font from the start: a
     -- FontString with no font throws "Font not set" on the first SetText.
     st.utils.apply_font(bar.label, font_path, text_size, "")
+    -- v2.3.0 text pass (consistency): the label sits beside the bar over the
+    -- open world, flags "" carry no outline -- same guarded 1px black
+    -- shadow as the cast-bar texts above (apply_font "" sites elsewhere
+    -- already shadow; this one and create_badge were the misses).
+    if type(bar.label.SetShadowColor) == "function" then
+        bar.label:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(bar.label.SetShadowOffset) == "function" then
+        bar.label:SetShadowOffset(1, -1)
+    end
     bar.label:SetPoint("LEFT", bar, "RIGHT", 2, 0)
     bar.label:SetJustifyH("LEFT")
     bar.label:SetTextColor(unpack(RAPID_FIRE_BAR_COLOR))
@@ -781,6 +791,11 @@ local function create_badge(name, parent, font_path, text_size)
     -- The tracked-icon pattern (reference ClassMods.lua:6224-6279): icon texture with
     -- the standard inset, an additive gold glow overlay, one text. Callers place the
     -- text (BW: the countdown above the icon; Frenzy: the stack count bottom-right).
+    -- The six lazy 20px badges pass no text size; default to 10px so labels like
+    -- "FEED -25%" fit inside the 20px icon instead of overflowing into neighbours.
+    if type(text_size) ~= "number" or text_size <= 0 then
+        text_size = 10
+    end
     local frame = CreateFrame("Frame", addon_name .. name, parent or UIParent)
     frame:SetSize(BADGE_ICON_SIZE, BADGE_ICON_SIZE)
     frame:EnableMouse(false)
@@ -798,6 +813,14 @@ local function create_badge(name, parent, font_path, text_size)
     -- The badge text is written per frame, so it carries a font from the start: a
     -- FontString with no font throws "Font not set" on the first SetText.
     st.utils.apply_font(frame.text, font_path, text_size, "")
+    -- v2.3.0 text pass (consistency): badge text sits over the icon texture
+    -- and the additive glow -- same guarded 1px black shadow as siblings.
+    if type(frame.text.SetShadowColor) == "function" then
+        frame.text:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(frame.text.SetShadowOffset) == "function" then
+        frame.text:SetShadowOffset(1, -1)
+    end
     frame.text:SetTextColor(1, 1, 1, 0.95)
     frame.text:Hide()
     frame:Hide()
@@ -1111,7 +1134,18 @@ function ui.update_cast_bar(self, db, now)
 
     -- Height is read live (options apply without reload) and applied per face by
     -- apply_cast_face below: window face = 6 px strip, cast face = this height.
-    local height = db.hunter_cast_bar_height or CAST_BAR_FALLBACK_HEIGHT
+    -- Clamped to the shipped AceConfig range (6..40, see option_tables.lua):
+    -- the same bounds aura_icons.hunter_idle_reserve uses, so the aura idle
+    -- reserve (24 + height) always matches this bar's actual top.
+    local height = tonumber(db.hunter_cast_bar_height) or CAST_BAR_FALLBACK_HEIGHT
+    if height ~= height then
+        height = CAST_BAR_FALLBACK_HEIGHT
+    end
+    if height < 6 then
+        height = 6
+    elseif height > 40 then
+        height = 40
+    end
     local color = db.hunter_cast_bar_color or CAST_BAR_FALLBACK_COLOR
     local r = color[1] or color.r or CAST_BAR_FALLBACK_COLOR[1]
     local g = color[2] or color.g or CAST_BAR_FALLBACK_COLOR[2]

@@ -87,6 +87,7 @@ UH.SLOTS = {
         { key = "shield_wall",       title = "Shield Wall",       spell = 871,   ids = { 871 },   spell_name = "Shield Wall" },
         { key = "last_stand",        title = "Last Stand",        spell = 12975, ids = { 12975 }, spell_name = "Last Stand" },
         { key = "recklessness",      title = "Recklessness",      spell = 1719,  ids = { 1719 },  spell_name = "Recklessness" },
+        { key = "reckless_swings",   title = "Reckless Swings",   spell = 1329555, ids = { 1329555 }, spell_name = "Reckless Swings" },
         { key = "death_wish",        title = "Death Wish",        spell = 12292, ids = { 12292 }, spell_name = "Death Wish" },
         { key = "pummel",            title = "Pummel",            spell = 6552,  ids = { 6552 },  spell_name = "Pummel" },
         { key = "bloodrage",         title = "Bloodrage",         spell = 2687,  ids = { 2687 },  spell_name = "Bloodrage" },
@@ -150,7 +151,10 @@ UH.SLOTS = {
         { key = "cold_blood",       title = "Cold Blood",       spell = 14177,   ids = { 14177 },                  spell_name = "Cold Blood" },
         { key = "cloak_of_shadows", title = "Cloak of Shadows", spell = 31209,   ids = { 31209 },                  spell_name = "Cloak of Shadows" },
         { key = "shadowstep",       title = "Shadowstep",       spell = 36554,   ids = { 36554 },                  spell_name = "Shadowstep" },
-        { key = "death_mark",       title = "Death Mark",       spell = 1325756, ids = { 1325756, 1325757 },       spell_name = "Death Mark" },
+        -- Death Mark is deliberately NOT a Utility slot: it is a Forever
+        -- rotation finisher (CP>=4 in the APL) owned by the Main HUD cooldown
+        -- face, and its on-target duration is owned by the aura debuff row.
+        -- A Utility copy rendered the same GetSpellCooldown swipe twice.
         { key = "kidney_shot",      title = "Kidney Shot",      spell = 408,     ids = { 408, 8643 },              spell_name = "Kidney Shot" },
         { key = "gouge",            title = "Gouge",            spell = 1776,    ids = { 1776, 1777, 8629, 11285, 11286 }, spell_name = "Gouge" },
     },
@@ -900,6 +904,18 @@ end
 --=========================================================================================
 -- Frame & Icon Construction
 --=========================================================================================
+local function apply_icon_shadow(text)
+    if text == nil then
+        return
+    end
+    if type(text.SetShadowColor) == "function" then
+        pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+    end
+    if type(text.SetShadowOffset) == "function" then
+        pcall(text.SetShadowOffset, text, 1, -1)
+    end
+end
+
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "utility_hud_font")
     local size = tonumber(cfg_val(db, "utility_hud_text_size")) or 13
@@ -911,7 +927,16 @@ local function apply_icon_font(icon, db)
         if icon.native_text then
             st.utils.apply_font(icon.native_text, path, size, outline)
         end
+        -- v2.3.0 parity with Class Tools: restyle the stack count too (it used
+        -- to stay at the creation font) and give all three strings the house
+        -- 1px shadow fallback for outline=none users.
+        if icon.count_text then
+            st.utils.apply_font(icon.count_text, path, max(10, size - 2), outline)
+        end
     end
+    apply_icon_shadow(icon.text)
+    apply_icon_shadow(icon.native_text)
+    apply_icon_shadow(icon.count_text)
 end
 
 local function create_icon(parent, slot, index, db)

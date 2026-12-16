@@ -645,11 +645,26 @@ local function build_row(group, name, y_offset)
     if st.utils and type(st.utils.apply_font) == "function" then
         st.utils.apply_font(label_text, nil, 12, "")
     end
+    -- v2.3.0 text pass: font flags "" carry no outline, and the row backdrop
+    -- is only 0.55 alpha over a bright world -- same black 1px shadow as
+    -- the power-bar/cast-bar texts. Guarded like every sibling setter.
+    if type(label_text.SetShadowColor) == "function" then
+        label_text:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(label_text.SetShadowOffset) == "function" then
+        label_text:SetShadowOffset(1, -1)
+    end
     label_text:SetPoint("LEFT", row, "LEFT", 2 + AG.ICON_SIZE + 6, 8)
     label_text:SetJustifyH("LEFT")
     local value_text = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     if st.utils and type(st.utils.apply_font) == "function" then
         st.utils.apply_font(value_text, nil, 12, "")
+    end
+    if type(value_text.SetShadowColor) == "function" then
+        value_text:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(value_text.SetShadowOffset) == "function" then
+        value_text:SetShadowOffset(1, -1)
     end
     value_text:SetPoint("RIGHT", row, "RIGHT", -6, 8)
     value_text:SetJustifyH("RIGHT")

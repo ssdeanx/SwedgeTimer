@@ -16,6 +16,26 @@ st.dashboard = D
 local WHITE8X8 = "Interface\\Buttons\\WHITE8X8"
 local LOGO_TEXTURE_PATH = "Interface\\AddOns\\SwedgeTimer\\Logo.tga"
 
+-- Verified WoW class icons (wow_icon_search / wow_file_search FileDataIDs
+-- 626008/626003/626000/626005/626006/625999, paths proven against the game
+-- listfile). Used on the dashboard header, Overview and Class page headers so
+-- each class has a clear identity. Unknown/custom classes simply get no icon.
+local CLASS_ICON_TEXTURE = {
+    WARRIOR = "Interface\\Icons\\classicon_warrior",
+    PALADIN = "Interface\\Icons\\classicon_paladin",
+    HUNTER  = "Interface\\Icons\\classicon_hunter",
+    ROGUE   = "Interface\\Icons\\classicon_rogue",
+    SHAMAN  = "Interface\\Icons\\classicon_shaman",
+    DRUID   = "Interface\\Icons\\classicon_druid",
+}
+
+local function class_icon_texture(class_token)
+    if type(class_token) ~= "string" then
+        return nil
+    end
+    return CLASS_ICON_TEXTURE[string.upper(class_token)]
+end
+
 -- SwedgeTimer Neon Magenta & Electric Violet / Obsidian Theme (matching Logo.png)
 local DASH_THEME = {
     windowBg      = { 0.068, 0.065, 0.088, 0.98 },
@@ -356,16 +376,47 @@ local function dashboard_slot_icon(slot)
         return nil
     end
     local spell = slot.spell
-    if spell == nil then
+    if spell == nil and not (type(slot.ids) == "table" and #slot.ids > 0)
+        and type(slot.spell_name) ~= "string" then
+        if type(slot.fallback_texture) == "string" and slot.fallback_texture ~= "" then
+            return slot.fallback_texture
+        end
         return nil
     end
     local get_info = api.GetSpellInfo
     if type(get_info) ~= "function" then
+        if type(slot.fallback_texture) == "string" and slot.fallback_texture ~= "" then
+            return slot.fallback_texture
+        end
         return nil
     end
-    local ok, _, _, icon = pcall(get_info, spell)
-    if not ok or icon == nil or is_secret(icon) then
+    local function try_icon(query)
+        if query == nil or query == "" then
+            return nil
+        end
+        local ok, _, _, icon = pcall(get_info, query)
+        if ok and icon ~= nil and not is_secret(icon) then
+            return icon
+        end
         return nil
+    end
+    local icon = try_icon(spell)
+    -- Rank-ladder fallback (e.g. Class Tools Faerie Fire's primary 16857 is
+    -- absent on Forever while its 770/9907 ranks exist) and the localized
+    -- name as the last spell resolution leg.
+    if icon == nil and type(slot.ids) == "table" then
+        for i = 1, #slot.ids do
+            icon = try_icon(slot.ids[i])
+            if icon ~= nil then
+                break
+            end
+        end
+    end
+    if icon == nil and type(slot.spell_name) == "string" then
+        icon = try_icon(slot.spell_name)
+    end
+    if icon == nil and type(slot.fallback_texture) == "string" and slot.fallback_texture ~= "" then
+        return slot.fallback_texture
     end
     return icon
 end
@@ -3014,9 +3065,139 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         },
     }
 
-    local _, cls_header = create_section_header(p, p, -104,
+    local cls_band, cls_header = create_section_header(p, p, -104,
         "|cffe836ff" .. active_cls .. "|r |cffffffffClass Settings|r",
         "Settings for your active class module.", CARD_W, "TOPLEFT")
+    local cls_header_tex = class_icon_texture(active_cls)
+    if cls_header_tex ~= nil then
+        local cls_icon = cls_band:CreateTexture(nil, "ARTWORK")
+        cls_icon:SetSize(16, 16)
+        cls_icon:SetPoint("RIGHT", cls_band, "RIGHT", -6, 0)
+        if type(cls_icon.SetTexCoord) == "function" then
+            cls_icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
+        cls_icon:SetTexture(cls_header_tex)
+        cls_band.class_icon = cls_icon
+        frame.class_page_icon = cls_icon
+    end
+
+    -- Ability/dashboard card icon map for the class page: toggles that name a
+    -- concrete ability carry its spell id (resolved per client through
+    -- api.GetSpellInfo) plus a WoW MCP-verified fallback texture when the id
+    -- is absent on a client family (e.g. Steady Shot on Era, Art of War on Era,
+    -- Reckless Swings/Rampage on Era). Non-ability switches stay plain cards.
+    local CLASS_TOGGLE_ICONS = {
+        HUNTER = {
+            hunter_cast_bar_enabled = { spell = 75 },
+            hunter_cast_zone_enabled = { spell = 75 },
+            hunter_range_helper_enabled = { spell = 1130 },
+            hunter_rapid_fire_bar_enabled = { spell = 3045 },
+            hunter_aspect_icon_enabled = { spell = 13165, fallback_texture = "Interface\\Icons\\spell_hunter_aspectofthehawk" },
+            enable_raptor_strike_color = { spell = 2973 },
+            enable_steady_shot_color = { spell = 34120, fallback_texture = "Interface\\Icons\\ability_hunter_steadyshot" },
+            hunter_bw_badge_enabled = { spell = 19574 },
+            hunter_frenzy_stacks_enabled = { spell = 19615 },
+            hunter_pet_low_badge_enabled = { spell = 136 },
+            hunter_pet_feed_badge_enabled = { spell = 6991 },
+            hunter_ammo_badge_enabled = { fallback_texture = "Interface\\Icons\\inv_ammo_arrow_02" },
+            hunter_iss_badge_enabled = { spell = 53220, fallback_texture = "Interface\\Icons\\ability_hunter_improvedsteadyshot" },
+            hunter_lnl_badge_enabled = { spell = 56344, fallback_texture = "Interface\\Icons\\ability_hunter_lockandload" },
+            hunter_oom_viper_badge_enabled = { spell = 34074, fallback_texture = "Interface\\Icons\\ability_hunter_aspectoftheviper" },
+            hunter_readiness_badge_enabled = { spell = 23989, fallback_texture = "Interface\\Icons\\ability_hunter_readiness" },
+            hunter_target_warning_enabled = { spell = 1130 },
+            hunter_weave_prog_enabled = { spell = 2973 },
+            hunter_trap_badge_enabled = { spell = 1499 },
+        },
+        PALADIN = {
+            twist_enabled = { spell = 20375 },
+            twist_marker_enabled = { spell = 20375 },
+            use_seal_colors = { spell = 21084 },
+            seal_icons_enabled = { spell = 20375 },
+            nextaction_hold_enabled = { spell = 20375 },
+            nextaction_show_fillers = { spell = 26573 },
+            twist_feedback_enabled = { spell = 20375 },
+            twist_success_text_enabled = { spell = 20271 },
+            judgement_marker_enabled = { spell = 20271 },
+            twist_success_glow_enabled = { spell = 679, fallback_texture = "Interface\\Icons\\spell_holy_crusaderstrike" },
+            use_aow_glow = { spell = 59578, fallback_texture = "Interface\\Icons\\ability_paladin_artofwar" },
+            require_exo_ready = { spell = 879 },
+            nextaction_show_judgement = { spell = 20271 },
+            aow_exo_pulse_enabled = { spell = 879 },
+            cd_icons_enabled = { spell = 853 },
+            jotc_bar_enabled = { spell = 21183 },
+            cast_bar_enabled = { spell = 24275 },
+            reseal_marker_enabled = { spell = 20375 },
+            twist_lust_override_enabled = { spell = 2825, fallback_texture = "Interface\\Icons\\spell_nature_bloodlust" },
+        },
+        SHAMAN = {
+            weave_enabled = { spell = 403 },
+            weave_mw_enabled = { spell = 408505, fallback_texture = "Interface\\Icons\\spell_shaman_maelstromweapon" },
+            show_shaman_breakpoint_markers = { spell = 403 },
+            show_shaman_windfury_icd = { spell = 8232, fallback_texture = "Interface\\Icons\\spell_nature_windfury" },
+            show_shaman_flame_shock_bar = { spell = 8050 },
+            show_shaman_shield_charges = { spell = 324 },
+            show_shaman_cooldown_badges = { spell = 17364, fallback_texture = "Interface\\Icons\\ability_shaman_stormstrike" },
+            show_shaman_dw_sync = { spell = 8232, fallback_texture = "Interface\\Icons\\spell_nature_windfury" },
+            show_shaman_lust_status = { spell = 2825, fallback_texture = "Interface\\Icons\\spell_nature_bloodlust" },
+            show_shaman_rockbiter_badge = { spell = 8017, fallback_texture = "Interface\\Icons\\spell_nature_rockbiter" },
+            cast_bar_enabled = { spell = 403 },
+            show_shaman_spell_positions = { spell = 403 },
+            show_shaman_stormstrike_bar = { spell = 17364, fallback_texture = "Interface\\Icons\\ability_shaman_stormstrike" },
+            show_shaman_wf_hold_tint = { spell = 8232, fallback_texture = "Interface\\Icons\\spell_nature_windfury" },
+            weave_family_LB = { spell = 403 },
+            weave_family_CL = { spell = 10605, fallback_texture = "Interface\\Icons\\spell_nature_chainlightning" },
+            weave_family_HW = { spell = 331, fallback_texture = "Interface\\Icons\\spell_nature_healingwavegreater" },
+            weave_family_LHW = { spell = 8004, fallback_texture = "Interface\\Icons\\spell_nature_healingwavelesser" },
+            weave_family_CH = { spell = 1064 },
+        },
+        DRUID = {
+            enable_maul_color = { spell = 6807 },
+            show_druid_energy_tick = { spell = 768, fallback_texture = "Interface\\Icons\\ability_druid_catform" },
+            show_druid_form_label = { spell = 768 },
+            show_druid_mangle_bar = { spell = 33878, fallback_texture = "Interface\\Icons\\ability_druid_mangle" },
+            show_druid_rip_bar = { spell = 1079 },
+            show_druid_rake_bar = { spell = 1822 },
+            combo_points_enabled = { spell = 22568 },
+            use_form_colors = { spell = 768 },
+            form_vis_normal = { spell = 768 },
+            form_vis_bear = { spell = 5487, fallback_texture = "Interface\\Icons\\ability_racial_bearform" },
+            form_vis_cat = { spell = 768, fallback_texture = "Interface\\Icons\\ability_druid_catform" },
+            form_vis_moonkin = { spell = 24858 },
+            form_vis_tree = { spell = 33891, fallback_texture = "Interface\\Icons\\ability_druid_treeoflife" },
+            form_vis_travel = { spell = 783, fallback_texture = "Interface\\Icons\\ability_druid_travelform" },
+            form_vis_flight = { spell = 33943, fallback_texture = "Interface\\Icons\\ability_druid_flightform" },
+            show_druid_gcd_tick = { spell = 768 },
+            show_druid_maul_badge = { spell = 6807 },
+            show_druid_omen_glow = { spell = 16864 },
+            cast_bar_enabled = { spell = 5176 },
+            show_druid_shred_countdown = { spell = 5221 },
+        },
+        ROGUE = {
+            show_rogue_energy_tick = { spell = 1752 },
+            show_rogue_pool_tint = { spell = 1752 },
+            show_rogue_ss_window = { spell = 1752 },
+            show_rogue_poison_cue = { spell = 2818 },
+            rogue_ea_duty = { spell = 8647 },
+            combo_points_enabled = { spell = 2098 },
+        },
+        WARRIOR = {
+            enable_hs_color = { spell = 78 },
+            enable_cleave_color = { spell = 845 },
+            use_bloodsurge_glow = { spell = 1464 },
+            show_warrior_slam_cast_bar = { spell = 1464 },
+            show_warrior_overpower_flash = { spell = 7384 },
+            show_warrior_shield_block_bar = { spell = 2565 },
+            show_warrior_deep_wounds_bar = { spell = 12721 },
+            show_warrior_sunder_armor_bar = { spell = 7386 },
+            show_warrior_rend_bar = { spell = 772 },
+            show_warrior_thunder_clap_bar = { spell = 6343 },
+            show_warrior_demo_shout_bar = { spell = 1160 },
+            show_warrior_rampage_badge = { spell = 30033, fallback_texture = "Interface\\Icons\\ability_warrior_rampage" },
+            show_warrior_battle_shout_badge = { spell = 6673, fallback_texture = "Interface\\Icons\\ability_warrior_battleshout" },
+            show_warrior_commanding_suppression = { spell = 469, fallback_texture = "Interface\\Icons\\ability_warrior_commandingshout" },
+            guide_forever_rend_upkeep = { spell = 772 },
+        },
+    }
 
     local cls_list = CLASS_TOGGLES[active_cls] or {}
     if #cls_list == 0 then
@@ -3031,25 +3212,39 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
     else
         for i = 1, #cls_list do
             local sp = cls_list[i]
-            local card = create_toggle_card(p, half_w, sp.title, sp.desc,
-                function()
-                    local cur = frame.ST or get_addon()
-                    if type(sp.get) == "function" then
-                        return sp.get(cur)
-                    end
-                    local d = get_class_db(cur)
-                    return d and d[sp.key] == true
-                end,
-                function(v)
-                    local cur = frame.ST or get_addon()
-                    if type(sp.set) == "function" then
-                        sp.set(cur, v)
-                        return
-                    end
-                    local d = get_class_db(cur)
-                    if d then d[sp.key] = v; refresh_class_ui(cur) end
-                end,
-                sp.tip)
+            local function get_value()
+                local cur = frame.ST or get_addon()
+                if type(sp.get) == "function" then
+                    return sp.get(cur)
+                end
+                local d = get_class_db(cur)
+                return d and d[sp.key] == true
+            end
+            local function set_value(v)
+                local cur = frame.ST or get_addon()
+                if type(sp.set) == "function" then
+                    sp.set(cur, v)
+                    return
+                end
+                local d = get_class_db(cur)
+                if d then d[sp.key] = v; refresh_class_ui(cur) end
+            end
+            local icon_spec = (CLASS_TOGGLE_ICONS[active_cls] or {})[sp.key]
+            local card
+            if icon_spec ~= nil then
+                card = create_ability_toggle_card(p, half_w, sp.title, sp.desc,
+                    get_value, set_value, sp.tip,
+                    function()
+                        return dashboard_slot_icon({
+                            spell = icon_spec.spell,
+                            ids = icon_spec.ids,
+                            fallback_texture = icon_spec.fallback_texture,
+                        })
+                    end)
+            else
+                card = create_toggle_card(p, half_w, sp.title, sp.desc,
+                    get_value, set_value, sp.tip)
+            end
             local col = (i - 1) % 2
             local row = math.floor((i - 1) / 2)
             card:SetPoint("TOPLEFT", cls_header, "BOTTOMLEFT", col * (half_w + 10) - 12, -8 - (row * 48))
@@ -3758,6 +3953,20 @@ local function create_dashboard(ST)
     end, "Close Dashboard", "Close SwedgeTimer Dashboard (ESC also works).")
     close:SetPoint("RIGHT", header, "RIGHT", -12, 0)
 
+    -- Active-class identity icon beside the close button (verified classicon_*
+    -- texture; unknown classes simply omit it).
+    local header_class_tex = class_icon_texture(ST and ST.player_class)
+    if header_class_tex ~= nil then
+        local class_icon = header:CreateTexture(nil, "ARTWORK")
+        class_icon:SetSize(24, 24)
+        class_icon:SetPoint("RIGHT", close, "LEFT", -10, 0)
+        if type(class_icon.SetTexCoord) == "function" then
+            class_icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
+        class_icon:SetTexture(header_class_tex)
+        frame.class_icon = class_icon
+    end
+
     -- Footer (42 px)
     local footer = CreateFrame("Frame", nil, frame)
     footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
@@ -3773,8 +3982,20 @@ local function create_dashboard(ST)
     design_btn:SetPoint("LEFT", footer, "LEFT", 12, 0)
 
     local practice_btn = create_action_btn(footer, 118, 26, "Practice Gym", "emerald", function()
-        if st.practice_ui and type(st.practice_ui.toggle) == "function" then
-            st.practice_ui.toggle(frame.ST or get_addon())
+        -- v2.3.0 behind-window fix: hide the dashboard first (it owns DIALOG
+        -- strata; a practice window launched from here painted UNDER it),
+        -- then OPEN the trainer -- never toggle-stop a running session from
+        -- a button labelled "Practice Gym" (ui.open is the options-entry
+        -- contract; the panel's own X is the single exit). Toggle remains
+        -- the fallback only on a hypothetical build without open().
+        if type(D.hide) == "function" then
+            pcall(D.hide, frame.ST or get_addon())
+        end
+        local pui = st.practice_ui
+        if pui and type(pui.open) == "function" then
+            pui.open(frame.ST or get_addon())
+        elseif pui and type(pui.toggle) == "function" then
+            pui.toggle(frame.ST or get_addon())
         end
     end, "Practice Gym", "Open the offline rotation & swing-timing practice trainer.")
     practice_btn:SetPoint("LEFT", design_btn, "RIGHT", 8, 0)
@@ -3887,13 +4108,28 @@ local function create_dashboard(ST)
         status_card:SetSize(CARD_W, 78)
         paint_flat_box(status_card, DASH_THEME.cardBg, DASH_THEME.borderSubtle)
 
+        local status_icon = status_card:CreateTexture(nil, "ARTWORK")
+        status_icon:SetSize(40, 40)
+        status_icon:SetPoint("RIGHT", status_card, "RIGHT", -12, 0)
+        if type(status_icon.SetTexCoord) == "function" then
+            status_icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
+        local initial_status_tex = class_icon_texture(ST and ST.player_class)
+        if initial_status_tex ~= nil then
+            status_icon:SetTexture(initial_status_tex)
+        else
+            status_icon:Hide()
+        end
+        status_card.class_icon = status_icon
+        frame.overview_class_icon = status_icon
+
         local s_title = status_card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         s_title:SetPoint("TOPLEFT", status_card, "TOPLEFT", 12, -10)
         s_title:SetText("|cffe03e2dActive Session Summary|r")
 
         local s_body = status_card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         s_body:SetPoint("TOPLEFT", s_title, "BOTTOMLEFT", 0, -6)
-        s_body:SetPoint("RIGHT", status_card, "RIGHT", -12, 0)
+        s_body:SetPoint("RIGHT", status_card, "RIGHT", -62, 0)
         s_body:SetJustifyH("LEFT")
 
         local preset_card = CreateFrame("Frame", nil, p)
@@ -4028,6 +4264,13 @@ local function create_dashboard(ST)
 
         refresh_hooks[#refresh_hooks + 1] = function(cur_st)
             local cls = cur_st and cur_st.player_class or "?"
+            local status_tex = class_icon_texture(cur_st and cur_st.player_class)
+            if status_tex ~= nil then
+                status_icon:SetTexture(status_tex)
+                status_icon:Show()
+            else
+                status_icon:Hide()
+            end
             local eng = cur_st and cur_st.swing_engine or "?"
             local db = get_class_db(cur_st)
             local locked = db and db.timers_locked and "Locked" or "Unlocked"

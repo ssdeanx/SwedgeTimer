@@ -480,7 +480,7 @@ local function build(opts)
     -- HUD and the guide read. The source pins in section 2 keep this fixture honest.
     local class_db = {
         show_rogue_energy_tick = false,
-        rogue_energy_tick_color = { 255, 209, 64, 0.90 },
+        rogue_energy_tick_color = { 255, 38, 38, 0.90 },
         show_rogue_pool_tint = false,
         rogue_pool_tint_color = { 255, 128, 0, 0.85 },
         rogue_pool_band_pre = 65,

@@ -688,6 +688,18 @@ local function set_border_color(icon, color)
     end
 end
 
+local function apply_text_shadow(text)
+    if text == nil then
+        return
+    end
+    if type(text.SetShadowColor) == "function" then
+        pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+    end
+    if type(text.SetShadowOffset) == "function" then
+        pcall(text.SetShadowOffset, text, 1, -1)
+    end
+end
+
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "class_tools_hud_font")
     local size = tonumber(cfg_val(db, "class_tools_hud_text_size")) or 13
@@ -703,6 +715,11 @@ local function apply_icon_font(icon, db)
             st.utils.apply_font(icon.count_text, path, max(10, size - 2), outline)
         end
     end
+    -- v2.3.0 text pass: outline=none users otherwise get world-coloured text
+    -- with no fallback; mirror the Main HUD's guarded shadow.
+    apply_text_shadow(icon.text)
+    apply_text_shadow(icon.native_text)
+    apply_text_shadow(icon.count_text)
 end
 
 local function create_icon(parent, slot, index, db)

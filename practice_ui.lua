@@ -958,7 +958,7 @@ function ui.begin_drill_session(self, now)
     -- A drill session that opened its own fight runs the strip from here; one that
     -- opens stopped waits for Start Fight (the operator's start/stop rule).
     ui.playhead_session_open(self, now, ui.practice_drill_active() == true)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     ui.sync_to_addon(self)
     self:Print("Practice mode started. Type /st practice to stop.")
@@ -2018,7 +2018,14 @@ function ui.build_panel(self)
     ui.panel = panel
     panel:SetSize(PANEL_WIDTH, 160) -- resized to the content below
     anchor_to_mainhand_bar(self, panel, "TOPLEFT", "TOPRIGHT", PANEL_ANCHOR_GAP, 0)
-    panel:SetFrameStrata("HIGH")
+    -- v2.3.0 behind-window fix: the panel is a WINDOW (movable, closable), so
+    -- it builds at DIALOG like the dashboard (dashboard.lua create_dashboard)
+    -- instead of HIGH -- at HIGH it painted UNDER any open dialog window
+    -- (dashboard, talent/trade frames) launched from. Session overlays (cue
+    -- strip, rotation display, result popup) stay HIGH; raise_window() bumps
+    -- the level on every show so the newest practice window wins within
+    -- DIALOG too.
+    panel:SetFrameStrata("DIALOG")
     panel:SetMovable(true)
     panel:EnableMouse(true)
     panel:RegisterForDrag("LeftButton")
@@ -2363,7 +2370,13 @@ function ui.build_panel(self)
     ui.badge_frame = badge
     badge:SetSize(BADGE_WIDTH, BADGE_HEIGHT)
     badge:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, -4)
-    badge:SetFrameStrata("HIGH")
+    -- v2.3.0 consistency: inherit the panel's strata (in-file guarded
+    -- pattern, cf. the container at the ability-icon builder). The badge
+    -- used to pin HIGH explicitly; with the panel now at DIALOG that put
+    -- the badge a strata BELOW its own parent window.
+    if type(panel.GetFrameStrata) == "function" and panel:GetFrameStrata() ~= nil then
+        badge:SetFrameStrata(panel:GetFrameStrata())
+    end
     badge:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -3643,7 +3656,9 @@ function ui.build_timeline(self)
     ui.timeline_x = ui.timeline_x or TIMELINE_DEFAULT_X
     ui.timeline_y = ui.timeline_y or TIMELINE_DEFAULT_Y
     frame:SetPoint("CENTER", UIParent, "CENTER", ui.timeline_x, ui.timeline_y)
-    frame:SetFrameStrata("HIGH")
+    -- DIALOG with the panel (v2.3.0 behind-window fix, see build_panel): the
+    -- fight log is a window too and must never hide under the dashboard.
+    frame:SetFrameStrata("DIALOG")
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -3823,7 +3838,7 @@ function ui.toggle_timeline()
             ui.playhead_frame:Show()
         end
     else
-        frame:Show()
+        frame:Show(); ui.raise_window(frame)
         ui.timeline_visible = true
         ui.timeline_needs_render = true
         if ui.playhead_frame then
@@ -5010,6 +5025,26 @@ function ui.toggle(self)
     end
 end
 
+-- v2.3.0 behind-window fix: bump a practice WINDOW's frame level on every
+-- show, so the window the player just asked for wins within its strata over
+-- any older dialog (the panel/timeline build at DIALOG; a static level lost
+-- to whichever dialog was created/shown last). Guarded/pcall'd: a client or
+-- stub without the level surface simply keeps its build level. Level bumps
+-- are unbounded over a session but tiny (one per show) and level only ever
+-- orders siblings -- no leak class.
+function ui.raise_window(frame)
+    if frame == nil or type(frame.GetFrameLevel) ~= "function"
+        or type(frame.SetFrameLevel) ~= "function" then
+        return
+    end
+    pcall(function()
+        local level = frame:GetFrameLevel()
+        if type(level) == "number" then
+            frame:SetFrameLevel(level + 1)
+        end
+    end)
+end
+
 -- Open (never close) the practice trainer. Every OPTIONS-driven entry point uses
 -- this: closing the options window, or pressing the page's practice button while a
 -- session runs, must leave the session alive. The panel's own X (ui.stop) is the
@@ -5021,7 +5056,7 @@ function ui.open(self)
         return
     end
     if ui.panel then
-        ui.panel:Show()
+        ui.panel:Show(); ui.raise_window(ui.panel)
     end
     if ui.driver then
         ui.driver:Show()
@@ -5909,7 +5944,7 @@ local function scenario_start_session(self, now)
     ui.update_button(self)
     ui.update_hint(self)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     self:Print("Practice scenario started. Type /st practice to stop.")
     do return true end
@@ -6172,7 +6207,7 @@ local function drill_list_start_session(self, now)
     ui.update_button(self)
     ui.update_hint(self)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     self:Print("Practice drills started. Type /st practice to stop.")
     return true
@@ -6384,7 +6419,7 @@ function ui.start(self)
     -- button (default off). The sim session opens STOPPED (Start Fight starts it).
     ui.playhead_session_open(self, now, false)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     ui.sync_to_addon(self)
 

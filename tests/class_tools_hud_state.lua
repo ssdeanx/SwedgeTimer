@@ -85,6 +85,8 @@ local function make_sandbox(opts)
             shown = true, text = "", color = nil,
             SetPoint = function() end,
             SetFont = function() return true end,
+            SetShadowColor = function(self, r, g, b, a) self.shadow_color = { r, g, b, a } end,
+            SetShadowOffset = function(self, x, y) self.shadow_offset = { x, y } end,
             GetFont = function() return "Fonts\\FRIZQT__.TTF", 13, "OUTLINE" end,
             SetText = function(self, t) self.text = t end,
             SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end,
@@ -309,6 +311,13 @@ do
     eq(fire.texture.desaturated, false, "SHAMAN fire: active not desaturated")
     eq(fire.cooldown.shown, true, "SHAMAN fire: active shows cooldown swipe")
     eq(fire.text.text, "40", "SHAMAN fire: shows 40s remaining")
+    -- v2.3.0 text pass: Class Tools texts carry the guarded 1px shadow fallback.
+    eq(fire.text.shadow_offset and fire.text.shadow_offset[1], 1,
+        "Class Tools v230: icon text shadow offset x is 1")
+    eq(fire.text.shadow_offset and fire.text.shadow_offset[2], -1,
+        "Class Tools v230: icon text shadow offset y is -1")
+    eq(fire.count_text.shadow_offset and fire.count_text.shadow_offset[1], 1,
+        "Class Tools v230: count text shadow offset is applied")
     eq(earth:GetAlpha(), 0.45, "SHAMAN earth empty: dim 0.45 alpha")
     eq(earth.texture.desaturated, true, "SHAMAN earth empty: desaturated")
     eq(water:GetAlpha(), 0.45, "SHAMAN water empty: dim 0.45 alpha")

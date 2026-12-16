@@ -145,8 +145,8 @@ local function make_fontstring()
     local f = { hidden = false }
     function f:SetPoint() end
     function f:SetJustifyH() end
-    function f:SetShadowColor() end
-    function f:SetShadowOffset() end
+    function f:SetShadowColor(r, g, b, a) f.shadow_color = { r, g, b, a } end
+    function f:SetShadowOffset(x, y) f.shadow_offset = { x, y } end
     -- SoD-faithful: SetFont with a nil path latches nothing (false, like the
     -- client); SetText with no font throws ("Font not set"). Every HUD icon
     -- must carry a font before its first SetText.
@@ -2043,6 +2043,12 @@ do
 
     HHUD.init(HST)
     check(HHUD.frame ~= nil, "hunter: the HUD builds")
+    -- v2.3.0 visual pass: the countdown text carries the house 1,-1 shadow
+    -- offset (was 0,0 -- colour-only shadow was inert for outline=none users).
+    eq(HHUD.icons[1].text.shadow_offset and HHUD.icons[1].text.shadow_offset[1], 1,
+        "hud v230: countdown text shadow offset x is 1")
+    eq(HHUD.icons[1].text.shadow_offset and HHUD.icons[1].text.shadow_offset[2], -1,
+        "hud v230: countdown text shadow offset y is -1")
     eq(#HHUD.icons, 10, "hunter: all ten valid slots build an icon")
     eq(HHUD.icons[1].show_key, "hud_show_steady", "hunter: the per-slot toggle key is derived")
     eq(HHUD.icons[7].show_key, "hud_show_aimed", "hunter: the aimed toggle key is derived")

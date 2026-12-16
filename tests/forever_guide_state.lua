@@ -1500,8 +1500,8 @@ do
     local bear, nbear = hud_key_set("DRUID", "bear")
     local bal, nbal = hud_key_set("DRUID", "balance")
     eq(ncat, 10, "spec druid cat: 8 spells + 2 trinkets")
-    eq(nbear, 10, "spec druid bear: 8 spells + 2 trinkets")
-    eq(nbal, 8, "spec druid balance: 6 spells + 2 trinkets")
+    eq(nbear, 8, "spec druid bear: 6 rotation spells + 2 trinkets (barkskin/frenzied_regen excluded)")
+    eq(nbal, 7, "spec druid balance: 5 rotation spells + 2 trinkets (innervate excluded)")
     eq(table.concat(inter(cat, bal), ","), "", "spec druid: cat and balance spell sets are disjoint")
     eq(table.concat(inter(bear, bal), ","), "", "spec druid: bear and balance spell sets are disjoint")
     eq(table.concat(inter(bear, cat), ","), "faerie_fire", "spec druid: bear/cat share only Faerie Fire")
@@ -1515,7 +1515,7 @@ do
         "spec druid: trinkets ride along in every spec")
     -- Fallbacks: caster (hold-only arm), unknown spec, nil spec -> full union.
     local union, nunion = hud_key_set("DRUID")
-    eq(nunion, 25, "spec druid: nil spec is the 23-spell union + trinkets")
+    eq(nunion, 20, "spec druid: nil spec is the 18-spell rotation union + trinkets")
     check(union.maul and union.moonfire and union.claw, "spec druid: nil-spec union spans bear, balance and cat keys")
     local caster, ncaster = hud_key_set("DRUID", "caster")
     eq(ncaster, nunion, "spec druid: caster spec falls back to the union (never empty)")
@@ -1540,19 +1540,24 @@ do
     local pprot = hud_key_set("PALADIN", "prot")
     local pshock = hud_key_set("PALADIN", "shockadin")
     check(pret.how and not pret.holy_shield and not pret.rf, "spec paladin ret: how in, prot keys out")
-    check(pprot.holy_shield and pprot.rf and not pprot.how, "spec paladin prot: holy shield/rf in, how out")
-    check(pshock.divine_favor and pshock.holy_shock, "spec paladin shockadin: favor/shock in")
+    check(pprot.holy_shield and not pprot.rf and not pprot.how,
+        "spec paladin prot: holy shield in; rf is rotation-excluded (Utility/aura surface)")
+    check(not pshock.divine_favor and pshock.holy_shock,
+        "spec paladin shockadin: divine_favor rotation-excluded, holy shock in")
     local hmelee = hud_key_set("HUNTER", "melee")
     local hranged = hud_key_set("HUNTER", "ranged")
     check(hmelee.wing_clip and hmelee.counterattack and not hmelee.arcane and not hmelee.volley, "spec hunter melee: counterattack in, no ranged-only keys")
-    check(hranged.arcane and hranged.rapid_fire and hranged.volley and hranged.counterattack, "spec hunter ranged: shot keys + counterattack in")
+    check(hranged.arcane and not hranged.rapid_fire and hranged.volley and hranged.counterattack,
+        "spec hunter ranged: shot keys + counterattack in; rapid_fire is Utility-only (rotation-only Main HUD)")
     local selem = hud_key_set("SHAMAN", "elemental")
     local senh = hud_key_set("SHAMAN", "enhancement")
     local sgen = hud_key_set("SHAMAN", "general")
-    check(sgen.stormstrike and sgen.watershield and not sgen.elemental_mastery,
-        "spec shaman general: enhancement fallthrough membership")
-    check(selem.elemental_mastery and selem.searing and not selem.stormstrike, "spec shaman elemental membership")
-    check(senh.stormstrike and not senh.elemental_mastery and not senh.searing, "spec shaman enhancement membership")
+    check(sgen.stormstrike and not sgen.watershield and not sgen.elemental_mastery,
+        "spec shaman general: enhancement fallthrough membership (shields/totems excluded from Main HUD)")
+    check(selem.chain_lightning and selem.flameshock and not selem.stormstrike and not selem.searing,
+        "spec shaman elemental: rotation keys in; Elemental Mastery/totems excluded")
+    check(senh.stormstrike and not senh.elemental_mastery and not senh.searing,
+        "spec shaman enhancement: Stormstrike in; cooldowns/totems excluded")
     local _, nsenh = hud_key_set("SHAMAN", "enhancement")
     local _, nsgen = hud_key_set("SHAMAN", "general")
     eq(nsgen, nsenh, "spec shaman: general is the enhancement fallthrough arm")

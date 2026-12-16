@@ -987,7 +987,7 @@ local DRUID_DEBUFF_NAMES_RETRY_S = 5
 -- below the bar (the D5 countdown and the D6 badge are form-exclusive, so they share
 -- the anchor), and the pips row's gap below the bar's bottom-left corner (clear of
 -- the centred D5/D6 readout). The rage cap lives above with the badge sampler.
-local DRUID_OMEN_GLOW_COLOR = { 1.0, 0.85, 0.25, 0.9 }
+local DRUID_OMEN_GLOW_COLOR = { 0.35, 0.80, 1.0, 0.9 }
 local DRUID_COUNTDOWN_TEXT_SIZE = 10
 local DRUID_BADGE_TEXT_SIZE = 10
 local DRUID_BOTTOM_TEXT_GAP = 2
@@ -1743,6 +1743,23 @@ function ST.DRUID.combo_points_anchor(self)
     return nil
 end
 
+-- Natural combo anchor (shared by creation and the live re-point in
+-- update_combo_points): under the power bar when enabled, otherwise the
+-- shipped BOTTOMLEFT -18 geometry.
+function ST.DRUID.combo_points_layout(self, db)
+    local anchor = ST.DRUID.combo_points_anchor(self)
+    local pb = type(self.power_bar) == "table" and self.power_bar or nil
+    if pb ~= nil and pb.frame ~= nil and type(pb.enabled_for) == "function" then
+        local root_db = type(self) == "table" and rawget(self, "db") or nil
+        local profile_db = type(root_db) == "table" and rawget(root_db, "profile") or nil
+        local pb_ok, pb_on = pcall(pb.enabled_for, db, profile_db)
+        if pb_ok and pb_on == true then
+            return "TOPLEFT", pb.frame, "BOTTOMLEFT", 0, -2
+        end
+    end
+    return "BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, -DRUID_PIPS_BOTTOM_GAP
+end
+
 function ST.DRUID.ensure_combo_points(self)
     ST.DRUID.ensure_combo_driver(self)
     local widget = self.combo_points_widget
@@ -1759,13 +1776,34 @@ function ST.DRUID.ensure_combo_points(self)
         if ok then db = class_db end
     end
     local style = type(db) == "table" and db.combo_points_style or nil
-    local ok, created = pcall(self.new_combo_points, self, anchor, {
-        point = "BOTTOMLEFT",
-        x = 0,
-        y = -DRUID_PIPS_BOTTOM_GAP,
+    -- v2.3.0 fine-tuning (operator order): highly visible cat combos. The
+    -- factory gold camouflages against cat energy yellow (power_bar
+    -- COLOR_ENERGY {1, 0.85, 0.10}) exactly like rogue, so druid paints
+    -- blaze orange (the class hue, low green channel = clear distance from
+    -- energy yellow) at a larger cell/gap than the shared 10px/2px default.
+    -- Constants only: secret-safe on every family (no value reads).
+    -- v2.3.0 agent P1-1 (parent-applied to druid, rogue twin): the power bar
+    -- owns [-2-height, -2] under the anchor; the static -18 combo at 13px
+    -- extended up to -5, i.e. 12 of its 13px sat inside the power bar's
+    -- band under its opaque frame. Hang under the power bar when it is
+    -- enabled (creation-time latch, same lifecycle as rogue; residual
+    -- noted in bench/plan_v230 §11). rawget read: the options census scans
+    -- db.<key> reads and must not register the addon root's profile field.
+    local layout_point, layout_relative, layout_relative_point, layout_x, layout_y =
+        ST.DRUID.combo_points_layout(self, db)
+    local combo_opts = {
+        point = layout_point,
+        x = layout_x,
+        y = layout_y,
+        relative_to = layout_relative,
+        relative_point = layout_relative_point,
         style = style,
+        color = { 255, 96, 20, 1 },
+        size = 13,
+        gap = 3,
         design = { key = "druid_pips", title = "Combo Points" },
-    })
+    }
+    local ok, created = pcall(self.new_combo_points, self, anchor, combo_opts)
     if not ok or created == nil then
         return nil
     end
@@ -1801,6 +1839,18 @@ function ST.DRUID.update_combo_points(self)
     end
     if type(widget.set_style) == "function" and type(db) == "table" then
         widget:set_style(db.combo_points_style)
+    end
+    -- Live re-point (v2.3.0 residual closure): toggling the power bar after
+    -- creation moves the combo row (under the bar <-> the -18 anchor).
+    if type(widget.set_anchor) == "function" then
+        local lp, lr, lrp, lx, ly = ST.DRUID.combo_points_layout(self, db)
+        if lr ~= nil and (widget.combo_anchor_relative ~= lr
+            or widget.combo_anchor_point ~= lp
+            or widget.combo_anchor_relative_point ~= lrp
+            or widget.combo_anchor_x ~= lx
+            or widget.combo_anchor_y ~= ly) then
+            widget:set_anchor(lp, lr, lrp, lx, ly)
+        end
     end
     if widget.combo_style == "pips" then
         local n = api.UnitPower("player", 4)

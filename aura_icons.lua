@@ -37,7 +37,7 @@
 --   anchor = topmost of the visible swing bar, hunter cast bar, Rapid Fire bar and target warning
 --
 -- Cosmetic consequence (documented, not a bug): with the debuff row hidden the buff row
--- sits one band lower than it strictly needs to; with it visible the 16 px clearance
+-- sits one band lower than it strictly needs to; with it visible the 18 px clearance
 -- leaves room for the client's duration text above the debuff icons.
 --
 -- PLACEMENT. The top bar is chosen from PLAIN GEOMETRY of the addon's own swing bars:
@@ -156,16 +156,41 @@ A.BAR_GAP = 6
 -- bar: the row was correctly above the cast bar but visually touching it. This is added
 -- only for the hunter-widget anchor; the swing-bar gap stays A.BAR_GAP.
 A.HUNTER_GAP = 6
--- Fallback when the hunter cast bar is not visible: 37 px above the ranged bar
--- (2 px CAST_BAR_GAP + 6 px Auto Shot strip + 2 px stack gap + 15 px cast bar
--- + 6 px BAR_GAP + 6 px HUNTER_GAP, operator sizing 2026-12-10) so the debuff
--- duration bar clears the whole cast stack and never overlaps or jumps when a
--- cast or the Auto Shot window starts/stops.
-A.HUNTER_RANGED_GAP = 37
+-- Fallback when the hunter cast bar is not visible: computed from the SAME
+-- stack the cast-visible anchor sits above (2 px CAST_BAR_GAP + 8 px Auto Shot
+-- strip + 2 px stack gap + cast height + 6 px BAR_GAP + 6 px HUNTER_GAP =
+-- 24 + cast_height). The old fixed 37 assumed a 6 px strip and a 15 px cast
+-- bar, so the row jumped 2 px on every cast at the default height and was
+-- covered by a 28 px cast bar. Reading the configured height makes the idle
+-- reserve identical to the cast-visible anchor (no jump, no overlap).
+A.HUNTER_RESERVE_BASE = 24
+A.HUNTER_CAST_HEIGHT_MIN = 6
+A.HUNTER_CAST_HEIGHT_MAX = 40
+A.HUNTER_CAST_HEIGHT_DEFAULT = 15
+function A.hunter_idle_reserve(db)
+	local height = A.HUNTER_CAST_HEIGHT_DEFAULT
+	local raw = type(db) == "table" and db.hunter_cast_bar_height or nil
+	if raw ~= nil then
+		local parsed = tonumber(raw)
+		if type(parsed) == "number" and parsed == parsed then
+			height = parsed
+		end
+	end
+	if height < A.HUNTER_CAST_HEIGHT_MIN then
+		height = A.HUNTER_CAST_HEIGHT_MIN
+	elseif height > A.HUNTER_CAST_HEIGHT_MAX then
+		height = A.HUNTER_CAST_HEIGHT_MAX
+	end
+	return A.HUNTER_RESERVE_BASE + height
+end
 -- Clearance above the debuff row for the client's duration text (the reference's
 -- DEBUFF_TEXT_CLEARANCE; the buff row is anchored above this fixed band, never above a
--- measured container).
-A.TEXT_CLEARANCE = 16
+-- measured container). v2.3.0: 16 -> 18 px (operator order). The band must clear
+-- BOTH the debuff row's above-icon duration text (~12 px font + 2 px anchor gap)
+-- AND the buff row's own below-icon duration bar (2 px gap + 3 px bar hanging
+-- under every buff icon); at 16 the two faces touched/overlapped by 1-2 px in
+-- client. The long-buff row inherits the same +2 by stacking on this constant.
+A.TEXT_CLEARANCE = 18
 A.DURATION_BAR_HEIGHT = 3
 A.DURATION_BAR_GAP = 2
 -- The comma-joined template string is ONE argument - Blizzard joins templates the same
@@ -1621,10 +1646,11 @@ end
 --=========================================================================================
 -- The row must clear the hunter Auto Shot cast bar while it is SHOWN. When the visible
 -- cast/Rapid Fire/target-warning top is above the topmost swing bar, anchor above that
--- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use the explicit
--- HUNTER_RANGED_GAP (37 px) above the ranged bar. Reading GetTop/IsShown is plain frame
--- geometry (not aura-container geometry), so it is secret-safe and does not depend on a
--- hard-coded cast-bar height.
+-- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use
+-- A.hunter_idle_reserve(db) (24 + configured cast height) above the ranged bar so the
+-- idle and cast-visible anchors match exactly. Reading GetTop/IsShown is plain frame
+-- geometry (not aura-container geometry), so it is secret-safe; the cast height is a
+-- plain profile number.
 -- Hot-path tables are module constants, not per-poll allocations: A.anchor() runs on
 -- every 0.15 s maintenance pass, and these key/order lists were rebuilt each pass
 -- (string literals + a table header). They are read-only; never mutate them.
@@ -1728,8 +1754,9 @@ function A.anchor(ST, force)
 		-- Visible Auto Shot cast bar / Rapid Fire / target warning: sit above it.
 		base_gap = A.BAR_GAP + A.HUNTER_GAP
 	elseif is_hunter then
-		-- No visible cast widget: at least 15 px above the ranged bar.
-		base_gap = A.HUNTER_RANGED_GAP
+		-- No visible cast widget: reserve exactly the space the cast-visible
+		-- anchor would occupy at the configured cast-bar height (no jump/overlap).
+		base_gap = A.hunter_idle_reserve(db)
 	else
 		base_gap = A.BAR_GAP
 	end
@@ -1820,7 +1847,7 @@ function A.anchor(ST, force)
 end
 
 --=========================================================================================
--- Hunter Summon Hawk badge: synthetic count badge in the buff-row band (2.2.9).
+-- Hunter Summon Hawk badge: synthetic count badge in the buff-row band (2.3.0).
 -- DB2 wowf 1.60.1.71091 (bench/forever_census_2026-12-14.md sec 1.1) proves no
 -- player aura can paint a hawk count: the cast ranks apply no self aura and
 -- 1293248 is an 18 s creature summon, so the count comes from the CTH cast
@@ -1917,15 +1944,28 @@ local function ensure_hawk_badge(ST)
 		end
 		local count_text = badge:CreateFontString(nil, "OVERLAY")
 		count_text:SetPoint("BOTTOMLEFT", badge, "BOTTOMLEFT", 2, 1)
-		if type(count_text.SetFont) == "function" then
-			pcall(count_text.SetFont, count_text, font_path(), A.COUNT_FONT_SIZE, nil)
-		end
 		local expiry_text = badge:CreateFontString(nil, "OVERLAY")
 		expiry_text:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -2, 1)
 		expiry_text:SetJustifyH("RIGHT")
-		if type(expiry_text.SetFont) == "function" then
-			pcall(expiry_text.SetFont, expiry_text, font_path(), A.COUNT_FONT_SIZE, nil)
+		-- v2.3.0 text pass: sibling aura texts are OUTLINE + 1px shadow + white;
+		-- the badge text shipped flags=nil with no shadow/colour, so it washed
+		-- out over bright icons/glow. Guarded like every sibling setter.
+		local function style_badge_text(text)
+			if type(text.SetFont) == "function" then
+				pcall(text.SetFont, text, font_path(), A.COUNT_FONT_SIZE, "OUTLINE")
+			end
+			if type(text.SetTextColor) == "function" then
+				pcall(text.SetTextColor, text, 1, 1, 1, 1)
+			end
+			if type(text.SetShadowColor) == "function" then
+				pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+			end
+			if type(text.SetShadowOffset) == "function" then
+				pcall(text.SetShadowOffset, text, 1, -1)
+			end
 		end
+		style_badge_text(count_text)
+		style_badge_text(expiry_text)
 		badge._hawk_icon, badge._hawk_borders = icon, borders
 		badge._hawk_count_text, badge._hawk_expiry_text = count_text, expiry_text
 		return badge

@@ -59,51 +59,59 @@ local function eq(got, want, label)
     end
 end
 
+-- Rotation-only Main HUD (operator rule 2026-12-15): class cooldowns, defensive
+-- cooldowns, totems/shields and long buffs are NOT Main HUD slots. They live on
+-- the right Utility HUD, left Class Tools HUD, stance icon or aura rows; the
+-- guide frame still prompts them. Expected set mirrors FG.MAIN_HUD_EXCLUDE.
+local MAIN_HUD_EXCLUDED = {
+    HUNTER  = { rapid_fire = true, aspect_hawk = true },
+    WARRIOR = { shield_wall = true, last_stand = true, reckless_swings = true,
+        battle_shout = true, bloodthrill = true },
+    PALADIN = { divine_favor = true, rf = true },
+    ROGUE   = { vanish = true },
+    DRUID   = { barkskin = true, frenzied_regen = true, innervate = true,
+        enrage = true, tigers_fury = true },
+    SHAMAN  = { elemental_mastery = true, searing = true, windfury_totem = true,
+        strength_of_earth = true, mana_spring_totem = true, watershield = true,
+        lightningshield = true },
+}
+
 -- HUD keys the evaluator EMITS but `core` deliberately leaves off the Main HUD
--- (Wave 2 de-bloat: defensives, traps, totems, shouts, seals and upkeep live on
--- the Utility HUD / Class Tools HUD / stance-aspect icon / guide frame; the
--- cross-check block below verifies a real covering surface for every key here).
--- Expected core = (union of FG.HUD_SPEC_ACTIONS over every spec) - this list.
--- Keys the evaluator never emits at all (rogue envenom, warrior bloodthrill /
--- reckless_swings / battle_shout, paladin sotc, druid enrage / tigers_fury,
--- shaman lightningshield, hunter aspect_hawk, trinkets) need no exclusion
--- entry: they fall out of the union by construction, and core-subset-of-emitted
--- below fails if one ever creeps back into `core`.
+-- (Wave 2 de-bloat: traps, shouts, upkeep etc. live on the Utility HUD / Class
+-- Tools HUD / stance-aspect icon / guide frame; the cross-check block below
+-- verifies a real covering surface for every key here).
+-- Expected core = (union of FG.HUD_SPEC_ACTIONS over every spec) - MAIN_HUD_EXCLUDED
+-- - this list. Keys the evaluator never emits at all need no exclusion entry.
 local EXCLUDED_FROM_CORE = {
     HUNTER  = { serpent = true, immolation_trap = true, explosive_trap = true,
         hawk = true, hunters_mark = true },
-    WARRIOR = { hs = true, sunder = true, shield_wall = true, last_stand = true,
+    WARRIOR = { hs = true, sunder = true,
         demo_shout = true, thunder_clap = true },
-    PALADIN = { divine_favor = true, sor = true, soc = true, sof = true, rf = true },
+    PALADIN = { sor = true, soc = true, sof = true },
     ROGUE   = { expose = true, snd = true },
-    DRUID   = { barkskin = true, frenzied_regen = true, demo_roar = true,
-        faerie_fire = true, innervate = true },
-    SHAMAN  = { searing = true, strength_of_earth = true, watershield = true,
-        elemental_mastery = true, mana_spring_totem = true },
+    DRUID   = { demo_roar = true, faerie_fire = true },
+    SHAMAN  = {},
 }
 
 -- Keys intentionally off Forever core: the excluded-but-emitted set above
 -- (covered by a side/stance/guide surface, verified below) PLUS the keys the
 -- evaluator never emits (no action arm; they stay reachable via `full` and
--- their side surface - battle_shout/aspect_hawk/tigers_fury/lightningshield -
--- or, for envenom/bloodthrill/reckless_swings/sotc/enrage, nowhere: retired
--- or proc/prepull rows with no rotation cue). Every key here must read false
--- in `core` and true in `full`.
+-- their side surface). Every key here must be a Main HUD slot, read false in
+-- `core` and true in `full`.
 local DEBLOATED_KEYS = {
-    HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hawk", "aspect_hawk", "hunters_mark" },
-    WARRIOR = { "sunder", "shield_wall", "last_stand", "demo_shout", "thunder_clap", "battle_shout", "hs",
-        "bloodthrill", "reckless_swings" },
-    PALADIN = { "divine_favor", "sor", "soc", "sof", "rf", "sotc" },
+    HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hawk", "hunters_mark" },
+    WARRIOR = { "sunder", "demo_shout", "thunder_clap", "hs" },
+    PALADIN = { "sor", "soc", "sof", "sotc" },
     ROGUE   = { "expose", "snd", "envenom" },
-    DRUID   = { "barkskin", "frenzied_regen", "enrage", "demo_roar", "faerie_fire", "innervate", "tigers_fury" },
-    SHAMAN  = { "searing", "strength_of_earth", "lightningshield", "watershield", "elemental_mastery",
-        "mana_spring_totem" },
+    DRUID   = { "demo_roar", "faerie_fire" },
+    SHAMAN  = {},
 }
 
--- Emitted HUD keys intentionally covered by the class's dedicated stance/aspect
--- icon rather than Main HUD `core` or the two Side HUDs (keyed by HUD key).
+-- Emitted/excluded HUD keys intentionally covered by the class's dedicated
+-- stance/aspect icon rather than Main HUD or the two Side HUDs (keyed by HUD key).
 local STANCE_COVERED = {
     SHAMAN = { watershield = true },
+    HUNTER = { aspect_hawk = true },
 }
 
 -- Actions whose cue is carried by the guide frame's own slot icon
@@ -169,6 +177,88 @@ check(type(fg) == "table" and type(fg.get_hud_slots) == "function",
     "forever_guide.lua exposes get_hud_slots")
 
 local FAMILIES = { "HUNTER", "WARRIOR", "PALADIN", "ROGUE", "DRUID", "SHAMAN" }
+
+-- Pin the rotation-only exclusion table itself: every expected key must be
+-- excluded and no surprise key may appear.
+do
+    check(type(fg.MAIN_HUD_EXCLUDE) == "table", "FG.MAIN_HUD_EXCLUDE exists")
+    for _, cls in ipairs(FAMILIES) do
+        local got = fg.MAIN_HUD_EXCLUDE[cls] or {}
+        local want = MAIN_HUD_EXCLUDED[cls] or {}
+        for k in pairs(want) do
+            check(got[k] == true, cls .. ": MAIN_HUD_EXCLUDE has " .. k)
+        end
+        for k in pairs(got) do
+            check(want[k] == true, cls .. ": MAIN_HUD_EXCLUDE unexpected key " .. k)
+        end
+    end
+    -- Utility HUD must own every excluded class cooldown that is an actual
+    -- cooldown (Rapid Fire, Vanish, Shield Wall, Last Stand, Reckless Swings,
+    -- Divine Favor, Elemental Mastery, defensive CDs).
+    local function utility_has(cls, key)
+        for _, slot in ipairs(st.utility_hud.get_slots(cls) or {}) do
+            if slot.key == key then return true end
+        end
+        return false
+    end
+    local UTILITY_OWNED = {
+        HUNTER = { "rapid_fire" },
+        WARRIOR = { "shield_wall", "last_stand", "reckless_swings" },
+        PALADIN = { "divine_favor" },
+        ROGUE = { "vanish" },
+        DRUID = { "barkskin", "frenzied_regen", "innervate", "enrage" },
+        SHAMAN = { "elemental_mastery" },
+    }
+    for cls, keys in pairs(UTILITY_OWNED) do
+        for _, key in ipairs(keys) do
+            check(utility_has(cls, key), cls .. ": Utility HUD owns excluded class cooldown " .. key)
+        end
+    end
+    local reckless_spell = nil
+    for _, slot in ipairs(st.utility_hud.get_slots("WARRIOR") or {}) do
+        if slot.key == "reckless_swings" then reckless_spell = slot.spell end
+    end
+    eq(reckless_spell, 1329555, "WARRIOR Utility: reckless_swings carries Forever spell 1329555")
+end
+
+-- Forever aura-row dedupe defaults (2026-12-15): secondary Class Tools faces
+-- that duplicate an aura-row duration ship false on Forever and stay true
+-- on classic (the source token is not FOREVER_DEDUPED_BARS_OFF).
+do
+    local DEDUPED = {
+        DRUID = { "faerie_fire", "demo_roar", "tigers_fury", "omen_of_clarity" },
+        PALADIN = { "rf" },
+        ROGUE = { "snd", "expose" },
+        SHAMAN = { "lightning_shield" },
+        WARRIOR = { "battle_shout", "demo_shout", "thunder_clap" },
+    }
+    local src_file = assert(io.open(ROOT .. "config_presets.lua", "r"))
+    local src = src_file:read("*a")
+    src_file:close()
+    for cls, keys in pairs(DEDUPED) do
+        local defaults = ST[cls].defaults or {}
+        for _, key in ipairs(keys) do
+            eq(defaults["class_tools_hud_show_" .. key], false,
+                cls .. ": Forever default class_tools_hud_show_" .. key .. " is false (aura row owns duration)")
+            local needle = "class_tools_hud_show_" .. key .. " = not FOREVER_DEDUPED_BARS_OFF"
+            check(src:find(needle, 1, true) ~= nil,
+                cls .. ": " .. key .. " uses the Forever-only dedupe gate (classic stays ON)")
+        end
+    end
+    -- Review fix: seal countdowns must NOT be Forever-deduped. The stance icon
+    -- is identity-only and the standalone paladin seal icons track SoC + Seal
+    -- of Blood on non-Era (Forever mapping unverified in classes/paladin.lua),
+    -- so Class Tools is the only readable SoR/SoF duration face on Forever.
+    local pal_defaults = ST.PALADIN.defaults or {}
+    eq(pal_defaults.class_tools_hud_show_sor, nil,
+        "PALADIN: no Forever dedupe for sor (nil = ON; Class Tools owns the SoR countdown)")
+    eq(pal_defaults.class_tools_hud_show_soc, nil,
+        "PALADIN: no Forever dedupe for soc (nil = ON)")
+    eq(pal_defaults.class_tools_hud_show_sof, nil,
+        "PALADIN: no Forever dedupe for sof (nil = ON)")
+    check(src:find("class_tools_hud_show_sor = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
+        "PALADIN: config_presets carries no Forever dedupe gate for sor")
+end
 
 -- Exact SHOWN-set equality: a preset lists every Forever key with an explicit boolean,
 -- so the pinned contract is "exactly these keys read true, every other key reads false".
@@ -240,8 +330,13 @@ for _, cls in ipairs(FAMILIES) do
                 emitted[key] = true
             end
         end
+        local excluded_not_main = MAIN_HUD_EXCLUDED[cls] or {}
         for key in pairs(emitted) do
-            if not (EXCLUDED_FROM_CORE[cls] and EXCLUDED_FROM_CORE[cls][key]) then
+            local excluded_from_main = excluded_not_main[key] == true
+            check(not excluded_from_main or not full_want[key],
+                cls .. ": excluded class cooldown is not a Main HUD slot (" .. key .. ")")
+            if not excluded_from_main
+                and not (EXCLUDED_FROM_CORE[cls] and EXCLUDED_FROM_CORE[cls][key]) then
                 core_want[key] = true
             end
         end
@@ -392,21 +487,32 @@ do
         end
         local unmapped = {}
         local source_hud = {}
+        local excluded_not_main = MAIN_HUD_EXCLUDED[cls] or {}
+        local excluded_emitted = {}
+        local guide_by_key = {}
+        for _, slot in ipairs(guide) do
+            if slot.key ~= nil then guide_by_key[slot.key] = slot end
+        end
         for action in pairs(source_actions[cls] or {}) do
             local hud_key = action_hud[action]
-            if hud_key == nil then
-                unmapped[#unmapped + 1] = action
-            else
+            if hud_key ~= nil then
                 source_hud[hud_key] = true
+            elseif excluded_not_main[action] == true then
+                excluded_emitted[action] = true
+            else
+                unmapped[#unmapped + 1] = action
             end
         end
         table.sort(unmapped)
-        eq(#unmapped, 0, cls .. ": every source-scanned action maps to a HUD slot (unmapped: "
+        eq(#unmapped, 0, cls .. ": every source-scanned action maps to a HUD slot or MAIN_HUD_EXCLUDE (unmapped: "
             .. table.concat(unmapped, " ") .. ")")
-        -- The spec table's union must equal the source scan's HUD union.
+        -- The spec table's union (minus the rotation-only exclusions) must equal
+        -- the source scan's Main HUD union.
         local table_hud = {}
         for _, actions in pairs(fg.HUD_SPEC_ACTIONS[cls] or {}) do
-            for _, key in ipairs(actions) do table_hud[key] = true end
+            for _, key in ipairs(actions) do
+                if excluded_not_main[key] ~= true then table_hud[key] = true end
+            end
         end
         local function sorted_keys(set)
             local ks = {}
@@ -415,7 +521,7 @@ do
             return ks
         end
         eq(table.concat(sorted_keys(table_hud), ","), table.concat(sorted_keys(source_hud), ","),
-            cls .. ": HUD_SPEC_ACTIONS union equals the evaluator source scan")
+            cls .. ": HUD_SPEC_ACTIONS union minus exclusions equals the evaluator source scan")
         check(source_hud.trinket1 == nil and source_hud.trinket2 == nil,
             cls .. ": trinkets are never evaluator actions (core-off by template)")
 
@@ -428,6 +534,12 @@ do
                 debuff_spells[id] = true
             end
         end
+        local buff_spells = {}
+        if st.aura_icons and st.aura_icons.BUFFS and st.aura_icons.BUFFS[cls] then
+            for _, id in ipairs(st.aura_icons.BUFFS[cls]) do
+                buff_spells[id] = true
+            end
+        end
         local function any_id_in(slot, set)
             if slot == nil then return false end
             if slot.spell ~= nil and set[slot.spell] then return true end
@@ -436,25 +548,51 @@ do
             end
             return false
         end
-        local dead, not_core = {}, {}
-        for _, key in ipairs(sorted_keys(table_hud)) do
-            local slot = slot_by_key[key]
-            check(slot ~= nil, cls .. ": spec-table key " .. key .. " is a real HUD slot")
-            local in_core = core[key] == true
+        local function slot_covered(cls_name, key, slot)
             local in_side = any_id_in(slot, side_spells)
             local in_debuff_row = any_id_in(slot, debuff_spells)
-            if not in_side and cls == "SHAMAN"
+            local in_buff_row = any_id_in(slot, buff_spells)
+            if not in_side and cls_name == "SHAMAN"
                 and (key == "searing" or key == "strength_of_earth" or key == "mana_spring_totem") then
                 -- Live 4-slot Totem HUD tracks Fire/Earth/Water slots directly
                 -- via GetTotemInfo (the water slot's icon spell differs from
                 -- the FG mana-spring ladder; the surface is the slot clock).
                 in_side = true
             end
-            local in_stance = STANCE_COVERED[cls] and STANCE_COVERED[cls][key] == true or false
-            local in_guide = GUIDE_COVERED[cls] and GUIDE_COVERED[cls][key] == true or false
+            local in_stance = STANCE_COVERED[cls_name] and STANCE_COVERED[cls_name][key] == true or false
+            local in_guide = GUIDE_COVERED[cls_name] and GUIDE_COVERED[cls_name][key] == true or false
+            return in_side or in_debuff_row or in_buff_row or in_stance or in_guide
+        end
+        -- Every rotation-only exclusion that the evaluator can emit must have a
+        -- real covering face (Utility/Class Tools/aura row/stance) - never a
+        -- dangling class cooldown removed from the Main HUD with nowhere to live.
+        local uncovered_excluded = {}
+        for action in pairs(excluded_emitted) do
+            local gslot = guide_by_key[action]
+            local covered = gslot ~= nil and slot_covered(cls, action, { spell = gslot.spell_id, ids = gslot.ids })
+            if not covered then uncovered_excluded[#uncovered_excluded + 1] = action end
+        end
+        table.sort(uncovered_excluded)
+        eq(#uncovered_excluded, 0, cls .. ": every excluded class cooldown has a covering side/aura face (missing: "
+            .. table.concat(uncovered_excluded, " ") .. ")")
+
+        -- Included HUD slots must all be real rotation slots (not in MAIN_HUD_EXCLUDED).
+        for _, slot in ipairs(hud) do
+            if slot.kind == "spell" then
+                check(excluded_not_main[slot.key] ~= true,
+                    cls .. ": Main HUD slot is not a class cooldown (" .. tostring(slot.key) .. ")")
+            end
+        end
+
+        local dead, not_core = {}, {}
+        for _, key in ipairs(sorted_keys(table_hud)) do
+            local slot = slot_by_key[key]
+            check(slot ~= nil, cls .. ": spec-table key " .. key .. " is a real HUD slot")
+            local in_core = core[key] == true
+            local covered = slot_covered(cls, key, slot)
             if not in_core then
                 not_core[#not_core + 1] = key
-                if not in_side and not in_debuff_row and not in_stance and not in_guide then
+                if not covered then
                     dead[#dead + 1] = key
                 end
             end
@@ -494,13 +632,15 @@ do
         end
         local first_core_key, first_off_key = nil, nil
         for _, slot in ipairs(hud) do
-            if slot.kind == "spell" then
-                if first_core_key == nil and core[slot.key] == true then first_core_key = slot.key end
-                if first_off_key == nil and core[slot.key] == false then first_off_key = slot.key end
+            if slot.kind == "spell" and first_core_key == nil and core[slot.key] == true then
+                first_core_key = slot.key
+            end
+            if first_off_key == nil and core[slot.key] == false then
+                first_off_key = slot.key
             end
         end
         check(first_core_key ~= nil and first_off_key ~= nil,
-            cls .. ": core has both a shown and a hidden spell slot to pin")
+            cls .. ": core has both a shown and a hidden slot to pin")
         if first_core_key then
             local saved = merged_with_defaults(cls, { ["hud_forever_show_" .. first_core_key] = false })
             eq(saved["hud_forever_show_" .. first_core_key], false,

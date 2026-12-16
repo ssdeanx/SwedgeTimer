@@ -656,7 +656,10 @@ local function create_icon(parent, slot, index, db)
     f.text:SetPoint("CENTER", 0, 0)
     f.text:SetJustifyH("CENTER")
     f.text:SetShadowColor(0, 0, 0, 1)
-    f.text:SetShadowOffset(0, 0)
+    -- v2.3.0: offset 0,0 left the colour-shadow inert (the glyphs hid it); the
+    -- house 1,-1 offset gives every other HUD/cast/aura text its outline=none
+    -- fallback legibility.
+    f.text:SetShadowOffset(1, -1)
     f.text:SetText("")
 
     -- SEC-14 (2026-11-09): the client's DurationTextBinding attaches a secret Text aspect
@@ -671,7 +674,7 @@ local function create_icon(parent, slot, index, db)
         f.native_text:SetPoint("CENTER", 0, 0)
         f.native_text:SetJustifyH("CENTER")
         f.native_text:SetShadowColor(0, 0, 0, 1)
-        f.native_text:SetShadowOffset(0, 0)
+        f.native_text:SetShadowOffset(1, -1)
         f.native_text:Hide()
     end
 

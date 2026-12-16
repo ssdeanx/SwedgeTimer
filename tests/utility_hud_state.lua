@@ -88,6 +88,8 @@ local function make_sandbox(opts)
             shown = true, text = "", color = nil,
             SetPoint = function() end,
             SetFont = function() return true end,
+            SetShadowColor = function(self, r, g, b, a) self.shadow_color = { r, g, b, a } end,
+            SetShadowOffset = function(self, x, y) self.shadow_offset = { x, y } end,
             GetFont = function() return "Fonts\\FRIZQT__.TTF", 13, "OUTLINE" end,
             SetText = function(self, t) self.text = t end,
             SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end,
@@ -277,6 +279,17 @@ do
         eq(b.UH.options_visible(b.ST), true, cls .. ": options_visible is true")
         eq(b.UH.init(b.ST), true, cls .. ": init succeeds")
         check(b.UH.frame ~= nil and #b.UH.icons == #slots, cls .. ": built matching icon frames")
+        -- v2.3.0 text pass: all three Utility text surfaces carry the house
+        -- 1px shadow fallback (outline=none legibility).
+        local ui_icon = b.UH.icons[1]
+        if ui_icon then
+            eq(ui_icon.text.shadow_offset and ui_icon.text.shadow_offset[1], 1,
+                cls .. ": utility icon text shadow offset x is 1")
+            eq(ui_icon.text.shadow_offset and ui_icon.text.shadow_offset[2], -1,
+                cls .. ": utility icon text shadow offset y is -1")
+            eq(ui_icon.count_text.shadow_offset and ui_icon.count_text.shadow_offset[1], 1,
+                cls .. ": utility count text shadow offset is applied")
+        end
     end
 
     local mage = make_sandbox({ class = "MAGE" })
@@ -293,7 +306,9 @@ do
         return nil
     end
 
-    -- Wave 3 Forever raid slots: Druid Berserk (417141) and Rogue Death Mark (1325756)
+    -- Wave 3 Forever raid slots: Druid Berserk (417141). Rogue Death Mark is
+    -- deliberately NOT a Utility slot (review fix): it is a Forever rotation
+    -- finisher owned by the Main HUD, so only one cooldown swipe may exist.
     local dr = make_sandbox({ class = "DRUID", default_known = false, known = { [417141] = true } })
     dr.UH.init(dr.ST)
     local berserk_icon = find_icon(dr.UH.icons, "berserk")
@@ -306,13 +321,8 @@ do
 
     local rg = make_sandbox({ class = "ROGUE", default_known = false, known = { [1325756] = true } })
     rg.UH.init(rg.ST)
-    local dm_icon = find_icon(rg.UH.icons, "death_mark")
-    check(dm_icon ~= nil, "ROGUE Death Mark slot exists")
-    eq(dm_icon:IsShown(), true, "ROGUE Death Mark (1325756) shown when learned")
-    rg.sb.known[1325756] = false
-    rg.UH.invalidate_known_cache()
-    rg.UH.layout(rg.ST)
-    eq(dm_icon:IsShown(), false, "ROGUE Death Mark auto-hides when unlearned")
+    eq(find_icon(rg.UH.icons, "death_mark"), nil,
+        "ROGUE Death Mark has no Utility slot (Main HUD owns the cooldown face)")
 end
 
 -- 3. Spell-known auto-hide + unlocked preview cap (6 icons)

@@ -2893,3 +2893,63 @@ pins + declaration pins updated, mutation-proved. No commit made
 
 
 | publish-check | READ-ONLY publish verification for 2.2.9 (wowlua_ls only, no lua runs, no edits): warning-severity clean, hint counts pb/cb honest, version/docs sync, enum grounding vs wow-ui-source, publish inventory | running — session ses_d8ae6765fffe5gV49qDb5eJjcc; report bench/publish_ready_2026-12-14.md |
+
+## 2.3.0 verification fan-out (2026-12-15, orchestrator)
+
+Operator corrections 2026-12-15: no luacheck (wowlua_ls only); no guessing about
+HUD/aura semantics; verify with WoW MCP + source; Forever-focused, no
+other-client breakage; Forever buff/proc aura duration row and debuff row are
+distinct and must not be disturbed. Prior bench audits/plan treated as
+unverified claims to check/refute. Four READ-ONLY lanes dispatched; no code
+writes permitted; each writes only its dated report:
+
+| Lane | Scope | State | Session |
+|---|---|---|---|
+| verify-aura | Forever aura rows, buff/long-buff/debuff semantics + frog ids, hawk badge, duplicate claims vs aura row | running — bench/verify_aura_2026-12-15.md | ses_d85e684afffe6hbN4ei2A1Zz0I |
+| verify-hud | Forever Main HUD cooldown/ability slots all 6 classes, core defaults, duplicate faces, wave-1 diff | running — bench/verify_hud_2026-12-15.md | ses_d85e684aeffe7AHQL8sH1enx6A |
+| verify-utility | Forever Utility/Class Tools/alert_group/stance/power/cast/hunter/weave slots, duplicates, wave-1 diff | running — bench/verify_utility_2026-12-15.md | ses_d85e684a6ffeuoyRfT9ixvR1lL |
+| verify-systems | Practice/options/dashboard strata, cards, textures, responsive, defaults, ability display, wave-1 diff | running — bench/verify_systems_2026-12-15.md | ses_d85e684a5ffeL5OChwKpR2Nj26 |
+
+## Deep audit + polish session (2026-12-15, operator direct)
+
+Operator directives: check current state/recent changes; deep code-smell trace;
+exact HUD-group semantics; Main HUD = low-CD rotation only (Rapid Fire is a class
+cooldown -> Utility, not Main); no duplicate tracking; aura tracking critical
+for top-end play; WoW MCP verification of IDs/icons; add dashboard class +
+ability icons; class bars optimal; accumulate insights + implementation plan.
+No luacheck runs outside the final test.
+
+Landed in working tree (no commit):
+- `forever_guide.MAIN_HUD_EXCLUDE` + `get_hud_slots` rotation-only filter; all
+  six Forever templates/defaults updated; Utility WARRIOR gains
+  `reckless_swings` 1329555; options/dashboard/hud all share the one slot list.
+- Forever Class Tools dedupe defaults (aura row owns duration; classic stays
+  ON via `not FOREVER_DEDUPED_BARS_OFF`): Druid faerie_fire/demo_roar/
+  tigers_fury/omen_of_clarity; Paladin rf only (seal countdowns stay ON: stance
+  is identity-only, seal icons track SoC+SoB on non-Era); Rogue snd/expose;
+  Shaman lightning_shield; Warrior battle_shout/demo_shout/thunder_clap.
+  Death Mark stays Main-HUD-only (Utility slot removed; Forever rotation
+  finisher per the APL).
+- Aura audit: class-read Wrath/SoD proc ids were checked against the Forever
+  DB2 census and deliberately NOT added (no ID enters the Forever-only rows on
+  a class-reader id alone; MCP has no spell/aura DB). Hunter idle reserve fixed
+  to 24 + cast height with the shared 6..40 clamp (30/39/64).
+- Dashboard icons: MCP-verified classicon_* on header/Overview/Class page;
+  `dashboard_slot_icon` falls back through `ids`/`spell_name`/verified
+  `fallback_texture`; all six classes' ability class-page toggles become icon
+  cards (spell ids checked vs Era Spell.csv; absent ids have MCP-verified
+  fallback textures).
+- Bars: live combo re-anchor on power-bar toggle (rogue+druid, `set_anchor` +
+  `combo_points_layout`), rogue combo height 12.
+- Visual polish: HUD shadow offset 1,-1; Utility/CTH shadows + utility count
+  restyle parity; hawk badge OUTLINE/white/shadow; hunter lazy badges 10px;
+  paladin timers 1,-1; druid omen halo cyan; swing text shadow; cast secret
+  face mirrors fill (no icon cover).
+- Tests: 18/18 mutation proofs killed on `/tmp/opencode/mut_proof`; full gate
+shows all steps PASS.
+- Report: `bench/deep_audit_2026-12-15.md` (HUD semantics, verified findings,
+  MCP results, per-class gap checklist, accumulated insights/roadmap).
+- Open decisions/probes listed in report §4/§6/§7 (per-ability aura hide keys
+  + dashboard buckets, alert per-producer gates/cards, RF/Death Mark/Hawk
+  owners, aura cap priority, dashboard off-spec annotation, scale-to-fit,
+  class-specific bar geometry, practice timing graph/LibGraph).

@@ -2614,6 +2614,22 @@ do
             near(ly, -2, "a live cast keeps the stack gap")
         end
 
+        -- Review fix: the cast height is clamped to the shipped AceConfig
+        -- range (6..40 in option_tables.lua) — the same bounds
+        -- aura_icons.hunter_idle_reserve uses, so 24+height always matches
+        -- this bar's actual top (no overlap at 29..40, no clamp at 28).
+        sb.class_db.hunter_cast_bar_height = 40
+        sb.live_cast = { name = "Steady Shot", spell_id = 34120, start_ms = -500, end_ms = 1500 }
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(ui.cast_frame.height, 40, "sizing v230 fix: a 40 px configured height renders at 40 px")
+        sb.class_db.hunter_cast_bar_height = 999
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(ui.cast_frame.height, 40, "sizing v230 fix: an oversized height clamps to the AceConfig max 40")
+        sb.class_db.hunter_cast_bar_height = 6
+        sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
+        eq(ui.cast_frame.height, 6, "sizing v230 fix: a 6 px configured height renders at 6 px")
+        sb.class_db.hunter_cast_bar_height = 15
+
         sb.live_cast = nil
         sb.class_db.hunter_cast_bar_enabled = false
         sb.ST.HUNTER.on_bar_update(sb.ST, "ranged")
@@ -3056,6 +3072,8 @@ do
         check(badge ~= nil, "OOM: the enabled tick creates the badge lazily")
         check(badge.shown == true, "OOM: low mana shows the badge")
         eq(badge.text.text, "VIPER", "OOM: the badge prompts the swap")
+        eq(badge.text.font and badge.text.font[2], 10,
+            "OOM v230: lazy 20px badge text defaults to 10px (fits inside the icon)")
         -- An active Viper hides the badge; high or unknown mana hides it too.
         ui_sb.auras = { { name = "Aspect of the Viper", spell_id = 34074, duration = 60, expiration = 100 } }
         ui_sb.now = 0.6

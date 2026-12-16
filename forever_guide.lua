@@ -493,13 +493,68 @@ FG.HUD_SPEC_ACTIONS = {
     },
 }
 
+-- MAIN HUD IS ROTATION-ONLY (operator rule 2026-12-15): the Main HUD tracks
+-- low-cooldown rotational abilities only. Long class cooldowns live on the
+-- right Utility HUD (utility_hud.lua), totems/shields on the left Class Tools
+-- HUD or the stance icon, and buff/proc/debuff durations on the aura rows.
+-- These evaluator actions still prompt through the guide frame but are never
+-- offered as Main HUD slots (get_hud_slots filters them from both the union
+-- and the spec-resolved sets; FG.SPELLS_BY_CLASS keeps them for the guide).
+-- Adding a key here requires an existing covering face (see audit check in
+-- tests/forever_hud_templates_state.lua).
+FG.MAIN_HUD_EXCLUDE = {
+    HUNTER = {
+        rapid_fire = true,   -- 5 min class cooldown -> right Utility HUD (+ buff aura duration)
+        aspect_hawk = true,  -- permanent aspect identity -> hunter aspect icon / stance surface
+    },
+    WARRIOR = {
+        shield_wall = true,    -- long defensive cooldown -> Utility HUD
+        last_stand = true,     -- long defensive cooldown -> Utility HUD
+        reckless_swings = true, -- Forever burst cooldown -> Utility HUD
+        battle_shout = true,   -- maintained shout buff -> Class Tools / aura buff row
+        bloodthrill = true,    -- proc state -> aura buff row
+    },
+    PALADIN = {
+        divine_favor = true, -- long burst cooldown -> Utility HUD
+        rf = true,           -- long duration buff -> Class Tools / long-buff aura row
+    },
+    ROGUE = {
+        vanish = true, -- long class cooldown -> Utility HUD
+    },
+    DRUID = {
+        barkskin = true,       -- defensive cooldown -> Utility HUD
+        frenzied_regen = true, -- defensive cooldown -> Utility HUD
+        innervate = true,      -- long mana cooldown -> Utility HUD
+        enrage = true,         -- 1 min bear cooldown -> Utility HUD
+        tigers_fury = true,    -- absent on Forever; Class Tools / aura buff row
+    },
+    SHAMAN = {
+        elemental_mastery = true, -- long burst cooldown -> Utility HUD
+        searing = true,           -- fire totem maintenance -> Class Tools totem clock
+        windfury_totem = true,    -- air totem maintenance -> Class Tools totem clock
+        strength_of_earth = true, -- earth totem maintenance -> Class Tools totem clock
+        mana_spring_totem = true, -- water totem maintenance -> Class Tools totem clock
+        watershield = true,       -- shield identity/count -> stance icon / Class Tools
+        lightningshield = true,   -- shield identity/count -> stance icon / Class Tools
+    },
+}
+
+-- True when a key is a Main HUD rotation slot for the class (not in the
+-- class-cooldown / non-rotation exclusion table).
+function FG.is_main_hud_key(class, key)
+    local excluded = FG.MAIN_HUD_EXCLUDE[class]
+    return excluded == nil or excluded[key] ~= true
+end
+
 -- Forever Main HUD slots for a class. With a resolved spec the spell slots are
--- filtered to that spec's evaluator-emitted actions (HUD_SPEC_ACTIONS above);
--- the trinkets always ride along (visibility is the toggle's job, not the
--- slot list's). A nil spec, an unknown spec, or a spec whose arm emits nothing
--- (druid caster) returns the full spec-blind union, so the HUD can never come
--- up empty from an unresolvable spec. Callers that curate toggles (the options
--- panel, the dashboard) call with no spec and keep the union.
+-- filtered to that spec's evaluator-emitted actions (HUD_SPEC_ACTIONS above),
+-- and FG.MAIN_HUD_EXCLUDE always drops class cooldowns / non-rotation entries
+-- (rotation-only Main HUD rule); the trinkets always ride along (visibility is
+-- the toggle's job, not the slot list's). A nil spec, an unknown spec, or a
+-- spec whose arm emits nothing (druid caster) returns the full spec-blind
+-- union, so the HUD can never come up empty from an unresolvable spec.
+-- Callers that curate toggles (the options panel, the dashboard) call with no
+-- spec and keep the union (rotation slots only).
 function FG.get_hud_slots(class, spec)
     class = class or "WARRIOR"
     local list = FG.SPELLS_BY_CLASS[class]
@@ -519,7 +574,7 @@ function FG.get_hud_slots(class, spec)
     for i = 1, #list do
         local sp = list[i]
         local key = SPELL_KEY_BY_NAME[sp.name] or string.lower(sp.name:gsub("%s+", "_"))
-        if allow == nil or allow[key] == true then
+        if FG.is_main_hud_key(class, key) and (allow == nil or allow[key] == true) then
             slots[#slots + 1] = {
                 key = key,
                 title = sp.name,

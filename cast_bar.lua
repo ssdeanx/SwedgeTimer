@@ -506,6 +506,15 @@ local function layout(db)
         frame.icon:SetSize(height, height)
     end
     if frame.fill ~= nil and type(frame.fill.SetSize) == "function" then
+        -- Re-anchor the fill whenever the height changes: its LEFT inset is
+        -- height+2 (icon slot + gap). SetSize alone left the old inset in
+        -- place, so the secret StatusBar mirrored to the fill (v2.3.0)
+        -- inherited a stale, too-small inset and covered the spell icon.
+        if type(frame.fill.ClearAllPoints) == "function"
+            and type(frame.fill.SetPoint) == "function" then
+            frame.fill:ClearAllPoints()
+            frame.fill:SetPoint("LEFT", frame, "LEFT", height + 2, 0)
+        end
         frame.fill:SetSize(CB.DEFAULT_WIDTH - height - 2, height)
     end
 end
@@ -518,7 +527,11 @@ local function ensure_secret_bar(frame)
         return frame.secret_bar
     end
     local sb = CreateFrame("StatusBar", nil, frame)
-    sb:SetAllPoints(frame)
+    -- v2.3.0: mirror the numeric fill rectangle (left inset = height + 2) instead
+    -- of SetAllPoints(frame), which painted the secret fill over the spell icon.
+    -- Anchoring to frame.fill follows layout()'s height changes automatically.
+    sb:SetPoint("TOPLEFT", frame.fill, "TOPLEFT", 0, 0)
+    sb:SetPoint("BOTTOMRIGHT", frame.fill, "BOTTOMRIGHT", 0, 0)
     sb:SetFrameLevel(frame:GetFrameLevel())
     sb:SetMinMaxValues(0, 1)
     sb:SetValue(0)
@@ -650,6 +663,7 @@ end
 
 local function paint_secret(ST, db, dur_obj, raw_name)
     local frame = CB.frame
+    layout(db)
     local sb = ensure_secret_bar(frame)
     if type(sb.SetTimerDuration) ~= "function" then
         hide()

@@ -3381,7 +3381,7 @@ do
         "classes/hunter.lua: the arcane slot is declared")
     check(hunter_src:find("is_spell_known") ~= nil,
         "classes/hunter.lua: the spec/rune detection reads spell knowledge")
-    -- Rule F1 (Summon Hawk upkeep): ids DB2-filled (2.2.9) and the count
+    -- Rule F1 (Summon Hawk upkeep): ids DB2-filled (2.3.0) and the count
     -- feeds from the CTH recorder, so the classes-side marker is gone; the
     -- pure-engine marker in hunter_guide.lua stays (engine-declared rule).
     check(hunter_src:find("NOT YET IMPLEMENTED (rule F1)", 1, true) == nil,

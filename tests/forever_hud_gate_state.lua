@@ -318,10 +318,12 @@ do
     st.forever_guide.get_hud_state = orig_fg_state
 end
 
--- The five collision keys are the reason for the namespace: each ships false in the
--- legacy per-class defaults, so the Forever icon for the same key must not read it.
+-- The collision keys are the reason for the namespace: each ships false in the
+-- legacy per-class defaults, so the Forever icon for the same key must not
+-- read it. (lightningshield/searing are no longer Forever Main HUD slots: the
+-- rotation-only Main HUD rule moved totems/shields to Class Tools/stance.)
 do
-    local collision_keys = { "holy_shield", "holy_strike", "lightningshield", "searing", "claw" }
+    local collision_keys = { "holy_shield", "holy_strike", "claw" }
     local seen = {}
     for _, cls in ipairs(classes) do
         local slots = st.forever_guide.get_hud_slots(cls)
@@ -344,8 +346,6 @@ do
         local forever_want = {
             holy_shield = "true",
             holy_strike = "true",
-            lightningshield = "false",
-            searing = "false",
             claw = "true",
         }
         for i = 1, #collision_keys do
@@ -504,26 +504,26 @@ do
     for _, s in ipairs(st.forever_guide.get_hud_slots("SHAMAN")) do shaman_by_key[s.key] = s end
 
     local slam_slot = warrior_by_key.slam
-    local bloodthrill_slot = warrior_by_key.bloodthrill
+    local rend_slot = warrior_by_key.rend
     local shield_slam_slot = warrior_by_key.shield_slam
-    check(slam_slot ~= nil and bloodthrill_slot ~= nil and shield_slam_slot ~= nil,
-        "verified ids: warrior slam/bloodthrill/shield_slam slots found")
+    check(slam_slot ~= nil and rend_slot ~= nil and shield_slam_slot ~= nil,
+        "verified ids: warrior slam/rend/shield_slam slots found")
     known_spells = {}
     check(allows(slam_slot) == false, "verified ids: Slam hidden before it is learned")
     known_spells[1240193] = true
     check(allows(slam_slot) == true, "verified ids: Slam's new primary id 1240193 opens the slot")
     known_spells = {}
-    known_spells[1289682] = true
-    check(allows(bloodthrill_slot) == true, "verified ids: Bloodthrill's 1289682 opens the slot")
+    known_spells[772] = true
+    check(allows(rend_slot) == true, "verified ids: Rend's 772 opens the slot")
     known_spells = {}
     known_spells[23925] = true
     check(allows(shield_slam_slot) == true, "verified ids: Shield Slam's top rank 23925 opens the slot")
 
     local crusader_slot = paladin_by_key.sotc
     local cons_slot = paladin_by_key.consecration
-    local rf_slot = paladin_by_key.rf
-    check(crusader_slot ~= nil and cons_slot ~= nil and rf_slot ~= nil,
-        "verified ids: paladin sotc/consecration/rf slots found")
+    local holy_shield_slot = paladin_by_key.holy_shield
+    check(crusader_slot ~= nil and cons_slot ~= nil and holy_shield_slot ~= nil,
+        "verified ids: paladin sotc/consecration/holy_shield slots found")
     known_spells = {}
     known_spells[21082] = true
     check(allows(crusader_slot) == true, "verified ids: Seal of the Crusader's 21082 opens the slot")
@@ -531,19 +531,19 @@ do
     known_spells[20116] = true
     check(allows(cons_slot) == true, "verified ids: Consecration rank 2 (20116) opens the slot")
     known_spells = {}
-    known_spells[407627] = true
-    check(allows(rf_slot) == true, "verified ids: Righteous Fury's 407627 opens the slot")
+    known_spells[20925] = true
+    check(allows(holy_shield_slot) == true, "verified ids: Holy Shield's 20925 opens the slot")
 
     local nova_slot = shaman_by_key.firenova
-    local searing_slot = shaman_by_key.searing
-    check(nova_slot ~= nil and searing_slot ~= nil,
-        "verified ids: shaman firenova/searing slots found")
+    local weave_slot = shaman_by_key.weave
+    check(nova_slot ~= nil and weave_slot ~= nil,
+        "verified ids: shaman firenova/weave slots found")
     known_spells = {}
     known_spells[408341] = true
     check(allows(nova_slot) == true, "verified ids: Fire Nova's 408341 opens the slot")
     known_spells = {}
-    known_spells[10438] = true
-    check(allows(searing_slot) == true, "verified ids: Searing Totem's 10438 opens the slot")
+    known_spells[403] = true
+    check(allows(weave_slot) == true, "verified ids: Lightning Bolt's 403 opens the slot")
     known_spells = {}
 end
 

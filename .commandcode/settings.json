@@ -1,0 +1,11 @@
+{
+  "tasteLearning": true,
+  "permissions": {
+    "allow": [
+      "Shell(bash tests/run.sh 2 >& 1)",
+      "Shell(git:*)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

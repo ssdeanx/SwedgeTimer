@@ -123,7 +123,10 @@ ST.ROGUE.SWAP_CUE_FAMILIES = { ERA = true, TBC = true, FOREVER = true }
 ST.ROGUE.SWAP_COST_TEXT = "swap: GCD + swing reset"
 
 -- Fallback colours (0-255 RGB + 0-1 alpha; converted through ST:convert_color).
-local ROGUE_ENERGY_TICK_FALLBACK_COLOR = { 255, 209, 64, 0.90 }
+-- v2.3.0: shipped gold -> saturated red, same camouflage fix as the rogue
+-- combo fill: the spark paints over the swing bar, whose rogue fill is the
+-- pale-yellow class colour, so {255,209,64} spark-on-fill was near-invisible.
+local ROGUE_ENERGY_TICK_FALLBACK_COLOR = { 255, 38, 38, 0.90 }
 local ROGUE_POOL_TINT_FALLBACK_COLOR = { 255, 128, 0, 0.85 }
 local ROGUE_SS_FALLBACK_COLOR = { 255, 64, 48, 0.85 }
 local ROGUE_SWAP_FALLBACK_COLOR = { 89, 140, 191, 0.85 }
@@ -1812,6 +1815,28 @@ function ST.ROGUE.combo_points_anchor(self)
 	return nil
 end
 
+-- Natural combo anchor: under the power bar's bottom edge when the power bar
+-- is enabled (it owns the band immediately below the anchor frame), otherwise
+-- the shipped BOTTOMLEFT -18 geometry. Shared by creation and the live
+-- re-point in update_combo_points so toggling the power bar later moves the
+-- row instead of leaving stale geometry until reload.
+function ST.ROGUE.combo_points_layout(self, db)
+	local anchor = ST.ROGUE.combo_points_anchor(self)
+	local pb = type(self.power_bar) == "table" and self.power_bar or nil
+	if pb ~= nil and pb.frame ~= nil and type(pb.enabled_for) == "function" then
+		-- rawget shape on purpose: the options census test scans this file for
+		-- class-table key reads and would register the addon root's profile
+		-- field as a phantom class key needing a widget + shipped default.
+		local root_db = type(self) == "table" and rawget(self, "db") or nil
+		local profile_db = type(root_db) == "table" and rawget(root_db, "profile") or nil
+		local pb_ok, pb_on = pcall(pb.enabled_for, db, profile_db)
+		if pb_ok and pb_on == true then
+			return "TOPLEFT", pb.frame, "BOTTOMLEFT", 0, -2
+		end
+	end
+	return "BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, -18
+end
+
 function ST.ROGUE.ensure_combo_points(self)
 	ST.ROGUE.ensure_combo_driver(self)
 	local widget = self.combo_points_widget
@@ -1828,13 +1853,32 @@ function ST.ROGUE.ensure_combo_points(self)
 		if ok then db = class_db end
 	end
 	local style = type(db) == "table" and db.combo_points_style or nil
-	local ok, created = pcall(self.new_combo_points, self, anchor, {
-		point = "BOTTOMLEFT",
-		x = 0,
-		y = -18,
+	-- v2.3.0 fine-tuning (operator order): the factory's shipped gold is the
+	-- same hue as the energy bar it sits under (power_bar COLOR_ENERGY
+	-- {1, 0.85, 0.10}), so gold segments camouflage against a full/near-full
+	-- energy bar. Rogue combos paint saturated red instead -- maximum hue
+	-- distance from energy yellow on both the dark track and the live bar.
+	-- A constant colour: secret-safe on every family (no value reads).
+	-- v2.3.0 agent P1-1: the power bar owns the band under the anchor
+	-- ([-2-height, -2], default 15px -> [-17,-2]); the old BOTTOMLEFT y=-18
+	-- combo extended UP into that band and hid under the power bar's opaque
+	-- frame. When the power bar is enabled for this class, hang the combo
+	-- row under the power bar's bottom edge instead (follows its height and
+	-- anchor-row choice); otherwise keep the shipped -18 anchor geometry.
+	local layout_point, layout_relative, layout_relative_point, layout_x, layout_y =
+		ST.ROGUE.combo_points_layout(self, db)
+	local combo_opts = {
+		point = layout_point,
+		x = layout_x,
+		y = layout_y,
+		relative_to = layout_relative,
+		relative_point = layout_relative_point,
+		height = 12, -- 12px bar-style text needs 12px height (was 10 -> 1px overhang)
 		style = style,
+		color = { 255, 38, 38, 1 },
 		design = { key = "rogue_pips", title = "Combo Points" },
-	})
+	}
+	local ok, created = pcall(self.new_combo_points, self, anchor, combo_opts)
 	if not ok or created == nil then
 		return nil
 	end
@@ -1863,6 +1907,18 @@ function ST.ROGUE.update_combo_points(self)
 	end
 	if type(widget.set_style) == "function" and type(db) == "table" then
 		widget:set_style(db.combo_points_style)
+	end
+	-- Live re-point (v2.3.0 residual closure): toggling power_bar_enabled after
+	-- creation switches the row between under-the-power-bar and the -18 anchor.
+	if type(widget.set_anchor) == "function" then
+		local lp, lr, lrp, lx, ly = ST.ROGUE.combo_points_layout(self, db)
+		if lr ~= nil and (widget.combo_anchor_relative ~= lr
+			or widget.combo_anchor_point ~= lp
+			or widget.combo_anchor_relative_point ~= lrp
+			or widget.combo_anchor_x ~= lx
+			or widget.combo_anchor_y ~= ly) then
+			widget:set_anchor(lp, lr, lrp, lx, ly)
+		end
 	end
 	if widget.combo_style == "pips" then
 		local n = api.UnitPower("player", 4)

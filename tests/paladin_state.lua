@@ -34,9 +34,19 @@ end
 
 local function read(path)
     local f = assert(io.open(ROOT .. path, "r"))
-    local s = f:read("*a")
+    local text = f:read("*a")
     f:close()
-    return s
+    return (text:gsub("\r\n", "\n"))
+end
+
+-- v2.3.0 visual pass: paladin seal/JotC timers use the house 1,-1 shadow
+-- offset (the old 2,-2 spilled ~10% of the icon width at 20px icons).
+do
+    local src = read("classes/paladin.lua")
+    check(src:find("SetShadowOffset(2, -2)", 1, true) == nil,
+        "paladin v230: timers never use the off-house 2,-2 shadow offset")
+    check(src:find("SetShadowOffset(1, -1)", 1, true) ~= nil,
+        "paladin v230: timers carry the house 1,-1 shadow offset")
 end
 
 -- Secret-value fixtures (2026-11-06 secret-guide lane): issecretvalue is the only

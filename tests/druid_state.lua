@@ -27,6 +27,16 @@ local function near(got, want, label)
         print("FAIL  " .. label .. "  (got " .. tostring(got) .. ", want " .. tostring(want) .. ")")
     end
 end
+
+-- v2.3.0 visual pass: the Omen of Clarity proc halo is cyan/ice (distinct from
+-- the yellow tick fill it used to match and look like a 1px widening).
+do
+    local f = assert(io.open(ROOT .. "classes/druid.lua", "r"))
+    local src = f:read("*a"):gsub("\r\n", "\n")
+    f:close()
+    check(src:find("local DRUID_OMEN_GLOW_COLOR = { 0.35, 0.80, 1.0, 0.9 }", 1, true) ~= nil,
+        "druid v230: DRUID_OMEN_GLOW_COLOR is the distinct cyan halo (not the tick yellow)")
+end
 -- Compares the colour the module handed to the bar with a 0-255 db table, through the
 -- same convert_color scaling main.lua applies.
 local function colour_eq(vertex, db_table, label)
