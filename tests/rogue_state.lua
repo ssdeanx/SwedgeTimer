@@ -2808,6 +2808,9 @@ do
         local FST = fb.ST
         local pui = fb.st.practice_ui
         check(pui ~= nil, "shell: practice_ui loads in the sandbox")
+        -- v2.3.0: nil practice_mode now opens the MAIN ROTATION by default; this
+        -- block drives the rogue CLASS session shell, so pin it explicitly.
+        FST:get_class_table().practice_mode = "class"
         FST.ROGUE.post_init(FST)
         check(pui.panel ~= nil, "shell: post_init builds the panel")
         check(pui.is_active() == false, "shell: idle before start")
@@ -2835,6 +2838,7 @@ do
         -- refuted), same flow otherwise.
         local tb = build()
         local TST = tb.ST
+        TST:get_class_table().practice_mode = "class"
         TST.ROGUE.post_init(TST)
         tb.st.practice_ui.toggle(TST)
         check(tb.st.practice_ui.is_active() == true,

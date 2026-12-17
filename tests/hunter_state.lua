@@ -6142,10 +6142,21 @@ do
         eq(era_order[1], "steady", "drill order: non-FOREVER still starts with steady")
         sb.st.family = "FOREVER"
         local fv_order = H.practice_shot_order()
-        eq(#fv_order, 3, "drill order: FOREVER shows its three real cast shots")
-        eq(fv_order[1], "sniper", "drill order: FOREVER starts with sniper (no Steady Shot there)")
-        eq(fv_order[2], "aimed", "drill order: FOREVER aimed second")
-        eq(fv_order[3], "multi", "drill order: FOREVER multi third")
+        -- The drill must be RUNNABLE: practice_start_drill refuses an order
+        -- with an unresolved key, so every offered Forever shot resolves and
+        -- the order keeps the sniper->aimed->multi priority among those that do.
+        check(#fv_order > 0, "drill order: FOREVER offers at least one shot")
+        local priority = { sniper = 1, aimed = 2, multi = 3 }
+        local last = 0
+        for i = 1, #fv_order do
+            local key = fv_order[i]
+            eq(priority[key] ~= nil and priority[key] > last, true,
+                "drill order: FOREVER keeps priority order at " .. tostring(key))
+            last = priority[key] or last
+            check(H.practice_shot_spell_id(key) ~= nil,
+                "drill order: FOREVER shot resolves an icon " .. tostring(key))
+        end
+        eq(fv_order[1] ~= "steady", true, "drill order: FOREVER never offers Steady Shot")
         sb.st.family = saved_family
     end
 
@@ -8249,8 +8260,24 @@ do
     sb.now = 3
     local ok_secret = pcall(sb.ST.HUNTER.on_bar_update, sb.ST, "ranged")
     check(ok_secret, "L4b: a secret name never throws")
+    eq(ui.aspect_icon.shown, true,
+        "L4b: a secret-only scan is unknown, never absent - the icon keeps its last face")
+    eq(ui.aspect_icon.tex.texture, "icon_13165",
+        "L4b: the kept face is the last readable aspect (no table key on a secret)")
+    -- The other half of the tri-state: a READABLE row with no aspect match is a
+    -- completed scan, so the icon hides (never a stale face over a swapped buff).
+    sb.st.api.UnitAuraRaw = function(unit, index, filter)
+        reads = reads + 1
+        if index == 1 then
+            return "Some Other Buff", nil, nil, nil, 5, 5, nil, nil, nil, 999, false
+        end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
+    end
+    sb.now = 4
+    local ok_absent = pcall(sb.ST.HUNTER.on_bar_update, sb.ST, "ranged")
+    check(ok_absent, "L4b: a readable non-aspect scan never throws")
     eq(ui.aspect_icon.shown, false,
-        "L4b: a secret name never matches (no table key on a secret)")
+        "L4b: a readable scan without an aspect hides the icon (absent, not unknown)")
     sb.secret_marker = nil
     sb.st.api.UnitAuraRaw = real_reader
 end

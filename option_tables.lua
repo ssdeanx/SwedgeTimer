@@ -1694,14 +1694,23 @@ function ST:generate_top_level_options_table()
                     "each. A class that ships no scenario (or no drills) refuses that session "..
                     "with a clear message - it never falls back to another class's drill.",
                 values = {
-                    class = "Class session (default)",
-                    scenario = "Rotation scenario",
+                    class = "Class session",
+                    scenario = "Rotation scenario (default)",
                     drills = "Drill list",
                 },
                 get = function()
                     local mode = ST:get_class_table().practice_mode
-                    if mode == "scenario" or mode == "drills" then
+                    if mode == "scenario" or mode == "drills" or mode == "class" then
                         return mode
+                    end
+                    -- Mirrors practice_ui's default: the main rotation opens
+                    -- practice wherever it can run (live swing engine + class
+                    -- scenario), the class session stays the default otherwise.
+                    local pui = ST.practice_ui
+                    if type(pui) == "table"
+                        and type(pui.practice_rotation_default_available) == "function"
+                        and pui.practice_rotation_default_available(ST) then
+                        return "scenario"
                     end
                     return "class"
                 end,

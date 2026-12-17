@@ -689,9 +689,12 @@ function st.practice.timeline_cadence(out, rotation, anchor, now, horizon, gcd, 
                 slot.label = row.label or row.action
                 slot.spell_id = row.spell_id
                 -- A row may name its own lane; otherwise the lane is the one the
-                -- sim's own event log uses for that action (cast_timeline_lane),
-                -- so the preview lands on the same rail as the recorded fight.
+                -- sim's own event log uses for that action (cast_timeline_lane).
+                -- With neither, the cue lands on the ability's OWN lane (the
+                -- shared strip derives one lane per rotation ability), so cues
+                -- never all stack on the first row.
                 slot.lane = row.lane or st.practice.cast_timeline_lane(row.action)
+                    or row.action
                 slot.texture = nil
             end
         end

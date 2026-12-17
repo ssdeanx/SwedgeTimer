@@ -2762,6 +2762,14 @@ function ui.update_aspect_icon(self, db, now)
     -- flag a restricted pass-through; a restricted row that cannot be identified is
     -- "keep scanning", never "absent". Nothing formats, compares or table-keys a secret.
     local reader = (type(api.UnitAuraRaw) == "function") and api.UnitAuraRaw or api.UnitAura
+    -- A restricted row cannot answer "which aspect": in combat the client hides
+    -- aura identity. This scan follows the stance icon's tri-state contract
+    -- (stance_icon.lua scan_answer): a hit is the aspect, a scan with readable
+    -- rows but no match is "no aspect" (hide), and rows that existed but could
+    -- not be identified is UNKNOWN - the icon keeps its last face. A secret is
+    -- opaque, never absent (operator report 2026-12-16: aspect vanished in combat).
+    local readable_rows = 0
+    local saw_row = false
     for index = 1, AURA_SCAN_LIMIT do
         local row_name, row_icon, row_count, row_dispel, row_duration, row_expiration,
         row_source, row_stealable, row_nameplate, row_spell_id, restricted =
@@ -2776,7 +2784,9 @@ function ui.update_aspect_icon(self, db, now)
                 and row_spell_id == nil then
                 break
             end
+            readable_rows = readable_rows + 1
         end
+        saw_row = true
         if not id_is_secret and type(row_spell_id) == "number"
             and ASPECT_SPELL_IDS[row_spell_id] then
             aspect_id = row_spell_id
@@ -2789,6 +2799,10 @@ function ui.update_aspect_icon(self, db, now)
     end
     local texture = aspect_id and ui.aspect_textures[aspect_id]
     if not texture then
+        if readable_rows == 0 and saw_row then
+            -- Unidentified rows only: unknown, keep the last face.
+            return
+        end
         if icon:IsShown() then
             icon:Hide()
         end

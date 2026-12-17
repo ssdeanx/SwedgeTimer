@@ -7845,7 +7845,9 @@ do
     eq(u.playhead_frame.title.text, "Rotation cadence (preview)",
         "hunter: no `upcoming` -> the class's own cadence preview")
     check((u.timeline_sched_count or 0) > 0, "hunter: the preview schedules the class's rows")
-    eq(u.playhead_frame.height, 56 + 30 + 14, "hunter: one published lane = one 30 px row")
+    -- v2.3.0: a drill class with no lane list gets ONE lane per rotation ability
+    -- (steady + multi here), so the strip tracks each ability on its own row.
+    eq(u.playhead_frame.height, 56 + 2 * 30 + 14, "hunter: one lane per rotation ability")
     eq(u.timeline_frame, nil, "hunter: no log frame is built for a class with no log lanes")
 
     -- The class publishes `upcoming`: its cues take over the strip.
@@ -7967,8 +7969,13 @@ do
     eq(u.panel.shown, false, "32a: stop hides the panel")
     b.sb.class_db.practice_mode = nil
     u.start(T)
+    eq(u.panel.fight_btn.shown, false,
+        "32a: the unsaved default opens the MAIN ROTATION (the scenario hides the fight button)")
+    u.stop(T)
+    b.sb.class_db.practice_mode = "class"
+    u.start(T)
     eq(u.panel.fight_btn.shown, true,
-        "32a: a later class session restores the Start Fight button")
+        "32a: an explicit class pick still restores the Start Fight button")
     eq(u.playhead_frame.shown, true, "32a: and shows the strip again")
     u.stop(T)
 end

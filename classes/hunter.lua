@@ -2543,9 +2543,23 @@ ST.HUNTER.PRACTICE_SHOT_ORDER = { "steady", "multi", "aimed" }
 -- The drill's cast-shot order for the running family: FOREVER's real cast shots
 -- are Sniper/Aimed/Multi (Steady Shot is not a Forever spell); every other
 -- family keeps the shipped steady-first order untouched.
+-- A shot whose icon cannot resolve is skipped: practice_start_drill refuses a
+-- drill with any unresolved key (fail-loud), so one client-unconfirmed id
+-- (Sniper's) would otherwise block the whole Forever drill from starting.
 function ST.HUNTER.practice_shot_order()
     if st.family == "FOREVER" then
-        return { "sniper", "aimed", "multi" }
+        local full = { "sniper", "aimed", "multi" }
+        local out = {}
+        for i = 1, #full do
+            local key = full[i]
+            if ST.HUNTER.practice_shot_spell_id(key) ~= nil then
+                out[#out + 1] = key
+            end
+        end
+        if #out > 0 then
+            return out
+        end
+        return full
     end
     return ST.HUNTER.PRACTICE_SHOT_ORDER
 end
@@ -6785,6 +6799,46 @@ ST.HUNTER.practice_panel = {
         scenario = "hunter_rotation",
         drills = { "hunter_forced_move" },
     },
+    -- The rotation cadence strip (the operator's practice reference, 2026-12-16): one
+    -- lane per rotation ability so the strip TRACKS each ability over time, and the
+    -- cues come from the class's own rotation table through the shared cadence maths.
+    -- A rotation row with no lane of its own lands on its own action's lane, so a
+    -- lane only ever carries cues for one ability. The lane list is a TABLE (the
+    -- strip's contract reads it directly); it is built with the same accessor the
+    -- panel uses, so the lanes and the cues can never disagree about the rotation.
+    timeline_lanes = (function()
+        local lanes = {}
+        local seen = {}
+        local rotation = ST.HUNTER.practice_rotation_for()
+        if type(rotation) == "table" then
+            for i = 1, #rotation do
+                local row = rotation[i]
+                if type(row) == "table" and type(row.action) == "string" and not seen[row.action] then
+                    seen[row.action] = true
+                    lanes[#lanes + 1] = { key = row.action, name = row.label or row.action }
+                end
+            end
+        end
+        return lanes
+    end)(),
+    upcoming = function(ui, now, horizon)
+        local module = ST.HUNTER
+        local rotation = ST.HUNTER.practice_rotation_for()
+        if type(rotation) ~= "table" or #rotation == 0 then
+            return {}
+        end
+        local anchor = now
+        if type(ui) == "table" and type(ui.playhead_anchor) == "function" then
+            local ok, resolved = pcall(ui.playhead_anchor, ui, now)
+            if ok and type(resolved) == "number" then
+                anchor = resolved
+            end
+        end
+        local out, count = st.practice.timeline_cadence(nil, rotation, anchor, now, horizon,
+            module.PRACTICE_GCD_SECONDS, module.PRACTICE_CYCLE_SECONDS)
+        return out
+    end,
+    timeline_title = "Rotation cadence",
     scenario_key = function() return ST.HUNTER.get_practice_scenario_key() end,
     order = function() return ST.HUNTER.practice_shot_order() end,
     label = function(key) return ST.HUNTER.practice_shot_label(key) end,

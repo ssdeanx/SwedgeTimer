@@ -3540,7 +3540,18 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
         function()
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            return (d and d.practice_mode) or "class"
+            local saved = d and d.practice_mode
+            if saved == "class" or saved == "scenario" or saved == "drills" then
+                return saved
+            end
+            -- Mirrors practice_ui's default: the main rotation opens practice
+            -- wherever it can run, the class session stays the default otherwise.
+            local pui = cur and cur.practice_ui
+            if type(pui) == "table" and type(pui.practice_rotation_default_available) == "function"
+                and pui.practice_rotation_default_available(cur) then
+                return "scenario"
+            end
+            return "class"
         end,
         function(v)
             local cur = frame.ST or get_addon()

@@ -3903,6 +3903,28 @@ function ui.playhead_lanes()
     if panel and type(panel.timeline_lanes) == "table" and #panel.timeline_lanes > 0 then
         return panel.timeline_lanes
     end
+    -- Every class's own rotation, one lane per ability: the reference's top strip
+    -- tracks each ability on its own row. A class DRILL gets its own lanes; the
+    -- shipped sim session has no class drill and keeps the sim's lane list (its
+    -- events ARE those rails), so a drill cue never lands on another class's rails.
+    if ui.practice_class_drill() then
+        local module = practice_class_module()
+        local rotation = ui.practice_rotation_rows(module)
+        if type(rotation) == "table" and #rotation > 0 then
+            local derived = {}
+            local seen = {}
+            for i = 1, #rotation do
+                local row = rotation[i]
+                if type(row) == "table" and type(row.action) == "string" and not seen[row.action] then
+                    seen[row.action] = true
+                    derived[#derived + 1] = { key = row.action, name = row.label or row.action }
+                end
+            end
+            if #derived > 0 then
+                return derived
+            end
+        end
+    end
     local lanes = ui.timeline_lanes()
     if type(lanes) == "table" and #lanes > 0 then
         return lanes
@@ -5095,6 +5117,21 @@ end
 -- frame-and-clock wiring only.
 --=========================================================================================
 
+-- Can the MAIN ROTATION trainer open by default on this client/class? True when
+-- the class publishes a rotation scenario step and the swing engine is live (the
+-- rotation is timed off the swing). Shared by the session start, the Practice
+-- page's default label and the dashboard's mode cycle, so all three agree.
+function ui.practice_rotation_default_available(self)
+    local dead = practice_swing_engine_dead()
+    local ok_engine = true
+    if dead then
+        ok_engine = false
+    end
+    local module = practice_class_module()
+    local ok_step = type(module) == "table" and type(module.practice_scenario_step) == "function"
+    return ok_engine and ok_step
+end
+
 -- The practice mode the Practice page selects. An unknown or missing value means
 -- the shipped class session (the default - no default-visible change).
 local function practice_mode(self)
@@ -5118,6 +5155,18 @@ local function practice_mode(self)
     local mode = type(db) == "table" and db.practice_mode or nil
     if mode == PRACTICE_MODE_SCENARIO or mode == PRACTICE_MODE_DRILLS then
         return mode
+    end
+    -- v2.3.0 (operator, 2026-12-16): practice opens on the MAIN ROTATION, not a
+    -- drill. The rotation scenario is the main-rotation trainer, so it is the
+    -- default wherever it can actually run (the class publishes a scenario step
+    -- and the swing engine is live); on the inert client it would refuse loudly,
+    -- so the shipped class session stays the default there. An explicit "class"
+    -- pick still runs the class session.
+    if mode == PRACTICE_MODE_CLASS then
+        return PRACTICE_MODE_CLASS
+    end
+    if ui.practice_rotation_default_available(self) then
+        return PRACTICE_MODE_SCENARIO
     end
     return PRACTICE_MODE_CLASS
 end

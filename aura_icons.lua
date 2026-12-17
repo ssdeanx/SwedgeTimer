@@ -1657,6 +1657,22 @@ end
 local HUNTER_WIDGET_KEYS = { "cast_frame", "rapid_fire_bar", "target_warning" }
 local HUNTER_ANCHOR_ORDER = { "ranged", "mainhand", "offhand" }
 local STANDARD_ANCHOR_ORDER = { "mainhand", "offhand", "ranged" }
+
+-- The bar frame a hand's rows sit above: the bar when it is built, else the hand's
+-- always-shown anchor frame (same geometry band). It does NOT read IsShown: the
+-- activity gate shows/hides the bar every cycle, and a row that followed it would
+-- hop between hands each time (operator report 2026-12-16: auras jumping).
+local function hand_stable_frame(ST, hand)
+	local ok_bar, bar = pcall(ST.get_bar_frame, ST, hand)
+	if ok_bar and bar ~= nil then
+		return bar
+	end
+	local ok_anchor, anchor = pcall(ST.get_anchor_frame, ST, hand)
+	if ok_anchor and anchor ~= nil then
+		return anchor
+	end
+	return nil
+end
 local function topmost_hunter_widget(ST)
 	local ui = (type(ST) == "table" and ST.hunter_ui) or st.hunter_ui
 	if type(ui) ~= "table" then
@@ -1690,8 +1706,10 @@ function A.topmost_visible_bar(ST)
 		if not ok_hand or hand == nil then
 			break
 		end
-		local ok_frame, frame = pcall(ST.get_bar_frame, ST, hand)
-		if ok_frame and frame ~= nil and frame_is_shown(frame) then
+		-- Stable frames only (never the activity-gated IsShown): a hidden bar
+		-- keeps its band, so the rows stay put through the show/hide cycle.
+		local frame = hand_stable_frame(ST, hand)
+		if frame ~= nil then
 			local top = frame_top(frame)
 			if top ~= nil and (best_top == nil or top > best_top) then
 				best, best_top = frame, top

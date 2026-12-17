@@ -1437,14 +1437,16 @@ do
     eq(point_of(debuffs_row).y, 39, "anchor: the hunter fallback gap stays 24 + height (39 px)")
     clear_calls(h)
 
-    -- Ranged hidden -> mainhand becomes the topmost visible bar.
+    -- Ranged hidden -> the row does NOT hop: the anchor rule reads the highest
+    -- BUILT bar's stable frame, never the activity-gated IsShown (v2.3.0 fix for
+    -- the operator's "auras jumping" report). A hidden bar keeps its band.
     clear_calls(h)
     h.bars.ranged.visible = false
     pass(h)
-    eq(point_of(debuffs_row).relative, h.bars.mainhand, "anchor: hiding the ranged bar falls back to mainhand")
-    eq(point_of(buffs_row).relative, h.bars.mainhand, "anchor: the buff row follows the same fallback")
-    eq(buffs_row.calls.SetPoint, 1, "anchor: exactly one SetPoint per row on a bar change")
-    eq(debuffs_row.calls.SetPoint, 1, "anchor: exactly one SetPoint per row on a bar change (debuff)")
+    eq(point_of(debuffs_row).relative, h.bars.ranged,
+        "anchor: hiding the ranged bar does NOT move the row (no jump on the activity gate)")
+    eq(buffs_row.calls.SetPoint, nil, "anchor: no re-point on a visibility flip (buff)")
+    eq(debuffs_row.calls.SetPoint, nil, "anchor: no re-point on a visibility flip (debuff)")
 
     -- Unchanged geometry -> the pass is idempotent (no SetPoint at all).
     clear_calls(h)
@@ -1459,33 +1461,19 @@ do
     eq(buffs_row.calls.SetPoint, 1, "anchor: a bar move re-anchors the buff row")
     eq(debuffs_row.calls.SetPoint, 1, "anchor: a bar move re-anchors the debuff row")
 
-    -- Mainhand hidden -> offhand. All hidden -> rows hidden, no SetPoint.
+    -- Every bar hidden -> rows STAY up on the stable stack (the 2026-11-14 report:
+    -- the rows vanished whenever no bar was shown).
     h.bars.mainhand.visible = false
-    clear_calls(h)
-    pass(h)
-    eq(point_of(debuffs_row).relative, h.bars.offhand, "anchor: mainhand hidden falls back to offhand")
     h.bars.offhand.visible = false
     clear_calls(h)
     pass(h)
-    -- 2026-11-14 operator report: the aura rows vanished whenever no bar was shown.
-    -- The rows now fall back to the hand's ALWAYS-SHOWN anchor frame (main.lua hide_bar
-    -- never hides it), so they stay up and stay put through idle / out of combat.
     eq(buffs_row.shown, true, "anchor: with every bar hidden the buff row STAYS up")
     eq(debuffs_row.shown, true, "anchor: with every bar hidden the debuff row STAYS up")
-    eq(point_of(debuffs_row).relative, h.anchors.ranged,
-        "anchor: the hunter falls back to the always-shown ranged anchor frame")
+    eq(point_of(debuffs_row).relative, h.bars.mainhand,
+        "anchor: the hunter falls back to the mainhand frame at the same band")
     eq(point_of(debuffs_row).y, 39, "anchor: the fallback keeps the hunter cast-stack reserve")
-    eq(point_of(buffs_row).relative, h.anchors.ranged,
+    eq(point_of(buffs_row).relative, h.bars.mainhand,
         "anchor: the buff row rides the same anchor frame")
-    eq(buffs_row.calls.SetPoint, 1, "anchor: the fallback re-anchors once (buff)")
-    eq(debuffs_row.calls.SetPoint, 1, "anchor: the fallback re-anchors once (debuff)")
-
-    -- A bar appearing again re-anchors and re-shows.
-    h.bars.offhand.visible = true
-    clear_calls(h)
-    pass(h)
-    eq(buffs_row.shown, true, "anchor: a reappearing bar re-shows the buff row")
-    eq(point_of(buffs_row).relative, h.bars.offhand, "anchor: and re-points it at the visible bar")
 
     -- A lazy hand (no frame yet) is skipped, not an error: restore the full stack.
     h.bars.mainhand.visible = true
@@ -1499,8 +1487,8 @@ do
 end
 
 -- Non-hunter placement (2026-11-14 operator: "make sure they work above mh bar for other
--- classes"). With every bar hidden the rows stay up on the MAINHAND anchor frame at the
--- standard gap; a visible bar still wins, so the topmost-visible contract is unchanged.
+-- classes"). The anchor rule reads the highest BUILT bar's stable frame (v2.3.0: the
+-- activity-gated IsShown is never read, so a show/hide flip cannot move the rows).
 do
     local h = boot({ class = "WARRIOR" })
     local buffs, debuffs = rows(h)
@@ -1510,8 +1498,8 @@ do
     clear_calls(h)
     pass(h)
     eq(buffs.shown, true, "non-hunter: rows stay up with every bar hidden")
-    eq(point_of(debuffs).relative, h.anchors.mainhand,
-        "non-hunter: the fallback is the mainhand anchor frame")
+    eq(point_of(debuffs).relative, h.bars.ranged,
+        "non-hunter: the anchor is the highest built bar, visibility ignored")
     eq(point_of(debuffs).y, h.A.BAR_GAP,
         "non-hunter: the debuff row keeps the standard swing-bar gap")
     local height = h.A.option_height(h.class_db)
@@ -1521,44 +1509,39 @@ do
     -- above-icon duration text AND the buff row's own below-icon duration
     -- bar, which touched/overlapped by 1-2 px at 16.
     eq(h.A.TEXT_CLEARANCE, 18, "v230: TEXT_CLEARANCE ships at 18 px (buff row +2 vs debuff row)")
-    -- A visible bar still wins over the fallback.
+    -- A bar becoming visible changes nothing either (the flip is not a layout event).
     h.bars.mainhand.visible = true
     clear_calls(h)
     pass(h)
-    eq(point_of(debuffs).relative, h.bars.mainhand,
-        "non-hunter: a visible bar wins over the static anchor")
-    eq(point_of(debuffs).y, h.A.BAR_GAP, "non-hunter: the visible-bar gap is the standard one")
+    eq(point_of(debuffs).relative, h.bars.ranged,
+        "non-hunter: a visibility flip never re-anchors")
+    eq(buffs.calls.SetPoint, nil, "non-hunter: no SetPoint on a visibility flip")
 end
 
--- The pure selector: geometry only, deterministic tie-break, secret-safe.
+-- The pure selector: stable geometry only, deterministic tie-break, secret-safe.
 do
     local h = new_harness({})
     local bar, top = h.A.topmost_visible_bar(h.ST)
-    eq(bar, h.bars.ranged, "selector: the highest visible top wins")
+    eq(bar, h.bars.ranged, "selector: the highest built top wins")
     eq(top, 500, "selector: the winning top is returned")
     h.bars.ranged.visible = false
     bar = h.A.topmost_visible_bar(h.ST)
-    eq(bar, h.bars.mainhand, "selector: a hidden top bar is not considered")
+    eq(bar, h.bars.ranged, "selector: a hidden bar is still considered (stable band)")
+    h.bars.ranged.top = 100
     h.bars.offhand.top = 400
-    h.bars.mainhand.visible = false
+    h.bars.mainhand.top = 450
     bar = h.A.topmost_visible_bar(h.ST)
-    eq(bar, h.bars.offhand, "selector: the next visible bar wins")
-    h.bars.mainhand.visible = true
+    eq(bar, h.bars.mainhand, "selector: the next-highest top wins")
     h.bars.mainhand.top = 400
     bar = h.A.topmost_visible_bar(h.ST)
     eq(bar, h.bars.mainhand, "selector: an exact tie keeps the first hand in class order")
     -- Secret / throwing geometry is skipped, never compared.
     h.bars.ranged.top = SECRET_NUMBER
-    h.bars.ranged.visible = true
     h.bars.mainhand.top_raises = true
-    h.bars.offhand.visible = false
+    h.bars.offhand.top = 700
     local ok, result = pcall(h.A.topmost_visible_bar, h.ST)
     eq(ok, true, "selector: secret/throwing bar geometry never throws")
-    eq(result, nil, "selector: secret geometry cannot choose a bar")
-    -- A secret IsShown is not visible.
-    h.bars.ranged.top = 900
-    h.bars.ranged.shown_secret = true
-    eq(h.A.topmost_visible_bar(h.ST), nil, "selector: a secret IsShown is treated as not visible")
+    eq(result, h.bars.offhand, "selector: secret geometry cannot choose a bar")
 end
 
 do
@@ -1577,8 +1560,8 @@ do
     pass(h)
     eq(buffs_here.shown, true,
         "secret-only stack: the rows stay up on the plain anchor frame")
-    eq(point_of(buffs_here).relative, h.anchors.mainhand,
-        "secret-only stack: the non-hunter falls back to the mainhand anchor frame")
+    eq(point_of(buffs_here).relative, h.bars.mainhand,
+        "secret-only stack: the plain mainhand frame is the stable anchor (a hidden bar keeps its band)")
     eq(h.container_geometry_reads, 0, "secret-only stack: the containers are never measured")
 end
 
