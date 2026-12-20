@@ -1725,7 +1725,7 @@ eq(slots[7].spell_id, 51533, "feralspirit keeps the Feral Spirit id")
 eq(slots[8].spell_id, 2894, "fireele shows the unconfirmed Fire Elemental id")
 eq(slots[9].spell_id, 8190, "magma shows the unconfirmed Magma Totem id")
 eq(slots[10].spell_id, 60103, "lavalash shows the unconfirmed Lava Lash id")
-eq(ST.SHAMAN.guide.labels.next_action, "Next action:", "labels.next_action is the default")
+eq(ST.SHAMAN.guide.labels.next_action, nil, "labels.next_action is gone (caption surface removed)")
 eq(ST.SHAMAN.guide.labels.hold, "HOLD", "labels.hold is the default")
 eq(ST.SHAMAN.guide.labels.ride, "RIDE", "labels.ride is the default")
 eq(ST.SHAMAN.guide.rotation_key, nil, "no rotation text source is declared")
@@ -1739,7 +1739,7 @@ for i = 1, #slots do
     eq(ui.icons[i].icon.texture.texture, expected_icons[i],
         "icon " .. i .. " shows " .. expected_icons[i])
 end
-eq(ui.frame.label.text, "Next action:", "the label carries the default caption")
+eq(ui.frame.label, nil, "no caption surface exists (label removed 2026-12-17)")
 eq(ui.icons[1].remaining_key, "stormstrike_remaining", "the swipe fields derive from the key")
 eq(ui.icons[2].duration_key, "flameshock_duration", "the duration field derives from the key")
 eq(ui.icons[3].remaining_key, nil, "the weave slot carries no swipe fields")

@@ -70,7 +70,8 @@ UH.DEFAULTS = {
 --=========================================================================================
 UH.SLOTS = {
     HUNTER = {
-        { key = "summon_hawk",    title = "Summon Hawk",         spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk" },
+        { key = "summon_hawk_1",  title = "Summon Hawk 1",       spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk", hawk_index = 1 },
+        { key = "summon_hawk_2",  title = "Summon Hawk 2",       spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk", hawk_index = 2 },
         { key = "rapid_fire",     title = "Rapid Fire",          spell = 3045,    ids = { 3045 },                                    spell_name = "Rapid Fire" },
         { key = "feign_death",    title = "Feign Death",         spell = 5384,    ids = { 5384 },                                    spell_name = "Feign Death" },
         { key = "deterrence",     title = "Deterrence",          spell = 19263,   ids = { 19263 },                                   spell_name = "Deterrence" },
@@ -192,6 +193,14 @@ UH.BERSERKING_IDS = { 20554, 26297, 26635, 20555, 20557, 20558 }
 UH.RACIAL_SLOTS = {
     { key = "racial_blood_fury",        title = "Blood Fury",           spell_name = "Blood Fury",           races = { "Orc" },
         ids_by_family = { FOREVER = { 20572, 33697, 33702, 23234 }, CLASSIC = { 20572, 33697, 33702, 23234 } } },
+    -- Shatter Curse: the Forever Orc defensive racial. DB2-verified wowf
+    -- 1.60.1.71309 (wago.tools SpellName/SpellMisc/SpellCooldowns/SpellEffect):
+    -- name Shatter Curse, SpellIconFileDataID 136082, RecoveryTime 180 s,
+    -- applies an 8 s immunity aura (EffectAura 87). No SpellClassOptions row
+    -- (no class restriction). Forever bucket only; CLASSIC skeleton-hides.
+    -- bench/swing_plus_shatter_2026-12-17.md carries the full citation.
+    { key = "racial_shatter_curse",     title = "Shatter Curse",        spell_name = "Shatter Curse",        races = { "Orc" },
+        ids_by_family = { FOREVER = { 1299026 }, CLASSIC = {} } },
     { key = "racial_berserking",        title = "Berserking",           spell_name = "Berserking",           races = { "Troll" },
         ids_by_family = { FOREVER = UH.BERSERKING_IDS, CLASSIC = UH.BERSERKING_IDS } },
     { key = "racial_war_stomp",         title = "War Stomp",            spell_name = "War Stomp",            races = { "Tauren" },
@@ -1355,15 +1364,18 @@ local function paint_live_slot(icon, now, db)
         end
     end
 
-    if slot.key == "summon_hawk" and st.class_tools_hud
-        and type(st.class_tools_hud.get_active_hawks) == "function" then
-        local count, rem, start_t, dur = st.class_tools_hud.get_active_hawks(now)
-        if type(count) == "number" and count > 0 then
+    if type(slot.hawk_index) == "number" and st.class_tools_hud
+        and type(st.class_tools_hud.get_hawk_entries) == "function" then
+        local ok_entries, entries = pcall(st.class_tools_hud.get_hawk_entries, now)
+        local entry = (ok_entries and type(entries) == "table") and entries[slot.hawk_index] or nil
+        if type(entry) == "table" and type(entry.remaining) == "number" and entry.remaining > 0 then
             release_text_binding(icon)
             icon.texture:SetDesaturated(false)
             layout_icon_borders(icon, 3)
-            set_border_color(icon, count >= 2 and COLOR_HAWK_2 or COLOR_HAWK_1)
-            if type(rem) == "number" and rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
+            local both_active = type(entries) == "table" and #entries >= 2
+            set_border_color(icon, (slot.hawk_index == 2 and both_active) and COLOR_HAWK_2 or COLOR_HAWK_1)
+            local start_t, dur = entry.start, entry.duration
+            if type(start_t) == "number" and type(dur) == "number" and dur > 0 then
                 if icon.cd_start ~= start_t or icon.cd_dur ~= dur then
                     icon.cd_start, icon.cd_dur = start_t, dur
                     icon.cooldown:SetCooldown(start_t, dur)
@@ -1373,7 +1385,8 @@ local function paint_live_slot(icon, now, db)
             else
                 icon.cooldown:Hide()
             end
-            if cfg_val(db, "utility_hud_show_text") ~= false and type(rem) == "number" and rem > 0 then
+            local rem = entry.remaining
+            if cfg_val(db, "utility_hud_show_text") ~= false then
                 local label = format_cd_text(rem)
                 if icon.text_value ~= label then
                     icon.text_value = label
@@ -1389,16 +1402,25 @@ local function paint_live_slot(icon, now, db)
                 icon.text:Hide()
             end
             if icon.count_text then
-                icon.count_text:SetText(tostring(count))
-                if count >= 2 then
-                    icon.count_text:SetTextColor(1.0, 0.90, 0.30, 1)
-                else
-                    icon.count_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
-                end
-                icon.count_text:Show()
+                icon.count_text:Hide()
             end
             return
         end
+        if slot.hawk_index == 2 then
+            -- Second guardian slot empty: hard-empty face. Falling through
+            -- would paint the shared Summon Hawk spell cooldown on both icons.
+            release_text_binding(icon)
+            icon.texture:SetDesaturated(false)
+            layout_icon_borders(icon, max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1)))
+            set_border_color(icon, COLOR_BORDER)
+            icon.cooldown:Hide()
+            icon.text:Hide()
+            if icon.count_text then
+                icon.count_text:Hide()
+            end
+            return
+        end
+        -- Slot 1 empty: fall through so the shared spell cooldown shows once.
     end
     if icon.count_text then
         icon.count_text:Hide()

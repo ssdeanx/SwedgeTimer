@@ -159,6 +159,24 @@ function st.guard.refusal(owner, site, message)
     return errors.count
 end
 
+-- Clears every quarantine + throw counter (2026-12-17): called from
+-- PLAYER_ENTERING_WORLD, because a hook that only threw during a
+-- loading-screen burst (transient nil frames before the world settled)
+-- would otherwise stay quarantined for the whole session. A site that is
+-- genuinely broken re-quarantines within QUARANTINE_THROWS throws.
+-- first_reported deliberately SURVIVES the reset: it is the once-per-site
+-- announcement throttle, and clearing it would re-print the isolated-error
+-- line on every world entry for a permanently broken site. The quarantine
+-- announcement itself still fires on each fresh quarantine (note() owns it).
+function st.guard.reset_quarantine(owner)
+    if type(owner) ~= "table" then
+        return
+    end
+    local errors = error_table(owner)
+    errors.quarantined = {}
+    errors.by_site = {}
+end
+
 -- Is the site quarantined for this session? A quarantined site is not called again.
 function st.guard.quarantined(owner, site)
     if type(owner) ~= "table" then

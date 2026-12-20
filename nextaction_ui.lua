@@ -59,9 +59,9 @@
 --     rotation text is never shown.
 --   rotation_names = { [key] = display_text, ... }          -- optional display map
 --     Resolves a rotation key to its display text (default: the key itself).
---   labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" } -- optional
---     Static captions: next_action is the text above the icons; hold/ride supply the
---     overlay text when out.hold_text is nil; wait (optional, default "WAIT")
+--   labels = { hold = "HOLD", ride = "RIDE" } -- optional
+--     Static captions: hold/ride supply the overlay text when out.hold_text
+--     is nil; wait (optional, default "WAIT")
 --     supplies it while out.hard_wait is true; stop (optional, default "STOP")
 --     while out.stopattack is true; prepull (optional, default "PULL") while
 --     out.prepull_ready is true (either path); mana (optional, default "OOM")
@@ -255,16 +255,9 @@ local function build_slot_icon(frame, slot)
         icon.overlay = overlay_icon
     end
 
-    if slot.label then
-        local caption = icon:CreateFontString(nil, "OVERLAY")
-        -- The shared chain keeps the file that renders first and always leaves a
-        -- font that exists (a FontString with no font throws "Font not set" on
-        -- its first SetText).
-        st.utils.apply_font(caption, "Fonts\\FRIZQT__.TTF", 10, "OUTLINE")
-        caption:SetPoint("CENTER", icon, "CENTER", 0, 0)
-        caption:SetTextColor(1, 1, 1, 1)
-        caption:SetText(slot.label)
-    end
+    -- (Per-slot text captions were removed 2026-12-17 with their only
+    -- consumer, the paladin FILLER/EXECUTE labels: a word printed over an
+    -- icon that already identifies the spell.)
     return icon
 end
 
@@ -422,14 +415,9 @@ function ui.init(self)
     frame.hold:SetAlpha(0)
     frame.hold.fade = register_fade(frame.hold, true)
 
-    -- "Next action:" label above the icons (WA: Friz Quadrata 8 OUTLINE at (2,25)).
-    frame.label = frame:CreateFontString(nil, "OVERLAY")
-    st.utils.apply_font(frame.label, "Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
-    frame.label:SetPoint("CENTER", frame, "CENTER", 2, 25)
-    frame.label:SetTextColor(1, 1, 1, 1)
-    frame.label:SetShadowColor(0, 0, 0, 1)
-    frame.label:SetShadowOffset(1, -1)
-    frame.label:SetText((provider.labels and provider.labels.next_action) or "Next action:")
+    -- (The static "Next action:" caption was removed 2026-12-17: chrome with
+    -- zero information - the lit icon IS the advice. Unknown inputs still
+    -- fade every icon to nothing, which is the fail-closed face.)
 
     -- Rotation pattern text below the icons (WA: font "2002" size 12 OUTLINE,
     -- bottom-anchored 40px below center). The shared chain keeps the font that
@@ -557,11 +545,6 @@ local function update_texts(self, provider, inputs)
         frame.rotation_text:Show()
     else
         frame.rotation_text:Hide()
-    end
-    if db.nextaction_show_label == false then
-        frame.label:Hide()
-    else
-        frame.label:Show()
     end
 end
 
@@ -766,17 +749,10 @@ local function display_active(self, provider, inputs, out)
 
     -- M6: unknown inputs render the guide's one explicit "no advice" state: the
     -- rotation text goes away (its key would be thresholded off a defaulted speed)
-    -- and the caption becomes "…". The latch keeps SetText off the per-frame path.
-    -- Similarly, if the chosen action is unlearned, suppress the rotation text.
+    -- and every icon stays faded (the fail-closed face). Similarly, if the
+    -- chosen action is unlearned, suppress the rotation text.
     if unknown or (action_index and not action_allowed) then
         frame.rotation_text:Hide()
-        if frame.label_unknown ~= true then
-            frame.label_unknown = true
-            frame.label:SetText("…")
-        end
-    elseif frame.label_unknown then
-        frame.label_unknown = false
-        frame.label:SetText((provider.labels and provider.labels.next_action) or "Next action:")
     end
 end
 

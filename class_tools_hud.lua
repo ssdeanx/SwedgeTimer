@@ -55,6 +55,7 @@ local OUTLINE_MAP = {
 local COLOR_BG = { 0, 0, 0, 0.75 }
 local COLOR_BORDER = { 0.08, 0.08, 0.08, 0.95 }
 local COLOR_ACTIVE_BORDER = { 0.25, 0.90, 0.35, 1.0 }
+local COLOR_WARN_BORDER = { 0.95, 0.25, 0.20, 1.0 }
 local COLOR_GOLD_BORDER = { 1.00, 0.78, 0.20, 1.0 }
 local COLOR_TEXT = { 1, 1, 1, 1 }
 local COLOR_WARN_TEXT = { 1, 0.40, 0.42, 1 }
@@ -101,6 +102,11 @@ CTH.SLOTS = {
         { key = "totem_water", title = "Water Totem", kind = "totem", totem_slot = 3, spell = 5394 },
         { key = "totem_air",   title = "Air Totem",   kind = "totem", totem_slot = 4, spell = 8512 },
         { key = "lightning_shield", title = "Lightning Shield", kind = "buff", spell = 324, ids = { 324, 325, 905, 945, 8134, 10431, 10432 }, spell_name = "Lightning Shield", show_stacks = true },
+        -- Weapon imbues (kind="enchant"): MH/OH temp-enchant presence+expiry via
+        -- api.GetWeaponEnchantDetails; the stance icon owns shield identity/count,
+        -- this row owns the shield's duration face (see config_presets dedupe flip).
+        { key = "imbue_mh", title = "MH Imbue", kind = "enchant", hand = "mainhand", spell = 8024, spell_name = "Flametongue Weapon" },
+        { key = "imbue_oh", title = "OH Imbue", kind = "enchant", hand = "offhand", spell = 8024, spell_name = "Flametongue Weapon" },
     },
     HUNTER = {
         { key = "freezing_trap",   title = "Freezing Trap",   kind = "trap", spell = 1499,    ids = { 1499, 14310, 14311 },                      spell_name = "Freezing Trap",   trap_duration = 60 },
@@ -109,7 +115,9 @@ CTH.SLOTS = {
         { key = "explosive_trap",  title = "Explosive Trap",  kind = "trap", spell = 13813,   ids = { 13813, 14316, 14317 },                     spell_name = "Explosive Trap",  trap_duration = 60 },
     },
     WARRIOR = {
-        { key = "battle_shout", title = "Battle Shout",       kind = "buff",   spell = 6673, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, spell_name = "Battle Shout" },
+        -- Ladder mirrors the canonical WARRIOR_BATTLE_SHOUT_IDS (classes/warrior.lua):
+        -- the aura-row ladder minus nothing, r8 included now that CTH owns it.
+        { key = "battle_shout", title = "Battle Shout",       kind = "buff",   spell = 6673, ids = { 6673, 5242, 6192, 11551, 25289, 2048, 47436 }, spell_name = "Battle Shout" },
         { key = "demo_shout",   title = "Demoralizing Shout", kind = "debuff", spell = 1160, ids = { 1160, 6190, 11554, 11555, 11556 },              spell_name = "Demoralizing Shout" },
         { key = "thunder_clap", title = "Thunder Clap",       kind = "debuff", spell = 6343, ids = { 6343, 8198, 8204, 8205, 11580, 11581 },       spell_name = "Thunder Clap", show_cd = true },
         { key = "sunder",       title = "Sunder Armor",       kind = "debuff", spell = 7386, ids = { 7386, 7405, 8380, 11596, 11597 },             spell_name = "Sunder Armor", show_stacks = true },
@@ -155,6 +163,11 @@ CTH.SLOTS = {
         { key = "expose",   title = "Expose Armor",   kind = "debuff", spell = 8647, ids = { 8647, 8649, 8650, 11197, 11198 }, spell_name = "Expose Armor" },
         { key = "feint",    title = "Feint",          kind = "spell",  spell = 1966, ids = { 1966, 6768, 8637, 11303, 25302 }, spell_name = "Feint" },
         { key = "distract", title = "Distract",       kind = "spell",  spell = 1725, ids = { 1725 },                          spell_name = "Distract" },
+        -- Weapon poisons (kind="enchant"): MH/OH temp-enchant presence+expiry.
+        -- Target poison DEBUFFS stay in the aura debuff row; this face owns the
+        -- weapon-enchant half only (the bar cue + alert producer stay cue-gated).
+        { key = "poison_mh", title = "MH Poison", kind = "enchant", hand = "mainhand", spell = 8679, spell_name = "Instant Poison" },
+        { key = "poison_oh", title = "OH Poison", kind = "enchant", hand = "offhand", spell = 8679, spell_name = "Instant Poison" },
     },
 }
 
@@ -449,6 +462,30 @@ function CTH.get_active_hawks(now)
         newest_rem = 0
     end
     return count, rem, soonest.start, soonest.duration or HAWK_DURATION, newest_rem
+end
+
+-- Per-entry snapshot for the Utility HUD's two independent hawk icons:
+-- positional, oldest first (index 1 = soonest to expire). Entries shift on
+-- FIFO eviction, so paint by index, not identity. The aggregate API above
+-- stays for the guide lanes and the aura badge.
+function CTH.get_hawk_entries(now)
+    now = now or (api.get_time and api.get_time() or 0)
+    local hawks = prune_hawks(now)
+    local entries = {}
+    for i = 1, #hawks do
+        local entry = hawks[i]
+        local rem = entry.expires - now
+        if rem < 0 then
+            rem = 0
+        end
+        entries[i] = {
+            start = entry.start,
+            duration = entry.duration or HAWK_DURATION,
+            expires = entry.expires,
+            remaining = rem,
+        }
+    end
+    return entries
 end
 
 local function is_summon_hawk_spell(spell_id)
@@ -1451,6 +1488,90 @@ local function paint_aura_slot(icon, now, show_text)
     icon.text:Hide()
 end
 
+-- Weapon temp-enchant face (kind="enchant"): one icon per hand. Present paints
+-- lit with the readable remainder (expiry preferred, charges otherwise);
+-- definite-absent on an EQUIPPED weapon paints the warn face; unknown
+-- (nil detail / unequipped / throwing read) never claims missing - it dims to
+-- the inactive face, matching paint_aura_slot's absent rendering.
+local function paint_enchant_slot(icon, now, show_text)
+    local slot = icon.slot
+    ensure_icon_texture(icon, nil)
+    icon.count_text:Hide()
+    local detail = nil
+    if type(api.GetWeaponEnchantDetails) == "function" and slot.hand then
+        local ok, d = pcall(api.GetWeaponEnchantDetails, slot.hand)
+        if ok and type(d) == "table" then
+            detail = d
+        end
+    end
+    if type(detail) == "table" and detail.present == true then
+        release_text_binding(icon)
+        icon:SetAlpha(1)
+        icon.texture:SetDesaturated(false)
+        set_border_color(icon, COLOR_ACTIVE_BORDER)
+        icon.cooldown:Hide()
+        if show_text then
+            local label = nil
+            if type(detail.timeLeftMs) == "number" and detail.timeLeftMs > 0 then
+                if detail.timeLeftMs >= 60000 then
+                    label = tostring(math.ceil(detail.timeLeftMs / 60000)) .. "m"
+                else
+                    label = tostring(math.ceil(detail.timeLeftMs / 1000))
+                end
+            elseif type(detail.charges) == "number" and detail.charges >= 0 then
+                label = tostring(math.floor(detail.charges))
+            end
+            if label ~= nil then
+                if icon.text_value ~= label then
+                    icon.text_value = label
+                    icon.text:SetText(label)
+                end
+                icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+                icon.text:Show()
+            else
+                icon.text:Hide()
+            end
+        else
+            icon.text:Hide()
+        end
+        return
+    end
+    if type(detail) == "table" and detail.present == false then
+        local inv_slot = (slot.hand == "offhand") and 17 or 16
+        local item_id = nil
+        if type(api.GetInventoryItemID) == "function" then
+            local ok, v = pcall(api.GetInventoryItemID, inv_slot)
+            if ok and type(v) == "number" then
+                item_id = v
+            end
+        end
+        if item_id ~= nil then
+            release_text_binding(icon)
+            icon:SetAlpha(1)
+            icon.texture:SetDesaturated(true)
+            set_border_color(icon, COLOR_WARN_BORDER)
+            icon.cooldown:Hide()
+            if show_text then
+                if icon.text_value ~= "!" then
+                    icon.text_value = "!"
+                    icon.text:SetText("!")
+                end
+                icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+                icon.text:Show()
+            else
+                icon.text:Hide()
+            end
+            return
+        end
+    end
+    release_text_binding(icon)
+    set_border_color(icon, COLOR_BORDER)
+    icon:SetAlpha(0.55)
+    icon.texture:SetDesaturated(false)
+    icon.cooldown:Hide()
+    icon.text:Hide()
+end
+
 local function paint_spell_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1560,6 +1681,8 @@ function CTH.update(self, now)
                 fc.trap = fc.trap + 1
             elseif kind == "buff" or kind == "debuff" then
                 fc.aura = fc.aura + 1
+            elseif kind == "enchant" then
+                fc.aura = fc.aura + 1
             elseif kind == "spell" then
                 fc.spell = fc.spell + 1
             else
@@ -1573,6 +1696,8 @@ function CTH.update(self, now)
                 paint_trap_slot(icon, now, show_text)
             elseif icon.slot.kind == "buff" or icon.slot.kind == "debuff" then
                 paint_aura_slot(icon, now, show_text)
+            elseif icon.slot.kind == "enchant" then
+                paint_enchant_slot(icon, now, show_text)
             else
                 paint_spell_slot(icon, now, show_text)
             end

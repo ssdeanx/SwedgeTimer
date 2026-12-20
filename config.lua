@@ -546,6 +546,12 @@ function ST.migrate_sizing_defaults_226(profile)
 	if type(ST.migrate_forever_debuff_bars_228) == "function" then
 		changed = changed + ST.migrate_forever_debuff_bars_228(profile)
 	end
+	if type(ST.migrate_forever_cth_ownership_240) == "function" then
+		changed = changed + ST.migrate_forever_cth_ownership_240(profile)
+	end
+	if type(ST.migrate_ranged_strip_240) == "function" then
+		changed = changed + ST.migrate_ranged_strip_240(profile)
+	end
 	if rawget(profile, ST.UTILITY_COLS_226_FLAG) ~= true then
 		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 			local class_db = rawget(profile, token)
@@ -676,6 +682,106 @@ function ST.migrate_forever_debuff_bars_228(profile)
 		end
 	end
 	rawset(profile, ST.FOREVER_DEBUFF_BARS_228_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time Forever Class Tools ownership refresh (2.3.1, operator order 2026-12-17)
+--=========================================================================================
+-- Long maintains moved INTO the Class Tools row (Battle Shout, Lightning
+-- Shield duration) and two faces moved OUT to the aura rows (CTH Sunder,
+-- warrior shield-block bar). Fresh Forever defaults ship the new shape in
+-- config_presets.lua; existing profiles keep saved keys, so this pass flips
+-- ONLY exact matches to the previously shipped Forever defaults:
+--   class_tools_hud_show_battle_shout == false    -> key removed (new default
+--                                                    true applies; aura row no
+--                                                    longer carries the shout)
+--   class_tools_hud_show_lightning_shield == false -> key removed (ditto;
+--                                                    duration was shown nowhere)
+--   class_tools_hud_show_sunder == nil            -> written false (the aura
+--                                                    debuff row owns it now; a
+--                                                    saved true is a player pick
+--                                                    and is never touched)
+--   show_warrior_shield_block_bar == true         -> false (aura buff row owns
+--                                                    Shield Block on Forever)
+-- FOREVER family only. Battle Shout / Lightning Shield flips remove the key
+-- rather than writing true: a player who later hand-saves false keeps it,
+-- and AceDB's default-fill then matches the shipped default exactly.
+-- Same accepted residual as the 228 pass: byte-identical old defaults flip
+-- once and can be re-ticked.
+ST.FOREVER_CTH_OWNERSHIP_240_FLAG = "forever_cth_ownership_240"
+
+function ST.migrate_forever_cth_ownership_240(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if not st or st.family ~= "FOREVER" then
+		return 0
+	end
+	if rawget(profile, ST.FOREVER_CTH_OWNERSHIP_240_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	local warrior_db = rawget(profile, "WARRIOR")
+	if type(warrior_db) == "table" then
+		if rawget(warrior_db, "class_tools_hud_show_battle_shout") == false then
+			warrior_db.class_tools_hud_show_battle_shout = nil
+			changed = changed + 1
+		end
+		if rawget(warrior_db, "class_tools_hud_show_sunder") == nil then
+			warrior_db.class_tools_hud_show_sunder = false
+			changed = changed + 1
+		end
+		if rawget(warrior_db, "show_warrior_shield_block_bar") == true then
+			warrior_db.show_warrior_shield_block_bar = false
+			changed = changed + 1
+		end
+	end
+	local shaman_db = rawget(profile, "SHAMAN")
+	if type(shaman_db) == "table" then
+		if rawget(shaman_db, "class_tools_hud_show_lightning_shield") == false then
+			shaman_db.class_tools_hud_show_lightning_shield = nil
+			changed = changed + 1
+		end
+	end
+	rawset(profile, ST.FOREVER_CTH_OWNERSHIP_240_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time warrior/rogue ranged strip (2.3.1, operator order 2026-12-17)
+--=========================================================================================
+-- The ranged hand ships ON at 5 px for warrior and rogue (thin auto-attack
+-- strip; the engine state always existed). Existing profiles carry the old
+-- shipped defaults saved (enabled=false, bar_height=15), so this pass flips
+-- ONLY that exact pair per class; any hand-set value (enabled=true at any
+-- height, or a custom height while off) is a player pick and survives.
+-- Runs on every family (the strip is wanted on classic too), chained from
+-- migrate_sizing_defaults_226 beside the ownership pass.
+ST.RANGED_STRIP_240_FLAG = "ranged_strip_240"
+
+function ST.migrate_ranged_strip_240(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.RANGED_STRIP_240_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	for _, token in ipairs({ "WARRIOR", "ROGUE" }) do
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			local ranged = rawget(class_db, "ranged")
+			if type(ranged) == "table"
+				and rawget(ranged, "enabled") == false
+				and rawget(ranged, "bar_height") == 15 then
+				ranged.enabled = true
+				ranged.bar_height = 5
+				changed = changed + 1
+			end
+		end
+	end
+	rawset(profile, ST.RANGED_STRIP_240_FLAG, true)
 	return changed
 end
 

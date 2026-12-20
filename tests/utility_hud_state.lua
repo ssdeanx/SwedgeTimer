@@ -483,7 +483,7 @@ do
         { class = "SHAMAN",  known = { [36936] = true, [2484] = true }, want = { "totemic_recall", "earthbind_totem" } },
         { class = "DRUID",   known = { [6795] = true }, want = { "growl" } },
         { class = "ROGUE",   known = { [408] = true, [1776] = true }, want = { "kidney_shot", "gouge" } },
-        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "summon_hawk", "racial_elunes_light" } },
+        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "summon_hawk_1", "summon_hawk_2", "racial_elunes_light" } },
     }
     for _, spec in ipairs(v225_checks) do
         local m = make_sandbox({ class = spec.class, family = "FOREVER", default_known = false, known = spec.known })
@@ -518,38 +518,70 @@ do
     end
     check(visible_idx >= 7, "utility_hud: Hunter has at least 7 visible icons to verify 2nd row wrap")
 
-    -- Summon Hawk live 2-slot guardian tracker renders directly on the Utility HUD icon
-    local hawk_count, hawk_rem, hawk_start = 1, 15, 985
+    -- Summon Hawk: two independent guardian icons on the Utility HUD, one per
+    -- active hawk (positional entries from CTH.get_hawk_entries). Slot 1 keeps
+    -- the shared spell-CD fall-through at zero hawks; slot 2 goes hard-empty so
+    -- the shared cooldown never paints twice.
+    local hawk_entries = {}
     g.st.class_tools_hud = {
-        get_active_hawks = function()
-            return hawk_count, hawk_rem, hawk_start, 18
+        get_hawk_entries = function()
+            return hawk_entries
         end,
     }
-    local hawk_icon
+    local hawk_icon_1, hawk_icon_2
     local has_hunters_mark = false
     for i = 1, #g.UH.icons do
-        if g.UH.icons[i].slot.key == "summon_hawk" then
-            hawk_icon = g.UH.icons[i]
+        if g.UH.icons[i].slot.key == "summon_hawk_1" then
+            hawk_icon_1 = g.UH.icons[i]
+        elseif g.UH.icons[i].slot.key == "summon_hawk_2" then
+            hawk_icon_2 = g.UH.icons[i]
         elseif g.UH.icons[i].slot.key == "hunters_mark" then
             has_hunters_mark = true
         end
     end
-    check(hawk_icon ~= nil, "utility_hud: Hunter has summon_hawk icon")
-    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "summon_hawk", "utility_hud: summon_hawk is always leftmost (index 1)")
+    check(hawk_icon_1 ~= nil, "utility_hud: Hunter has summon_hawk_1 icon")
+    check(hawk_icon_2 ~= nil, "utility_hud: Hunter has summon_hawk_2 icon")
+    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "summon_hawk_1", "utility_hud: summon_hawk_1 is leftmost (index 1)")
+    eq(g.UH.icons[2] and g.UH.icons[2].slot.key, "summon_hawk_2", "utility_hud: summon_hawk_2 is second (index 2)")
     eq(has_hunters_mark, false, "utility_hud: hunters_mark removed from Hunter utility slots")
+
+    -- One active hawk: slot 1 lit green 3px with its own remaining; slot 2 empty.
+    hawk_entries = { { start = 988, duration = 18, expires = 1006, remaining = 15 } }
     g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.text, "1", "utility_hud summon_hawk: shows count 1")
-    eq(hawk_icon.text.text, "15", "utility_hud summon_hawk: shows remaining 15s")
-    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border is 3px")
-    hawk_count, hawk_rem, hawk_start = 2, 3, 985
+    eq(hawk_icon_1.text.text, "15", "utility_hud summon_hawk_1: shows its own remaining 15s")
+    eq(hawk_icon_1.borders.TOP.h, 3, "utility_hud summon_hawk_1: active glow border is 3px")
+    eq(hawk_icon_1.count_text.shown, false, "utility_hud summon_hawk_1: no count badge with per-icon faces")
+    eq(hawk_icon_2.cooldown.shown, false, "utility_hud summon_hawk_2: hard-empty (no swipe) while slot 1 is the only hawk")
+    eq(hawk_icon_2.text.shown, false, "utility_hud summon_hawk_2: hard-empty (no text) while slot 1 is the only hawk")
+    eq(hawk_icon_2.borders.TOP.h, 1, "utility_hud summon_hawk_2: 1px border while empty")
+
+    -- Two active hawks: entries expire independently; slot 2 golds while both live.
+    hawk_entries = {
+        { start = 985, duration = 18, expires = 1003, remaining = 3 },
+        { start = 997, duration = 18, expires = 1015, remaining = 15 },
+    }
     g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.text, "2", "utility_hud summon_hawk: shows count 2")
-    eq(hawk_icon.text.text, "3", "utility_hud summon_hawk: shows soonest remaining 3s")
-    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border stays 3px at 2 stacks")
-    hawk_count, hawk_rem = 0, 0
+    eq(hawk_icon_1.text.text, "3", "utility_hud summon_hawk_1: shows soonest remaining 3s")
+    eq(hawk_icon_2.text.text, "15", "utility_hud summon_hawk_2: shows newest remaining 15s")
+    eq(hawk_icon_1.borders.TOP.h, 3, "utility_hud summon_hawk_1: glow border stays 3px at 2 hawks")
+    eq(hawk_icon_2.borders.TOP.h, 3, "utility_hud summon_hawk_2: glow border 3px at 2 hawks")
+    local h2c = hawk_icon_2._border_color
+    check(type(h2c) == "table" and h2c[1] > 0.9 and h2c[2] > 0.7 and h2c[3] < 0.4,
+        "utility_hud summon_hawk_2: gold border while both hawks active")
+    local h1c = hawk_icon_1._border_color
+    check(type(h1c) == "table" and h1c[1] < 0.5 and h1c[2] > 0.7,
+        "utility_hud summon_hawk_1: green border while both hawks active")
+
+    -- First hawk expires, second survives: slot 1 empties (falls through to the
+    -- generic face), slot 2 keeps its own countdown and drops back to green.
+    hawk_entries = { { start = 997, duration = 18, expires = 1015, remaining = 15 } }
     g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.shown, false, "utility_hud summon_hawk: hides count_text when 0 active")
-    eq(hawk_icon.borders.TOP.h, 1, "utility_hud summon_hawk: restores 1px border when 0 active")
+    eq(hawk_icon_2.text.text, "15", "utility_hud summon_hawk_2: keeps its countdown after slot 1 expiry")
+    hawk_entries = {}
+    g.UH.update(g.ST, 1000)
+    eq(hawk_icon_1.count_text.shown, false, "utility_hud summon_hawk_1: hides count_text when 0 active")
+    eq(hawk_icon_1.borders.TOP.h, 1, "utility_hud summon_hawk_1: restores 1px border when 0 active")
+    eq(hawk_icon_2.borders.TOP.h, 1, "utility_hud summon_hawk_2: restores 1px border when 0 active")
     -- P2: face recount + drv stamp from the same updates (diag util2/drv).
     eq(g.UH.last_tick_at, 1000, "P2 util2: UH.update stamps last_tick_at")
     check(type(g.UH.face_counts) == "table"
@@ -909,6 +941,13 @@ do
         eq(el_f.spell, 1259799, "racials: Elune's Light FOREVER primary 1259799")
         eq(b.UH.racial_slot_for("racial_elunes_light", "CLASSIC").skeleton, true,
             "racials: Elune's Light CLASSIC is a skeleton")
+        -- Shatter Curse (DB2 wowf 1.60.1.71309): Forever Orc primary 1299026,
+        -- skeleton on CLASSIC; bench/swing_plus_shatter_2026-12-17.md.
+        local sc_f = b.UH.racial_slot_for("racial_shatter_curse", "FOREVER")
+        eq(sc_f.spell, 1299026, "racials: Shatter Curse FOREVER primary 1299026")
+        eq(sc_f.skeleton, nil, "racials: Shatter Curse FOREVER resolves (no skeleton)")
+        eq(b.UH.racial_slot_for("racial_shatter_curse", "CLASSIC").skeleton, true,
+            "racials: Shatter Curse CLASSIC is a skeleton")
         -- TBC resolves through the CLASSIC bucket (consumable bucket precedent).
         eq(b.UH.racial_slot_for("racial_stoneform", "TBC").spell, 20594,
             "racials: TBC bucket resolves to CLASSIC primary")
@@ -971,7 +1010,7 @@ do
         eq(found.racial_read_leyline, true, "skyborne: Read Leyline utility slot exists")
         eq(found.racial_skysight, true, "skyborne: Skysight utility slot exists (DB2-verified active)")
         eq(found.racial_walk_on_air, true, "skyborne: Walk on Air utility slot exists (DB2-verified active)")
-        eq(#b.UH.RACIAL_SLOTS, 16, "skyborne: 16 racial templates after Skysight/Walk on Air added")
+        eq(#b.UH.RACIAL_SLOTS, 17, "racials: 17 templates (16 + Shatter Curse, DB2-verified 2026-12-17)")
         local sk = b.UH.racial_slot_for("racial_skysight", "FOREVER")
         eq(sk.spell, 1259686, "skyborne: Skysight FOREVER primary is 1259686")
         set_eq(sk.ids, { 1259686 }, "skyborne: Skysight FOREVER ids are {1259686}")

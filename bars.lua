@@ -72,6 +72,10 @@ local function fetch_statusbar_texture(key)
     return texture --[[@as string]]
 end
 
+-- Shared flash-colour fallback (was a fresh table per flash frame at both
+-- call sites; hoisted 2026-12-17 - convert_color never mutates it).
+local FLASH_COLOR_DEFAULT = { 255, 255, 255, 0.6 }
+
 -- Initialize hand tables
 ST.mainhand = {}
 ST.offhand = {}
@@ -1249,7 +1253,7 @@ st.guard.label("zone", "Bar update")
 st.guard.label("class", "Bar update")
 st.guard.label("ldb", "Bar update")
 
-function ST:update_zones(hand)
+function ST:update_zones(hand, t)
     if not self:bar_is_built(hand) then
         return
     end
@@ -1271,7 +1275,7 @@ function ST:update_zones(hand)
     ctx.db = self:get_hand_table(hand)
     ctx.width = w
     ctx.height = h
-    ctx.time = st.api.get_time()
+    ctx.time = t or st.api.get_time() -- tick time passed in (no second clock read); fallback for direct calls
     ctx.progress = state and state.current_progress or nil
     local list = zones.list
     for i = 1, zones.count do
@@ -1464,7 +1468,7 @@ function ST:onupdate_common(hand, elapsed)
             frame.flash:Hide()
         else
             local alpha_pct = 1 - (flash_elapsed / dur)
-            local fc = db.flash_color or {255, 255, 255, 0.6}
+            local fc = db.flash_color or FLASH_COLOR_DEFAULT
             local fr, fg, fb, fa = self:convert_color(fc)
             frame.flash:SetVertexColor(fr or 1, fg or 1, fb or 1, (fa or 1) * alpha_pct)
         end
@@ -1581,7 +1585,7 @@ function ST:onupdate_common(hand, elapsed)
 
     -- C3: registered overlay zones (additive service; one table read when unused).
     if self.zones and self.zones.count > 0 then
-        self:update_zones(hand)
+        self:update_zones(hand, t)
     end
 
     -- LibDataBroker feed (see ldb.lua): the broker publishes the MAINHAND swing state and
@@ -1731,7 +1735,7 @@ function ST:trigger_swing_flash(hand)
     end
     frame.flash_start = st.api.get_time()
     frame.flash_duration = db.flash_duration or 0.15
-    local fc = db.flash_color or {255, 255, 255, 0.6}
+    local fc = db.flash_color or FLASH_COLOR_DEFAULT
     local fr, fg, fb, fa = self:convert_color(fc)
     frame.flash:SetVertexColor(fr, fg, fb, fa)
     frame.flash:Show()
@@ -2593,7 +2597,7 @@ function ST:new_combo_points(parent, opts)
         bar:SetStatusBarColor(0.55, 0.55, 0.55, 0.5)
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(0)
-        if text then text:SetText("--") end
+        if text then text:SetText("--"); text:Show() end
         glow_stop()
     end
 
@@ -2635,7 +2639,11 @@ function ST:new_combo_points(parent, opts)
         bar:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
         bar:SetMinMaxValues(0, count)
         bar:SetValue(n)
-        if text then text:SetText(format("%d", n)) end
+        -- Readable mode: the pips/segments/bar ARE the readout; the count
+        -- text over them was pure duplication (removed 2026-12-17). The text
+        -- surface stays for the unknown/restricted faces, where it is the
+        -- only readable readout.
+        if text then text:Hide() end
         glow_update()
     end
 
@@ -2681,12 +2689,11 @@ function ST:new_combo_points(parent, opts)
         if text then
             if restricted == true or value_is_secret(value) then
                 text:SetText(value --[[@as string]])
-            elseif type(value) == "number" then
-                local n = floor(value + 0.5)
-                if n < 0 then n = 0 elseif n > count then n = count end
-                text:SetText(format("%d", n))
+                text:Show()
             else
-                text:SetText(value)
+                -- Readable raw value: the bar/segments show it; no text
+                -- duplicate (2026-12-17).
+                text:Hide()
             end
         end
         glow_stop()

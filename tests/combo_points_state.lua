@@ -300,7 +300,7 @@ do
     eq(w.combo_restricted, true, "R3: a restricted bar read publishes restricted=true")
     w:set_readable(4)
     eq(w.combo_bar.value, 4, "A bar: readable 4 reached the StatusBar")
-    eq(w.combo_text.text, "4", "A bar: readable text formats the count")
+    eq(w.combo_text:IsShown(), false, "A bar: readable mode hides the count text (pips/bar are the readout)")
     w:set_unknown()
     eq(w.combo_text.text, "--", "A bar: unknown face text is --")
     eq(w.combo_unknown, true, "A bar: unknown face flag set")
@@ -315,7 +315,7 @@ do
     w:set_style("bar")
     eq(w.combo_style, "bar", "A switch: style switches live")
     eq(w.combo_bar.value, 2, "A switch: readable state repaints into the bar")
-    eq(w.combo_text.text, "2", "A switch: bar text follows")
+    eq(w.combo_text:IsShown(), false, "A switch: readable bar carries no count text")
     w:set_style("segments")
     eq(w.combo_segments[3].value, 2, "A switch: readable state repaints into segments")
     w:set_style("bogus")
@@ -718,7 +718,7 @@ do
     if w then
         eq(w.combo_style, "bar", "B rogue: the style key reaches the factory live")
         eq(w.combo_bar.value, 4, "B rogue bar: the live count reaches the bar")
-        eq(w.combo_text.text, "4", "B rogue bar: readable text")
+        eq(w.combo_text:IsShown(), false, "B rogue bar: readable mode hides the count text")
     end
     -- Enable: false hides, nil reads the shipped default on.
     sb.class_db.combo_points_enabled = false

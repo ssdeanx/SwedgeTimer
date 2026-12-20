@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.3.0"
+local version = "2.3.1"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
 -- header in every toc.
@@ -786,8 +786,12 @@ function ST:OnInitialize()
 					end
 					self[hand].engine_dead = false
 					self[hand].speed = t[1]
-					self[hand].ends_at = t[2]
-					self[hand].start = t[3]
+					-- Seed on OUR axis (2026-12-17): the classic engine stamps
+					-- its own clock; convert with the live bias sampled on
+					-- START (nil on Forever, whose stamps are already ours).
+					local seed_bias = type(self.engine_clock_bias) == "number" and self.engine_clock_bias or 0
+					self[hand].ends_at = type(t[2]) == "number" and t[2] + seed_bias or t[2]
+					self[hand].start = type(t[3]) == "number" and t[3] + seed_bias or t[3]
 				end
 			end
 		end
@@ -1265,8 +1269,12 @@ function ST:init_timers()
 			end
 			self[hand].engine_dead = false
 			self[hand].speed = t[1]
-			self[hand].ends_at = t[2]
-			self[hand].start = t[3]
+			-- Seed on OUR axis (2026-12-17): after a loading screen the bias
+			-- sampled pre-load persists, and an unconverted seed would sit a
+			-- whole load-duration off. Nil bias (Forever) converts by 0.
+			local seed_bias = type(self.engine_clock_bias) == "number" and self.engine_clock_bias or 0
+			self[hand].ends_at = type(t[2]) == "number" and t[2] + seed_bias or t[2]
+			self[hand].start = type(t[3]) == "number" and t[3] + seed_bias or t[3]
 		end
 		-- HU-22 init build point: frames exist only when the hand is enabled
 		-- AND in use. State seeds above stay unconditional so /st diag reads
@@ -2174,6 +2182,16 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 			self:handle_bar_visibility(hand)
 		end
 	end
+	-- Open the bar on START synchronously (2026-12-17), AFTER every activity
+	-- receipt above: the offhand/ranged activity gate must see this swing's
+	-- receipt (Forever noted at :2174-equivalent; classic offhand via the CLEU
+	-- pre-pass) or it hides the bar the sync call meant to open and the swing
+	-- falls back to the 50 ms poll. Classic reset STARTs stay excluded from
+	-- receipts on purpose (see the Forever branch comment) - a reset START
+	-- whose receipt has not landed simply keeps the pre-change poll opening.
+	if self.interfaces_are_initialised then
+		self:handle_bar_visibility(hand)
+	end
 	-- Next-action guide: count melee swings started while in combat (the guide's
 	-- filler suggestion waits for more than two swings; paladins only have a
 	-- mainhand, so one count per swing).
@@ -2340,6 +2358,11 @@ function ST:CURRENT_SPELL_CAST_CHANGED(_event, is_cancelled)
 end
 
 function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
+	-- Loading-screen burst forgiveness (2026-12-17): sites quarantined by
+	-- transient pre-world throws get a fresh chance at every world entry.
+	if st.guard and type(st.guard.reset_quarantine) == "function" then
+		st.guard.reset_quarantine(self)
+	end
 	-- No work of its own on classic: the init arc is driven by the library callbacks
 	-- (init_libs), and the modules that need the world-enter signal (hud.lua,
 	-- enemy_swing.lua, swing_source.lua) register it on their own frames.

@@ -4005,14 +4005,6 @@ function ST.class_opts_funcs.PALADIN(self)
             get = "getter",
             set = "setter",
         },
-        nextaction_show_label = {
-            type = "toggle",
-            order = 5.24,
-            name = "Show frame title",
-            desc = "Show the small frame label.",
-            get = "getter",
-            set = "setter",
-        },
         nextaction_show_judgement = {
             type = "toggle",
             order = 5.25,
@@ -6644,15 +6636,6 @@ function ST.class_opts_funcs.DRUID(self)
                 return db.show_druid_energy_tick == false
             end,
         },
-        show_druid_form_label = {
-            type = "toggle",
-            order = 7.3,
-            name = "Form label",
-            desc = "Show the current shape (Cat / Bear / Caster) on the mainhand bar "..
-                "while shapeshifted; the configured bar texts are untouched in no form.",
-            get = "getter",
-            set = "setter",
-        },
         show_druid_mangle_bar = {
             type = "toggle",
             order = 7.4,
@@ -8543,7 +8526,7 @@ function ST:generate_bar_position_options_table()
                     end
                     return base
                 end,
-                min = 6, max = 60, step = 1,
+                min = 5, max = 60, step = 1, -- floor 5: warrior/rogue ranged strip ships at 5 px
                 get = function()
                     if hand == "mainhand" or hand == "offhand" then
                         if type(ST.melee_pair_height) == "function" then

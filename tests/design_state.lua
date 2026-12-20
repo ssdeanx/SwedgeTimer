@@ -573,7 +573,7 @@ do
         "bars.lua exposes the C3 zone registration")
     check(bars_src:find("function ST:update_zones") ~= nil,
         "bars.lua exposes the C3 zone dispatch")
-    check(bars_src:find("self:update_zones(hand)", 1, true) ~= nil,
+    check(bars_src:find("self:update_zones(hand, t)", 1, true) ~= nil,
         "bars.lua dispatches registered zones from onupdate_common")
     check(bars_src:find("function ST:new_pips") ~= nil,
         "bars.lua exposes the D3 pips factory")

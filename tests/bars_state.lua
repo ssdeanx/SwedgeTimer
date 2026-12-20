@@ -1028,16 +1028,18 @@ local CLASSES = {
       textures = 12, fontstrings = 5, lines = 1, extra_frames = 23 },
     { key = "WARRIOR", hands = { "mainhand", "offhand", "ranged" },
       -- HU-22 lazy bars: the fixture carries the shipped defaults, where the
-      -- warrior offhand and ranged bars ship disabled - so init builds mainhand
-      -- only. `hands` stays the class truth (iter_hands authority); `built`
+      -- warrior offhand ships disabled (mainhand only) but the ranged strip
+      -- ships ON at 5 px since 2026-12-17 - so init builds mainhand + ranged.
+      -- `hands` stays the class truth (iter_hands authority); `built`
       -- is what the construction pins below assert.
-      built = { "mainhand" },
+      built = { "mainhand", "ranged" },
       -- shield block (3 texture) + slam (2 texture, 1 fontstring) + 5 debuffs
       -- (15 texture, 5 fontstring) + overpower (4 texture, 1 fontstring)
       -- + Rampage badge (1 fontstring) + rage-bank cue (1 texture,
       -- 1 fontstring) + Battle Shout badge (1 fontstring) + desync spark
       -- (1 texture, W1)
-      textures = 26, fontstrings = 10, lines = 0, extra_frames = 0 },
+      -- +1 extra frame: the ranged GCD-sink Cooldown (built hand now).
+      textures = 26, fontstrings = 10, lines = 0, extra_frames = 1 },
     { key = "HUNTER", hands = { "mainhand", "offhand", "ranged" },
       built = { "mainhand", "ranged" },
       -- hunter_ui: cast bar (4 texture, 1 fontstring) + range helper (1 texture)
@@ -1049,13 +1051,13 @@ local CLASSES = {
       textures = 14, fontstrings = 5, lines = 0, extra_frames = 7 },
     { key = "DRUID", hands = { "mainhand" },
       -- energy column (2 texture) + GCD tick marker (1 texture) + Omen glow
-      -- (1 texture) + form label (1 fontstring) + D5 shred countdown
+      -- (1 texture) + D5 shred countdown (form label fontstring removed 2026-12-17)
       -- (1 fontstring) + D6 maul badge (1 fontstring) + D1 TTD readout
       -- (1 fontstring) + combo points (v2.2.8: container + 5 segment bars +
       -- 1 bar = 7 frames, 5 pips + 5 segment tracks + 1 bar track = 11 textures,
       -- 1 text fontstring, + driver frame = 8 extra frames) + 3 debuffs
       -- (9 texture, 3 fontstring)
-      textures = 24, fontstrings = 8, lines = 0, extra_frames = 8 },
+      textures = 24, fontstrings = 7, lines = 0, extra_frames = 8 },
     { key = "SHAMAN", hands = { "mainhand", "offhand" },
       built = { "mainhand" },
       -- mainhand: 3 marker textures + spark + windfury (2) + flame shock (3 texture, 1 fontstring)
@@ -1063,8 +1065,9 @@ local CLASSES = {
       textures = 13, fontstrings = 3, lines = 0, extra_frames = 0 },
     { key = "ROGUE", hands = { "mainhand", "offhand", "ranged" },
       -- HU-22 lazy bars: same shipped-default gate as the warrior - the rogue
-      -- offhand and ranged bars ship disabled, so init builds mainhand only.
-      built = { "mainhand" },
+      -- offhand ships disabled; the ranged strip ships ON at 5 px since
+      -- 2026-12-17, so init builds mainhand + ranged.
+      built = { "mainhand", "ranged" },
       -- D3: mainhand only - tick spark + pooling wash + SS window band/text +
       -- swap band/text + poison reminder (4 extra textures, 3 extra fontstrings);
       -- the guide (nextaction_ui) and HUD suites are not loaded here so no frames
@@ -1072,7 +1075,7 @@ local CLASSES = {
       -- in the fixture client) without erroring.
       -- v2.2.8 combo points: +8 frames (container + 5 segments + bar + driver),
       -- +11 textures (5 pips + 5 segment tracks + 1 bar track), +1 fontstring.
-      textures = 15, fontstrings = 4, lines = 0, extra_frames = 8 },
+      textures = 15, fontstrings = 4, lines = 0, extra_frames = 9 },
 }
 
 local function check_hand_regions(b, hand)
@@ -1206,7 +1209,7 @@ for i = 1, #CLASSES do
         elseif spec.key == "DRUID" then
             check(mh_vf.druid_energy_tick_bg ~= nil, "DRUID: energy tick background created")
             check(mh_vf.druid_energy_tick_fill ~= nil, "DRUID: energy tick fill created")
-            check(mh_vf.druid_form_label ~= nil, "DRUID: form label created")
+            eq(mh_vf.druid_form_label, nil, "DRUID: no form label widget (surface removed 2026-12-17)")
             eq(type(mh_vf.druid_debuff), "table", "DRUID: debuff bar groups created")
         elseif spec.key == "SHAMAN" then
             check(mh_vf.weave_marker ~= nil, "SHAMAN: breakpoint marker created")
@@ -1253,30 +1256,32 @@ end
 --=========================================================================================
 -- 1b) HU-22 lazy bars: gated-off hands stay unbuilt and behave like disabled bars
 --=========================================================================================
--- The fixture carries the shipped defaults, where the warrior and rogue ranged
--- bars ship disabled. Init must not create their frames; show/hide/tick paths
--- must treat them exactly like disabled bars (no error, no tick). Enabling the
+-- The fixture carries the shipped defaults, where the warrior and rogue
+-- OFFHAND bars ship disabled (the ranged strip ships ON since 2026-12-17).
+-- Init must not create the gated hand's frames; show/hide/tick paths must
+-- treat it exactly like a disabled bar (no error, no tick). Enabling the
 -- hand and re-equipping (the engine lane's equip build point in main.lua)
 -- builds it on demand with its tick installed.
 do
     for _, cls in ipairs({ "WARRIOR", "ROGUE" }) do
         local b = boot({ class = cls })
         local T = b.ST
-        eq(T:bar_is_built("ranged"), false, cls .. ": ranged starts unbuilt (shipped default off)")
-        eq(T:get_anchor_frame("ranged"), nil, cls .. ": no anchor frame for the gated hand")
-        eq(T:ensure_bar("ranged"), false, cls .. ": ensure_bar reports false while gated")
-        local ok_hide, err_hide = pcall(T.hide_bar, T, "ranged")
+        eq(T:bar_is_built("ranged"), true, cls .. ": ranged builds at init (strip ships on)")
+        eq(T:bar_is_built("offhand"), false, cls .. ": offhand starts unbuilt (shipped default off)")
+        eq(T:get_anchor_frame("offhand"), nil, cls .. ": no anchor frame for the gated hand")
+        eq(T:ensure_bar("offhand"), false, cls .. ": ensure_bar reports false while gated")
+        local ok_hide, err_hide = pcall(T.hide_bar, T, "offhand")
         check(ok_hide, cls .. ": hiding an unbuilt hand does not error (" .. tostring(err_hide) .. ")")
-        local ok_show, err_show = pcall(T.show_bar, T, "ranged")
+        local ok_show, err_show = pcall(T.show_bar, T, "offhand")
         check(ok_show, cls .. ": showing an unbuilt gated hand does not error (" .. tostring(err_show) .. ")")
-        eq(T:bar_is_built("ranged"), false, cls .. ": show on a gated hand builds nothing")
-        eq(T:get_bar_frame("ranged"), nil, cls .. ": no bar frame, so no OnUpdate script")
+        eq(T:bar_is_built("offhand"), false, cls .. ": show on a gated hand builds nothing")
+        eq(T:get_bar_frame("offhand"), nil, cls .. ": no bar frame, so no OnUpdate script")
         -- Enabling + (re-)equipping builds it through the equip build point.
-        hand_db(b, "ranged").enabled = true
-        T:PLAYER_EQUIPMENT_CHANGED("PLAYER_EQUIPMENT_CHANGED", 18, true)
-        eq(T:bar_is_built("ranged"), true, cls .. ": the equip build point builds the enabled hand")
-        local script = T:get_bar_frame("ranged"):GetScript("OnUpdate")
-        check(type(script) == "function" and script ~= T.ranged.onupdate,
+        hand_db(b, "offhand").enabled = true
+        T:PLAYER_EQUIPMENT_CHANGED("PLAYER_EQUIPMENT_CHANGED", 17, true)
+        eq(T:bar_is_built("offhand"), true, cls .. ": the equip build point builds the enabled hand")
+        local script = T:get_bar_frame("offhand"):GetScript("OnUpdate")
+        check(type(script) == "function" and script ~= T.offhand.onupdate,
             cls .. ": the built hand's client-signature tick adapter is installed")
     end
 end
@@ -3147,26 +3152,18 @@ do
     eq(vf.druid_energy_tick_bg.shown, false, "druid tick: option off hides the column")
     cdb.show_druid_energy_tick = true
 
-    -- Form label through the real UPDATE_SHAPESHIFT_FORM dispatch.
+    -- Form label surface removed 2026-12-17: no widget exists in any form,
+    -- and the UPDATE_SHAPESHIFT_FORM dispatch + tick leave it that way.
     sb.form_index = 1
     sb.power_type = 1
     ST:UPDATE_SHAPESHIFT_FORM("UPDATE_SHAPESHIFT_FORM")
     tick(b, "mainhand")
-    eq(vf.druid_form_label.shown, true, "druid label: shown in form")
-    eq(vf.druid_form_label.text, "Bear", "druid label: bear form from the rage power type")
+    eq(vf.druid_form_label, nil, "druid label: no widget in bear form (surface removed)")
     sb.form_index = 3
     sb.power_type = 3
     ST:UPDATE_SHAPESHIFT_FORM("UPDATE_SHAPESHIFT_FORM")
     tick(b, "mainhand")
-    eq(vf.druid_form_label.text, "Cat", "druid label: cat form from the energy power type")
-    sb.power_type = 0
-    tick(b, "mainhand")
-    eq(vf.druid_form_label.text, "Caster", "druid label: mana inside a form reads Caster")
-    sb.form_index = 0
-    sb.power_type = 3
-    ST:UPDATE_SHAPESHIFT_FORM("UPDATE_SHAPESHIFT_FORM")
-    tick(b, "mainhand")
-    eq(vf.druid_form_label.shown, false, "druid label: hidden without a form")
+    eq(vf.druid_form_label, nil, "druid label: no widget in cat form")
 
     -- Debuff bars: one throttled target scan feeds Mangle/Rip/Rake.
     sb.clock = 10.0
@@ -4431,8 +4428,8 @@ do
         local outcome = case.ST:migrate_ranged_placement(case.ST.db.profile)
         ranged_defaults.y = saved_default
         eq(outcome, "moved", "forced: a colliding shipped default still moves the row")
-        eq(hand.y, -100, "forced: the computed row clears the band (ceil of -110+2+7.5)")
-        check(hand.y - (15 / 2) >= -110 + case.ST.RANGED_PLACEMENT_GAP,
+        eq(hand.y, -105, "forced: the computed row clears the band (ceil of -110+2+2.5, 5 px strip)")
+        check(hand.y - (5 / 2) >= -110 + case.ST.RANGED_PLACEMENT_GAP,
             "forced: the computed row's bottom edge keeps the 2 px gap to the melee stack")
     end
 
@@ -4602,8 +4599,8 @@ do
         -- The ranged hand is a separate widget and needs its own enable + build (HU-22).
         hand_db(pair_b, "ranged").enabled = true
         pair_st:bring_up_hand("ranged")
-        eq(visuals(pair_b, "ranged"):GetHeight(), 11,
-            "pair: the ranged hand is never part of the pair (its own 15 px row)")
+        eq(visuals(pair_b, "ranged"):GetHeight(), 1,
+            "pair: the ranged hand is never part of the pair (its own 5 px row, minus borders)")
         -- The hunter stack's per-pass width override keeps the pair height.
         pair_st:configure_bar_size_and_positions("mainhand", 200)
         eq(visuals(pair_b, "mainhand"):GetHeight(), 26,

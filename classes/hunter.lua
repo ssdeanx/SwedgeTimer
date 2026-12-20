@@ -3116,7 +3116,7 @@ end
 -- no probe is spent there.
 local guide_slot_steady = { key = "steady", spell_id = SPELL_ID_BY_FAMILY.steady[st.family],
     cooldown_key = "steady", swipe_duration = 1.5, swipe_always = true }
-local guide_slot_raptor = { key = "raptor", spell_id = SPELL_ID_BY_FAMILY.raptor[st.family] }
+local guide_slot_raptor = { key = "raptor_strike", spell_id = SPELL_ID_BY_FAMILY.raptor[st.family] } -- key matches the engine emission (was "raptor": an orphan that could never light, fixed 2026-12-17)
 local guide_slot_kill_command = { key = "kill_command",
     spell_id = SPELL_ID_BY_FAMILY.kill_command[st.family] }
 local guide_slot_multi = { key = "multi", spell_id = SPELL_ID_BY_FAMILY.multi[st.family] }
@@ -3187,17 +3187,18 @@ local is_era_guide = st.family == "ERA"
 local is_wrath_guide = st.family == "WRATH"
 local is_forever_guide = st.family == "FOREVER"
 local guide_slots_base = { guide_slot_steady, guide_slot_raptor, guide_slot_kill_command,
-    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire }
+    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire, guide_slot_aimed }
 local guide_slots_tbc = { guide_slot_steady, guide_slot_raptor, guide_slot_kill_command,
     guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire,
-    guide_slot_aspect_viper, guide_slot_aspect_hawk }
+    guide_slot_aspect_viper, guide_slot_aspect_hawk, guide_slot_aimed,
+    guide_slot_arcane, guide_slot_serpent }
 local guide_slots_era = { guide_slot_aimed, guide_slot_raptor, guide_slot_multi,
     guide_slot_rapid_fire, guide_slot_serpent }
 local guide_slots_wrath = { guide_slot_kill_shot, guide_slot_chimera,
     guide_slot_explosive, guide_slot_aimed_wrath, guide_slot_arcane, guide_slot_steady,
     guide_slot_aspect_viper, guide_slot_aspect_dragonhawk, guide_slot_silencing_shot,
     guide_slot_serpent, guide_slot_explosive_trap, guide_slot_multi, guide_slot_black_arrow }
-local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed, guide_slot_raptor,
+local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed,
     guide_slot_multi, guide_slot_rapid_fire, guide_slot_bestial_wrath,
     guide_slot_kill_shot, guide_slot_raptor_strike,
     guide_slot_wyvern_strike, guide_slot_aspect_viper, guide_slot_arcane,
@@ -3209,7 +3210,7 @@ local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed, guide_slot_r
 -- client cannot have. The HUD's dead-slot filter drops it too, so the two
 -- surfaces agree (bench/hunter_sod_build_2026-10-20.md).
 local guide_slots_mists = { guide_slot_steady, guide_slot_kill_command,
-    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire }
+    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire, guide_slot_aimed }
 -- The Forever set carries NO Steady Shot: the Forever client has no Steady Shot at
 -- all (the corpus correction of 2026-10-20 - bench/rotation_gap_vs_apl_2026-10-20.md
 -- §0.0 H4: the spell arrived in 2.3 and the Forever spell data carries no
@@ -3218,7 +3219,7 @@ local guide_slots_mists = { guide_slot_steady, guide_slot_kill_command,
 -- in the same correction (bench/hunter_utility_live_2026-10-20.md §1); this is the
 -- guide half of it.
 local guide_slots_forever = { guide_slot_hawk, guide_slot_sniper,
-    guide_slot_raptor, guide_slot_raptor_strike, guide_slot_hunters_mark,
+    guide_slot_raptor, guide_slot_hunters_mark,
     guide_slot_mongoose_bite, guide_slot_immolation_trap, guide_slot_wing_clip,
     guide_slot_serpent, guide_slot_arcane, guide_slot_multi }
 
@@ -3937,6 +3938,10 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         inputs.hawk_active_count = nil
     end
     inputs.hawk_remaining_cd = get_guide_cooldown(hawk_current_id)
+    -- forever_guide's hawk arm reads the spell-named input keys; publish
+    -- aliases so it consumes the gathered values instead of live probes.
+    inputs.summon_hawk_known = inputs.hawk_known
+    inputs.summon_hawk_remaining_cd = inputs.hawk_remaining_cd
     if sniper_cast_time == nil and sniper_current_id ~= nil then
         local cast_ms = select(4, api.GetSpellInfo(sniper_current_id))
         if type(cast_ms) == "number" and cast_ms > 0 then
@@ -4364,7 +4369,7 @@ ST.HUNTER.guide = {
     end,
 
     -- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-    labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+    labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 --=========================================================================================
@@ -4674,35 +4679,6 @@ end
 -- One reused output table: no per-tick allocation on the label tick.
 ST.HUNTER.rotation_out = {}
 
--- The guide slot's localized spell name for an action key (the slot's current-rank
--- spell id, so a re-pointed icon re-points the label with it). Falls back to the
--- raw action key when the client's spell data has not answered yet.
-local rotation_name_cache = {}
-
-local function rotation_ability_name(action)
-    local spell_id
-    local slots = ST.HUNTER.guide.slots
-    for i = 1, #slots do
-        if slots[i].key == action then
-            spell_id = slots[i].spell_id
-            break
-        end
-    end
-    if spell_id then
-        local name = rotation_name_cache[spell_id]
-        if not name then
-            name = api.GetSpellInfo(spell_id)
-            if name then
-                rotation_name_cache[spell_id] = name
-            end
-        end
-        if name then
-            return name
-        end
-    end
-    return action
-end
-
 function ST.HUNTER.get_rotation_key(self)
     local guide = ST.HUNTER.guide
     local engine = st.hunter_guide
@@ -4711,8 +4687,11 @@ function ST.HUNTER.get_rotation_key(self)
     end
     local out = guide.evaluate(guide.gather(self, ST.HUNTER.guide_inputs),
         ST.HUNTER.rotation_out)
+    -- 2026-12-17: spell names left the label - every emitted action is
+    -- guide-slotted now, so the lit icon names it. The label carries only
+    -- the press-nothing advice (HOLD/RIDE/WAIT hold_texts).
     if out.action ~= nil then
-        return rotation_ability_name(out.action)
+        return nil
     end
     if out.hold then
         return out.hold_text
@@ -6280,16 +6259,16 @@ end
 --     ability someone adds cannot silently become a free press.
 --
 -- THE KEYS:
---   raptor          Raptor Strike - a guide slot on the ERA, SoD, TBC and Forever
---                   slot sets, and a rotation row on NONE of them under this key.
---                   So a Raptor Strike press is legitimate and ungraded where the
---                   rotation never asks for that SPELL.
+--   raptor_strike   Raptor Strike - a guide slot on the ERA, SoD, TBC and Forever
+--                   slot sets (renamed from the orphan `raptor` key 2026-12-17,
+--                   so guide, panel and rotation share one key now). It is a
+--                   rotation row on NONE of the Era-base/TBC rotations, so a
+--                   Raptor Strike press is legitimate and ungraded there.
 --                   THE ERA BUCKET IS BUILD-AWARE: the SoD build runs on the ERA
 --                   client and the engine's family-scoped publish reads st.family
 --                   only, so the ERA bucket covers BOTH builds - and on the SoD
---                   build the rotation DOES ask for the Raptor Strike (under the
---                   key `raptor_strike` - the same spell, one key apart). The
---                   class's OWN build decision therefore drops the key there; see
+--                   build the rotation DOES ask for the Raptor Strike, so the
+--                   class's OWN build decision drops the key there; see
 --                   apply_neutral_build_pick below.
 --   concussive_shot Concussive Shot - a control spell the rotation never asks for.
 --   sprint          Sprint - a movement spell.
@@ -6323,7 +6302,7 @@ end
 --=========================================================================================
 ST.HUNTER.practice_neutral_actions = {
     ERA = {
-        raptor = true,
+        raptor_strike = true, -- guide/panel key (was "raptor", the orphan key; renamed 2026-12-17)
         concussive_shot = true,
         sprint = true,
         healthstone = true,
@@ -6331,7 +6310,7 @@ ST.HUNTER.practice_neutral_actions = {
         food = true,
     },
     TBC = {
-        raptor = true,
+        raptor_strike = true,
         concussive_shot = true,
         sprint = true,
         healthstone = true,
@@ -6541,7 +6520,7 @@ function ST.HUNTER.apply_neutral_build_pick()
         -- to correct.
         return false
     end
-    published.ERA.raptor = nil
+    published.ERA.raptor_strike = nil -- panel key renamed 2026-12-17 (was the orphan "raptor")
     return true
 end
 

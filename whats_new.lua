@@ -30,6 +30,23 @@ st.whats_new = WN
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
     {
+        version = "2.3.1",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.1 — two-hawk tracking, aura bars inside the icon, one owner per signal",
+        summary = "The operator-feedback wave. Summon Hawk shows two independent Utility icons (green then gold, own countdowns). Aura duration bars moved inside the icon's bottom edge (up to 6 px reclaimed) and the rows no longer hop on the Auto Shot window. Long maintains have one owner: Battle Shout and Lightning Shield durations in Class Tools, weapon poisons/imbues as MH/OH faces, Sunder deduped to the aura row. The Forever Orc racial Shatter Curse (1299026) joins the Utility HUD. Warriors and rogues get a 5 px ranged auto-attack strip by default. Guides went icon-first: duplicate text removed (rogue NOW overlay, Next-action caption, FILLER captions, druid form label, rotation-label spell names) and every text-only prompt became a lit guide icon; POOL/HOLD/RIDE/WAIT advice stays as text. Swing pipeline: clock-bias seeding after loading screens, Forever readiness re-reported every world entry, classic bars open on the swing itself.",
+        items = {
+            { tag = "NEW", title = "Two Summon Hawk icons (BM Hunter)", desc = "One Utility icon per active guardian with its own countdown and border (green, gold at two) — see exactly when the first hawk drops." },
+            { tag = "NEW", title = "Shatter Curse (Forever Orc)", desc = "The new Orc defensive racial (spell 1299026, 3 min) tracked in the Utility HUD and the buff row." },
+            { tag = "NEW", title = "Poison & imbue faces (Rogue/Shaman)", desc = "MH/OH weapon-enchant icons in Class Tools with expiry/charges; a red warn face when a weapon has none." },
+            { tag = "NEW", title = "Ranged strip for Warrior/Rogue", desc = "A thin 5 px ranged auto-attack bar by default (existing profiles on the old defaults flip once; custom sizes are kept)." },
+            { tag = "UI-UX", title = "Aura bar inside the icon", desc = "The red duration bar overlays the icon's bottom edge instead of hanging below it — shorter stacks, same readability." },
+            { tag = "FIX", title = "Aura rows no longer hop", desc = "The Auto Shot window strip no longer re-anchors the rows; they hold position through every shot window." },
+            { tag = "UI-UX", title = "Icon-first guides", desc = "Text-only prompts (Tiger's Fury, Berserk, Savage Roar, HfB, Vanish-for-Garrote and more) are lit icons now; duplicate captions and spell-name labels removed. POOL/HOLD/RIDE advice stays." },
+            { tag = "FIX", title = "Swing pipeline hardening", desc = "Post-loading-screen clock seeding, Forever engine readiness re-reported every world entry, bars open on the swing itself, quarantined hooks forgiven after loading screens." },
+        },
+    },
+    {
         version = "2.3.0",
         date = "2026-12",
         pending = false,

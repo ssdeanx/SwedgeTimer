@@ -4188,13 +4188,13 @@ do
         "kill_shot,chimera,explosive,aimed,arcane,steady,aspect_viper,aspect_dragonhawk,"
             .. "silencing_shot,serpent,explosive_trap,multi,black_arrow",
         "WRATH loads the thirteen-slot Wrath set (the six arms plus the APL's utility spine)")
-    eq(slot_keys(build({ project = 2 }).ST), "aimed,raptor,multi,rapid_fire,serpent",
+    eq(slot_keys(build({ project = 2 }).ST), "aimed,raptor_strike,multi,rapid_fire,serpent",
         "ERA loads the Era set with the Rapid Fire and Serpent rows")
     eq(slot_keys(build({ project = 5 }).ST),
-        "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire,aspect_viper,aspect_hawk",
+        "steady,raptor_strike,kill_command,multi,bestial_wrath,rapid_fire,aspect_viper,aspect_hawk,aimed,arcane,serpent",
         "TBC keeps the base set plus its mana-swap rows")
     eq(slot_keys(build({ project = 14 }).ST),
-        "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire",
+        "steady,raptor_strike,kill_command,multi,bestial_wrath,rapid_fire,aimed",
         "Cata keeps the frozen base set")
 
     -- Wrath MM: Chimera learned -> chimera_known, Explosive dark.
@@ -4303,16 +4303,19 @@ do
         local ST = sb.ST
         ST.HUNTER.post_init(ST)
         eq(slot_keys(ST),
-            "chimera,aimed,raptor,multi,rapid_fire,bestial_wrath,kill_shot,raptor_strike,"
+            "chimera,aimed,multi,rapid_fire,bestial_wrath,kill_shot,raptor_strike,"
                 .. "wyvern_strike,aspect_viper,arcane,aspect_falcon,wing_clip",
             "SoD swaps the Era set to the SoD set (the APL's utility spine included)")
         eq(ST.HUNTER.guide.slots[1].spell_id, 409433, "SoD resolves the Chimera rune icon")
         -- The SoD client HAS the Bestial Wrath (the 1.15.9 client's own spell data
         -- maps 19574 to the Beast Mastery skill line), so the SoD set declares the
         -- slot the Era-base set does not - and both surfaces carry the same id.
-        eq(ST.HUNTER.guide.slots[6].key, "bestial_wrath",
-            "SoD declares the Bestial Wrath slot the Era-base set drops")
-        eq(ST.HUNTER.guide.slots[6].spell_id, 19574,
+        local sod_bw
+        for i = 1, #ST.HUNTER.guide.slots do
+            if ST.HUNTER.guide.slots[i].key == "bestial_wrath" then sod_bw = ST.HUNTER.guide.slots[i] end
+        end
+        check(sod_bw ~= nil, "SoD declares the Bestial Wrath slot the Era-base set drops")
+        eq(sod_bw and sod_bw.spell_id, 19574,
             "the SoD Bestial Wrath slot carries the client's own rank")
         local gathered = ST.HUNTER.gather_guide_inputs(ST, {})
         eq(gathered.chimera_known, true, "SoD: the learned rune weaves")
@@ -4324,7 +4327,7 @@ do
     do
         local unlearned = build({ project = 2, GetSpellInfo = spell_info(ERA_SPELLS) })
         unlearned.ST.HUNTER.post_init(unlearned.ST)
-        eq(slot_keys(unlearned.ST), "aimed,raptor,multi,rapid_fire,serpent",
+        eq(slot_keys(unlearned.ST), "aimed,raptor_strike,multi,rapid_fire,serpent",
             "Era without the rune keeps the plain Era set")
         eq(unlearned.ST.HUNTER.gather_guide_inputs(unlearned.ST, {}).chimera_known, false,
             "Era without the rune never weaves Chimera")
@@ -4333,7 +4336,7 @@ do
             known_spells = { [409433] = true } })
         tbc.ST.HUNTER.post_init(tbc.ST)
         eq(slot_keys(tbc.ST),
-            "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire,aspect_viper,aspect_hawk",
+            "steady,raptor_strike,kill_command,multi,bestial_wrath,rapid_fire,aspect_viper,aspect_hawk,aimed,arcane,serpent",
             "TBC never takes the SoD set even with the rune known")
     end
 end
@@ -6994,8 +6997,8 @@ do
 
     local COMMON = { "concussive_shot", "food", "healthstone", "healing_potion", "sprint" }
     local BUCKETS = {
-        ERA = { "concussive_shot", "food", "healthstone", "healing_potion", "raptor", "sprint" },
-        TBC = { "concussive_shot", "food", "healthstone", "healing_potion", "raptor", "sprint" },
+        ERA = { "concussive_shot", "food", "healthstone", "healing_potion", "raptor_strike", "sprint" },
+        TBC = { "concussive_shot", "food", "healthstone", "healing_potion", "raptor_strike", "sprint" },
         WRATH = { "concussive_shot", "food", "healthstone", "healing_potion", "sprint" },
         FOREVER = { "concussive_shot", "food", "healthstone", "healing_potion", "sprint" },
     }
@@ -7070,11 +7073,11 @@ do
     -- THE BUILD PICK: the Era-base build keeps the Raptor Strike (its rotation
     -- never asks for that spell), the SoD build drops it (the SoD rotation asks
     -- for it, under the key `raptor_strike`).
-    eq(era.ST.HUNTER.practice_neutral_actions.ERA.raptor, true,
+    eq(era.ST.HUNTER.practice_neutral_actions.ERA.raptor_strike, true,
         "neutral: the Era-base build publishes the Raptor Strike")
     eq(sod.ST.HUNTER.practice_rotation_family(), "SOD",
         "neutral: the SoD build is the SoD rotation family")
-    eq(sod.ST.HUNTER.practice_neutral_actions.ERA.raptor, nil,
+    eq(sod.ST.HUNTER.practice_neutral_actions.ERA.raptor_strike, nil,
         "neutral: the SoD build drops the Raptor Strike (a rotation action there)")
 
     -- THE PRACTICE-PANEL ABILITY LIST: the common abilities the panel offers but

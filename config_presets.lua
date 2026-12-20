@@ -487,7 +487,6 @@ ST.DRUID.defaults = {
     -- druidEnergyTick colour, Constants.lua:982).
     show_druid_energy_tick = true,
     druid_energy_tick_color = {255, 209, 46, 1.0},
-    show_druid_form_label = true,
     -- Combo points (v2.2.8, operator order: ON by default; this explicitly
     -- overrides the standing nil=off rule for this enable key). Cat form only
     -- (ST.DRUID.update_combo_points). Style ships "segments": on origin/forever
@@ -1170,7 +1169,6 @@ ST.PALADIN.defaults = {
     nextaction_cs_max_delay_ms = 900,
     nextaction_hold_enabled = true,
     nextaction_show_rotation_text = true,
-    nextaction_show_label = true,
     nextaction_show_judgement = true,
     nextaction_show_fillers = true,
     -- Filler mana thresholds: no single sim value exists, so both are kept
@@ -1568,6 +1566,11 @@ ST.ROGUE.defaults = {
     -- own these durations; Class Tools focus stays on feint/distract.
     class_tools_hud_show_snd = not FOREVER_DEDUPED_BARS_OFF,
     class_tools_hud_show_expose = not FOREVER_DEDUPED_BARS_OFF,
+    -- Weapon poison faces (MH/OH temp enchants): on by default everywhere. The
+    -- bar-text cue (show_rogue_poison_cue) and its alert producer stay opt-in;
+    -- this Class Tools face is the always-available surface.
+    class_tools_hud_show_poison_mh = true,
+    class_tools_hud_show_poison_oh = true,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.ROGUE.HUD_TEMPLATES below; the options select applies one on
@@ -1589,11 +1592,11 @@ ST.ROGUE.defaults = {
         gcd1b_marker_enabled = false,
 	},
 	ranged = {
-        enabled = false,
+        enabled = true,
         show_behaviour = "conditional",
         show_condition = "either",
         require_in_range = false,
-		bar_height = 15,
+		bar_height = 5, -- thin ranged-auto strip (operator order 2026-12-17; was disabled at 15 px)
         -- ABOVE the melee row, never below it (operator order 2026-10-28: "ranged bar
         -- shouldnt be below mh/oh bar because thats where power bar should be for each
         -- class"). The slot under the bottom-most melee row belongs to power_bar.lua;
@@ -1811,9 +1814,14 @@ ST.SHAMAN.defaults = {
     hud_forever_show_chain_lightning = true,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
-    -- Forever aura-row dedupe (2026-12-15): stance icon + shield-charge row own
-    -- the shield count; the Class Tools shield face ships off on Forever only.
-    class_tools_hud_show_lightning_shield = not FOREVER_DEDUPED_BARS_OFF,
+    -- Forever aura-row dedupe (2026-12-15; ownership refresh 2026-12-17): the
+    -- stance icon owns shield identity/count only, so the Class Tools face owns
+    -- the shield DURATION on every family (it was shown nowhere on Forever).
+    class_tools_hud_show_lightning_shield = true,
+    -- Weapon imbue faces (MH/OH temp enchants): on by default everywhere; the
+    -- weave alert producer stays as-is (center-screen persistent alarming).
+    class_tools_hud_show_imbue_mh = true,
+    class_tools_hud_show_imbue_oh = true,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.SHAMAN.HUD_TEMPLATES below; the options select applies one on
@@ -1989,7 +1997,9 @@ ST.WARRIOR.defaults = {
     warrior_thunder_clap_bar_color = {89, 140, 191, 0.90},
     show_warrior_demo_shout_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_demo_shout_bar_color = {166, 128, 77, 0.90},
-    show_warrior_shield_block_bar = true,
+    -- Shield Block: the Forever aura buff row owns its duration, so the
+    -- internal bar ships off on Forever only (classic keeps it on).
+    show_warrior_shield_block_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_shield_block_bar_color = {51, 140, 255, 0.90},
     show_warrior_slam_cast_bar = true,
     show_warrior_overpower_flash = true,
@@ -2095,12 +2105,16 @@ ST.WARRIOR.defaults = {
     hud_forever_show_thunder_clap = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
-    -- Forever aura-row dedupe (2026-12-15): the native buff/debuff rows own these
-    -- durations (Sunder CT stays on for its stack count; EA/Commanding/Oath are
-    -- unique faces and stay on).
-    class_tools_hud_show_battle_shout = not FOREVER_DEDUPED_BARS_OFF,
+    -- Forever aura-row dedupe (2026-12-15; ownership refresh 2026-12-17): the
+    -- native debuff row owns Demo Shout / Thunder Clap / Sunder durations, so
+    -- those Class Tools faces ship off on Forever. Battle Shout is a long
+    -- maintain (operator call 2026-12-17), so Class Tools owns it on EVERY
+    -- family and the aura buff row no longer carries it. EA (any-source) /
+    -- Commanding / Oath are unique faces and stay on everywhere.
+    class_tools_hud_show_battle_shout = true,
     class_tools_hud_show_demo_shout = not FOREVER_DEDUPED_BARS_OFF,
     class_tools_hud_show_thunder_clap = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_sunder = not FOREVER_DEDUPED_BARS_OFF,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.WARRIOR.HUD_TEMPLATES below; the options select applies one on
@@ -2122,11 +2136,11 @@ ST.WARRIOR.defaults = {
         gcd1b_marker_enabled = false,
 	},
 	ranged = {
-        enabled = false,
+        enabled = true,
         show_behaviour = "conditional",
         show_condition = "either",
         require_in_range = false,
-		bar_height = 15,
+		bar_height = 5, -- thin ranged-auto strip (operator order 2026-12-17; was disabled at 15 px)
         -- ABOVE the melee row, never below it (operator order 2026-10-28: "ranged bar
         -- shouldnt be below mh/oh bar because thats where power bar should be for each
         -- class"). The slot under the bottom-most melee row belongs to power_bar.lua;

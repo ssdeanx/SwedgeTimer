@@ -474,7 +474,7 @@ local function on_combat_changed(in_combat)
 	end
 end
 
-local info_initialized = false
+-- (No once-latch: INFO re-fires on every world entry - see on_entering_world.)
 
 local function on_player_entering_world()
 	-- A reload/zone change drops any in-flight swings; the counters keep stale stop
@@ -488,12 +488,13 @@ local function on_player_entering_world()
 			callbacks:Fire("SWING_TIMER_STOP", hand)
 		end
 	end
-	-- One report per session, on the first world entry (main.lua's registration
-	-- exists by then).
-	if not info_initialized then
-		info_initialized = true
-		callbacks:Fire("SWING_TIMER_INFO_INITIALIZED")
-	end
+	-- INFO fires on EVERY world entry (2026-12-17, mirroring the classic lib,
+	-- which reports on every PLAYER_ENTERING_WORLD): the old once-per-session
+	-- latch could fire before main.lua registered its callback, and main's 5 s
+	-- deadline then substituted the inert stub forever (D8 recovery needs a
+	-- second INFO that never came). Main's handler is idempotent (init_libs
+	-- once-guard + D8 guard), so re-firing is safe and self-healing.
+	callbacks:Fire("SWING_TIMER_INFO_INITIALIZED")
 end
 
 --------------------------------------------------------------------------------

@@ -199,6 +199,21 @@ local GUIDE_SPELL_NAMES = {
 	ar = "Adrenaline Rush",
 	bf = "Blade Flurry",
 	coldblood = "Cold Blood",
+	-- Iconified slot-less actions (2026-12-17); see the guide slots note.
+	hfb = "Hunger for Blood",
+	vanish = "Vanish",
+	riposte = "Riposte",
+	venom = "Venom",
+	premeditation = "Premeditation",
+	poisoned_knife = "Poisoned Knife",
+	garrote = "Garrote",
+	ambush = "Ambush",
+	preparation = "Preparation",
+	tricks_of_the_trade = "Tricks of the Trade",
+	killing_spree = "Killing Spree",
+	blood_fury = "Blood Fury",
+	elunes_light = "Elune's Light",
+	gnome_eureka = "Eureka!",
 }
 
 -- Negative-capable spell cache. A failed lookup is retried on the throttle only, so a
@@ -957,6 +972,26 @@ ST.ROGUE.guide = {
 		{ key = "ar" },
 		{ key = "bf" },
 		{ key = "coldblood" },
+		-- Slot-less engine actions iconified (2026-12-17): every action the
+		-- classic engine emits now has a lit-icon home instead of a bare
+		-- text circle. Names resolve through GUIDE_SPELL_NAMES; a name the
+		-- client cannot answer hides the slot (unknown-hides), so
+		-- family-locked rows (hfb/Wrath, premeditation/Venom/Forever-MPSoD)
+		-- cost nothing off-family.
+		{ key = "hfb" },
+		{ key = "vanish" },
+		{ key = "riposte" },
+		{ key = "venom" },
+		{ key = "premeditation" },
+		{ key = "poisoned_knife" },
+		{ key = "garrote" },
+		{ key = "ambush" },
+		{ key = "preparation" },
+		{ key = "tricks_of_the_trade" },
+		{ key = "killing_spree" },
+		{ key = "blood_fury" },
+		{ key = "elunes_light" },
+		{ key = "gnome_eureka" },
 	},
 
 	-- Live inputs: the caller-owned reused table (or the module's own), no allocation.
@@ -1000,25 +1035,30 @@ ST.ROGUE.guide = {
 		out.rotation_key = nil
 		out.waiting_judgement = false
 		if not unknown then
-			-- POOL/NOW: the engine's explicit hold text ("POOL") wins; an action
-			-- icon carries the ride overlay (the labels' "NOW") instead.
-			out.hold = raw.action ~= nil or raw.hold == true
+			-- POOL only (2026-12-17): an action lights its icon - that IS the
+			-- cue; the old NOW overlay restated it. The engine's explicit hold
+			-- ("POOL") is genuine press-nothing advice and stays. Riposte is a
+			-- slotted action on every family now (classic guide slot added
+			-- alongside), so its text override is gone too.
+			out.hold = raw.hold == true
 			out.hold_text = raw.hold_text
-			out.riding = raw.action ~= nil and true or nil
-			if inputs and inputs.riposte_usable == true and type(inputs.energy_now) == "number"
-				and inputs.energy_now >= 10 then
-				out.hold = true
-				out.hold_text = "RIPOSTE"
+			out.riding = nil
+			-- Riposte (classic): the reactive parry-window prompt was bare text
+			-- over whatever icon was lit; it is a slotted action now (iconify
+			-- pass 2026-12-17), so emit the action and let the icon carry it.
+			if type(raw.action) ~= "string" and inputs and inputs.riposte_usable == true
+				and type(inputs.energy_now) == "number" and inputs.energy_now >= 10 then
+				out.action = "riposte"
 			end
 		end
 		out.inputs_unknown = unknown
 		return out
 	end,
 
-	-- Static captions: the rogue's pool/spend vocabulary. The explicit hold_text
-	-- ("POOL") takes precedence once the engine sets it; the ride label covers the
-	-- action icons.
-	labels = { next_action = "Next action:", hold = "POOL", ride = "NOW" },
+	-- Static captions: the rogue's pool vocabulary. The explicit hold_text
+	-- ("POOL") takes precedence once the engine sets it. (The NOW ride label
+	-- was removed 2026-12-17 with the action overlay it captioned.)
+	labels = { hold = "POOL" },
 }
 
 -- One reused input table: no per-frame allocations on the guide tick.
@@ -2792,82 +2832,14 @@ end
 -- Implements the frozen ST.<CLASS>.get_rotation_key contract documented in
 -- rotationtext.lua's header, following the hunter's shape (ST.HUNTER.
 -- get_rotation_key in classes/hunter.lua:1337-1352): the guide's own decision, so
--- the label and the guide can never disagree. The rogue engine names no rotations
--- (its out.rotation_key is always nil), so the label is the current action: the
--- recommended ability's localized name (resolved from the guide's own slot
--- descriptors, cached per spell id), POOL while the engine holds, nil when the
--- guide is idle (renders as the empty text). No rotation-text practice branch:
--- the label never guesses off sim state; the rogue practice seam (registry
--- drills) rides the shared session instead.
+-- the label and the guide can never disagree. Since 2026-12-17 every engine
+-- action is guide-slotted, so the label no longer spells out the lit icon's
+-- name (pure duplication); it carries only the engine's press-nothing advice
+-- (POOL), and nil while an action is cued or the guide is idle. No
+-- rotation-text practice branch: the label never guesses off sim state; the
+-- rogue practice seam (registry drills) rides the shared session instead.
 -- One reused output table: no per-tick allocation on the label tick.
 ST.ROGUE.rotation_out = {}
-
--- The guide slot's localized spell name for an action key (the slot's current-rank
--- spell id, so a re-pointed icon re-points the label with it). Wired audit
--- actions (snd/ar/bf/coldblood) resolve through their slots; an unresolved
--- spell falls back to the English name; anything else renders as the raw action
--- key (no consumer change). Falls back to the raw action key when the client's
--- spell data has not answered yet.
-local rotation_name_cache = {}
-
-local ACTION_FALLBACK_NAMES = {
-	snd = "Slice and Dice",
-	ar = "Adrenaline Rush",
-	bf = "Blade Flurry",
-	coldblood = "Cold Blood",
-	-- Hunger for Blood (Wrath sin; the guide slot is not shipped - the slot
-	-- contract is frozen - so the rotation label names the upkeep instead).
-	hfb = "Hunger for Blood",
-	-- The APL utility layer (the slot-less rows - the same contract as the
-	-- upkeep rows above: the rotation label names them).
-	vanish = "Vanish",
-	ambush = "Ambush",
-	garrote = "Garrote",
-	preparation = "Preparation",
-	premeditation = "Premeditation",
-	venom = "Venom",
-	poisoned_knife = "Poisoned Knife",
-	blood_fury = "Blood Fury",
-	elunes_light = "Elune's Light",
-	gnome_eureka = "Eureka!",
-	tricks_of_the_trade = "Tricks of the Trade",
-	killing_spree = "Killing Spree",
-}
-
-local function rotation_ability_name(action)
-	local query
-	local fallback_name
-	local slots = ST.ROGUE.guide.slots
-	for i = 1, #slots do
-		if slots[i].key == action then
-			query = slots[i].spell_id
-			fallback_name = slots[i].spell_name
-			break
-		end
-	end
-	-- Name-vs-id rule (operator 2026-10-19): TBC slots store the English name,
-	-- so the label uses it directly and never issues a bare-id GetSpellInfo;
-	-- Era slots store the id and resolve the localized name through it.
-	if type(query) == "string" then
-		return query
-	end
-	if query then
-		local name = rotation_name_cache[query]
-		if not name then
-			name = api.GetSpellInfo(query)
-			if name then
-				rotation_name_cache[query] = name
-			end
-		end
-		if name then
-			return name
-		end
-	end
-	if fallback_name then
-		return fallback_name
-	end
-	return ACTION_FALLBACK_NAMES[action] or action
-end
 
 function ST.ROGUE.get_rotation_key(self)
 	local guide = ST.ROGUE.guide
@@ -2877,8 +2849,11 @@ function ST.ROGUE.get_rotation_key(self)
 	end
 	local out = guide.evaluate(guide.gather(self, ST.ROGUE.guide_inputs),
 		ST.ROGUE.rotation_out)
+	-- 2026-12-17: spell names left the label - every action is slotted now,
+	-- so the lit guide icon names it. The label carries only the genuine
+	-- press-nothing advice (POOL) the icons cannot express.
 	if out.action ~= nil then
-		return rotation_ability_name(out.action)
+		return nil
 	end
 	if out.hold then
 		return out.hold_text

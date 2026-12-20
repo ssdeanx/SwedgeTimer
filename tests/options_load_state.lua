@@ -2182,8 +2182,8 @@ do
         "AUDIT P-C4: the lag warning is renamed")
     check(tables_src:find("Fixed uses the offset below; None disables the padding.", 1, true) ~= nil,
         "AUDIT P-C5: the padding desc names all three modes")
-    check(tables_src:find('name = "Show frame title"', 1, true) ~= nil,
-        "AUDIT P-C6: the frame title is renamed")
+    check(tables_src:find('name = "Show frame title"', 1, true) == nil,
+        "AUDIT P-C6: the frame-title widget is deleted with the caption surface (2026-12-17)")
     check(tables_src:find("Only weapon speed, result styling and panel position ship as options", 1, true) ~= nil,
         "AUDIT P-C7: the practice desc names the shipped subset")
     do

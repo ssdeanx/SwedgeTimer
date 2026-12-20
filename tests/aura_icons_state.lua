@@ -645,7 +645,8 @@ local EXPECTED_BUFFS = {
         7384, 7887, 11584, 11585, 2565, 12319, 12320, 12966, 12967, 12968, 12969, 12970,
         12292, 1719, 12328, 20230, 871, 402913, 12975, 23920, 18499, 30033, 2687, 29131, 12317,
         12880, 14201, 14202, 14203, 14204, 23881, 23892, 23893, 23894,
-        6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436, 1329555,
+        -- Battle Shout ladder removed 2026-12-17: Class Tools owns the maintain.
+        1329555,
         1289681, 1289682, 1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966,
         402927, 1310222, 1240193,
     },
@@ -769,7 +770,7 @@ local CANDIDATES_BY_CLASS = {
 local CLASSES = { "WARRIOR", "PALADIN", "SHAMAN", "DRUID", "ROGUE", "HUNTER" }
 
 local EXPECTED_COUNTS = {
-    buffs = { WARRIOR = 57, PALADIN = 51, SHAMAN = 27, DRUID = 39, ROGUE = 35, HUNTER = 42 },
+    buffs = { WARRIOR = 48, PALADIN = 51, SHAMAN = 27, DRUID = 39, ROGUE = 35, HUNTER = 42 }, -- WARRIOR 48: Battle Shout ladder moved to Class Tools 2026-12-17
     debuffs = { WARRIOR = 56, PALADIN = 27, SHAMAN = 23, DRUID = 70, ROGUE = 63, HUNTER = 106 },
 }
 
@@ -1023,8 +1024,10 @@ do
     check(has(h.A.BUFFS.PALADIN, 25780) == false, "P1 follow-up: Righteous Fury 25780 is NOT in the short paladin list (1800 s > 181 cap)")
     check(has(h.A.build_longbuff_list("PALADIN"), 25780), "P1 follow-up: Righteous Fury 25780 is a paladin LONG buff")
     check(has(h.A.DEBUFFS.PALADIN, 21183), "P1: JotC max rank 21183 is a paladin debuff")
+    -- Battle Shout moved to Class Tools (2026-12-17 operator call): no rank of
+    -- the shout may reappear in the aura buff row (single owner per signal).
     for _, id in ipairs({ 6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436 }) do
-        check(has(h.A.BUFFS.WARRIOR, id), "P1: Battle Shout id " .. id .. " is a warrior buff")
+        check(has(h.A.BUFFS.WARRIOR, id) == false, "P2 ownership: Battle Shout id " .. id .. " is NOT a warrior aura buff (Class Tools owns it)")
     end
     check(has(h.A.DEBUFFS.WARRIOR, 25208) and has(h.A.DEBUFFS.WARRIOR, 47465),
         "P1 coverage: the class Rend ranks 25208/47465 are warrior debuffs")
@@ -1161,7 +1164,7 @@ end
 -- races add nothing, and the class arrays stay pure (the merge never mutates them).
 do
     local h = new_harness({})
-    same_set(h.A.racial_ids("Orc"), { 20572, 33697, 33702, 23234 }, "racial: Orc -> Blood Fury")
+    same_set(h.A.racial_ids("Orc"), { 20572, 33697, 33702, 23234, 1299026 }, "racial: Orc -> Blood Fury + Shatter Curse aura")
     same_set(h.A.racial_ids("Troll"), { 26297, 20554, 26635, 20555, 20557, 20558 }, "racial: Troll -> Berserking")
     same_set(h.A.racial_ids("Human"), { 20600, 1259718 }, "racial: Human -> Perception + DB2 Will to Survive")
     same_set(h.A.racial_ids("Dwarf"), { 20594 }, "racial: Dwarf -> Stoneform only (Eureka-Warrior id removed)")
@@ -1376,9 +1379,9 @@ do
     eq(debuff_point.relative, h.bars.ranged, "anchor: the debuff row anchors to the topmost visible bar (ranged)")
     eq(debuff_point.relative_point, "TOP", "anchor: ... at that bar's TOP")
     eq(debuff_point.x, 0, "anchor: no horizontal nudge")
-    eq(debuff_point.y, 39, "anchor: no visible cast bar means 24 + default cast height (15) = 39 px above the ranged bar")
+    eq(debuff_point.y, 37, "anchor: no visible cast bar means 22 + default cast height (15) = 37 px above the ranged bar (2026-12-17: BAR_GAP 6->4)")
     eq(buff_point.relative, h.bars.ranged, "anchor: the buff row uses the same topmost bar")
-    eq(buff_point.y, 77, "anchor: the buff row reserves the debuff band above the 39 px gap (v230: 18px clearance)")
+    eq(buff_point.y, 73, "anchor: the buff row reserves the debuff band above the 37 px gap (16px clearance)")
     eq(h.container_geometry_reads, 0, "anchor: the containers are NEVER measured")
     eq(h.enumeration_reads, 0, "anchor: no aura-frame enumeration on a plain pass")
 
@@ -1395,46 +1398,58 @@ do
     h.A.anchor(h.ST, true)
     eq(point_of(debuffs_row).relative, h.st.hunter_ui.target_warning,
         "anchor: the debuff row rides the highest hunter widget on st.hunter_ui (target warning)")
-    eq(point_of(debuffs_row).y, 12,
-        "anchor: the debuff row adds the explicit hunter clearance")
+    eq(point_of(debuffs_row).y, 10,
+        "anchor: the debuff row adds the explicit hunter clearance (BAR_GAP 4 + HUNTER_GAP 6)")
     eq(point_of(buffs_row).relative, h.st.hunter_ui.target_warning,
         "anchor: the buff row uses the same hunter anchor")
-    eq(point_of(buffs_row).y, 50,
+    eq(point_of(buffs_row).y, 46,
         "anchor: the buff row stacks above the debuff band")
     eq(h.container_geometry_reads, 0,
         "anchor: anchoring to the hunter widget never measures an aura container")
-    -- A hidden cast bar falls back to the exact cast-stack reserve: 24 + height.
-    -- (2 gap + 8 strip + 2 stack + height + 6 BAR_GAP + 6 HUNTER_GAP).
+    -- A hidden cast bar falls back to the exact cast-stack reserve: 22 + height.
+    -- (2 gap + 8 strip + 2 stack + height + 4 BAR_GAP + 6 HUNTER_GAP).
     h.st.hunter_ui.cast_frame.IsShown = function() return false end
     h.st.hunter_ui.rapid_fire_bar.IsShown = function() return false end
     h.st.hunter_ui.target_warning.IsShown = function() return false end
     h.A.anchor(h.ST, true)
     eq(point_of(debuffs_row).relative, h.bars.ranged,
         "anchor: a hidden cast bar falls back to the ranged bar")
-    eq(point_of(debuffs_row).y, 39, "anchor: the fallback is 24 + cast height (15) = 39 px")
+    eq(point_of(debuffs_row).y, 37, "anchor: the fallback is 22 + cast height (15) = 37 px")
+    -- Window strip face (2026-12-17 jumping fix): the cast frame is SHOWN but
+    -- in its thin Auto Shot window geometry; it must never anchor the rows -
+    -- the idle reserve already covers the strip, so the row holds position.
+    h.st.hunter_ui.cast_frame.IsShown = function() return true end
+    h.st.hunter_ui.cast_is_window_face = true
+    h.A.anchor(h.ST, true)
+    eq(point_of(debuffs_row).relative, h.bars.ranged,
+        "anchor: the window strip face does NOT anchor the rows (no hop on Auto Shot window)")
+    eq(point_of(debuffs_row).y, 37, "anchor: window face keeps the exact reserve offset")
+    h.st.hunter_ui.cast_is_window_face = nil
+    h.st.hunter_ui.cast_frame.IsShown = function() return false end
+    h.A.anchor(h.ST, true)
     -- Tall cast bar (28 px): the reserve must grow with the option (no overlap).
     h.class_db.hunter_cast_bar_height = 28
     h.A.anchor(h.ST, true)
-    eq(point_of(debuffs_row).y, 52, "anchor: a 28 px cast bar raises the idle reserve to 52 px")
-    eq(h.A.hunter_idle_reserve(h.class_db), 52, "anchor: helper returns 24 + 28")
+    eq(point_of(debuffs_row).y, 50, "anchor: a 28 px cast bar raises the idle reserve to 50 px")
+    eq(h.A.hunter_idle_reserve(h.class_db), 50, "anchor: helper returns 22 + 28")
     -- Review fix: the shipped AceConfig range is 6..40 (option_tables.lua) and
     -- hunter_ui clamps to the same bounds, so the reserve must NOT clamp at 28.
     h.class_db.hunter_cast_bar_height = 40
-    eq(h.A.hunter_idle_reserve(h.class_db), 64, "anchor: a 40 px cast bar (AceConfig max) reserves 64 px")
+    eq(h.A.hunter_idle_reserve(h.class_db), 62, "anchor: a 40 px cast bar (AceConfig max) reserves 62 px")
     h.class_db.hunter_cast_bar_height = 6
-    eq(h.A.hunter_idle_reserve(h.class_db), 30, "anchor: a 6 px cast bar (AceConfig min) reserves 30 px")
+    eq(h.A.hunter_idle_reserve(h.class_db), 28, "anchor: a 6 px cast bar (AceConfig min) reserves 28 px")
     -- Out-of-range/garbage values clamp to the same 6..40 bounds.
     h.class_db.hunter_cast_bar_height = 999
-    eq(h.A.hunter_idle_reserve(h.class_db), 64, "anchor: an oversized height clamps to 40")
+    eq(h.A.hunter_idle_reserve(h.class_db), 62, "anchor: an oversized height clamps to 40")
     h.class_db.hunter_cast_bar_height = 0
-    eq(h.A.hunter_idle_reserve(h.class_db), 30, "anchor: a zero height clamps to 6")
+    eq(h.A.hunter_idle_reserve(h.class_db), 28, "anchor: a zero height clamps to 6")
     h.class_db.hunter_cast_bar_height = 15
     h.A.anchor(h.ST, true)
     h.st.hunter_ui = nil
     h.A.anchor(h.ST, true)
     eq(point_of(debuffs_row).relative, h.bars.ranged,
         "anchor: removing the hunter widgets restores the swing-bar anchor")
-    eq(point_of(debuffs_row).y, 39, "anchor: the hunter fallback gap stays 24 + height (39 px)")
+    eq(point_of(debuffs_row).y, 37, "anchor: the hunter fallback gap stays 22 + height (37 px)")
     clear_calls(h)
 
     -- Ranged hidden -> the row does NOT hop: the anchor rule reads the highest
@@ -1471,7 +1486,7 @@ do
     eq(debuffs_row.shown, true, "anchor: with every bar hidden the debuff row STAYS up")
     eq(point_of(debuffs_row).relative, h.bars.mainhand,
         "anchor: the hunter falls back to the mainhand frame at the same band")
-    eq(point_of(debuffs_row).y, 39, "anchor: the fallback keeps the hunter cast-stack reserve")
+    eq(point_of(debuffs_row).y, 37, "anchor: the fallback keeps the hunter cast-stack reserve")
     eq(point_of(buffs_row).relative, h.bars.mainhand,
         "anchor: the buff row rides the same anchor frame")
 
@@ -1508,7 +1523,7 @@ do
     -- v2.3.0: the reserved band is 18 px (was 16) -- clears the debuff row's
     -- above-icon duration text AND the buff row's own below-icon duration
     -- bar, which touched/overlapped by 1-2 px at 16.
-    eq(h.A.TEXT_CLEARANCE, 18, "v230: TEXT_CLEARANCE ships at 18 px (buff row +2 vs debuff row)")
+    eq(h.A.TEXT_CLEARANCE, 16, "v240: TEXT_CLEARANCE ships at 16 px (bar inside icon; below-icon term gone)")
     -- A bar becoming visible changes nothing either (the flip is not a layout event).
     h.bars.mainhand.visible = true
     clear_calls(h)
@@ -1609,14 +1624,14 @@ do
     pass(h)
     eq(debuffs_row.shown, false, "options: show_debuffs == false hides the debuff row")
     eq(buffs_row.shown, true, "options: the buff row stays")
-    eq(point_of(buffs_row).y, 6, "options: with no debuff row the band collapses to BAR_GAP")
+    eq(point_of(buffs_row).y, 4, "options: with no debuff row the band collapses to BAR_GAP")
     eq(point_of(buffs_row).relative, h.bars.ranged, "options: the collapse keeps the top bar")
 
     h.class_db.aura_icons_show_debuffs = nil
     clear_calls(h)
     pass(h)
     eq(debuffs_row.shown, true, "options: nil show_debuffs shows the debuff row again")
-    eq(point_of(buffs_row).y, 44, "options: the band is reserved again")
+    eq(point_of(buffs_row).y, 40, "options: the band is reserved again")
 
     -- Size change: layout pushed to both containers, frames resized, band re-anchored.
     clear_calls(h)
@@ -1631,7 +1646,7 @@ do
         "options: existing buff buttons are resized (init + resize)")
     eq(debuffs_row.children.debuffs[1].calls.SetSize or 0, 2,
         "options: existing debuff buttons are resized (init + resize)")
-    eq(point_of(buffs_row).y, 44, "options: a width-only change does not move the band")
+    eq(point_of(buffs_row).y, 40, "options: a width-only change does not move the band")
     eq(h.enumeration_reads, 9, "options: the resize enumerates each group once (1 count + 2 frames per row x 3 rows)")
     eq(h.container_geometry_reads, 0, "options: the resize never measures the container")
 
@@ -1642,7 +1657,7 @@ do
     eq(#buffs_row.layout_calls, 1, "options: a height change pushes the buff layout once")
     eq(buffs_row.layout_calls[1].options.elementWidth, 30, "options: a height change keeps the width")
     eq(buffs_row.layout_calls[1].options.elementHeight, 30, "options: the pushed element height is 30")
-    eq(point_of(buffs_row).y, 54, "options: the buff band follows the new icon height")
+    eq(point_of(buffs_row).y, 50, "options: the buff band follows the new icon height")
     eq(h.enumeration_reads, 9, "options: the height resize enumerates each group once")
 
     -- Spacing-only change: layout pushed, but no re-anchor (the band did not change).
@@ -1987,7 +2002,7 @@ do
     eq(h.class_db.aura_icons_size, 30, "options: the size setter writes the db key")
     eq(find_frame(h, "SwedgeTimerAuraIconsBuffs").layout_calls[1].options.elementWidth, 30,
         "options: the width setter pushes the layout through apply_settings")
-    eq(point_of(find_frame(h, "SwedgeTimerAuraIconsBuffs")).y, 44,
+    eq(point_of(find_frame(h, "SwedgeTimerAuraIconsBuffs")).y, 40,
         "options: a width setter does not move the band")
 
     clear_calls(h)
@@ -1995,7 +2010,7 @@ do
     eq(h.class_db.aura_icons_height, 30, "options: the height setter writes the db key")
     eq(find_frame(h, "SwedgeTimerAuraIconsBuffs").layout_calls[1].options.elementHeight, 30,
         "options: the height setter pushes the layout through apply_settings")
-    eq(point_of(find_frame(h, "SwedgeTimerAuraIconsBuffs")).y, 54,
+    eq(point_of(find_frame(h, "SwedgeTimerAuraIconsBuffs")).y, 50,
         "options: the height setter re-anchors the row immediately")
 
     args.aura_icons_spacing.set(nil, 5)
@@ -2825,19 +2840,19 @@ do
         eq(long_set[1328548], nil, "long-buff follow-up: warrior live long set carries no Oath of Light 1328548 (class-utility row)")
         eq(long_set[25780], nil, "long-buff follow-up: warrior live long set carries no paladin Righteous Fury")
         eq(long_set[5384], nil, "long-buff follow-up: warrior live long set carries no hunter Feign Death")
-        -- Stacking (warrior harness: ranged bar top is the anchor, base gap 6,
-        -- height 20 + clearance 16 per band): debuff 6, buff 42, long 78.
-        eq(point_of(longbuffs).y, 82, "long-buff: the row stacks one band above the buff row")
+        -- Stacking (warrior harness: ranged bar top is the anchor, base gap 4,
+        -- height 20 + clearance 16 per band): debuff 4, buff 40, long 76.
+        eq(point_of(longbuffs).y, 76, "long-buff: the row stacks one band above the buff row")
         eq(point_of(longbuffs).relative, h.bars.ranged, "long-buff: the row anchors to the same topmost bar")
         eq(longbuffs.shown, true, "long-buff: shown with a visible bar")
-        -- Debuffs off collapses the debuff band only: buff 6, long 42.
+        -- Debuffs off collapses the debuff band only: buff 4, long 40.
         clear_calls(h)
         h.class_db.aura_icons_show_debuffs = false
         pass(h)
-        eq(point_of(longbuffs).y, 44, "long-buff: with debuffs off the long row sits one band above the collapsed buff row")
+        eq(point_of(longbuffs).y, 40, "long-buff: with debuffs off the long row sits one band above the collapsed buff row")
         h.class_db.aura_icons_show_debuffs = nil
         pass(h)
-        eq(point_of(longbuffs).y, 82, "long-buff: restoring debuffs restores the full stack")
+        eq(point_of(longbuffs).y, 76, "long-buff: restoring debuffs restores the full stack")
         -- Master toggle hides the long row with the others (no new key).
         h.class_db.aura_icons_enabled = false
         pass(h)

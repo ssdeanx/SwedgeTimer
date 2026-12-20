@@ -2745,7 +2745,6 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "use_aow_glow",                title = "Art of War Glow",       desc = "Glow on AoW proc.",            tip = "Glow the bar when Art of War procs." },
             { key = "require_exo_ready",           title = "Exorcism Ready Gate",   desc = "Filler needs Exorcism ready.",  tip = "Only suggest Exorcism filler while Exorcism is ready." },
             { key = "nextaction_show_rotation_text", title = "Guide Rotation Text",   desc = "Show rotation text in guide.", tip = "Show the rotation-pattern text inside the Next-Action Guide." },
-            { key = "nextaction_show_label",       title = "Guide Spell Label",     desc = "Spell name under icon.",       tip = "Show the suggested spell's name under the Next-Action Guide icon." },
             { key = "nextaction_show_judgement",   title = "Guide Judgement Slot",  desc = "Show Judgement in guide.",     tip = "Show the Judgement suggestion inside the Next-Action Guide." },
             { key = "aow_exo_pulse_enabled",       title = "AoW Exorcism Pulse",    desc = "Pulse on AoW Exorcism.",       tip = "Pulse the bar when Art of War makes Exorcism free and usable." },
             { key = "cd_icons_enabled",            title = "Seal Cooldown Icons",   desc = "Standalone CD icons.",         tip = "Show the standalone seal cooldown icons." },
@@ -2801,7 +2800,6 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         DRUID = {
             { key = "enable_maul_color",       title = "Maul Swing Tint",     desc = "Highlight queued Maul.",       tip = "Tint the swing bar when Maul is queued." },
             { key = "show_druid_energy_tick",  title = "Cat Energy Tick",     desc = "2s energy tick spark.",        tip = "Show the Cat Form 2-second energy tick spark." },
-            { key = "show_druid_form_label",   title = "Form Label",          desc = "Cat / Bear / Moonkin.",        tip = "Display your current Shapeshift form label." },
             { key = "show_druid_mangle_bar",   title = "Mangle Target Bar",   desc = "Track Mangle debuff.",         tip = "Show the target Mangle debuff bar." },
             { key = "show_druid_rip_bar",      title = "Rip Target Bar",      desc = "Track Rip bleed.",             tip = "Show the target Rip bleed duration bar." },
             { key = "show_druid_rake_bar",     title = "Rake Target Bar",     desc = "Track Rake bleed.",            tip = "Show the target Rake bleed duration bar." },
@@ -3153,7 +3151,6 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
         DRUID = {
             enable_maul_color = { spell = 6807 },
             show_druid_energy_tick = { spell = 768, fallback_texture = "Interface\\Icons\\ability_druid_catform" },
-            show_druid_form_label = { spell = 768 },
             show_druid_mangle_bar = { spell = 33878, fallback_texture = "Interface\\Icons\\ability_druid_mangle" },
             show_druid_rip_bar = { spell = 1079 },
             show_druid_rake_bar = { spell = 1822 },
@@ -3951,7 +3948,7 @@ local function create_dashboard(ST)
     local title = header:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -2)
     title:SetText("|cffe836ffSWEDGE|r|cffffffffTIMER|r  |cffb070ffv" ..
-        tostring((ST and ST.addon_version) or "2.2.8") .. "|r")
+        tostring((ST and ST.addon_version) or "2.3.1") .. "|r")
 
     local subtitle = header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)

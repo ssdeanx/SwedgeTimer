@@ -209,10 +209,12 @@ eq(count_event("SWING_TIMER_STOP"), 2, "combat-exit STOP is the second STOP over
 advance(2.0) -- t=8.0: the cycle's old stop timer fires against a cleared cycle
 eq(count_event("SWING_TIMER_STOP"), 2, "cleared cycle does not produce a second STOP")
 
--- 5) SWING_TIMER_INFO_INITIALIZED fires once per session --------------------------------
+-- 5) SWING_TIMER_INFO_INITIALIZED fires on EVERY world entry (2026-12-17:
+-- mirrors the classic lib; the once-per-session latch could fire before
+-- main.lua registered and strand the engine behind the inert stub).
 fire("PLAYER_ENTERING_WORLD")
 fire("PLAYER_ENTERING_WORLD")
-eq(count_event("SWING_TIMER_INFO_INITIALIZED"), 1, "INFO_INITIALIZED fires exactly once")
+eq(count_event("SWING_TIMER_INFO_INITIALIZED"), 2, "INFO_INITIALIZED fires once per world entry (2 PEWs = 2 fires)")
 
 -- 6) Swing type mapping and malformed payloads ------------------------------------------
 fire("PLAYER_SWING", 2.0, 1)
@@ -637,8 +639,8 @@ do
     eq(count_event("SWING_TIMER_STOP"), stops_before + 1,
         "B2: PLAYER_ENTERING_WORLD STOPs a live cycle (never a silent clear)")
     eq(src:SwingTimerInfo("mainhand"), nil, "B2: the world-entry clear leaves no cycle")
-    eq(count_event("SWING_TIMER_INFO_INITIALIZED"), info_before,
-        "B2: the world-entry clear never re-fires INFO_INITIALIZED")
+    eq(count_event("SWING_TIMER_INFO_INITIALIZED"), info_before + 1,
+        "B2: the world-entry clear re-fires INFO_INITIALIZED (every entry)")
 end
 
 -- B2 probe-gating: a probe that rejects WEAPON_SLOT_CHANGED never registers it,

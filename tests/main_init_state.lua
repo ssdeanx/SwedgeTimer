@@ -2264,6 +2264,45 @@ do
 end
 
 --=========================================================================================
+-- 16d) Guard quarantine reset (2.3.1 review fix): PLAYER_ENTERING_WORLD clears
+-- the quarantine + throw counters so a loading-screen burst cannot condemn a
+-- hook for the session, but first_reported SURVIVES - a permanently broken
+-- site must not re-print its isolated-error line on every world entry.
+--=========================================================================================
+do
+    local b = boot()
+    local T, F = b.ST, b.sb
+    local guard = F.st.guard
+    check(type(guard.reset_quarantine) == "function", "guard reset: reset_quarantine exists")
+    local SITE = "test:reset-site"
+    local function site_announcements()
+        local n = 0
+        for _, notice in ipairs(F.notices) do
+            if notice:find(SITE, 1, true) then n = n + 1 end
+        end
+        return n
+    end
+    -- Drive the site to quarantine (first-error announcement + quarantine line).
+    for _ = 1, (guard.QUARANTINE_THROWS or 25) do
+        guard.note(T, SITE, "boom")
+    end
+    eq(guard.quarantined(T, SITE), true, "guard reset: the site quarantines at the threshold")
+    local announced_at_quarantine = site_announcements()
+    check(announced_at_quarantine >= 2, "guard reset: first-error + quarantine lines announced")
+    -- The PEW reset clears the quarantine and the throw counter...
+    guard.reset_quarantine(T)
+    eq(guard.quarantined(T, SITE), false, "guard reset: the quarantine clears")
+    eq(T.bar_hook_errors.by_site[SITE], nil, "guard reset: the throw counter clears")
+    -- ...but first_reported survives: the next throw counts without re-announcing.
+    guard.note(T, SITE, "boom again")
+    eq(T.bar_hook_errors.by_site[SITE], 1, "guard reset: throwing re-arms the counter from zero")
+    eq(site_announcements(), announced_at_quarantine,
+        "guard reset: no second first-error announcement after the reset")
+    -- Nil/junk owners never throw.
+    check(pcall(guard.reset_quarantine, nil), "guard reset: a nil owner does not throw")
+end
+
+--=========================================================================================
 -- 17) F5 / F7 / F11: the runtime diag line, the dead helper, the tautology asserts
 --=========================================================================================
 do

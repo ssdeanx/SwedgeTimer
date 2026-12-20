@@ -4128,7 +4128,7 @@ ST.SHAMAN.guide = {
 	end,
 
 	-- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-	labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+	labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 --=========================================================================================
@@ -5756,67 +5756,6 @@ ST.SHAMAN.rotation_out = {}
 -- spell id, so a re-pointed icon re-points the label with it). Falls back to the
 -- raw action key when the client's spell data has not answered yet.
 -- Name-vs-id: TBC queries the slot's English name; Era queries the id.
-local rotation_name_cache = {}
-local ROTATION_TBC_NAMES = {
-	stormstrike = WEAVE_STORMSTRIKE_NAME,
-	flameshock = WEAVE_FLAME_SHOCK_NAME,
-	weave = "Lightning Bolt",
-	firenova = WEAVE_FIRE_NOVA_NAME,
-	earthshock = WEAVE_EARTH_SHOCK_NAME,
-	twist = WEAVE_WINDFURY_TOTEM_NAME,
-	feralspirit = WEAVE_FERAL_SPIRIT_NAME,
-	fireele = WEAVE_FIRE_ELEMENTAL_NAME,
-	magma = WEAVE_MAGMA_TOTEM_NAME,
-	lavalash = WEAVE_LAVA_LASH_NAME,
-	shamanisticrage = WEAVE_SR_NAME,
-	chainlightning = "Chain Lightning",
-	moltenblast = WEAVE_MOLTEN_BLAST_NAME,
-	lightningshield = "Lightning Shield",
-	searing = WEAVE_SEARING_TOTEM_NAME,
-	bloodlust = "Bloodlust",
-	strength_of_earth = "Strength of Earth Totem",
-	mana_spring = "Mana Spring Totem",
-	frostshock = "Frost Shock",
-}
-
-local function rotation_ability_name(action)
-	local spell_id
-	-- The class's FULL slot vocabulary, not the family's cut: the label must
-	-- resolve for every action the engine can name, including one the family's
-	-- rotation slice does not carry (the guide's own gate decides whether the
-	-- action fires, not the practice vocabulary).
-	local slots = ST.SHAMAN.GUIDE_SLOTS
-	for i = 1, #slots do
-		if slots[i].key == action then
-			spell_id = slots[i].spell_id
-			break
-		end
-	end
-	if spell_id then
-		if st.family == "TBC" then
-			local tbc_name = ROTATION_TBC_NAMES[action]
-			if tbc_name then
-				local answered = api.GetSpellInfo(tbc_name)
-				if answered then
-					return answered
-				end
-				return tbc_name
-			end
-		end
-		local name = rotation_name_cache[spell_id]
-		if not name then
-			name = api.GetSpellInfo(spell_id)
-			if name then
-				rotation_name_cache[spell_id] = name
-			end
-		end
-		if name then
-			return name
-		end
-	end
-	return action
-end
-
 function ST.SHAMAN.get_rotation_key(self)
 	local guide = ST.SHAMAN.guide
 	local engine = st.shaman_guide
@@ -5828,8 +5767,10 @@ function ST.SHAMAN.get_rotation_key(self)
 	end
 	local out = guide.evaluate(guide.gather(self, ST.SHAMAN.guide_inputs),
 		ST.SHAMAN.rotation_out)
+	-- 2026-12-17: spell names left the label (the lit icon names the
+	-- action); the label carries only press-nothing advice (RIDE/WAIT).
 	if out.action ~= nil then
-		return rotation_ability_name(out.action)
+		return nil
 	end
 	if out.hold then
 		return out.hold_text

@@ -448,7 +448,7 @@ fui.init(fST)
 check(fui.frame ~= nil, "the fake provider builds the frame")
 eq(#fui.icons, 6, "one icon per declared slot")
 check(fake.frames > 0, "frames were created")
-eq(fui.frame.label.text, "NEXT", "labels.next_action drives the label text")
+eq(fui.frame.label, nil, "no caption surface: labels.next_action is ignored (removed 2026-12-17)")
 
 local function idx(key) return fui.slot_index[key] end
 local function target(key) return fui.icons[idx(key)].fade.target end
@@ -598,25 +598,17 @@ fST.get_class_table().nextaction_show_rotation_text = false
 update_tick()
 eq(fui.frame.rotation_text.hidden, true, "nextaction_show_rotation_text=false hides the text")
 fST.get_class_table().nextaction_show_rotation_text = true
-fST.get_class_table().nextaction_show_label = false
-update_tick()
-eq(fui.frame.label.hidden, true, "nextaction_show_label=false hides the label")
-fST.get_class_table().nextaction_show_label = true
-update_tick()
-eq(fui.frame.label.hidden, false, "the label returns when the gate reopens")
+-- (nextaction_show_label removed 2026-12-17 with the caption surface; a
+-- saved key is now simply unread.)
 
--- M6: out.inputs_unknown suppresses every advice target and paints "…"; the state
--- is a latch (one SetText) and restores the provider label when it clears.
+-- M6: out.inputs_unknown suppresses every advice target (the fail-closed
+-- blank face - the "…" caption paint was removed with the label surface).
 scenario.action = "alpha"
 scenario.rotation = "rot1"
 scenario.inputs_unknown = true
 update_tick()
 eq(target("alpha"), 0, "M6: unknown inputs light no action slot")
-eq(fui.frame.label.text, "…", "M6: unknown inputs paint the label as ...")
 eq(fui.frame.rotation_text.hidden, true, "M6: unknown inputs hide the rotation text")
-local unknown_label_sets = fui.frame.label.set_text_calls
-update_tick()
-eq(fui.frame.label.set_text_calls, unknown_label_sets, "M6: the ... latch does not re-SetText per tick")
 scenario.hold = true
 update_tick()
 eq(fui.frame.hold.fade.target, 0, "M6: unknown inputs suppress the hold overlay")
@@ -624,7 +616,6 @@ scenario.hold = false
 scenario.inputs_unknown = false
 update_tick()
 eq(target("alpha"), 1, "M6: clearing the bit restores the action")
-eq(fui.frame.label.text, "NEXT", "M6: clearing the bit restores the provider label")
 eq(fui.frame.rotation_text.text, "Rotation One", "M6: the rotation text returns")
 scenario.rotation = nil
 scenario.action = nil
@@ -758,25 +749,25 @@ eq(slots[7].zoom, 0.15, "exorcism keeps the archive zoom")
 eq(slots[8].key, "how", "the eighth slot is the HoW execute cue")
 eq(slots[8].spell_id, 24275, "how carries the Hammer of Wrath rank-1 id")
 eq(slots[8].zoom, 0.15, "how matches the single-target filler zoom")
-eq(slots[8].label, "FILLER", "how carries the filler caption")
+eq(slots[8].label, nil, "how carries no caption (removed 2026-12-17)")
 eq(slots[8].cooldown_key, nil, "how carries no swipe, like the other fillers")
 eq(slots[8].name_suffix, "FillerH", "how keeps a unique frame-name suffix")
 eq(slots[8].level, 15, "how draws above the other fillers")
 eq(slots[9].key, "holy_shock", "the ninth slot is the Holy Shock shockadin cue")
 eq(slots[9].spell_id, 20930, "holy_shock carries the Holy Shock max-rank id")
 eq(slots[9].zoom, 0.15, "holy_shock matches the single-target filler zoom")
-eq(slots[9].label, "FILLER", "holy_shock carries the filler caption")
+eq(slots[9].label, nil, "holy_shock carries no caption (removed 2026-12-17)")
 eq(slots[9].cooldown_key, nil, "holy_shock carries no swipe, like the other fillers")
 eq(slots[9].name_suffix, "FillerHS", "holy_shock keeps a unique frame-name suffix")
 eq(slots[9].level, 16, "holy_shock draws above how")
 eq(slots[10].key, "aura_mastery", "the tenth slot is the Aura Mastery shockadin cue")
 eq(slots[10].spell_id, 407624, "aura_mastery carries the legs-rune id")
 eq(slots[10].zoom, 0.15, "aura_mastery matches the single-target filler zoom")
-eq(slots[10].label, "FILLER", "aura_mastery carries the filler caption")
+eq(slots[10].label, nil, "aura_mastery carries no caption (removed 2026-12-17)")
 eq(slots[10].cooldown_key, nil, "aura_mastery carries no swipe, like the other fillers")
 eq(slots[10].name_suffix, "FillerAM", "aura_mastery keeps a unique frame-name suffix")
 eq(slots[10].level, 17, "aura_mastery draws above holy_shock")
-eq(slots[6].label, "FILLER", "the filler icons keep their caption")
+eq(slots[6].label, nil, "the filler icons carry no caption (removed 2026-12-17)")
 eq(slots[1].cooldown_key, "cs", "cs swipes from the cs inputs")
 eq(slots[2].cooldown_key, "soc", "soc swipes from the soc inputs")
 eq(slots[4].cooldown_key, nil, "the twist cue carries no swipe")
@@ -1454,7 +1445,7 @@ rmain.st.api.auras_may_be_secret = function() return false end
 
 rST.ROGUE.post_init(rST)
 check(rui.frame ~= nil, "the rogue provider creates the shared frame")
-eq(#rui.icons, 11, "the rogue frame builds all eleven action slots")
+eq(#rui.icons, 25, "the rogue frame builds all twenty-five action slots (iconified 2026-12-17)")
 local rogue_guide_by_key = {}
 for i = 1, #rST.ROGUE.guide.slots do
     rogue_guide_by_key[rST.ROGUE.guide.slots[i].key] = rST.ROGUE.guide.slots[i]
@@ -1489,7 +1480,7 @@ local function rogue_parity(label, energy, cp, clock, secret)
         end
         if out.hold then
             expected_hold = 1
-            expected_hold_text = out.hold_text or (out.riding and "NOW" or "POOL")
+            expected_hold_text = out.hold_text or "POOL"
         end
     end
 
@@ -1502,11 +1493,9 @@ local function rogue_parity(label, energy, cp, clock, secret)
     if expected_hold_text then
         eq(rui.frame.hold.text.text, expected_hold_text, label .. ": hold text")
     end
-    if out.inputs_unknown then
-        eq(rui.frame.label.text, "…", label .. ": unknown renders …")
-    else
-        check(rui.frame.label.text ~= "…", label .. ": known inputs clear the … label")
-    end
+    -- No caption surface exists any more (removed 2026-12-17): unknown is
+    -- the blank face (every target above already asserted 0 via expected).
+    eq(rui.frame.label, nil, label .. ": no label surface")
     return out
 end
 
@@ -1515,7 +1504,7 @@ eq(pool_out.hold, true, "parity case pool: the engine holds")
 eq(pool_out.hold_text, "POOL", "parity case pool: the hold text is POOL")
 local spend_out = rogue_parity("spend", 90, 0, 110)
 eq(spend_out.action, "builder", "parity case spend: the engine spends (builder)")
-eq(spend_out.riding, true, "parity case spend: the action rides")
+eq(spend_out.riding, nil, "parity case spend: no ride overlay on actions (removed 2026-12-17)")
 rmain.class_db.rogue_ea_duty = true
 local expose_out = rogue_parity("expose", 50, 0, 120)
 eq(expose_out.action, "expose", "parity case expose: a due EA refresh prompts")

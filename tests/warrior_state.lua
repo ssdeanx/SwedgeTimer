@@ -3649,7 +3649,7 @@ do
         local ST = sb.ST
         ST.interfaces_are_initialised = true
         ST.WARRIOR.post_init(ST)
-        eq(#ST.WARRIOR.guide.slots, 13, "Era guide: thirteen slots (the utility spine's six rows)")
+        eq(#ST.WARRIOR.guide.slots, 14, "Era guide: fourteen slots (the utility spine's six rows + gladiator, iconified 2026-12-17)")
         eq(ST.WARRIOR.guide.slots[7].key, "hamstring",
             "Era guide: the seventh slot names hamstring")
         local hud = ST.WARRIOR.HUD_SLOTS
@@ -3662,7 +3662,7 @@ do
         local ST = sb.ST
         ST.interfaces_are_initialised = true
         ST.WARRIOR.post_init(ST)
-        eq(#ST.WARRIOR.guide.slots, 12, "SoD guide: twelve slots (the utility spine's four rows)")
+        eq(#ST.WARRIOR.guide.slots, 13, "SoD guide: thirteen slots (the utility spine's four rows + gladiator)")
         eq(ST.WARRIOR.guide.slots[7].key, "rend",
             "SoD guide: the seventh slot names rend")
         eq(ST.WARRIOR.guide.slots[8].key, "op",
@@ -3677,11 +3677,11 @@ do
         local sb = build()
         sb.ST.interfaces_are_initialised = true
         sb.ST.WARRIOR.post_init(sb.ST)
-        eq(#sb.ST.WARRIOR.guide.slots, 10, "Wrath fury guide: ten slots (the utility spine's four rows)")
+        eq(#sb.ST.WARRIOR.guide.slots, 11, "Wrath fury guide: eleven slots (the utility spine's four rows + battle stance)")
         local arms = build({ known = { [47486] = true } })
         arms.ST.interfaces_are_initialised = true
         arms.ST.WARRIOR.post_init(arms.ST)
-        eq(#arms.ST.WARRIOR.guide.slots, 8, "Wrath arms guide: eight slots (the utility spine's two rows)")
+        eq(#arms.ST.WARRIOR.guide.slots, 10, "Wrath arms guide: ten slots (the utility spine's two rows + both stances)")
         local cata = build({ project = 14 })
         cata.ST.interfaces_are_initialised = true
         cata.ST.WARRIOR.post_init(cata.ST)
@@ -5547,7 +5547,7 @@ do
     eq(WST.WARRIOR.practice_rotation_family(), "WRATH",
         "residuals: the WotLK client plays the WotLK slice")
     eq(slice_keys(WST.WARRIOR.practice_rotation_for("WRATH")),
-        "op,execute,slam,bt,ww,hs,berserker_stance,bloodrage,shattering_throw,heroic_throw",
+        "op,execute,slam,bt,ww,hs,battle_stance,berserker_stance,bloodrage,shattering_throw,heroic_throw",
         "residuals: the WotLK fury slice is the class's own fury vocabulary")
     local arms = build({ project = 11, known = { [12294] = true, [2687] = true } })
     local AST = arms.ST
@@ -5556,7 +5556,7 @@ do
     AST.WARRIOR.on_aura_change(AST)
     eq(AST.warrior_is_arms, true, "residuals: the Mortal Strike probe freezes the arms branch")
     eq(slice_keys(AST.WARRIOR.practice_rotation_for("WRATH")),
-        "op,execute,rend,bladestorm,ms,hs,bloodrage,thunder_clap",
+        "op,execute,rend,bladestorm,ms,hs,battle_stance,berserker_stance,bloodrage,thunder_clap",
         "residuals: the WotLK arms slice is the class's own arms vocabulary")
     -- The Forever client.
     local forever = build({ project = 18, known = { [12328] = true, [1719] = true,
@@ -6285,8 +6285,8 @@ do
         shield_wall_remaining = 0,
     }, {})
     eq(out_sw.action, "shield_wall", "Prot Warrior: emergency Shield Wall <= 35% HP")
-    eq(out_sw.hold, true, "Prot Warrior: Shield Wall sets hold = true")
-    eq(out_sw.hold_text, "SHIELD WALL", "Prot Warrior: Shield Wall hold_text = SHIELD WALL")
+    eq(out_sw.hold, false, "Prot Warrior: Shield Wall sets NO hold overlay (icon carries the cue)")
+    eq(out_sw.hold_text, nil, "Prot Warrior: Shield Wall carries no name overlay")
 
     local out_ls = ST.WARRIOR.evaluate_prot({
         player_health_pct = 38,
@@ -6296,8 +6296,8 @@ do
         last_stand_remaining = 0,
     }, {})
     eq(out_ls.action, "last_stand", "Prot Warrior: emergency Last Stand <= 40% HP")
-    eq(out_ls.hold, true, "Prot Warrior: Last Stand sets hold = true")
-    eq(out_ls.hold_text, "LAST STAND", "Prot Warrior: Last Stand hold_text = LAST STAND")
+    eq(out_ls.hold, false, "Prot Warrior: Last Stand sets NO hold overlay (icon carries the cue)")
+    eq(out_ls.hold_text, nil, "Prot Warrior: Last Stand carries no name overlay")
 
     -- 6. Shield Block: rage >= 10 and buff missing or rage >= 40
     local out_sb = ST.WARRIOR.evaluate_prot({

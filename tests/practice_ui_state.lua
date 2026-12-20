@@ -6505,7 +6505,7 @@ local PRACTICE_CLASS_SPECS = {
     {
         key = "HUNTER",
         family_id = 2,
-        guide_key = "raptor",
+        guide_key = "raptor_strike",
         common = "food",
         client_id = 10256,
         modules = { "hunter_guide.lua", "classes/hunter.lua" },

@@ -1070,6 +1070,11 @@ local function apply_cast_face(frame, is_window, cast_height)
     local strip_h = AUTO_STRIP_HEIGHT
     local height = is_window and strip_h or cast_height
     local bottom = CAST_BAR_GAP + (is_window and 0 or strip_h + CAST_STACK_GAP)
+    -- aura_icons reads this so the thin strip face never becomes the aura
+    -- anchor (2026-12-17 jumping fix): the idle reserve already covers the
+    -- strip's space, so the rows hold the cast-face position through the
+    -- Auto Shot window instead of dropping to strip-top + gap on every shot.
+    ui.cast_is_window_face = is_window == true
     local key = (is_window and "window" or "cast") .. "|" .. tostring(height) .. "|" .. tostring(bottom)
     if ui.cast_face_key ~= key then
         ui.cast_face_key = key
@@ -1098,6 +1103,7 @@ local function hide_cast_bar()
     frame.tint:Hide()
     frame.latency:Hide()
     ui.cast_face_key = nil
+    ui.cast_is_window_face = nil
     ui.tint_key = nil
     -- The cast is gone: drop the fill anchor so the next cast re-anchors on its own
     -- first tick instead of inheriting the previous cast's elapsed time.

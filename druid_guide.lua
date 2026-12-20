@@ -498,9 +498,9 @@
 -- in the Wrath cat priority, so no slot is expendable and none is replaced.
 -- Claw therefore ships as the seventh slot (Forever front-of-target builder,
 -- sim 9850) instead of replacing Shred. Savage Roar, Tiger's Fury, Berserk
--- and Faerie Fire therefore prompt through the hold overlay (the hold-overlay
--- convention), which the rotation text surfaces verbatim (get_rotation_key
--- returns hold_text), instead of through a lit icon.
+-- and Faerie Fire used to prompt through the hold overlay; since
+-- 2026-12-17 they are guide-slotted actions like every other press-now
+-- spell (the slot-count rationale is retired - icons stack at one point).
 --
 -- BEAR APPENDIX - bear form only, every non-RETAIL family (first match wins):
 --   B1. maul_queued -> hold "RIDE" (rule 1 above; every family, Era included) - the
@@ -1136,14 +1136,12 @@ function st.druid_guide.evaluate(inputs, out)
         -- Form aura is proven absent and the form is the humanoid or the travel
         -- form. The hold overlay carries the call (no free slot exists, the
         -- TIGER'S FURY convention).
-        hold = true
-        hold_text = "CAT FORM"
+        action = "cat_form" -- iconified 2026-12-17 (was a hold-text prompt)
     elseif druid_innervate_wanted(inputs, form) then
         -- The Innervate (the APL utility layer's mana row): the cooldown is ready
         -- and the mana is short. The hold overlay carries the call (no free slot
         -- exists, the TIGER'S FURY convention).
-        hold = true
-        hold_text = "INNERVATE"
+        action = "innervate" -- iconified 2026-12-17 (was a hold-text prompt)
     elseif form == 1 then
         local is_tbc_bear_apl = inputs.family == "TBC" and (
             inputs.lacerate_known ~= nil or inputs.demo_roar_known ~= nil
@@ -1171,9 +1169,7 @@ function st.druid_guide.evaluate(inputs, out)
             elseif inputs.faerie_fire_known == true
                 and (inputs.ff_debuff_remaining == false or (type(inputs.ff_debuff_remaining) == "number" and inputs.ff_debuff_remaining <= 6))
                 and (type(inputs.ff_remaining) ~= "number" or inputs.ff_remaining <= 0) then
-                action = "faerie_fire"
-                hold = true
-                hold_text = "FAERIE FIRE"
+                action = "faerie_fire" -- icon carries the cue (name overlay removed 2026-12-17)
             -- 5. Demoralizing Roar: upkeep debuff on target (missing or <= 6s, unless Demo Shout active)
             elseif inputs.demo_roar_known == true and inputs.demo_shout_active ~= true
                 and (inputs.demo_roar_active ~= true or (type(inputs.demo_roar_remaining) == "number" and inputs.demo_roar_remaining <= 6))
@@ -1239,8 +1235,7 @@ function st.druid_guide.evaluate(inputs, out)
             if druid_ff_upkeep_wanted(inputs, form) then
                 -- The Faerie Fire upkeep (the TBC APL's i=2: the target does not
                 -- carry the Faerie Fire debuff). The hold overlay carries the call.
-                hold = true
-                hold_text = "FAERIE FIRE"
+                action = "faerie_fire" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif cp >= tbc_rip_min_cp(inputs) and rip_expired and inputs.rip_known ~= false then
                 -- T1. rip_min_cp+ CP with Rip expired: Rip (expiry-only, never a
                 -- window; the threshold defaults to the frozen 4 until its option
@@ -1284,25 +1279,21 @@ function st.druid_guide.evaluate(inputs, out)
                 -- S1. Tiger's Fury at or under 40 energy (King of the Jungle
                 -- grants +60: 40 cannot overcap); the hold overlay carries the
                 -- call, action stays nil.
-                hold = true
-                hold_text = "TIGER'S FURY"
+                action = "tigers_fury" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.berserk_ready == true and inputs.tf_ready == false then
                 -- S2. Berserk immediately after Tiger's Fury (TF burned); the
                 -- hold overlay carries the call, action stays nil.
-                hold = true
-                hold_text = "BERSERK"
+                action = "berserk" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif cp >= 1 and sr_expired then
                 -- S3. Savage Roar expired with combo points to spend; the hold
                 -- overlay carries the call, action stays nil.
-                hold = true
-                hold_text = "SAVAGE ROAR"
+                action = "savage_roar" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif cp >= 1 and sod_should_clip_roar(inputs) then
                 -- S3b. Roar clip: the current Roar expires before the fight ends
                 -- but one fresh Roar covers it (durations per CP in
                 -- SOD_SR_DURATION above) - refreshing early saves a full cast.
                 -- Unknown time-to-die never clips (expiry-only there).
-                hold = true
-                hold_text = "SAVAGE ROAR"
+                action = "savage_roar" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.clearcast == true then
                 -- S4. Omen of Clarity proc: a free Shred, ahead of the finishers.
                 action = "shred"
@@ -1340,13 +1331,11 @@ function st.druid_guide.evaluate(inputs, out)
             if druid_ff_upkeep_wanted(inputs, form) then
                 -- The Faerie Fire upkeep (the Era APL's i=0 and i=8: the refresh
                 -- before the debuff drops). The hold overlay carries the call.
-                hold = true
-                hold_text = "FAERIE FIRE"
+                action = "faerie_fire" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif druid_lop_wanted(inputs) then
                 -- The Leader of the Pack (the Era APL's i=1: the party buff, cast
                 -- early in the fight). The hold overlay carries the call.
-                hold = true
-                hold_text = "LEADER OF THE PACK"
+                action = "leader_of_the_pack" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.clearcast == true then
                 -- E0. Omen of Clarity proc: a free Shred, ahead of the finisher
                 -- (the sim's first branch).
@@ -1383,16 +1372,14 @@ function st.druid_guide.evaluate(inputs, out)
                 -- sim's doTigersFury: leeway is the GCD remainder plus 1 s on
                 -- Clearcasting; latency filed); the hold overlay carries the
                 -- call, action stays nil.
-                hold = true
-                hold_text = "TIGER'S FURY"
+                action = "tigers_fury" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif wrath_ff_now(inputs) then
                 -- W1b. Omen-fishing Faerie Fire (the sim's ffNow: proven-ready
                 -- FF under 87 energy with no proc, the Rip deferral and the
                 -- end-of-fight spend math) - ahead of Berserk like the sim.
                 -- The hold overlay carries the call, action stays nil (no FF
                 -- slot exists, the W1/W2 convention).
-                hold = true
-                hold_text = "FAERIE FIRE"
+                action = "faerie_fire" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.berserk_ready == true
                 and type(inputs.tf_cd_remaining) == "number"
                 and inputs.tf_cd_remaining
@@ -1404,13 +1391,11 @@ function st.druid_guide.evaluate(inputs, out)
                 -- or more, with Rip up and no proc (the sim's berserkNow has no
                 -- energy gate, so the old 85 cap is gone); the hold overlay
                 -- carries the call, action stays nil.
-                hold = true
-                hold_text = "BERSERK"
+                action = "berserk" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif cp >= 1 and sr_expired then
                 -- W3. Savage Roar upkeep (>= 1 CP, expired); the hold overlay
                 -- carries the call, action stays nil.
-                hold = true
-                hold_text = "SAVAGE ROAR"
+                action = "savage_roar" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.clearcast == true then
                 -- W4. Omen of Clarity proc: a free Shred, ahead of the finishers.
                 action = "shred"
@@ -1473,8 +1458,7 @@ function st.druid_guide.evaluate(inputs, out)
                 -- GetSpellInfo name query - the only probe Forever exposes,
                 -- since no spell id is published), so an unknown Shifting Power
                 -- never calls.
-                hold = true
-                hold_text = "SHIFTING POWER"
+                action = "shifting_power" -- iconified 2026-12-17 (was a hold-text prompt)
             elseif inputs.family == "FOREVER" then
                 -- Forever chain F1b-F7 (see the FOREVER APPENDIX in the module
                 -- header): expiry-only refreshes, Bite end-only. The legacy
@@ -1500,14 +1484,12 @@ function st.druid_guide.evaluate(inputs, out)
                     -- - Forever has no TF). The hold overlay carries the call,
                     -- action stays nil. An untracked Rip, a proc, or an unproven
                     -- Berserk falls through to the maintenance chain below.
-                    hold = true
-                    hold_text = "BERSERK"
+                    action = "berserk" -- iconified 2026-12-17 (was a hold-text prompt)
                 elseif inputs.family == "FOREVER" and inputs.elunes_light_ready == true then
                     -- The Elune's Light (the Forever APL's i=3: the Cooldowns
                     -- group). The hold overlay carries the call (no free slot
                     -- exists, the F1/F1b convention).
-                    hold = true
-                    hold_text = "ELUNE'S LIGHT"
+                    action = "elunes_light" -- iconified 2026-12-17 (was a hold-text prompt)
                 elseif inputs.clearcast == true then
                     -- F2. Omen of Clarity proc: a free Shred, ahead of the
                     -- finishers (the APL ccShred).
@@ -1543,8 +1525,7 @@ function st.druid_guide.evaluate(inputs, out)
                     -- The hold overlay carries the call, action stays nil (no
                     -- FF slot exists, the F1/F1b convention). Dormant in game
                     -- until the Omen-ICD probe lands (filed follow-up).
-                    hold = true
-                    hold_text = "FAERIE FIRE"
+                    action = "faerie_fire" -- iconified 2026-12-17 (was a hold-text prompt)
                 else
                     -- F7. Anything else: build with Shred, falling back to Claw.
                     if inputs.shred_known ~= false then
@@ -1580,8 +1561,7 @@ function st.druid_guide.evaluate(inputs, out)
         -- own forms, so this branch is the humanoid or the travel form only.
         -- The hold overlay carries the call (no free slot exists, the TIGER'S
         -- FURY convention).
-        hold = true
-        hold_text = "CAT FORM"
+        action = "cat_form" -- iconified 2026-12-17 (was a hold-text prompt)
     end
     -- Any other/unknown form: no action.
 

@@ -1592,10 +1592,11 @@ function FG.evaluate_rogue(spec, inputs, out)
     -- model the parry window); the live reactive cue stays - it must be pressed
     -- inside the proc window or never.
     if is_known(inputs, "Riposte", "riposte_known") and inputs.riposte_usable == true and energy >= 10 then
+        -- Riposte has a guide slot on Forever: the lit icon is the cue (the
+        -- old RIPOSTE text over it was name-over-icon duplication, removed
+        -- 2026-12-17 alongside the classic slot).
         out.action = "riposte"
         out.spell_name = "Riposte"
-        out.hold = true
-        out.hold_text = "RIPOSTE"
         return out
     end
 

@@ -221,16 +221,18 @@ do
     eq(reckless_spell, 1329555, "WARRIOR Utility: reckless_swings carries Forever spell 1329555")
 end
 
--- Forever aura-row dedupe defaults (2026-12-15): secondary Class Tools faces
--- that duplicate an aura-row duration ship false on Forever and stay true
--- on classic (the source token is not FOREVER_DEDUPED_BARS_OFF).
+-- Forever aura-row dedupe defaults (2026-12-15; ownership refresh 2026-12-17):
+-- secondary Class Tools faces that duplicate an aura-row duration ship false
+-- on Forever and stay true on classic (the source token is
+-- not FOREVER_DEDUPED_BARS_OFF). Battle Shout + Lightning Shield LEFT this set:
+-- Class Tools owns those maintains on every family now (dedupe token gone,
+-- shipped true). Sunder JOINED: the aura debuff row owns it on Forever.
 do
     local DEDUPED = {
         DRUID = { "faerie_fire", "demo_roar", "tigers_fury", "omen_of_clarity" },
         PALADIN = { "rf" },
         ROGUE = { "snd", "expose" },
-        SHAMAN = { "lightning_shield" },
-        WARRIOR = { "battle_shout", "demo_shout", "thunder_clap" },
+        WARRIOR = { "demo_shout", "thunder_clap", "sunder" },
     }
     local src_file = assert(io.open(ROOT .. "config_presets.lua", "r"))
     local src = src_file:read("*a")
@@ -258,6 +260,16 @@ do
         "PALADIN: no Forever dedupe for sof (nil = ON)")
     check(src:find("class_tools_hud_show_sor = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
         "PALADIN: config_presets carries no Forever dedupe gate for sor")
+    -- Ownership refresh (2026-12-17): the two moved maintains ship ON (true)
+    -- with no dedupe gate on any family - Class Tools is their only face.
+    eq(ST.WARRIOR.defaults.class_tools_hud_show_battle_shout, true,
+        "WARRIOR: battle_shout ships ON everywhere (Class Tools owns the maintain)")
+    eq(ST.SHAMAN.defaults.class_tools_hud_show_lightning_shield, true,
+        "SHAMAN: lightning_shield ships ON everywhere (Class Tools owns the duration)")
+    check(src:find("class_tools_hud_show_battle_shout = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
+        "WARRIOR: no Forever dedupe gate on battle_shout")
+    check(src:find("class_tools_hud_show_lightning_shield = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
+        "SHAMAN: no Forever dedupe gate on lightning_shield")
 end
 
 -- Exact SHOWN-set equality: a preset lists every Forever key with an explicit boolean,
