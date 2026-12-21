@@ -38,7 +38,18 @@
 local script_dir = (arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local ROOT = script_dir .. "/../"
 local LIB_PATH = ROOT .. "Libs/LibRangeCheck-2.0/LibRangeCheck-2.0/LibRangeCheck-2.0.lua"
-local TMP_DIR = "/tmp/opencode"
+-- Per-run scratch dir under the OS temp root (E8): unique per process so
+-- concurrent gate runs never share files, and removed on every exit path.
+local TMP_ROOT = os.getenv("TMPDIR") or "/tmp"
+local TMP_DIR = TMP_ROOT .. "/swedgetimer-lrc-" .. tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999))
+local tmp_files = {}
+local function cleanup_tmp()
+    for _, path in ipairs(tmp_files) do
+        os.remove(path)
+    end
+    tmp_files = {}
+    os.execute("rmdir " .. TMP_DIR .. " >/dev/null 2>&1")
+end
 
 local checks, failures = 0, 0
 local function check(cond, label)
@@ -57,7 +68,7 @@ local function eq(got, want, label)
 end
 
 --=========================================================================================
--- Helpers: file text, static counts, mutations, /tmp/opencode copies
+-- Helpers: file text, static counts, mutations, scratch copies (per-run dir, cleaned up)
 --=========================================================================================
 local function read_file(path)
     local f = assert(io.open(path, "r"), "cannot read " .. path)
@@ -98,9 +109,14 @@ end
 local function write_tmp(name, source)
     os.execute("mkdir -p " .. TMP_DIR .. " >/dev/null 2>&1")
     local path = TMP_DIR .. "/" .. name
-    local f = assert(io.open(path, "wb"), "cannot write " .. path)
+    local f = io.open(path, "wb")
+    check(f ~= nil, "lrc guard: scratch dir is writable (" .. path .. ")")
+    if f == nil then
+        return path
+    end
     f:write(source)
     f:close()
+    tmp_files[#tmp_files + 1] = path
     return path
 end
 
@@ -279,7 +295,7 @@ end
 local REAL_SRC = read_file(LIB_PATH)
 -- The vendored file is uniformly CRLF in the tree; the mutation machinery works on an
 -- LF-normalized copy so the multi-line needles below can be written naturally (Lua does
--- not care about line endings, and the /tmp/opencode copies are LF by construction).
+-- not care about line endings, and the scratch copies are LF by construction).
 local REAL_LF = REAL_SRC:gsub("\r\n", "\n")
 
 eq(count_plain(REAL_SRC, 'type(GetSpellTabInfo) ~= "function" or type(GetNumSpellTabs) ~= "function"'), 1,
@@ -791,6 +807,7 @@ end
 --=========================================================================================
 check(checks >= 80, "non-vacuity floor: the suite exercised at least 80 checks")
 
+cleanup_tmp()
 if failures == 0 then
     print("PASS  lrc_guard_state.lua (" .. tostring(checks) .. " checks)")
 else

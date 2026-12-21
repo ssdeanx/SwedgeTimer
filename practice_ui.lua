@@ -1370,6 +1370,14 @@ end
 -- A session begins: a fresh pure session, the live clock stamp and the drill key.
 function ui.begin_progress_session(self, now)
     local P = st.practice_progress
+    -- D6 re-entry guard: several mode starts call this unconditionally after a
+    -- stop/start handoff. Overwriting a LIVE session discards its graded
+    -- attempts (the completion bonus is also lost when the next end folds a
+    -- fresh session). Keep the live session and its counters; callers that
+    -- truly start a new run flush first (ui.stop does).
+    if type(ui.progress_session) == "table" then
+        return
+    end
     -- The badge's opt-in is read per session, so a toggle flipped in the options
     -- takes effect on the next session without a reload.
     ui.badge_enabled = ui.badge_is_enabled(self)

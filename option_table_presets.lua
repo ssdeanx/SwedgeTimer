@@ -856,7 +856,7 @@ function ST:construct_gcd_marker_settings_table()
             order = 1.3,
             type = "color",
             name = "Bottom marker color",
-            desc = "The color of the top GCD marker.",
+            desc = "The color of the bottom GCD marker.",
             hasAlpha = true,
             get = "color_getter",
             set = "color_setter",
@@ -896,7 +896,7 @@ function ST:construct_gcd_marker_settings_table()
         },
         gcd1b_marker_fractional_height = {
             type = "range",
-            order = 1.6,
+            order = 1.61,
             name = "Bottom marker height",
             desc = "The height of the bottom marker as a fraction of the bar height",
             min = 0.01,

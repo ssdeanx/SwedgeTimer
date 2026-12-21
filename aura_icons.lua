@@ -607,6 +607,9 @@ A.SHARED_LONG = {
 -- A.SHARED_LONG at build time only, like the
 -- class/shared merge on the short row; class arrays stay pure.
 A.LONG_BUFFS = {
+	SHAMAN = {
+		408510, -- Water Shield (Forever; 600 s duration face; stance icon owns identity/count only; moved here from BUFFS: the 181 s short-row cap can never paint a 600 s aura)
+	},
 	PALADIN = {
 		25780, -- Righteous Fury (1800 s; Forever prot prepull; class has_rf scan classes/paladin.lua; moved from BUFFS.PALADIN)
 	},
@@ -1656,7 +1659,7 @@ end
 -- The row must clear the hunter Auto Shot cast bar while it is SHOWN. When the visible
 -- cast/Rapid Fire/target-warning top is above the topmost swing bar, anchor above that
 -- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use
--- A.hunter_idle_reserve(db) (24 + configured cast height) above the ranged bar so the
+-- A.hunter_idle_reserve(db) (22 + configured cast height) above the ranged bar so the
 -- idle and cast-visible anchors match exactly. Reading GetTop/IsShown is plain frame
 -- geometry (not aura-container geometry), so it is secret-safe; the cast height is a
 -- plain profile number.

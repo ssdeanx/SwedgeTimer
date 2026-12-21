@@ -552,6 +552,9 @@ function ST.migrate_sizing_defaults_226(profile)
 	if type(ST.migrate_ranged_strip_240) == "function" then
 		changed = changed + ST.migrate_ranged_strip_240(profile)
 	end
+	if type(ST.migrate_ranged_font_size_232) == "function" then
+		changed = changed + ST.migrate_ranged_font_size_232(profile)
+	end
 	if rawget(profile, ST.UTILITY_COLS_226_FLAG) ~= true then
 		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 			local class_db = rawget(profile, token)
@@ -893,6 +896,44 @@ function ST.migrate_bars_polish_228(profile)
 		end
 	end
 	rawset(profile, ST.BARS_POLISH_228_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time ranged font_size -> text_size rename (2.3.2 review fix)
+--=========================================================================================
+-- The warrior/rogue ranged presets mistakenly shipped `font_size = 10`, a key
+-- nothing reads (bars.lua reads `text_size`). AceDB never overwrites a saved
+-- key, so existing profiles keep font_size=10 and read the class default (14)
+-- for text_size. This pass carries the intended 10px over: if a class's OWN
+-- ranged hand row (rawget) still holds font_size == 10 and has no text_size
+-- saved row yet, write text_size = 10 there. A saved text_size (any value a
+-- player picked in the options) is never overwritten; a hand-set font_size
+-- other than the exact shipped 10 is left alone. Runs on every family,
+-- flag-gated once.
+ST.RANGED_FONT_SIZE_232_FLAG = "ranged_font_size_232"
+
+function ST.migrate_ranged_font_size_232(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if rawget(profile, ST.RANGED_FONT_SIZE_232_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	for _, token in ipairs({ "WARRIOR", "ROGUE" }) do
+		local class_db = rawget(profile, token)
+		if type(class_db) == "table" then
+			local ranged = rawget(class_db, "ranged")
+			if type(ranged) == "table"
+				and rawget(ranged, "font_size") == 10
+				and rawget(ranged, "text_size") == nil then
+				ranged.text_size = 10
+				changed = changed + 1
+			end
+		end
+	end
+	rawset(profile, ST.RANGED_FONT_SIZE_232_FLAG, true)
 	return changed
 end
 

@@ -251,7 +251,7 @@ local function make_sandbox(opts)
         return {}
     end
 
-    for _, rel in ipairs({ "config_presets.lua", "utility_hud.lua" }) do
+    for _, rel in ipairs({ "config_presets.lua", "hud_shared.lua", "utility_hud.lua" }) do
         local chunk = assert(loadfile(ROOT .. rel))
         setfenv(chunk, env)
         chunk("SwedgeTimer", st)
@@ -483,7 +483,7 @@ do
         { class = "SHAMAN",  known = { [36936] = true, [2484] = true }, want = { "totemic_recall", "earthbind_totem" } },
         { class = "DRUID",   known = { [6795] = true }, want = { "growl" } },
         { class = "ROGUE",   known = { [408] = true, [1776] = true }, want = { "kidney_shot", "gouge" } },
-        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "summon_hawk_1", "summon_hawk_2", "racial_elunes_light" } },
+        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "racial_elunes_light" } },
     }
     for _, spec in ipairs(v225_checks) do
         local m = make_sandbox({ class = spec.class, family = "FOREVER", default_known = false, known = spec.known })
@@ -518,71 +518,25 @@ do
     end
     check(visible_idx >= 7, "utility_hud: Hunter has at least 7 visible icons to verify 2nd row wrap")
 
-    -- Summon Hawk: two independent guardian icons on the Utility HUD, one per
-    -- active hawk (positional entries from CTH.get_hawk_entries). Slot 1 keeps
-    -- the shared spell-CD fall-through at zero hawks; slot 2 goes hard-empty so
-    -- the shared cooldown never paints twice.
-    local hawk_entries = {}
-    g.st.class_tools_hud = {
-        get_hawk_entries = function()
-            return hawk_entries
-        end,
-    }
-    local hawk_icon_1, hawk_icon_2
+    -- Summon Hawk guardians live on the MAIN HUD (summon_hawk_1/2 in
+    -- forever_guide.lua, operator order 2026-12-21): the Utility HUD carries
+    -- NO hawk slots anymore (the per-entry recorder paint moved with them).
+    -- Rapid Fire stays Utility-owned (long cooldown) at index 1.
     local has_hunters_mark = false
+    local has_summon_hawk = false
     for i = 1, #g.UH.icons do
-        if g.UH.icons[i].slot.key == "summon_hawk_1" then
-            hawk_icon_1 = g.UH.icons[i]
-        elseif g.UH.icons[i].slot.key == "summon_hawk_2" then
-            hawk_icon_2 = g.UH.icons[i]
-        elseif g.UH.icons[i].slot.key == "hunters_mark" then
+        if g.UH.icons[i].slot.key == "hunters_mark" then
             has_hunters_mark = true
         end
+        if g.UH.icons[i].slot.key == "summon_hawk_1" or g.UH.icons[i].slot.key == "summon_hawk_2" then
+            has_summon_hawk = true
+        end
     end
-    check(hawk_icon_1 ~= nil, "utility_hud: Hunter has summon_hawk_1 icon")
-    check(hawk_icon_2 ~= nil, "utility_hud: Hunter has summon_hawk_2 icon")
-    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "summon_hawk_1", "utility_hud: summon_hawk_1 is leftmost (index 1)")
-    eq(g.UH.icons[2] and g.UH.icons[2].slot.key, "summon_hawk_2", "utility_hud: summon_hawk_2 is second (index 2)")
+    eq(has_summon_hawk, false, "utility_hud: Summon Hawk guardians are Main-owned (no Utility hawk slots)")
+    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "rapid_fire", "utility_hud: rapid_fire is leftmost (index 1) after the hawk move")
     eq(has_hunters_mark, false, "utility_hud: hunters_mark removed from Hunter utility slots")
-
-    -- One active hawk: slot 1 lit green 3px with its own remaining; slot 2 empty.
-    hawk_entries = { { start = 988, duration = 18, expires = 1006, remaining = 15 } }
+    -- P2: face recount + drv stamp from an update tick (diag util2/drv).
     g.UH.update(g.ST, 1000)
-    eq(hawk_icon_1.text.text, "15", "utility_hud summon_hawk_1: shows its own remaining 15s")
-    eq(hawk_icon_1.borders.TOP.h, 3, "utility_hud summon_hawk_1: active glow border is 3px")
-    eq(hawk_icon_1.count_text.shown, false, "utility_hud summon_hawk_1: no count badge with per-icon faces")
-    eq(hawk_icon_2.cooldown.shown, false, "utility_hud summon_hawk_2: hard-empty (no swipe) while slot 1 is the only hawk")
-    eq(hawk_icon_2.text.shown, false, "utility_hud summon_hawk_2: hard-empty (no text) while slot 1 is the only hawk")
-    eq(hawk_icon_2.borders.TOP.h, 1, "utility_hud summon_hawk_2: 1px border while empty")
-
-    -- Two active hawks: entries expire independently; slot 2 golds while both live.
-    hawk_entries = {
-        { start = 985, duration = 18, expires = 1003, remaining = 3 },
-        { start = 997, duration = 18, expires = 1015, remaining = 15 },
-    }
-    g.UH.update(g.ST, 1000)
-    eq(hawk_icon_1.text.text, "3", "utility_hud summon_hawk_1: shows soonest remaining 3s")
-    eq(hawk_icon_2.text.text, "15", "utility_hud summon_hawk_2: shows newest remaining 15s")
-    eq(hawk_icon_1.borders.TOP.h, 3, "utility_hud summon_hawk_1: glow border stays 3px at 2 hawks")
-    eq(hawk_icon_2.borders.TOP.h, 3, "utility_hud summon_hawk_2: glow border 3px at 2 hawks")
-    local h2c = hawk_icon_2._border_color
-    check(type(h2c) == "table" and h2c[1] > 0.9 and h2c[2] > 0.7 and h2c[3] < 0.4,
-        "utility_hud summon_hawk_2: gold border while both hawks active")
-    local h1c = hawk_icon_1._border_color
-    check(type(h1c) == "table" and h1c[1] < 0.5 and h1c[2] > 0.7,
-        "utility_hud summon_hawk_1: green border while both hawks active")
-
-    -- First hawk expires, second survives: slot 1 empties (falls through to the
-    -- generic face), slot 2 keeps its own countdown and drops back to green.
-    hawk_entries = { { start = 997, duration = 18, expires = 1015, remaining = 15 } }
-    g.UH.update(g.ST, 1000)
-    eq(hawk_icon_2.text.text, "15", "utility_hud summon_hawk_2: keeps its countdown after slot 1 expiry")
-    hawk_entries = {}
-    g.UH.update(g.ST, 1000)
-    eq(hawk_icon_1.count_text.shown, false, "utility_hud summon_hawk_1: hides count_text when 0 active")
-    eq(hawk_icon_1.borders.TOP.h, 1, "utility_hud summon_hawk_1: restores 1px border when 0 active")
-    eq(hawk_icon_2.borders.TOP.h, 1, "utility_hud summon_hawk_2: restores 1px border when 0 active")
-    -- P2: face recount + drv stamp from the same updates (diag util2/drv).
     eq(g.UH.last_tick_at, 1000, "P2 util2: UH.update stamps last_tick_at")
     check(type(g.UH.face_counts) == "table"
         and g.UH.face_counts.shown + g.UH.face_counts.hidden == #g.UH.icons,
@@ -1168,6 +1122,52 @@ do
         b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
         eq(b.UH.race_rebuilds, 1, "R5: a stable signature rebuilds nothing and does not count")
         eq(b.UH.icons, stable_icons, "icon rebuild: stable signature does not churn icons")
+    end
+
+    -- D4/D5: SPELLS_CHANGED re-lays out ONLY when the known-set flips, and a
+    -- race rebuild reuses pooled frames instead of creating fresh ones.
+    do
+        local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 1000,
+            default_known = false, known = { [3045] = true } })
+        b.UH.init(b.ST)
+        local function shown(key)
+            for i = 1, #b.UH.icons do
+                local ic = b.UH.icons[i]
+                if ic.slot.key == key then return ic:IsShown() end
+            end
+            return nil
+        end
+        eq(shown("rapid_fire"), true, "D4: known slot shown after init layout")
+        local layouts = 0
+        local orig_layout = b.UH.layout
+        b.UH.layout = function(self) layouts = layouts + 1; return orig_layout(self) end
+        -- No known-set change: SPELLS_CHANGED must not re-layout.
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 0, "D4: SPELLS_CHANGED with no known-set change skips layout")
+        -- Learn a new spell: the set flips, layout runs exactly once.
+        b.sb.known[5384] = true
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 1, "D4: learning a spell re-layouts once")
+        eq(shown("feign_death"), true, "D4: newly learned slot now shows")
+        -- Unlearn it again: flips back, layout runs again.
+        b.sb.known[5384] = false
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 2, "D4: unlearning re-layouts")
+        eq(shown("feign_death"), false, "D4: unlearned slot hides again")
+        b.UH.layout = orig_layout
+
+        -- D5: a race rebuild reuses pooled frames (identity preserved), and
+        -- the pool never grows past the live set size.
+        local before = {}
+        for i = 1, #b.UH.icons do before[b.UH.icons[i]] = true end
+        b.sb.race_file, b.sb.race_localized = "Orc", "Orc"
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        local reused = 0
+        for i = 1, #b.UH.icons do
+            if before[b.UH.icons[i]] then reused = reused + 1 end
+        end
+        check(reused >= 1, "D5: race rebuild reuses pooled icon frames (no fresh orphan set)")
+        check(#b.UH.icon_pool <= #b.UH.icons, "D5: pool is bounded by the live icon count")
     end
 end
 

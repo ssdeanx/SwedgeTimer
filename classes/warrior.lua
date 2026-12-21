@@ -5484,12 +5484,14 @@ st.class_loaders["WARRIOR"] = function()
         end
 
         local db = self:get_class_table()
-        -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-        -- to honor, so the slot draws untinted rather than guessing.
-        if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+        -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+        -- nil value reads as ON (~= false); only an explicit false hides the tint.
+        -- Without a profile table there is nothing to read, and the slot draws
+        -- untinted rather than guessing (the nil-profile test shape).
+        if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
             s.usable = false
         end
-        if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+        if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
             s.in_range = false
         end
 

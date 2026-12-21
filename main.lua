@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.3.1"
+local version = "2.3.2"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
 -- header in every toc.
@@ -205,6 +205,24 @@ end
 -- out of the file on purpose.
 -- Cross-client API wrappers (see compat.lua).
 local api = st.api
+
+-- Event registration probe (tri-state): true / false when the client answered,
+-- nil when the probe is absent or threw (the caller keeps its own absent-policy).
+-- RegisterEvent on an unknown event throws, and the probe itself can throw on a
+-- client that restricts it, so it is pcall-wrapped like the siblings in
+-- cast_bar/stance_icon/power_bar.
+local function probe_event_valid(event_name)
+	local event_utils = C_EventUtils
+	local probe = type(event_utils) == "table" and event_utils.IsEventValid or nil
+	if type(probe) ~= "function" then
+		return nil
+	end
+	local ok, answer = pcall(probe, event_name)
+	if not ok or type(answer) ~= "boolean" then
+		return nil
+	end
+	return answer
+end
 
 ST.DEATHKNIGHT = {}
 ST.DEMONHUNTER = {}
@@ -852,15 +870,13 @@ function ST:OnInitialize()
 	-- in the code.
 	-----------------------------------------------------------
 	-- Character info containers
-	self.player_guid = UnitGUID("player")
+	-- api.UnitGUID degrades a restricted read to nil (never a secret string later
+	-- compared against CLEU guids).
+	self.player_guid = api.UnitGUID("player")
 	-- F2: the pre-probe default only. check_weapons derives the real value from the
 	-- offhand-presence probe - the PLAYER_TARGET_SET_ATTACKING guard reads it, so it
 	-- must never stay at this initial value.
 	self.has_oh = false
-	self.has_ranged = false
-	self.mh_timer = 0
-	self.oh_timer = 0
-	self.ranged_timer = 0
 
 	-- Character state containers
 	self.in_combat = false
@@ -901,7 +917,6 @@ function ST:OnInitialize()
 	self.mainhand.start = nil
 	self.mainhand.speed = nil
 	self.mainhand.ends_at = nil
-	self.mainhand.inactive_timer = nil
 	self.mainhand.has_weapon = true -- always true
 	self.mainhand.is_full = true -- deliberately true
 	self.mainhand.is_full_timer = nil
@@ -920,7 +935,6 @@ function ST:OnInitialize()
 	self.offhand.start = nil
 	self.offhand.speed = nil
 	self.offhand.ends_at = nil
-	self.offhand.inactive_timer = nil
 	self.offhand.has_weapon = false
 	self.offhand.is_full = false
 	self.offhand.is_full_timer = nil
@@ -932,7 +946,6 @@ function ST:OnInitialize()
 	self.ranged.start = nil
 	self.ranged.speed = nil
 	self.ranged.ends_at = nil
-	self.ranged.inactive_timer = nil
 	self.ranged.has_weapon = false
 	self.ranged.is_full = false
 	self.ranged.has_activity = false
@@ -955,7 +968,6 @@ function ST:OnInitialize()
 	-- GCD info containers
 	self.gcd = {}
 	self.gcd.duration = nil
-	self.gcd.started = nil
 	self.gcd.expires = nil
 	-- Forever object channel: the opaque GCD handle and the plain NeverSecret isOnGCD
 	-- flag. The handle is not a secret; no number is derived from it. nil = no object GCD.
@@ -964,13 +976,7 @@ function ST:OnInitialize()
 	self.gcd.phys_length = nil
 	self.gcd.spell_length = nil
 
-	self.gcd1_phys_time_before_swing = nil
-	self.gcd1_spell_time_before_swing = nil
-	self.gcd1_marker_position = nil
 
-	-- self.gcd2_phys_time_before_swing = nil
-	-- self.gcd2_spell_time_before_swing = nil
-	-- self.gcd2_marker_position = nil
 
 	-- Latency info containers
 	self.latency = {}
@@ -985,7 +991,8 @@ function ST:OnInitialize()
 	-----------------------------------------------------------
 	self:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 	self:RegisterEvent("CHARACTER_POINTS_CHANGED")
-	if not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid("SPELLS_CHANGED") then
+	local spells_changed_valid = probe_event_valid("SPELLS_CHANGED")
+	if spells_changed_valid ~= false then
 		self:RegisterEvent("SPELLS_CHANGED")
 	end
 	self:RegisterEvent("CURRENT_SPELL_CAST_CHANGED")
@@ -1006,11 +1013,12 @@ function ST:OnInitialize()
 	self:RegisterEvent("PLAYER_STOPPED_MOVING")
 	self:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 	local autorepeat_events_valid = true
-	if C_EventUtils and C_EventUtils.IsEventValid then
-		autorepeat_events_valid = C_EventUtils.IsEventValid("START_AUTOREPEAT_SPELL")
-			and C_EventUtils.IsEventValid("STOP_AUTOREPEAT_SPELL")
-	elseif st.is_mainline then
+	local autorepeat_start_valid = probe_event_valid("START_AUTOREPEAT_SPELL")
+	local autorepeat_stop_valid = probe_event_valid("STOP_AUTOREPEAT_SPELL")
+	if autorepeat_start_valid == false or autorepeat_stop_valid == false then
 		autorepeat_events_valid = false
+	elseif autorepeat_start_valid == nil or autorepeat_stop_valid == nil then
+		autorepeat_events_valid = not st.is_mainline
 	end
 	if autorepeat_events_valid then
 		self:RegisterEvent("START_AUTOREPEAT_SPELL")
@@ -1020,18 +1028,20 @@ function ST:OnInitialize()
 	-- registering an unknown event throws, so gate it by family and probe where
 	-- the event-validity API is available.
 	local target_attacking_valid = not st.is_mainline
-	if target_attacking_valid and C_EventUtils and C_EventUtils.IsEventValid then
-		target_attacking_valid = C_EventUtils.IsEventValid("PLAYER_TARGET_SET_ATTACKING")
+	if target_attacking_valid then
+		target_attacking_valid = probe_event_valid("PLAYER_TARGET_SET_ATTACKING") ~= false
 	end
 	if target_attacking_valid then
 		self:RegisterEvent("PLAYER_TARGET_SET_ATTACKING")
 	end
-	if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYER_SWING_RANGE_UPDATE") then
+	if probe_event_valid("PLAYER_SWING_RANGE_UPDATE") == true then
 		self:RegisterEvent("PLAYER_SWING_RANGE_UPDATE")
 	end
 	-- Immediate range refresh on target swap (same probe gate; the event exists on
-	-- every supported client, and registering an unknown event throws).
-	if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYER_TARGET_CHANGED") then
+	-- every supported client, and registering an unknown event throws). Only a
+	-- valid probe registers; an absent or throwing probe keeps the historical
+	-- "do not register" answer of this site.
+	if probe_event_valid("PLAYER_TARGET_CHANGED") == true then
 		self:RegisterEvent("PLAYER_TARGET_CHANGED")
 	end
 	-- Forever incoming-parry haste (2026-12-12 D3): UNIT_COMBAT is victim-side
@@ -1040,8 +1050,7 @@ function ST:OnInitialize()
 	-- CLEU path above; registering a second parry source there would double-apply
 	-- haste) and probe-gated with an exact `== true` (registering an unknown
 	-- event throws).
-	if st.family == "FOREVER" and C_EventUtils and C_EventUtils.IsEventValid
-		and C_EventUtils.IsEventValid("UNIT_COMBAT") == true then
+	if st.family == "FOREVER" and probe_event_valid("UNIT_COMBAT") == true then
 		local unit_combat_frame = CreateFrame("Frame")
 		if type(unit_combat_frame) == "table"
 			and type(unit_combat_frame.RegisterUnitEvent) == "function" then
@@ -2006,7 +2015,8 @@ function ST:SWING_TIMER_CLIPPED(_, hand)
 end
 
 function ST:SWING_TIMER_DELTA(_, delta)
-	self.last_swing_delta = delta
+	-- Write-only state removed (F2): nothing reads last_swing_delta. The
+	-- handler stays so the DELTA callback remains a known no-op.
 end
 
 function ST:SWING_TIMER_PAUSED(_, hand)
@@ -3058,10 +3068,11 @@ function ST:maybe_drive_ranged_fallback(spell_id)
 			return
 		end
 		local speed
-		local unit_attack_speed = rawget(_G, "UnitAttackSpeed")
-		if type(unit_attack_speed) == "function" then
-			local ok, _, _, ranged_speed = pcall(unit_attack_speed, "player")
-			if ok and is_readable_positive_number(ranged_speed) then
+		-- api.UnitAttackSpeed owns the secret contract (it degrades a restricted
+		-- return to nil); the wrapper already pcalls the client read.
+		if type(api.UnitAttackSpeed) == "function" then
+			local _, _, ranged_speed = api.UnitAttackSpeed("player")
+			if is_readable_positive_number(ranged_speed) then
 				speed = ranged_speed
 			end
 		end
@@ -3517,8 +3528,6 @@ function ST:set_gcd_times_before_swing_seconds()
 	local offset = self:get_gcd_marker_time_offset_seconds()
 	self.gcd.gcd1_phys_time_before_swing = base_phys + offset
 	self.gcd.gcd1_spell_time_before_swing = base_spell + offset
-	self.gcd.gcd2_phys_time_before_swing = (2 * base_phys) + offset
-	self.gcd.gcd2_spell_time_before_swing = (2 * base_spell) + offset
 end
 
 ------------------------------------------------------------------------------------

@@ -844,8 +844,6 @@ ST.HUNTER.defaults = {
     hud_show_raptor = true,
     hud_show_kill_command = true,
     hud_show_multi = true,
-    hud_show_bestial_wrath = true,
-    hud_show_rapid_fire = true,
     hud_show_aimed = true,
     hud_show_counterattack = true,
     hud_show_trinket1 = true,
@@ -866,7 +864,8 @@ ST.HUNTER.defaults = {
     hud_forever_show_serpent = false,
     hud_forever_show_immolation_trap = false,
     hud_forever_show_explosive_trap = false,
-    hud_forever_show_hawk = false,
+    hud_forever_show_summon_hawk_1 = true,
+    hud_forever_show_summon_hawk_2 = true,
     hud_forever_show_hunters_mark = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
@@ -983,7 +982,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T1 Shot Rotation",
         slots = {
             steady = true, raptor = false, kill_command = true, multi = true,
-            bestial_wrath = false, rapid_fire = false, aimed = true,
+            aimed = true,
             counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -993,7 +992,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T2 Full BM + Trinkets",
         slots = {
             steady = true, raptor = true, kill_command = true, multi = true,
-            bestial_wrath = true, rapid_fire = true, aimed = true,
+            aimed = true,
             counterattack = true, trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1003,7 +1002,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T3 Minimal + Glow",
         slots = {
             steady = true, raptor = false, kill_command = true, multi = false,
-            bestial_wrath = false, rapid_fire = false, aimed = false,
+            aimed = false,
             counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
@@ -1027,7 +1026,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = false, arcane = true, multi = true, wing_clip = true,
-            immolation_trap = false, aimed = true, sniper = true, hawk = false,
+            immolation_trap = false, aimed = true, sniper = true, summon_hawk_1 = true, summon_hawk_2 = true,
             trinket1 = false, trinket2 = false, explosive_trap = false, volley = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1038,7 +1037,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = true, arcane = true, multi = true, wing_clip = true,
-            immolation_trap = true, aimed = true, sniper = true, hawk = true,
+            immolation_trap = true, aimed = true, sniper = true, summon_hawk_1 = true, summon_hawk_2 = true,
             trinket1 = true, trinket2 = true, explosive_trap = true, volley = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1049,7 +1048,7 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = false, arcane = true, multi = false, wing_clip = false,
-            immolation_trap = false, aimed = false, sniper = false, hawk = false,
+            immolation_trap = false, aimed = false, sniper = false, summon_hawk_1 = false, summon_hawk_2 = false,
             trinket1 = false, trinket2 = false, explosive_trap = false, volley = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
@@ -1073,7 +1072,6 @@ ST.MAGE.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("MAGE", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1085,7 +1083,6 @@ ST.MAGE.defaults = {
 ------------------------------------------------------------------------------------
 ST.PALADIN.defaults = {
     tag = "PALADIN",
-    has_class_options = true,
 
     -- Generic cast bar (cast_bar.lua): OPT-IN for paladin - shipped OFF.
     -- The only timed rotation cast is Hammer of Wrath (1 s, execute window);
@@ -1415,7 +1412,6 @@ ST.PRIEST.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("PRIEST", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1954,7 +1950,6 @@ ST.WARLOCK.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("WARLOCK", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",

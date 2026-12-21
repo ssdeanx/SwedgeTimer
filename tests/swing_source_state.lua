@@ -382,6 +382,65 @@ do
     eq(framesW, 0, "wrath: an approving probe still creates no engine frame")
     eq(#eventsW, 0, "wrath: an approving probe still registers no event")
 end
+do
+    -- 9b) A REFUSED secret probe is contained. issecretvalue can raise under a
+    -- restricted-taint caller on Forever; the engine must ask compat's throw-aware
+    -- api.is_secret and degrade to "no update", never let the throw escape OnEvent.
+    -- Fresh sandbox: the probe is installed BEFORE the module loads (the module
+    -- captures canaccessvalue at load, not issecretvalue itself).
+    local refused = {}
+    local envF = {}
+    for k, v in pairs(_G) do envF[k] = v end
+    envF.canaccessvalue = function(value)
+        if value == refused then return false end
+        return true
+    end
+    local firedF, frameF = {}, nil
+    envF.LibStub = function(major)
+        if major == "CallbackHandler-1.0" then
+            return { New = function(_, target)
+                return { RegisterCallback = function() end, UnregisterCallback = function() end,
+                         Fire = function(_, name, ...)
+                             firedF[#firedF + 1] = { event = name, a = { ... } }
+                         end }
+            end }
+        end
+        return {}
+    end
+    envF.CreateFrame = function() frameF = make_frame({}, {}); return frameF end
+    envF.C_Timer = { After = function() end }
+    envF.Enum = { PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 } }
+    envF.UnitAttackSpeed = function() return 2.6 end
+    envF.GetTime = function() return 0 end
+    envF.issecretvalue = function(value)
+        if value == refused then error("secret probe refused") end
+        return false
+    end
+    local stF = { family = "FOREVER", api = { get_time = function() return 0 end } }
+    -- compat's throw-aware probe, exactly as compat defines it.
+    stF.api.is_secret = function(value)
+        local probed, answer = pcall(envF.issecretvalue, value)
+        return (not probed) or answer == true
+    end
+    local modF = assert(loadfile(ROOT .. "swing_source.lua"))
+    setfenv(modF, envF)
+    local loadedF, errF = pcall(function() modF("SwedgeTimer", stF) end)
+    check(loadedF and frameF ~= nil and frameF.scripts.OnEvent ~= nil,
+        "refused-probe sandbox: swing_source.lua loads (" .. tostring(errF) .. ")")
+    local ok_swing = pcall(frameF.scripts.OnEvent, frameF, "PLAYER_SWING", refused, 0)
+    check(ok_swing, "a refused secret probe on PLAYER_SWING does not throw")
+    -- A restricted duration on a known hand recovers the cycle from the equipped
+    -- speed (A-1) - it never swallows the shot, and it never compares the secret.
+    local startsF, start_speed = 0, nil
+    for i = 1, #firedF do
+        if firedF[i].event == "SWING_TIMER_START" then
+            startsF = startsF + 1
+            start_speed = firedF[i].a[1]
+        end
+    end
+    eq(startsF, 1, "a refused probe still times the swing from the equipped speed")
+    eq(start_speed, 2.6, "the recovered duration is the equipped speed, never the refused value")
+end
 
 -- 10) Family mapping and the C_Spell unknown-id fallback ------------------------------
 -- swing_source.lua trusts st.family from compat.lua, so the 16001 -> FOREVER mapping

@@ -178,7 +178,9 @@ local fg_chunk = assert(loadfile(ROOT .. "forever_guide.lua"))
 fg_chunk("SwedgeTimer", st)
 check(st.forever_guide ~= nil, "forever_guide loaded successfully")
 
--- Load hud.lua
+-- Load hud_shared.lua (dependency of hud.lua), then hud.lua
+local shared_chunk = assert(loadfile(ROOT .. "hud_shared.lua"))
+shared_chunk("SwedgeTimer", st)
 local hud_chunk = assert(loadfile(ROOT .. "hud.lua"))
 hud_chunk("SwedgeTimer", st)
 check(st.hud ~= nil, "hud loaded successfully")

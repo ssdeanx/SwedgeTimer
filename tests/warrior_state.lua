@@ -2712,27 +2712,34 @@ do
     local slot = ST.WARRIOR.HUD_SLOTS[1]
     eq(slot.key, "op", "W7 probe: the slot under test is Overpower")
 
-    -- A live dodge window drives the glow and short-circuits the probe.
+    -- A live dodge window drives the glow and short-circuits the GLOW probe.
+    -- The mana tint (shipped ON, ~= false) still probes IsSpellUsable once per
+    -- get_hud_state, so total reads rise by exactly that one tint read - track
+    -- the glow arm separately by counting reads while the stamp is live: the
+    -- fallback itself must add ZERO reads (delta == tint-only == 1).
     sb.clock = 500
     ST.warrior_overpower_proc_until = 505
+    local base_calls = usable_calls
     local s = ST.WARRIOR.get_hud_state(ST, slot, 500)
     eq(s.glow, true, "W7 probe: a live window glows")
-    eq(usable_calls, 0, "W7 probe: a live window skips the probe")
+    eq(usable_calls - base_calls, 1, "W7 probe: a live window adds no glow read (only the shipped-on tint reads)")
     ST.warrior_overpower_proc_until = nil
 
     -- A stamp that is set but elapsed is the window's own verdict: the glow
-    -- stops and the probe is not consulted (the hud_state binding pin,
+    -- stops and the glow probe is not consulted (the hud_state binding pin,
     -- mirrored here so the lifecycle rule is provable inside this suite).
     ST.warrior_overpower_proc_until = 499
     local probe_calls_before = usable_calls
     s = ST.WARRIOR.get_hud_state(ST, slot, 500)
     eq(s.glow, false, "W7 probe: an elapsed window stops the glow")
-    eq(usable_calls, probe_calls_before, "W7 probe: an elapsed window skips the probe")
+    eq(usable_calls - probe_calls_before, 1, "W7 probe: an elapsed window adds no glow read (only the shipped-on tint reads)")
     ST.warrior_overpower_proc_until = nil
 
-    -- Empty stamp: the probe runs and arms the fallback.
+    -- Empty stamp: the glow probe runs (one read beyond the tint read) and
+    -- arms the fallback.
+    local empty_before = usable_calls
     s = ST.WARRIOR.get_hud_state(ST, slot, 500)
-    check(usable_calls > 0, "W7 probe: an empty stamp runs the probe")
+    eq(usable_calls - empty_before, 2, "W7 probe: an empty stamp runs the glow probe (tint + fallback reads)")
     eq(s.glow, true, "W7 probe: a usable spell arms the fallback glow")
     local unchanged = usable_calls
     ST.WARRIOR.on_bar_update(ST, "mainhand")

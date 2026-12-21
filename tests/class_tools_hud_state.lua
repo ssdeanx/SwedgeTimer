@@ -275,7 +275,7 @@ local function make_sandbox(opts)
         return {}
     end
 
-    for _, rel in ipairs({ "config_presets.lua", "class_tools_hud.lua" }) do
+    for _, rel in ipairs({ "config_presets.lua", "hud_shared.lua", "class_tools_hud.lua" }) do
         local chunk = assert(loadfile(ROOT .. rel))
         setfenv(chunk, env)
         chunk("SwedgeTimer", st)
@@ -584,7 +584,7 @@ do
     decl_pin("DRUID", "thorns", "buff", { 467, 9910 }, "DRUID Thorns (class-utility long buff)")
     local ls_decl = decl_pin("SHAMAN", "lightning_shield", "buff", { 324, 10432 }, "SHAMAN Lightning Shield (class-utility long buff)")
     if ls_decl then
-        eq(ls_decl.show_stacks, true, "SHAMAN Lightning Shield slot: charges shown as stacks")
+        eq(ls_decl.show_stacks, nil, "SHAMAN Lightning Shield slot: no stack paint (stance icon owns the count)")
     end
 
     -- Known-gate bypass: the warrior never learns Expose Armor, so with every EA id

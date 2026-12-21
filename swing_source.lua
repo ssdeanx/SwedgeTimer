@@ -36,11 +36,20 @@ local swing_source = {}
 st.swing_source = swing_source
 
 -- See compat.lua: a restricted (secret) attack-speed read must degrade to "no update"
--- with the in-flight cycles keeping their schedules, never to an error. Exact no-op
--- where the probe is absent (every non-Mainline client, where this module is inert).
-local is_secret = issecretvalue or function()
-	return false
-end
+-- with the in-flight cycles keeping their schedules, never to an error. The probe is
+-- compat's THROW-AWARE api.is_secret (issecretvalue itself can raise under a
+-- restricted-taint caller on Forever - and this module only ever runs there), with a
+-- local fail-closed fallback for sandboxes that load this file without compat.
+local is_secret = (type(st.api) == "table" and type(st.api.is_secret) == "function")
+	and st.api.is_secret
+	or function(value)
+		local probe = issecretvalue
+		if type(probe) ~= "function" then
+			return false
+		end
+		local ok, answer = pcall(probe, value)
+		return (not ok) or answer == true
+	end
 
 local can_access = canaccessvalue or function()
 	return true

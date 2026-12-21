@@ -4365,35 +4365,34 @@ do
         return nil
     end
     eq(hud_keys(build({ project = 5 }).ST),
-        "steady,raptor,kill_command,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
-        "TBC keeps the ten-slot HUD set")
+        "steady,raptor,kill_command,multi,aimed,counterattack,trinket1,trinket2",
+        "TBC keeps the eight-slot rotation HUD set (Bestial Wrath + Rapid Fire are Utility-owned)")
     -- The Era-BASE build (the SoD rune is not known): the Bestial Wrath is dropped.
     local era = build({ project = 2 })
     era.ST.HUNTER.post_init(era.ST)
-    eq(#era.ST.HUNTER.HUD_SLOTS, 7, "Era HUD: seven live slots (three dead filtered)")
-    eq(hud_keys(era.ST), "raptor,multi,rapid_fire,aimed,counterattack,trinket1,trinket2",
-        "Era HUD: only the live slots ship, guide order kept")
+    eq(#era.ST.HUNTER.HUD_SLOTS, 6, "Era HUD: six live rotation slots")
+    eq(hud_keys(era.ST), "raptor,multi,aimed,counterattack,trinket1,trinket2",
+        "Era HUD: only the live rotation slots ship, guide order kept")
     local dead_ok = true
     for i = 1, #era.ST.HUNTER.HUD_SLOTS do
         local k = era.ST.HUNTER.HUD_SLOTS[i].key
-        if k == "steady" or k == "kill_command" or k == "bestial_wrath" then dead_ok = false end
+        if k == "steady" or k == "kill_command" or k == "bestial_wrath" or k == "rapid_fire" then dead_ok = false end
     end
-    check(dead_ok, "Era HUD: no dead slot ships")
+    check(dead_ok, "Era HUD: no dead or Utility-owned slot ships on Main")
     -- The SoD build (the Chimera Shot rune known): the same client HAS the Bestial
     -- Wrath, so the slot ships there - carrying the client's own id.
     local sod = build({ project = 2,
         known_spells = { [409433] = true },
         known = { [409433] = true, [19574] = true } })
     sod.ST.HUNTER.post_init(sod.ST)
-    eq(hud_keys(sod.ST), "raptor,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
-        "SoD keeps the Bestial Wrath slot the Era-base build drops")
-    eq(#sod.ST.HUNTER.HUD_SLOTS, 8, "SoD HUD: eight live slots (the Bestial Wrath included)")
+    eq(hud_keys(sod.ST), "raptor,multi,aimed,counterattack,trinket1,trinket2",
+        "SoD Main HUD is the same rotation set (Bestial Wrath is Utility-owned)")
+    eq(#sod.ST.HUNTER.HUD_SLOTS, 6, "SoD HUD: six live rotation slots")
     local sod_bw = hud_slot(sod.ST, "bestial_wrath")
-    check(sod_bw ~= nil, "SoD HUD: the Bestial Wrath slot ships")
-    eq(sod_bw and sod_bw.spell, 19574,
-        "SoD HUD: the Bestial Wrath slot carries the SoD client's own rank")
-    -- The guide's SoD slot set declares the same slot with the same id: the two
-    -- surfaces cannot disagree about which spells the running build has.
+    eq(sod_bw, nil, "SoD HUD: no Bestial Wrath slot on Main (Utility owns it)")
+    eq(hud_slot(sod.ST, "rapid_fire"), nil, "SoD HUD: no Rapid Fire slot on Main (Utility owns it)")
+    -- The guide's SoD slot set declares Bestial Wrath with the SoD rank; the
+    -- Utility slot carries the same id, so the surfaces cannot disagree.
     local sod_guide_bw = nil
     for i = 1, #sod.ST.HUNTER.guide.slots do
         if sod.ST.HUNTER.guide.slots[i].key == "bestial_wrath" then
@@ -4401,8 +4400,8 @@ do
         end
     end
     check(sod_guide_bw ~= nil, "SoD guide: the Bestial Wrath slot is declared")
-    eq(sod_guide_bw and sod_guide_bw.spell_id, sod_bw and sod_bw.spell,
-        "SoD: the guide and the HUD carry the same Bestial Wrath id")
+    eq(sod_guide_bw and sod_guide_bw.spell_id, 19574,
+        "SoD: the guide carries the SoD Bestial Wrath rank (Utility owns the HUD face)")
 end
 
 --=========================================================================================
@@ -4459,8 +4458,8 @@ do
     eq(hud_slot(forever.ST, "steady"), nil,
         "Forever HUD: no Steady slot ships (the client has no Steady Shot)")
     eq(hud_keys(forever.ST),
-        "raptor,multi,bestial_wrath,rapid_fire,aimed,counterattack,trinket1,trinket2",
-        "Forever HUD: the eight live slots ship in guide order")
+        "raptor,multi,aimed,counterattack,trinket1,trinket2",
+        "Forever HUD: the six live rotation slots ship in guide order")
 
     -- (d) ERA: unchanged - the Steady slot never shipped there.
     local era = build({ project = 2 })
@@ -4531,40 +4530,38 @@ do
     -- the spell). Both rows are measured after the build decision, which the
     -- class's own SoD probe makes at post_init.
     local EXPECT = {
-        { project = 2, family = "ERA", count = 7, sod = false,
-          ids = { raptor = 14266, multi = 25294, rapid_fire = 3045, aimed = 20904,
+        { project = 2, family = "ERA", count = 6, sod = false,
+          ids = { raptor = 14266, multi = 25294, aimed = 20904,
             counterattack = 19306 },
-          dead = { "steady", "kill_command", "bestial_wrath" } },
-        { project = 2, family = "ERA", count = 8, sod = true,
-          ids = { raptor = 14266, multi = 25294, bestial_wrath = 19574,
-            rapid_fire = 3045, aimed = 20904, counterattack = 19306 },
-          dead = { "steady", "kill_command" } },
-        { project = 5, family = "TBC", count = 10,
+          dead = { "steady", "kill_command", "bestial_wrath", "rapid_fire" } },
+        { project = 2, family = "ERA", count = 6, sod = true,
+          ids = { raptor = 14266, multi = 25294, aimed = 20904, counterattack = 19306 },
+          dead = { "steady", "kill_command", "bestial_wrath", "rapid_fire" } },
+        { project = 5, family = "TBC", count = 8,
           ids = { steady = 34120, raptor = 27014, kill_command = 34026, multi = 27021,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 27065, counterattack = 19306 },
-          dead = {} },
-        { project = 11, family = "WRATH", count = 10,
+            aimed = 27065, counterattack = 19306 },
+          dead = { "bestial_wrath", "rapid_fire" } },
+        { project = 11, family = "WRATH", count = 8,
           ids = { steady = 49052, raptor = 48996, kill_command = 34026, multi = 49048,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 49050, counterattack = 19306 },
-          dead = {} },
-        { project = 18, family = "FOREVER", count = 8,
-          ids = { raptor = 14266, multi = 2643, bestial_wrath = 19574,
-            rapid_fire = 3045, aimed = 20904, counterattack = 19306 },
-          dead = { "steady", "kill_command" } },
-        { project = 14, family = "CATA", count = 10,
+            aimed = 49050, counterattack = 19306 },
+          dead = { "bestial_wrath", "rapid_fire" } },
+        { project = 18, family = "FOREVER", count = 6,
+          ids = { raptor = 14266, multi = 2643, aimed = 20904, counterattack = 19306 },
+          dead = { "steady", "kill_command", "bestial_wrath", "rapid_fire" } },
+        { project = 14, family = "CATA", count = 8,
           ids = { steady = 56641, raptor = 2973, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434, counterattack = 19306 },
-          dead = {} },
+            aimed = 19434, counterattack = 19306 },
+          dead = { "bestial_wrath", "rapid_fire" } },
         -- The Mists client has no Raptor Strike id this tree knows, so the slot
         -- is DROPPED there (never pointed at a spell that client cannot have).
-        { project = 19, family = "MISTS", count = 9,
+        { project = 19, family = "MISTS", count = 7,
           ids = { steady = 56641, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 3045, aimed = 19434, counterattack = 19306 },
-          dead = { "raptor" } },
-        { project = 1, family = "RETAIL", count = 10,
+            aimed = 19434, counterattack = 19306 },
+          dead = { "raptor", "bestial_wrath", "rapid_fire" } },
+        { project = 1, family = "RETAIL", count = 8,
           ids = { steady = 56641, raptor = 186270, kill_command = 34026, multi = 2643,
-            bestial_wrath = 19574, rapid_fire = 257044, aimed = 19434, counterattack = 19306 },
-          dead = {} },
+            aimed = 19434, counterattack = 19306 },
+          dead = { "bestial_wrath", "rapid_fire" } },
     }
 
     for _, case in ipairs(EXPECT) do
@@ -4625,9 +4622,14 @@ do
         check(shared > 0, label .. " HUD: the guide and the HUD share at least one slot")
         check(agree, label .. " HUD: the guide and the HUD carry the same id for every shared slot")
         -- The guide never declares a slot for a spell the client cannot have.
+        -- bestial_wrath/rapid_fire are Utility-owned on Main, but the GUIDE
+        -- still declares both (it prompts long cooldowns) - only truly dead
+        -- keys (steady/kill_command/raptor per family) must be absent there.
         local guide_dead = true
         for _, dead in ipairs(case.dead) do
-            if g_by_key[dead] then guide_dead = false end
+            if dead ~= "bestial_wrath" and dead ~= "rapid_fire" and g_by_key[dead] then
+                guide_dead = false
+            end
         end
         check(guide_dead, label .. " guide: no dead slot is declared")
     end
@@ -4662,8 +4664,8 @@ do
     local forever = build({ project = 18 }).ST
     eq(hud_by_key(forever).kill_command, nil,
         "Forever HUD: the Kill Command slot is dropped (the client has no Kill Command)")
-    eq(#forever.HUNTER.HUD_SLOTS, 8,
-        "Forever HUD: the family ships eight slots (the two dead ones dropped)")
+    eq(#forever.HUNTER.HUD_SLOTS, 6,
+        "Forever HUD: the family ships six rotation slots (dead + Utility-owned dropped)")
 end
 
 --=========================================================================================
@@ -8463,6 +8465,41 @@ do
     T.HUNTER.on_bar_update(T, "ranged")
     eq(ui.cast_frame.shown, false, "Z4: cast frame hides when secret cast ends")
     eq(ui.cast_frame.secret_bar.shown, false, "Z4: secret_bar hides when secret cast ends")
+end
+
+do
+    -- Z4b: compat's UnitCastingInfo already folds a secret cast payload to nil,
+    -- so this pins the guard inside read_live_cast itself: a caller handing it a
+    -- secret identity must get the window face, never a compare/format of it.
+    local secret = "<z4b secret>"
+    local sb = build_ui({ ranged_start = -1.6, ranged_speed = 2, now = 0 })
+    sb.secret_marker = secret
+    local T, ui = sb.ST, sb.st.hunter_ui
+    local real_casting_spell = sb.st.api.UnitCastingSpell
+    sb.st.api.UnitCastingSpell = function()
+        return secret, secret, -0.5, 1.5
+    end
+    T.HUNTER.post_init(T)
+    T.interfaces_are_initialised = true
+    local ok, err = pcall(T.HUNTER.on_bar_update, T, "ranged")
+    sb.st.api.UnitCastingSpell = real_casting_spell
+    check(ok, "Z4b: a secret live-cast identity does not throw (" .. tostring(err) .. ")")
+    check(ui.cast_frame.text.text == nil
+        or string.find(tostring(ui.cast_frame.text.text), secret, 1, true) == nil,
+        "Z4b: the secret cast name is never formatted into the label")
+    eq(ui.cast_frame.height, 8, "Z4b: the identity-unknown cast falls back to the window face")
+
+    -- Z4c (review fix): a legitimately ABSENT spell_id (older classic payloads
+    -- fold it to nil) with a readable name is a normal cast, never "restricted".
+    sb.live_cast = nil
+    sb.st.api.UnitCastingSpell = function()
+        return "Steady Shot", nil, -0.5, 1.5
+    end
+    local ok2, err2 = pcall(T.HUNTER.on_bar_update, T, "ranged")
+    sb.st.api.UnitCastingSpell = real_casting_spell
+    check(ok2, "Z4c: an id-less classic cast does not throw (" .. tostring(err2) .. ")")
+    eq(ui.cast_frame.text.text, "Steady Shot 1.5", "Z4c: an absent spell_id still paints its named cast")
+    check(ui.cast_frame.height == 15, "Z4c: the id-less cast draws the cast face, not the window strip")
 end
 
 do

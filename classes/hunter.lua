@@ -267,7 +267,7 @@ local steady_shot_ids = get_tab({
 -- The Steady Shot id PER FAMILY: the icon fallback of the guide slot and of the
 -- HUD slot, replaced by the client's own rank the moment the resolver answers
 -- (resolve_guide_icons). One owner for both surfaces, so the two can never
--- disagree. 56641 is NOT a fallback on any client past 2.2 - it is the vanilla
+-- disagree. On TBC it is not a fallback at all - it is the vanilla
 -- rank and it does not exist on the TBC client at all (the corpus correction of
 -- 2026-10-20, bench/rotation_gap_vs_apl_2026-10-20.md §0.0 H3), which is why
 -- the HUD slot used to carry no name (and no icon) there.
@@ -3393,11 +3393,10 @@ function ST.HUNTER.resolve_guide_icons()
     --
     -- This ONE decision is the running client's BUILD on the ERA family (the same
     -- 1.15.9 client runs the Era-base game and the SoD game, and the two games do
-    -- not carry the same spells). BOTH surfaces read it: the guide's slot set
-    -- swaps to the SoD set, and the HUD's Bestial Wrath slot - the one slot the
-    -- Era family carries on the SoD build only - keeps its id here and is DROPPED
-    -- on the Era-base build. So the two surfaces can never disagree about which
-    -- spells the running build has.
+    -- not carry the same spells). Both surfaces read it: the guide's slot set
+    -- swaps to the SoD set, and the GUIDE's Bestial Wrath slot takes the SoD
+    -- rank below (Bestial Wrath is a Utility-HUD cooldown on every family, so
+    -- no Main HUD slot reads it either way).
     if is_era_guide and not sod_slot_set_decided then
         sod_slot_set_decided = true
         local sod_rune = nil
@@ -3413,31 +3412,17 @@ function ST.HUNTER.resolve_guide_icons()
             -- the Chimera rune on top.
             ST.HUNTER.practice_rotation = ST.HUNTER.PRACTICE_ROTATIONS.SOD
             -- The SoD build HAS the Bestial Wrath (the 1.15.9 client's own spell
-            -- data maps 19574 to the Beast Mastery skill line), so the slot the
-            -- Era-base pick drops ships here - with the client's own rank when the
-            -- resolver answered, and with the owner table's SoD id otherwise.
-            -- Both surfaces read the same id.
+            -- data maps 19574 to the Beast Mastery skill line): the GUIDE slot
+            -- carries the client's own rank. Bestial Wrath is a long class
+            -- cooldown - it lives on the right Utility HUD, never on the Main
+            -- rotation HUD (2.3.2 review) - so no HUD_SLOTS entry is re-pointed.
             local sod_bestial = bestial_wrath_current_id
                 or SPELL_ID_BY_FAMILY.bestial_wrath.SOD
             guide_slot_bestial_wrath.spell_id = sod_bestial
-            for i = 1, #ST.HUNTER.HUD_SLOTS do
-                if ST.HUNTER.HUD_SLOTS[i].key == "bestial_wrath" then
-                    ST.HUNTER.HUD_SLOTS[i].spell = sod_bestial
-                end
-            end
-        else
-            -- The Era-BASE build: the Bestial Wrath slot is dropped (the game
-            -- never uses the 2.1 talent), exactly like the guide's Era slot set
-            -- does not declare it. The slot ships with no id until this decision,
-            -- so it was never offered as a dead cell in the meantime.
-            local live_slots = {}
-            for i = 1, #ST.HUNTER.HUD_SLOTS do
-                if ST.HUNTER.HUD_SLOTS[i].key ~= "bestial_wrath" then
-                    live_slots[#live_slots + 1] = ST.HUNTER.HUD_SLOTS[i]
-                end
-            end
-            ST.HUNTER.HUD_SLOTS = live_slots
         end
+        -- Era-BASE: Bestial Wrath is not offered (the game never uses the 2.1
+        -- talent) - the guide's Era slot set simply does not declare it, and
+        -- the Utility HUD's known gate hides the unlearned slot there.
         -- The neutral publish follows the SAME build decision: the SoD rotation
         -- asks for the Raptor Strike, so the `raptor` key must not be published as
         -- neutral on that build (a rotation action can never be neutral, and the
@@ -4431,10 +4416,10 @@ ST.HUNTER.HUD_SLOTS = {
         spell = SPELL_ID_BY_FAMILY.kill_command[st.family] },
     { key = "multi", title = "Multi-Shot", kind = "spell",
         spell = SPELL_ID_BY_FAMILY.multi[st.family] },
-    { key = "bestial_wrath", title = "Bestial Wrath", kind = "spell",
-        spell = SPELL_ID_BY_FAMILY.bestial_wrath[st.family] },
-    { key = "rapid_fire", title = "Rapid Fire", kind = "spell",
-        spell = SPELL_ID_BY_FAMILY.rapid_fire[st.family] },
+    -- Bestial Wrath + Rapid Fire are LONG class cooldowns: they live on the
+    -- right Utility HUD (utility_hud.lua hunter slots), never on the Main
+    -- rotation HUD (operator rule, 2.3.2 review). The guide frame still
+    -- prompts them; the Main row is rotation abilities with a cooldown only.
     { key = "aimed", title = "Aimed Shot", kind = "spell",
         spell = SPELL_ID_BY_FAMILY.aimed[st.family] },
     -- Counterattack (alert-group producer + guide arm, 2026-12-13): spell
@@ -4630,12 +4615,12 @@ function ST.HUNTER.get_hud_state(self, slot, now)
     end
 
     local db = self:get_class_table()
-    -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-    -- to honor, so the slot draws untinted rather than guessing.
-    if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+    -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+    -- nil value reads as ON (~= false); only an explicit false hides the tint.
+    if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
         s.usable = false
     end
-    if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+    if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
         s.in_range = false
     end
 

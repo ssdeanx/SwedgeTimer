@@ -85,6 +85,12 @@ ST.PALADIN.lcd_register_errors = ST.PALADIN.lcd_register_errors or 0
 local soc_ids = get_tab({
     20375, 20915, 20918, 20919, 20920, 27170
 })
+-- 20375 is Seal of Command on EVERY shipped family (bench C3 verdict,
+-- paladin_apl_utility_build_2026-10-20.md §3: the 1.15 client puts it in the
+-- Retribution skill line and the Classic sim's SoC table starts at 20375;
+-- Era Crusader ranks are 21082/20162/20305/20306/20307/20308). The older
+-- "Crusader on Era" claim in the rotation-gap corpus was REFUTED there and
+-- corrected below at the twist/soc rows - do not reintroduce it.
 local sov_ids = get_tab({
     31801, 348704
 })
@@ -4011,6 +4017,10 @@ ST.PALADIN.guide = {
         -- the slot carries Divine Storm instead (same slot, same key, DS texture;
         -- no twisting there and the FCFS engine prompts DS on this channel).
         { key = "sob", spell_id = guide_sob_spell_id, cooldown_key = "sob",
+            -- F3: suffix is the ARCHIVE frame name (IconBlood); the id is
+            -- Righteousness (21084) on Era/Forever and Divine Storm on Wrath -
+            -- the suffix names the frame slot, not the spell (see the block
+            -- comment above). Kept for the frozen frame contract.
             name_suffix = "IconBlood", level = 5, swipe_duration = 30,
             swipe_always = true, idle_alpha = 0.5 },
         -- The twist cue (archive icon_twist): Command full width with the
@@ -4738,12 +4748,12 @@ function ST.PALADIN.get_hud_state(self, slot, now)
     end
 
     local db = self:get_class_table()
-    -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-    -- to honor, so the slot draws untinted rather than guessing.
-    if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+    -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+    -- nil value reads as ON (~= false); only an explicit false hides the tint.
+    if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
         s.usable = false
     end
-    if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+    if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
         s.in_range = false
     end
 
@@ -5621,7 +5631,7 @@ ST.PALADIN.practice_action_meta = {
         note = "the twist cue (a seal swap inside the window)",
         families = { ERA = true, SOD = true, TBC = true, FOREVER = true },
         ids = {},
-        source = "the class's own twist tree (nextaction.lua's twist window); the Era APL's twist rows are basic_ret.apl.json i=2 (Seal of the Crusader 20375 r1) and i=3 (Seal of Righteousness 20293 r8), both IF autoTimeToNext < 0.4s, and the SoD p8-twist.apl.json i=5/6 cast the twist with paladinCastWithMacro - a macro cast, so the row carries no spell id of its own",
+        source = "the class's own twist tree (nextaction.lua's twist window); the Era APL's twist rows are basic_ret.apl.json i=2 (Seal of Command 20375 r1) and i=3 (Seal of Righteousness 20293 r8), both IF autoTimeToNext < 0.4s, and the SoD p8-twist.apl.json i=5/6 cast the twist with paladinCastWithMacro - a macro cast, so the row carries no spell id of its own. (20375 is SoC on Era too - bench/paladin_apl_utility_build_2026-10-20.md §3 C3 refuted the older Crusader reading.)",
 
         live = true,
         engine = true,    },
@@ -5630,7 +5640,7 @@ ST.PALADIN.practice_action_meta = {
         families = { ERA = true, SOD = true, TBC = true, FOREVER = true },
         ids = { ERA = 20375, SOD = 20375, FOREVER = 20920 },
         tbc_name = "Seal of Command",
-        source = "tbc-new default.apl.json i=5 (Seal of Command 20375 r1 - the reseal guard); forever twist_of_light i=4 (Seal of Command 20920 r5); sod p8-exodin i=3 / p8-wrath i=5 (castPaladinPrimarySeal - the primary-seal macro). The id 20375 is the Seal of the CRUSADER on the Era client and the Seal of Command on TBC (bench/rotation_gap_vs_apl_2026-10-20.md §6.3)",
+        source = "tbc-new default.apl.json i=5 (Seal of Command 20375 r1 - the reseal guard); forever twist_of_light i=4 (Seal of Command 20920 r5); sod p8-exodin i=3 / p8-wrath i=5 (castPaladinPrimarySeal - the primary-seal macro). 20375 is Seal of Command on every shipped family including Era (bench/paladin_apl_utility_build_2026-10-20.md §3 C3; the older Crusader reading in rotation_gap §6.3 was refuted there)",
 
         live = true,
         engine = true,    },

@@ -1476,6 +1476,48 @@ do
     eq(rawget(chained, STRIP_FLAG), true, "ranged240 chain: the strip flag latched through the chain")
 end
 
+--=========================================================================================
+-- 2.3.2 review fix: warrior/rogue ranged font_size -> text_size carry-over.
+-- The presets shipped font_size=10 (a key nothing reads; bars.lua reads
+-- text_size). Existing profiles keep font_size=10 and must gain text_size=10
+-- once; a player-saved text_size is never overwritten.
+--=========================================================================================
+do
+    check(type(ST.migrate_ranged_font_size_232) == "function",
+        "font232 migration: config.lua defines ST.migrate_ranged_font_size_232")
+    eq(ST.RANGED_FONT_SIZE_232_FLAG, "ranged_font_size_232",
+        "font232 migration: the flag is the versioned profile key")
+    local FONT_FLAG = ST.RANGED_FONT_SIZE_232_FLAG
+    local function font_profile()
+        return {
+            WARRIOR = { ranged = { font_size = 10 } },
+            ROGUE = { ranged = { font_size = 10 } },
+            HUNTER = { ranged = { font_size = 10 } },
+        }
+    end
+    local prof = font_profile()
+    eq(ST.migrate_ranged_font_size_232(prof), 2,
+        "font232 migration: warrior+rogue exact font_size=10 carries to text_size")
+    eq(prof.WARRIOR.ranged.text_size, 10, "font232 migration: warrior gained text_size=10")
+    eq(prof.ROGUE.ranged.text_size, 10, "font232 migration: rogue gained text_size=10")
+    eq(prof.HUNTER.ranged.text_size, nil, "font232 migration: hunter untouched (no ranged preset bug)")
+    eq(rawget(prof, FONT_FLAG), true, "font232 migration: the flag latches")
+    eq(ST.migrate_ranged_font_size_232(prof), 0, "font232 migration: a second run changes nothing")
+
+    local picks = font_profile()
+    picks.WARRIOR.ranged.text_size = 12
+    picks.ROGUE.ranged.font_size = 13
+    eq(ST.migrate_ranged_font_size_232(picks), 0,
+        "font232 migration: a saved text_size / non-10 font_size never flips")
+    eq(picks.WARRIOR.ranged.text_size, 12, "font232 migration: player text_size survives")
+
+    local chained = font_profile()
+    local n = ST.migrate_sizing_defaults_226(chained)
+    check(n >= 2, "font232 chain: the sizing pass carries the carry-over")
+    eq(chained.WARRIOR.ranged.text_size, 10, "font232 chain: warrior text_size written through the chain")
+    eq(rawget(chained, FONT_FLAG), true, "font232 chain: the flag latched through the chain")
+end
+
 
 --=========================================================================================
 -- 2026-12-13 cleanup lane: dead preset keys stay absent

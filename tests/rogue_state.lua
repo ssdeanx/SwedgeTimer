@@ -610,7 +610,7 @@ local function build(opts)
     local st = {}
     local modules = {
         "compat.lua", "utils.lua", "guard.lua", "rogue_guide.lua",
-        "nextaction.lua", "practice.lua", "nextaction_ui.lua", "hud.lua",
+        "nextaction.lua", "practice.lua", "nextaction_ui.lua", "hud_shared.lua", "hud.lua",
     }
     -- The Forever guide engine is loaded only for the pins that exercise the
     -- Forever provider path, so every pre-existing profile keeps the exact module

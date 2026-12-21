@@ -110,7 +110,10 @@ local function make_widget(kind, name, parent)
     function w:Hide() self.shown = false end
     function w:IsShown() return self.shown == true end
     function w:SetTexture(t) self.tex = t end
-    function w:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+    -- Real client semantics: SetColorTexture REPLACES the region texture with a
+    -- flat colour (this is the white-square bug dX fixed). Model it faithfully
+    -- so any dashboard path tinting an icon this way fails the pin below.
+    function w:SetColorTexture(r, g, b, a) self.color = { r, g, b, a }; self.tex = "COLOR_TEXTURE" end
     function w:SetVertexColor(r, g, b, a) self.vcolor = { r, g, b, a } end
     function w:SetText(t) self.text = t end
     function w:SetJustifyH(j) self.jh = j end
@@ -444,6 +447,7 @@ do
     check(aimed ~= nil, "dashboard abilities: the Forever Aimed card exists")
     if aimed then
         eq(aimed.icon.tex, "icon:19434", "dashboard abilities: the spell icon resolves from the slot spell")
+        eq(aimed.icon.color, nil, "dashboard abilities: a resolved icon is never SetColorTexture-replaced (white-square bug)")
         -- Main-HUD contract: shipped defaults materialise hud_forever_show_<key>
         -- (getter is rawget == true); simulate the materialised default.
         class_db.hud_forever_show_aimed = true
@@ -1336,14 +1340,14 @@ end
 do
     local WN = st.whats_new
     check(type(WN) == "table", "whatsnew: whats_new.lua registers st.whats_new")
-    eq(WN.releases[1].version, "2.3.1", "whatsnew data: newest entry is the shipped 2.3.1")
+    eq(WN.releases[1].version, "2.3.2", "whatsnew data: newest entry is the shipped 2.3.2")
     eq(WN.releases[1].pending, false, "whatsnew data: 2.3.0 entry shipped (pending = false after the release flip)")
     eq(WN.releases[1].date, "2026-12", "whatsnew data: 2.3.0 entry carries the release-flip date (not in-development)")
     eq(WN.releases[1].summary:find("In development: ", 1, true), nil, "whatsnew data: 2.3.0 summary prefix stripped at release flip")
     eq(WN.resolve_release("2.2.7").version, "2.2.7", "whatsnew data: exact version match wins over the newest entry")
     eq(WN.resolve_release("2.2.8").pending, false, "whatsnew data: resolve_release(2.2.8) returns the flipped entry")
     eq(WN.resolve_release("2.2.8").version, "2.2.8", "whatsnew data: 2.2.8 resolves once shipped")
-    eq(WN.resolve_release("9.9.9").version, "2.3.1", "whatsnew data: unknown version falls back to newest entry")
+    eq(WN.resolve_release("9.9.9").version, "2.3.2", "whatsnew data: unknown version falls back to newest entry")
     local tag_ok = true
     local shapes_ok = true
     for _, rel in ipairs(WN.releases) do
@@ -1589,11 +1593,11 @@ do
     eq(D.show_whats_new(ST, true), true, "whatsnew gate: force bypasses the toggle (explicit reopen)")
     ST.db.profile.show_whats_new = nil
     wn._wn_chips[1].btn.scripts.OnClick(wn._wn_chips[1].btn)
-    check(wn._wn_hero_headline.text:find("2.3.1", 1, true) ~= nil,
-        "whatsnew popup: chip renders the shipped 2.3.1 entry")
+    check(wn._wn_hero_headline.text:find("2.3.2", 1, true) ~= nil,
+        "whatsnew popup: chip renders the shipped 2.3.2 entry")
     check(wn._wn_subtitle.text:find("in development", 1, true) == nil,
         "whatsnew popup: shipped entry carries no in-development label")
-    check(wn._wn_subtitle.text:find("SwedgeTimer v2.3.1", 1, true) ~= nil,
+    check(wn._wn_subtitle.text:find("SwedgeTimer v2.3.2", 1, true) ~= nil,
         "whatsnew popup: subtitle shows the shipped version cleanly")
     check(wn._wn_auto_box:GetChecked() == true, "whatsnew popup: footer checkbox reflects profile (nil = on)")
     wn._wn_auto_box.scripts.OnClick(wn._wn_auto_box)

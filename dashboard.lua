@@ -133,7 +133,12 @@ local function set_tex_color(tex, c)
     if not tex or type(c) ~= "table" then
         return
     end
-    if type(tex.SetColorTexture) == "function" then
+    -- Swatch/placeholder regions only: SetColorTexture REPLACES the region's
+    -- texture (white square over any real icon), so prefer the vertex tint and
+    -- fall back to the white placeholder texture only when no tint exists.
+    if type(tex.SetVertexColor) == "function" then
+        pcall(tex.SetVertexColor, tex, c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 1)
+    elseif type(tex.SetColorTexture) == "function" then
         pcall(tex.SetColorTexture, tex, c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 1)
     elseif type(tex.SetTexture) == "function" then
         pcall(tex.SetTexture, tex, WHITE8X8)
@@ -460,8 +465,12 @@ local function create_ability_toggle_card(parent, w, title_text, desc_text, gett
         local tex = type(icon_resolver) == "function" and icon_resolver() or nil
         if tex ~= nil then
             self.icon:SetTexture(tex)
-            if type(self.icon.SetColorTexture) == "function" then
-                self.icon:SetColorTexture(1, 1, 1, 1)
+            -- Identity vertex color: a real spell icon must never be re-coloured.
+            -- SetColorTexture(1,1,1,1) REPLACES the texture on modern clients and
+            -- paints a white square instead (the reported blank-icon bug); clear
+            -- any tint with SetVertexColor, never SetColorTexture.
+            if type(self.icon.SetVertexColor) == "function" then
+                self.icon:SetVertexColor(1, 1, 1, 1)
             end
         else
             self.icon:SetTexture(WHITE8X8)
@@ -1313,14 +1322,14 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         function()
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
-            return (d and d.power_bar_height) or 14
+            return (d and d.power_bar_height) or 15
         end,
         function(v)
             local cur = frame.ST or get_addon()
             local d = get_class_db(cur)
             if d then d.power_bar_height = v; refresh_bars_ui(cur) end
         end,
-        "Adjust the height of the primary resource bar.", 14)
+        "Adjust the height of the primary resource bar.", 15)
     ph_slider:SetPoint("TOPLEFT", w_slider, "BOTTOMLEFT", 0, -6)
     sync_list[#sync_list + 1] = ph_slider
 
@@ -2929,7 +2938,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "cast_bar_height", label = "Cast Bar Height", min = 6, max = 40, step = 1, fmt = "%d px", default = 15, tip = "Height of the generic cast bar (icon, name and progress). Consumer clamp is 6-40 px." },
         },
         DRUID = {
-            { key = "guide_rip_min_cp",   label = "Rip Min Combo Pts", min = 1, max = 5, step = 1, fmt = "%d CP", tip = "Minimum combo points required before suggesting Rip." },
+            { key = "guide_rip_min_cp",   label = "Rip Min Combo Pts", min = 2, max = 5, step = 1, fmt = "%d CP", tip = "Minimum combo points required before suggesting Rip." },
             { key = "guide_rip_refresh",  label = "Rip Refresh",       min = 0, max = 8, step = 1, fmt = "%d s",  tip = "Seconds remaining on Rip before refreshing." },
             { key = "guide_rake_refresh", label = "Rake Refresh",      min = 0, max = 8, step = 1, fmt = "%d s",  tip = "Seconds remaining on Rake before refreshing." },
             { key = "cast_bar_height", label = "Cast Bar Height", min = 6, max = 40, step = 1, fmt = "%d px", default = 15, tip = "Height of the generic cast bar (icon, name and progress). Consumer clamp is 6-40 px." },
@@ -2945,7 +2954,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "rogue_shiv_refresh",     label = "Shiv Refresh",        min = 0, max = 10, step = 0.5, fmt = "%0.1f s", tip = "Seconds remaining on Shiv-slowed debuff before refreshing." },
         },
         WARRIOR = {
-            { key = "guide_execute_pct", label = "Execute Phase (%)", min = 15, max = 35, step = 1, fmt = "%d%%", tip = "Target health percentage threshold for Execute priority." },
+            { key = "guide_execute_pct", label = "Execute Phase (%)", min = 5, max = 35, step = 1, fmt = "%d%%", tip = "Target health percentage threshold for Execute priority." },
             { key = "bloodsurge_glow_nlines", label = "Bloodsurge Glow Lines", min = 1, max = 200, step = 1, fmt = "%d", tip = "Number of glow lines in the Bloodsurge glow effect." },
             { key = "bloodsurge_glow_freq", label = "Bloodsurge Glow Frequency", min = 0.01, max = 1, step = 0.01, fmt = "%0.2f", tip = "Rotation frequency of the Bloodsurge glow effect." },
             { key = "bloodsurge_glow_line_length", label = "Bloodsurge Glow Line Length", min = 1, max = 30, step = 1, fmt = "%d px", tip = "Length of the Bloodsurge glow lines." },

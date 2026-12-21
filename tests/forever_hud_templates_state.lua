@@ -84,7 +84,7 @@ local MAIN_HUD_EXCLUDED = {
 -- - this list. Keys the evaluator never emits at all need no exclusion entry.
 local EXCLUDED_FROM_CORE = {
     HUNTER  = { serpent = true, immolation_trap = true, explosive_trap = true,
-        hawk = true, hunters_mark = true },
+        hunters_mark = true },
     WARRIOR = { hs = true, sunder = true,
         demo_shout = true, thunder_clap = true },
     PALADIN = { sor = true, soc = true, sof = true },
@@ -99,7 +99,7 @@ local EXCLUDED_FROM_CORE = {
 -- their side surface). Every key here must be a Main HUD slot, read false in
 -- `core` and true in `full`.
 local DEBLOATED_KEYS = {
-    HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hawk", "hunters_mark" },
+    HUNTER  = { "serpent", "immolation_trap", "explosive_trap", "hunters_mark" },
     WARRIOR = { "sunder", "demo_shout", "thunder_clap", "hs" },
     PALADIN = { "sor", "soc", "sof", "sotc" },
     ROGUE   = { "expose", "snd", "envenom" },
@@ -107,8 +107,11 @@ local DEBLOATED_KEYS = {
     SHAMAN  = {},
 }
 
+
 -- Emitted/excluded HUD keys intentionally covered by the class's dedicated
 -- stance/aspect icon rather than Main HUD or the two Side HUDs (keyed by HUD key).
+-- watershield: the stance icon owns identity/count; its DURATION is the aura
+-- buff row's 408510 entry (A.BUFFS.SHAMAN), so the stance face is the covering one here.
 local STANCE_COVERED = {
     SHAMAN = { watershield = true },
     HUNTER = { aspect_hawk = true },
@@ -161,7 +164,7 @@ end
 env.canaccessvalue = function() return true end
 env.canaccessallvalues = function() return true end
 
-for _, path in ipairs({ "config_presets.lua", "forever_guide.lua", "utility_hud.lua", "class_tools_hud.lua", "aura_icons.lua" }) do
+for _, path in ipairs({ "config_presets.lua", "forever_guide.lua", "hud_shared.lua", "utility_hud.lua", "class_tools_hud.lua", "aura_icons.lua" }) do
     local chunk = assert(loadfile(ROOT .. path))
     setfenv(chunk, env)
     local ok, err = pcall(chunk, "SwedgeTimer", st)
@@ -441,11 +444,17 @@ do
             current = nil
         end
         if current and not line:find("out%.action%s*==", 1) then
+            -- Direct literal first; then the ternary tail. The tail pattern must
+            -- not swallow the leading `and` of the ternary condition itself.
             local direct = line:match("out%.action%s*=%s*\"([^\"]+)\"")
             if direct then
                 source_actions[current] = source_actions[current] or {}
                 source_actions[current][direct] = true
             elseif line:find("out%.action%s*=", 1) then
+                -- Ternary arms (`cond and "a" or "b"`): the greedy last-`and`
+                -- tail (the original pattern) - operands can also sit after
+                -- `or` with no `and` on the line (the per-guardian hawk arm
+                -- is covered by the same greedy match).
                 local tail = line:match("^.* and (\".*)$")
                 if tail then
                     source_actions[current] = source_actions[current] or {}
@@ -490,11 +499,19 @@ do
             end
         end
         -- Guide action -> HUD key through the primary-spell join (this is the
-        -- GUIDE_KEY_OVERRIDE mapping, derived from the slot tables).
+        -- GUIDE_KEY_OVERRIDE mapping, derived from the slot tables). The two
+        -- per-guardian hawk slots share one spell id (one ladder), so the join
+        -- cannot tell them apart - and must not claim to: an action whose key
+        -- IS a HUD slot key maps to itself first. The by_spell join stays the
+        -- fallback for guide keys that differ from HUD keys (raptor_strike).
         local action_hud = {}
         for _, slot in ipairs(guide) do
             if slot.key ~= nil and slot.spell_id ~= nil then
-                action_hud[slot.key] = by_spell[slot.spell_id]
+                if slot_by_key[slot.key] ~= nil then
+                    action_hud[slot.key] = slot.key
+                else
+                    action_hud[slot.key] = by_spell[slot.spell_id]
+                end
             end
         end
         local unmapped = {}

@@ -1282,14 +1282,12 @@ do
     eq(F.hooks.post_init, 1, "post_init ran through the nil-safe gcd default")
     near(T.gcd.gcd1_phys_time_before_swing, 1.5, "the physical marker uses the 1.5 default")
     near(T.gcd.gcd1_spell_time_before_swing, 1.5, "the spell marker uses the 1.5 default")
-    near(T.gcd.gcd2_phys_time_before_swing, 3.0, "the doubled physical marker uses the default")
-    near(T.gcd.gcd2_spell_time_before_swing, 3.0, "the doubled spell marker uses the default")
     eq(T.gcd.phys_length, nil, "the container still waits for the library's own report")
 
     -- The late report still corrects every value.
     F.lgc_cb["GCD_DURATIONS_UPDATED"]("GCD_DURATIONS_UPDATED", 2.0, 1.2)
     eq(T.gcd.phys_length, 2.0, "the late report overwrites the physical length")
-    near(T.gcd.gcd2_phys_time_before_swing, 4.0, "the markers recompute from the reported value")
+    near(T.gcd.gcd1_phys_time_before_swing, 2.0, "the markers recompute from the reported value")
 end
 do
     -- 9b: the deadline rescue runs with LGC silent (and no engine report either).
@@ -3459,6 +3457,18 @@ do
     b2.ST:OnInitialize()
     check(b2.sb.events["PLAYER_TARGET_CHANGED"] == nil,
         "target-changed gate: an invalid event never registers")
+
+    -- A THROWING probe (the restricted client shape) is contained: OnInitialize
+    -- completes and the events whose absent-policy is "register" still register.
+    local b3 = build()
+    b3.env.C_EventUtils = { IsEventValid = function() error("probe refused") end }
+    local ok3, err3 = pcall(b3.ST.OnInitialize, b3.ST)
+    check(ok3, "event probe: a throwing IsEventValid does not abort OnInitialize ("
+        .. tostring(err3) .. ")")
+    check(b3.sb.events["SPELLS_CHANGED"] ~= nil,
+        "event probe: SPELLS_CHANGED registers when the probe cannot answer")
+    check(b3.sb.events["PLAYER_TARGET_CHANGED"] == nil,
+        "event probe: PLAYER_TARGET_CHANGED stays unregistered when the probe cannot answer")
 end
 
 --=========================================================================================

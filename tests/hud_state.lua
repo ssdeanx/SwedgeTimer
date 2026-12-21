@@ -666,7 +666,7 @@ local function build(opts)
     })
 
     local st = {}
-    local modules = { "compat.lua", "utils.lua", "guard.lua", "nextaction.lua", "hud.lua", "classes/paladin.lua" }
+    local modules = { "compat.lua", "utils.lua", "guard.lua", "nextaction.lua", "hud_shared.lua", "hud.lua", "classes/paladin.lua" }
     if opts.lib_gcd then
         modules[#modules + 1] = "LibGlobalCooldown.lua"
     end
@@ -1792,7 +1792,7 @@ do
     check(hunter_defaults ~= nil, "the HUNTER defaults block is found")
     hunter_defaults = hunter_defaults or ""
     local hunter_slot_keys = { "hud_show_steady", "hud_show_raptor", "hud_show_kill_command",
-        "hud_show_multi", "hud_show_bestial_wrath", "hud_show_rapid_fire",
+        "hud_show_multi",
         "hud_show_aimed", "hud_show_counterattack", "hud_show_trinket1", "hud_show_trinket2" }
     for i = 1, #hunter_slot_keys do
         check(hunter_defaults:find("%f[%a_]" .. hunter_slot_keys[i] .. "%s*=%s*true") ~= nil,
@@ -2009,9 +2009,9 @@ do
     check(type(HST.HUNTER.get_hud_state) == "function", "hunter: the class defines the provider")
     check(type(HST.HUNTER.HUD_SLOTS) == "table", "hunter: the class defines HUD_SLOTS")
     local slots = HST.HUNTER.HUD_SLOTS
-    eq(#slots, 10, "hunter: eight ability slots plus the two trinket slots")
-    local expected = { "steady", "raptor", "kill_command", "multi", "bestial_wrath",
-        "rapid_fire", "aimed", "counterattack", "trinket1", "trinket2" }
+    eq(#slots, 8, "hunter: six rotation ability slots plus the two trinket slots")
+    local expected = { "steady", "raptor", "kill_command", "multi",
+        "aimed", "counterattack", "trinket1", "trinket2" }
     local by_key, keys_ok, desc_ok = {}, true, true
     for i = 1, #slots do
         by_key[slots[i].key] = slots[i]
@@ -2029,17 +2029,17 @@ do
     eq(slots[3].spell, 34026, "hunter TBC: the Kill Command slot carries the TBC id")
     eq(by_key.multi.spell, 27021,
         "hunter TBC: the Multi-Shot slot carries the TBC client's own rank")
-    eq(by_key.bestial_wrath.spell, 19574,
-        "hunter TBC: the Bestial Wrath slot carries the TBC id")
-    eq(by_key.rapid_fire.spell, 3045,
-        "hunter TBC: the Rapid Fire slot carries the Rapid Fire id")
+    eq(by_key.bestial_wrath, nil,
+        "hunter TBC: no Bestial Wrath slot on Main (Utility-owned long cooldown)")
+    eq(by_key.rapid_fire, nil,
+        "hunter TBC: no Rapid Fire slot on Main (Utility-owned long cooldown)")
     eq(by_key.aimed.spell, 27065,
         "hunter TBC: the Aimed Shot slot carries the TBC client's own rank")
     eq(by_key.counterattack.spell, 19306,
         "hunter TBC: the Counterattack slot carries the producer's single id 19306")
-    eq(slots[7].key, "aimed", "hunter: Aimed Shot keeps its slot position")
-    eq(slots[8].key, "counterattack", "hunter: Counterattack is the last ability slot, before the trinkets")
-    eq(slots[9].inv_slot, 13, "hunter: trinket 1 reads inventory slot 13")
+    eq(slots[5].key, "aimed", "hunter: Aimed Shot keeps its slot position")
+    eq(slots[6].key, "counterattack", "hunter: Counterattack is the last ability slot, before the trinkets")
+    eq(slots[7].inv_slot, 13, "hunter: trinket 1 reads inventory slot 13")
 
     HHUD.init(HST)
     check(HHUD.frame ~= nil, "hunter: the HUD builds")
@@ -2049,12 +2049,12 @@ do
         "hud v230: countdown text shadow offset x is 1")
     eq(HHUD.icons[1].text.shadow_offset and HHUD.icons[1].text.shadow_offset[2], -1,
         "hud v230: countdown text shadow offset y is -1")
-    eq(#HHUD.icons, 10, "hunter: all ten valid slots build an icon")
+    eq(#HHUD.icons, 8, "hunter: all eight valid slots build an icon")
     eq(HHUD.icons[1].show_key, "hud_show_steady", "hunter: the per-slot toggle key is derived")
-    eq(HHUD.icons[7].show_key, "hud_show_aimed", "hunter: the aimed toggle key is derived")
-    eq(HHUD.icons[8].show_key, "hud_show_counterattack", "hunter: the counterattack toggle key is derived")
+    eq(HHUD.icons[5].show_key, "hud_show_aimed", "hunter: the aimed toggle key is derived")
+    eq(HHUD.icons[6].show_key, "hud_show_counterattack", "hunter: the counterattack toggle key is derived")
     eq(HHUD.icons[1].wanted, true, "hunter: a slot without a defaults key still shows")
-    eq(HHUD.frame.width, 8 * 36 + 7 * 2, "hunter: the row sizes to the eight shown slots")
+    eq(HHUD.frame.width, 6 * 36 + 5 * 2, "hunter: the row sizes to the six shown slots")
 
     clock = 500
     HST.gcd = {}
@@ -2071,9 +2071,11 @@ do
     HST.gcd = { expires = clock + 1.2, spell_length = 1.5 }
     s = HST.HUNTER.get_hud_state(HST, by_key.kill_command, clock)
     near(s.remaining, 1.2, 1e-9, "hunter: a GCD echo falls through to the GCD swipe")
-    s = HST.HUNTER.get_hud_state(HST, by_key.bestial_wrath, clock)
+    -- Long-cooldown slots live on Utility now; the provider must still never
+    -- lend them the GCD swipe when handed a synthetic descriptor.
+    s = HST.HUNTER.get_hud_state(HST, { key = "bestial_wrath", kind = "spell", spell = 19574 }, clock)
     eq(s.remaining, nil, "hunter: Bestial Wrath never borrows the GCD")
-    s = HST.HUNTER.get_hud_state(HST, by_key.rapid_fire, clock)
+    s = HST.HUNTER.get_hud_state(HST, { key = "rapid_fire", kind = "spell", spell = 3045 }, clock)
     eq(s.remaining, nil, "hunter: Rapid Fire never borrows the GCD")
 
     -- Kill Command glows when ready, in combat (the paladin's wings rule)
@@ -2140,10 +2142,10 @@ do
     -- the aimed toggle gates its icon like every other per-slot toggle
     local hdb = h.ST.get_class_table()
     hdb.hud_show_aimed = false
-    eq(HHUD.icon_should_show(HST, HHUD.icons[7], false), false,
+    eq(HHUD.icon_should_show(HST, HHUD.icons[5], false), false,
         "hunter: hud_show_aimed off hides the aimed icon")
     hdb.hud_show_aimed = true
-    eq(HHUD.icon_should_show(HST, HHUD.icons[7], false), true,
+    eq(HHUD.icon_should_show(HST, HHUD.icons[5], false), true,
         "hunter: hud_show_aimed on shows the aimed icon")
 
     -- the HUD aimed icon rank-resolves through the guide's pattern: this client
@@ -2183,8 +2185,8 @@ do
         "hunter Era: the Raptor slot carries the Era client's own rank")
     eq(eby_key.multi.spell, 25294,
         "hunter Era: the Multi-Shot slot carries the Era client's own rank")
-    eq(eby_key.rapid_fire.spell, 3045,
-        "hunter Era: the Rapid Fire slot carries the Rapid Fire id")
+    eq(eby_key.rapid_fire, nil,
+        "hunter Era: no Rapid Fire slot on Main (Utility-owned long cooldown)")
     eq(eby_key.aimed.spell, 20904,
         "hunter Era: the Aimed Shot slot carries the Era client's own rank")
     eq(eby_key.counterattack.spell, 19306,
@@ -2196,8 +2198,8 @@ do
     eslots = EST.HUNTER.HUD_SLOTS
     eby_key = {}
     for i = 1, #eslots do eby_key[eslots[i].key] = eslots[i] end
-    eq(#eslots, 7, "hunter Era: seven live HUD slots (three dead filtered)")
-    local eexpected = { "raptor", "multi", "rapid_fire", "aimed", "counterattack", "trinket1", "trinket2" }
+    eq(#eslots, 6, "hunter Era: six live HUD slots (dead + Utility-owned filtered)")
+    local eexpected = { "raptor", "multi", "aimed", "counterattack", "trinket1", "trinket2" }
     local ekeys_ok, edesc_ok = true, true
     for i = 1, #eslots do
         if eslots[i].key ~= eexpected[i] then ekeys_ok = false end
@@ -2217,9 +2219,9 @@ do
 
     EH.init(EST)
     check(EH.frame ~= nil, "hunter Era: the HUD builds")
-    eq(#EH.icons, 7, "hunter Era: all seven live slots build an icon")
-    -- The two empty trinket slots hide, so five ability icons form the row.
-    eq(EH.frame.width, 5 * 36 + 4 * 2, "hunter Era: the row sizes to the five shown slots")
+    eq(#EH.icons, 6, "hunter Era: all six live slots build an icon")
+    -- The two empty trinket slots hide, so four ability icons form the row.
+    eq(EH.frame.width, 4 * 36 + 3 * 2, "hunter Era: the row sizes to the four shown slots")
 
     -- Live reads ride the same name-based provider as the TBC set.
     clock = 500
@@ -2246,9 +2248,9 @@ do
     eq(sst.family, "ERA", "hunter SoD: the fixture reads the ERA family token")
     SST.HUNTER.resolve_guide_icons()
     local sslots = SST.HUNTER.HUD_SLOTS
-    eq(#sslots, 8, "hunter SoD: eight HUD slots (the Bestial Wrath included)")
+    eq(#sslots, 6, "hunter SoD: six HUD slots (Bestial Wrath + Rapid Fire are Utility-owned)")
     local sby_key, skeys_ok, sdesc_ok = {}, true, true
-    local sexpected = { "raptor", "multi", "bestial_wrath", "rapid_fire", "aimed",
+    local sexpected = { "raptor", "multi", "aimed",
         "counterattack", "trinket1", "trinket2" }
     for i = 1, #sslots do
         sby_key[sslots[i].key] = sslots[i]
@@ -2261,15 +2263,12 @@ do
         "hunter SoD: no Steady slot ships (the 1.15.9 client has no Steady Shot)")
     eq(sby_key.kill_command, nil,
         "hunter SoD: no Kill Command slot ships (the 1.15.9 client has no Kill Command)")
-    check(sby_key.bestial_wrath ~= nil, "hunter SoD: the Bestial Wrath slot ships")
-    eq(sby_key.bestial_wrath.spell, 19574,
-        "hunter SoD: the Bestial Wrath slot carries the SoD client's own rank")
+    eq(sby_key.bestial_wrath, nil, "hunter SoD: no Bestial Wrath slot on Main (Utility-owned)")
+    eq(sby_key.rapid_fire, nil, "hunter SoD: no Rapid Fire slot on Main (Utility-owned)")
     eq(sby_key.raptor.spell, 14266,
         "hunter SoD: the Raptor slot carries the Era client's own rank")
     eq(sby_key.multi.spell, 25294,
         "hunter SoD: the Multi-Shot slot carries the Era client's own rank")
-    eq(sby_key.rapid_fire.spell, 3045,
-        "hunter SoD: the Rapid Fire slot carries the Rapid Fire id")
     eq(sby_key.aimed.spell, 20904,
         "hunter SoD: the Aimed Shot slot carries the Era client's own rank")
     eq(sby_key.counterattack.spell, 19306,
@@ -2282,11 +2281,11 @@ do
         end
     end
     check(guide_bw ~= nil, "hunter SoD: the guide declares the Bestial Wrath slot")
-    eq(guide_bw and guide_bw.spell_id, sby_key.bestial_wrath.spell,
-        "hunter SoD: the guide and the HUD carry the same Bestial Wrath id")
+    eq(guide_bw and guide_bw.spell_id, 19574,
+        "hunter SoD: the guide carries the SoD Bestial Wrath rank (Utility owns the HUD face)")
     SH.init(SST)
     check(SH.frame ~= nil, "hunter SoD: the HUD builds")
-    eq(#SH.icons, 8, "hunter SoD: all eight live slots build an icon")
+    eq(#SH.icons, 6, "hunter SoD: all six live slots build an icon")
 end
 
 --=========================================================================================
@@ -2303,9 +2302,9 @@ do
     local FH = fst.hud
     eq(fst.family, "FOREVER", "hunter Forever: the project-18 fixture reads the FOREVER token")
     local fslots = FST.HUNTER.HUD_SLOTS
-    eq(#fslots, 8, "hunter Forever: eight HUD slots (the dead Steady and Kill Command slots filtered)")
-    local fexpected = { "raptor", "multi", "bestial_wrath",
-        "rapid_fire", "aimed", "counterattack", "trinket1", "trinket2" }
+    eq(#fslots, 6, "hunter Forever: six HUD slots (dead Steady/Kill Command + Utility-owned filtered)")
+    local fexpected = { "raptor", "multi",
+        "aimed", "counterattack", "trinket1", "trinket2" }
     local fby_key, fkeys_ok, fdesc_ok = {}, true, true
     for i = 1, #fslots do
         fby_key[fslots[i].key] = fslots[i]
@@ -2323,10 +2322,10 @@ do
         "hunter Forever: the Raptor slot carries the Forever client's own rank")
     eq(fby_key.multi.spell, 2643,
         "hunter Forever: the Multi-Shot slot carries the Forever client's own rank")
-    eq(fby_key.bestial_wrath.spell, 19574,
-        "hunter Forever: the Bestial Wrath slot carries the Forever client's own rank")
-    eq(fby_key.rapid_fire.spell, 3045,
-        "hunter Forever: the Rapid Fire slot carries the Rapid Fire id")
+    eq(fby_key.bestial_wrath, nil,
+        "hunter Forever: no Bestial Wrath slot on Main (Utility-owned)")
+    eq(fby_key.rapid_fire, nil,
+        "hunter Forever: no Rapid Fire slot on Main (Utility-owned)")
     eq(fby_key.aimed.spell, 20904,
         "hunter Forever: the Aimed Shot slot carries the Forever client's own rank")
     eq(fby_key.counterattack.spell, 19306,
@@ -2334,9 +2333,9 @@ do
 
     FH.init(FST)
     check(FH.frame ~= nil, "hunter Forever: the HUD builds")
-    eq(#FH.icons, 8, "hunter Forever: all eight live slots build an icon")
-    -- The two empty trinket slots hide, so six ability icons form the row.
-    eq(FH.frame.width, 6 * 36 + 5 * 2, "hunter Forever: the row sizes to the six shown slots")
+    eq(#FH.icons, 6, "hunter Forever: all six live slots build an icon")
+    -- The two empty trinket slots hide, so four ability icons form the row.
+    eq(FH.frame.width, 4 * 36 + 3 * 2, "hunter Forever: the row sizes to the four shown slots")
 end
 
 --=========================================================================================
@@ -2350,7 +2349,7 @@ do
     local WH = wst.hud
     eq(wst.family, "WRATH", "hunter Wrath: the project-11 fixture reads the WRATH token")
     local wslots = WST.HUNTER.HUD_SLOTS
-    eq(#wslots, 10, "hunter Wrath: ten HUD slots (eight ability slots plus the trinkets)")
+    eq(#wslots, 8, "hunter Wrath: eight HUD slots (six rotation ability slots plus the trinkets)")
     local wby_key = {}
     for i = 1, #wslots do wby_key[wslots[i].key] = wslots[i] end
     eq(wby_key.steady.spell, 49052,
@@ -2361,10 +2360,8 @@ do
         "hunter Wrath: the Kill Command slot carries the WotLK id")
     eq(wby_key.multi.spell, 49048,
         "hunter Wrath: the Multi-Shot slot carries the WotLK client's own rank")
-    eq(wby_key.bestial_wrath.spell, 19574,
-        "hunter Wrath: the Bestial Wrath slot carries the WotLK id")
-    eq(wby_key.rapid_fire.spell, 3045,
-        "hunter Wrath: the Rapid Fire slot carries the Rapid Fire id")
+    eq(wby_key.bestial_wrath, nil, "hunter Wrath: no Bestial Wrath slot on Main (Utility-owned)")
+    eq(wby_key.rapid_fire, nil, "hunter Wrath: no Rapid Fire slot on Main (Utility-owned)")
     eq(wby_key.aimed.spell, 49050,
         "hunter Wrath: the Aimed Shot slot carries the WotLK instant shot")
     check(wby_key.aimed.spell ~= 19434,
@@ -2373,7 +2370,7 @@ do
         "hunter Wrath: the Counterattack slot carries the producer's single id 19306")
     WH.init(WST)
     check(WH.frame ~= nil, "hunter Wrath: the HUD builds")
-    eq(#WH.icons, 10, "hunter Wrath: all ten live slots build an icon")
+    eq(#WH.icons, 8, "hunter Wrath: all eight live slots build an icon")
 end
 
 --=========================================================================================
@@ -2387,7 +2384,7 @@ end
 -- spell the client cannot have is never offered).
 --=========================================================================================
 do
-    for _, case in ipairs({ { 14, "Cata", "CATA", 10, 2973 }, { 19, "Mists", "MISTS", 9, nil } }) do
+    for _, case in ipairs({ { 14, "Cata", "CATA", 8, 2973 }, { 19, "Mists", "MISTS", 7, nil } }) do
         local project, name, key, count, raptor_id = case[1], case[2], case[3], case[4], case[5]
         local c = build({ class = "HUNTER", project = project, spells = HUNTER_SPELLS[key] })
         local cst, CST = c.st, c.ST
@@ -2410,10 +2407,10 @@ do
             "hunter " .. name .. ": the Kill Command slot carries the client's own rank")
         eq(cby_key.multi.spell, 2643,
             "hunter " .. name .. ": the Multi-Shot slot carries the client's own rank")
-        eq(cby_key.bestial_wrath.spell, 19574,
-            "hunter " .. name .. ": the Bestial Wrath slot carries the client's own rank")
-        eq(cby_key.rapid_fire.spell, 3045,
-            "hunter " .. name .. ": the Rapid Fire slot carries the client's own rank")
+        eq(cby_key.bestial_wrath, nil,
+            "hunter " .. name .. ": no Bestial Wrath slot on Main (Utility-owned)")
+        eq(cby_key.rapid_fire, nil,
+            "hunter " .. name .. ": no Rapid Fire slot on Main (Utility-owned)")
         eq(cby_key.aimed.spell, 19434,
             "hunter " .. name .. ": the Aimed Shot slot carries the client's own rank")
         eq(cby_key.counterattack.spell, 19306,
@@ -2435,7 +2432,7 @@ do
     local TH = tst.hud
     eq(tst.family, "RETAIL", "hunter retail: the project-1 fixture reads the RETAIL token")
     local tslots = TST.HUNTER.HUD_SLOTS
-    eq(#tslots, 10, "hunter retail: ten HUD slots (eight ability slots plus the trinkets)")
+    eq(#tslots, 8, "hunter retail: eight HUD slots (six rotation ability slots plus the trinkets)")
     local tby_key = {}
     for i = 1, #tslots do tby_key[tslots[i].key] = tslots[i] end
     eq(tby_key.steady.spell, 56641,
@@ -2446,17 +2443,15 @@ do
         "hunter retail: the Kill Command slot carries the retail id")
     eq(tby_key.multi.spell, 2643,
         "hunter retail: the Multi-Shot slot carries the client's own rank")
-    eq(tby_key.bestial_wrath.spell, 19574,
-        "hunter retail: the Bestial Wrath slot carries the retail id")
-    eq(tby_key.rapid_fire.spell, 257044,
-        "hunter retail: the Rapid Fire slot carries the retail client's own rank")
+    eq(tby_key.bestial_wrath, nil, "hunter retail: no Bestial Wrath slot on Main (Utility-owned)")
+    eq(tby_key.rapid_fire, nil, "hunter retail: no Rapid Fire slot on Main (Utility-owned)")
     eq(tby_key.aimed.spell, 19434,
         "hunter retail: the Aimed Shot slot carries the client's own rank")
     eq(tby_key.counterattack.spell, 19306,
         "hunter retail: the Counterattack slot carries the producer's single id 19306")
     TH.init(TST)
     check(TH.frame ~= nil, "hunter retail: the HUD builds")
-    eq(#TH.icons, 10, "hunter retail: all ten live slots build an icon")
+    eq(#TH.icons, 8, "hunter retail: all eight live slots build an icon")
 end
 
 --=========================================================================================

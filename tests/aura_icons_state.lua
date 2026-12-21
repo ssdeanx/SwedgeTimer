@@ -752,6 +752,7 @@ local EXPECTED_SHARED_LONG = {
 -- Per-class long buffs (follow-up): durations >181 s, moved out of the short
 -- BUFFS lists so the strict-> filter can paint them (DB2 census durations).
 local EXPECTED_LONG_CLASS = {
+    SHAMAN = { 408510 }, -- Water Shield 600 s (2.3.2 review fix: was wrongly in the 181 s short row)
     PALADIN = { 25780 }, -- Righteous Fury 1800 s. Oath of Light 300 s moved to the class-utility row (CTH, 2026-12-14)
     HUNTER = { 5384 }, -- Feign Death 360 s
     WARRIOR = {}, -- Oath of Light + Commanding Shout moved to the warrior class-utility row (CTH, 2026-12-14)
@@ -2776,25 +2777,26 @@ do
     eq(h0.A.ROWS.longbuffs.max_duration, 7200, "long-buff: the row descriptor carries the 7200 cap")
     eq(h0.A.ROWS.buffs.max_duration, 181, "long-buff: the buff row descriptor keeps 181")
     same_set(h0.A.build_longbuff_list(), EXPECTED_SHARED_LONG, "long-buff: build_longbuff_list with no class returns the shared set only")
-    same_set(h0.A.build_longbuff_list("SHAMAN"), EXPECTED_SHARED_LONG, "long-buff: a class with no long list gets the shared set only")
+    same_set(h0.A.build_longbuff_list("DRUID"), EXPECTED_SHARED_LONG, "long-buff: a class with no long list gets the shared set only")
     local function with_long(class)
         local list = deep_copy(EXPECTED_SHARED_LONG)
         for _, id in ipairs(EXPECTED_LONG_CLASS[class] or {}) do list[#list + 1] = id end
         return list
     end
+    same_set(h0.A.build_longbuff_list("SHAMAN"), with_long("SHAMAN"), "long-buff follow-up: shaman long list = shared + {408510}")
     same_set(h0.A.build_longbuff_list("PALADIN"), with_long("PALADIN"), "long-buff follow-up: paladin long list = shared + {25780}")
     same_set(h0.A.build_longbuff_list("HUNTER"), with_long("HUNTER"), "long-buff follow-up: hunter long list = shared + {5384}")
     same_set(h0.A.build_longbuff_list("WARRIOR"), with_long("WARRIOR"), "long-buff follow-up: warrior long list = shared + {} (Oath of Light in class-utility row)")
     same_set(h0.A.LONG_BUFFS.PALADIN, EXPECTED_LONG_CLASS.PALADIN, "long-buff follow-up: A.LONG_BUFFS.PALADIN exact set")
     same_set(h0.A.LONG_BUFFS.HUNTER, EXPECTED_LONG_CLASS.HUNTER, "long-buff follow-up: A.LONG_BUFFS.HUNTER exact set")
     same_set(h0.A.LONG_BUFFS.WARRIOR, EXPECTED_LONG_CLASS.WARRIOR, "long-buff follow-up: A.LONG_BUFFS.WARRIOR exact set")
-    eq(h0.A.LONG_BUFFS.SHAMAN, nil, "long-buff follow-up: no shaman long list")
+    same_set(h0.A.LONG_BUFFS.SHAMAN, EXPECTED_LONG_CLASS.SHAMAN, "long-buff follow-up: A.LONG_BUFFS.SHAMAN exact set")
     eq(h0.A.LONG_BUFFS.DRUID, nil, "long-buff follow-up: no druid long list")
     eq(h0.A.LONG_BUFFS.ROGUE, nil, "long-buff follow-up: no rogue long list")
     -- Move-not-copy: none of the three census ids remains in ANY short list.
     for _, class in ipairs(CLASSES) do
         local short_set = set_of(h0.A.BUFFS[class])
-        for _, id in ipairs({ 25780, 5384, 1328548 }) do
+        for _, id in ipairs({ 25780, 5384, 1328548, 408510 }) do
             eq(short_set[id], nil, "long-buff follow-up move: short " .. class .. " list carries no " .. id)
         end
     end

@@ -612,7 +612,8 @@ local VERIFIED_IDS = {
     AIMED_SHOT = { id = 19434, ids = { 19434, 20900, 20901, 20902, 20903, 20904 } },
     RAPID_FIRE = { id = 3045, ids = { 3045 } },
     SNIPER_SHOT = { id = 1310687, ids = { 1310687, 1310786 } },
-    SUMMON_HAWK = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
+    SUMMON_HAWK_1 = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
+    SUMMON_HAWK_2 = { id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK = { id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
     EXPLOSIVE_TRAP = { id = 13813, ids = { 13813, 14316, 14317 } },
     VOLLEY = { id = 1510, ids = { 1510, 14294, 14295 } },
@@ -732,7 +733,7 @@ for key, want in pairs(VERIFIED_IDS) do
         end
     end
 end
-eq(verified_keys, 103, "the verified table pins every tracked spell")
+eq(verified_keys, 104, "the verified table pins every tracked spell")
 
 -- The operator order (2026-11-05): the Feral Faerie Fire ladder carries ALL candidate
 -- ids for now - the classic fallback (16857/17390-17392) plus the unverified Forever
@@ -756,7 +757,7 @@ for key in pairs(FG.SPELLS) do
     declared_count = declared_count + 1
     check(VERIFIED_IDS[key] ~= nil, key .. " is pinned by the verified ladder table")
 end
-eq(declared_count, 103, "FG.SPELLS still declares one-hundred-three tracked spells")
+eq(declared_count, 104, "FG.SPELLS still declares one-hundred-four tracked spells")
 
 -- Structural invariants: non-empty ids, primary id inside ids, no repeated rank inside
 -- one spell, and no id claimed by two different spell names. The documented alternates
@@ -773,7 +774,11 @@ do
             local id = sp.ids[i]
             check(local_seen[id] == nil, key .. " never lists id " .. tostring(id) .. " twice")
             local_seen[id] = true
-            if owner[id] and owner[id] ~= sp.name then
+            -- The two per-guardian hawk faces share one ladder by design (same
+            -- spell, two Main HUD icons): identical id lists are one claim.
+            local shared_hawk_ladder = (key == "SUMMON_HAWK_1" or key == "SUMMON_HAWK_2")
+                and (owner[id] == "Summon Hawk 1" or owner[id] == "Summon Hawk 2")
+            if owner[id] and owner[id] ~= sp.name and not shared_hawk_ladder then
                 cross_owner = tostring(id) .. " (" .. owner[id] .. " / " .. sp.name .. ")"
             end
             owner[id] = sp.name

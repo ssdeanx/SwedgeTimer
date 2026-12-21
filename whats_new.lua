@@ -30,6 +30,22 @@ st.whats_new = WN
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
     {
+        version = "2.3.2",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.2 — deep-audit fixes: one owner per signal, dead settings settled, secret-safe hardening",
+        summary = "The deep-audit wave. Ownership: Water Shield's duration now tracks in the shaman aura row (it was shown nowhere), Lightning Shield's count is owned only by the stance icon, and Summon Hawk lives on the Main HUD as two per-guardian icons. Settings: four dead preset keys were wired or removed per wire-not-strip, the never-registered border group and its unreachable disablers are gone, and two dashboard sliders share the options ranges. Hardening (Forever focus, no-op elsewhere): the hunter cast label fails closed on a secret identity, the shaman weave marker rides the cast-start swing across a rollover, swing_source and compat use the throw-aware secret probe everywhere, IsEventValid probes are pcall-wrapped, and drag-save geometry is guarded before arithmetic.",
+        items = {
+            { tag = "FIX", title = "Water Shield duration tracked", desc = "The shaman aura buff row now carries Water Shield's 600 s countdown; the stance icon keeps identity/count only." },
+            { tag = "FIX", title = "One owner per signal", desc = "Lightning Shield charges paint only on the stance icon; the two Summon Hawk guardians each own a Main HUD icon now." },
+            { tag = "FIX", title = "Dead settings settled", desc = "Ranged font size now actually applies (font_size carries to text_size once); bar_y_offset and has_class_options were removed." },
+            { tag = "FIX", title = "Tints default on", desc = "Mana/range tints and the HUD proc glow read their shipped-on default for profiles saved before the keys existed." },
+            { tag = "FIX", title = "Secret-safe hardening", desc = "Throw-aware secret probes in swing_source and compat, pcall-wrapped event probes, guarded drag-save geometry, and a fail-closed hunter cast label." },
+            { tag = "FIX", title = "Weave axis consistency", desc = "The shaman weave marker and clip amount stay on the swing the cast started in, even after a rollover." },
+            { tag = "FIX", title = "Dashboard spell icons", desc = "Ability icons paint their real art again (no more white squares); Rapid Fire and Bestial Wrath moved to the Utility HUD." },
+        },
+    },
+    {
         version = "2.3.1",
         date = "2026-12",
         pending = false,
@@ -104,17 +120,6 @@ WN.releases = {
             { tag = "FIX", title = "Hunter white fill on the cast bar", desc = "The white fill moved to the Auto Shot (cast) bar where it belongs; the ranged swing bar keeps the hunter class colour. One-time exact-match migration." },
             { tag = "FIX", title = "Range answers fresh at the event instant", desc = "Target-change and swing-range payloads refresh range state immediately (no 50 ms stale-target pairing) and unknown is never dimmed as out-of-range." },
             { tag = "NEW", title = "RGX optional aura seam + diag tokens", desc = "RGX-Framework declared as an optional dependency; aura identity reads try a ready RGX first and fall back locally. /st diag shows rgx=, lrc3=, rngcache= and gcd counters." },
-        },
-    },
-    {
-        version = "2.2.6",
-        date = "2026-12",
-        headline = "2.2.6 — the standalone /st dashboard arrives",
-        summary = "A brand-themed control center replaces hunting through AceConfig for everyday settings, alongside racial cooldowns in the Utility HUD and buff/proc progress bars.",
-        items = {
-            { tag = "NEW", title = "Standalone /st dashboard", desc = "Seven-tab Neon Magenta & Obsidian control center: swing/power toggles, live preview, RGBA swatches, HUD presets, Design Mode and Practice Gym shortcuts." },
-            { tag = "NEW", title = "Racial cooldowns in Utility HUD", desc = "Active racials tracked across all six classes (auto-hiding unlearned), plus the Forever 1.60.1 racial set in the aura rows." },
-            { tag = "NEW", title = "Buff/proc progress bars", desc = "Buff and proc icons render the same 3 px remaining-duration bar as debuffs." },
         },
     },
 }

@@ -1842,18 +1842,31 @@ function H.begin_session(session, now, opts)
     end
     opts = opts or {}
     local spec = session.spec
-    session.active = true
-    session.started_at = now or 0
+    -- D8: build windows + run spec.begin BEFORE committing active state, and
+    -- pcall the hook: a throwing begin must leave the session INACTIVE (never
+    -- half-active) and must never escape into the caller's frame. The sibling
+    -- class-step path (H.practice_scenario_step) already pcall's; unify here.
+    local windows
     if type(opts.windows) == "table" then
-        session.windows = opts.windows
+        windows = opts.windows
     elseif type(spec.windows) == "function" then
-        session.windows = spec.windows(now or 0, opts) or {}
+        local ok_win, built = pcall(spec.windows, now or 0, opts)
+        if not ok_win then
+            return false
+        end
+        windows = built or {}
     else
-        session.windows = {}
+        windows = {}
     end
     if type(spec.begin) == "function" then
-        spec.begin(session, now, opts)
+        local ok_begin = pcall(spec.begin, session, now, opts)
+        if not ok_begin then
+            return false
+        end
     end
+    session.windows = windows
+    session.active = true
+    session.started_at = now or 0
     return true
 end
 
@@ -1863,7 +1876,9 @@ function H.tick_session(session, now, elapsed, out)
         return out
     end
     if type(session.spec.tick) == "function" then
-        session.spec.tick(session, now, elapsed, out)
+        -- D8: a throwing tick is isolated (the session stays active; the
+        -- caller's frame never sees the spec's error).
+        pcall(session.spec.tick, session, now, elapsed, out)
     end
     return out
 end
@@ -1872,9 +1887,12 @@ function H.end_session(session, now)
     if not session or not session.spec or not session.active then
         return false
     end
+    -- D8: clear active FIRST (so tick/event cannot re-enter during finish),
+    -- then pcall finish: a throwing finish cannot resurrect the session or
+    -- escape. The session always ends.
     session.active = false
     if type(session.spec.finish) == "function" then
-        session.spec.finish(session, now)
+        pcall(session.spec.finish, session, now)
     end
     return true
 end
@@ -1890,7 +1908,12 @@ function H.scenario_event(session, key, now)
     if type(fn) ~= "function" then
         return nil
     end
-    return fn(session, now, key)
+    -- D8: isolate a throwing event hook (grades nothing, never escapes).
+    local ok_event, graded = pcall(fn, session, now, key)
+    if not ok_event then
+        return nil
+    end
+    return graded
 end
 
 -- Scenario timing query; nil plus an error string for an unknown query name.
@@ -2596,8 +2619,14 @@ function H.energy_update(state, now)
         local last = state.last_update_at
         if type(last) == "number" and now > last then
             energy = energy + (state.regen_per_second or 0) * (now - last)
+            state.last_update_at = now
+        elseif type(last) ~= "number" then
+            -- First call establishes the baseline (no regen yet).
+            state.last_update_at = now
         end
-        state.last_update_at = now
+        -- D7: a repeated or backward `now` must NOT move the baseline (doing so
+        -- re-grants the same span on the next forward update). Only the two
+        -- branches above advance last_update_at.
     end
     local max = state.energy_max or 100
     if energy > max then
