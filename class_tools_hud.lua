@@ -21,6 +21,7 @@
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local api = st.api
+local hud_shared = st.hud_shared
 
 st.class_tools_hud = st.class_tools_hud or {}
 local CTH = st.class_tools_hud
@@ -55,6 +56,7 @@ local OUTLINE_MAP = {
 local COLOR_BG = { 0, 0, 0, 0.75 }
 local COLOR_BORDER = { 0.08, 0.08, 0.08, 0.95 }
 local COLOR_ACTIVE_BORDER = { 0.25, 0.90, 0.35, 1.0 }
+local COLOR_WARN_BORDER = { 0.95, 0.25, 0.20, 1.0 }
 local COLOR_GOLD_BORDER = { 1.00, 0.78, 0.20, 1.0 }
 local COLOR_TEXT = { 1, 1, 1, 1 }
 local COLOR_WARN_TEXT = { 1, 0.40, 0.42, 1 }
@@ -100,7 +102,14 @@ CTH.SLOTS = {
         { key = "totem_earth", title = "Earth Totem", kind = "totem", totem_slot = 2, spell = 8075 },
         { key = "totem_water", title = "Water Totem", kind = "totem", totem_slot = 3, spell = 5394 },
         { key = "totem_air",   title = "Air Totem",   kind = "totem", totem_slot = 4, spell = 8512 },
-        { key = "lightning_shield", title = "Lightning Shield", kind = "buff", spell = 324, ids = { 324, 325, 905, 945, 8134, 10431, 10432 }, spell_name = "Lightning Shield", show_stacks = true },
+        -- No show_stacks: the stance icon owns shield identity AND charge count
+        -- (AGENTS.md one owner per signal); this row owns the duration face only.
+        { key = "lightning_shield", title = "Lightning Shield", kind = "buff", spell = 324, ids = { 324, 325, 905, 945, 8134, 10431, 10432 }, spell_name = "Lightning Shield" },
+        -- Weapon imbues (kind="enchant"): MH/OH temp-enchant presence+expiry via
+        -- api.GetWeaponEnchantDetails; the stance icon owns shield identity/count,
+        -- this row owns the shield's duration face (see config_presets dedupe flip).
+        { key = "imbue_mh", title = "MH Imbue", kind = "enchant", hand = "mainhand", spell = 8024, spell_name = "Flametongue Weapon" },
+        { key = "imbue_oh", title = "OH Imbue", kind = "enchant", hand = "offhand", spell = 8024, spell_name = "Flametongue Weapon" },
     },
     HUNTER = {
         { key = "freezing_trap",   title = "Freezing Trap",   kind = "trap", spell = 1499,    ids = { 1499, 14310, 14311 },                      spell_name = "Freezing Trap",   trap_duration = 60 },
@@ -109,7 +118,9 @@ CTH.SLOTS = {
         { key = "explosive_trap",  title = "Explosive Trap",  kind = "trap", spell = 13813,   ids = { 13813, 14316, 14317 },                     spell_name = "Explosive Trap",  trap_duration = 60 },
     },
     WARRIOR = {
-        { key = "battle_shout", title = "Battle Shout",       kind = "buff",   spell = 6673, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, spell_name = "Battle Shout" },
+        -- Ladder mirrors the canonical WARRIOR_BATTLE_SHOUT_IDS (classes/warrior.lua):
+        -- the aura-row ladder minus nothing, r8 included now that CTH owns it.
+        { key = "battle_shout", title = "Battle Shout",       kind = "buff",   spell = 6673, ids = { 6673, 5242, 6192, 11551, 25289, 2048, 47436 }, spell_name = "Battle Shout" },
         { key = "demo_shout",   title = "Demoralizing Shout", kind = "debuff", spell = 1160, ids = { 1160, 6190, 11554, 11555, 11556 },              spell_name = "Demoralizing Shout" },
         { key = "thunder_clap", title = "Thunder Clap",       kind = "debuff", spell = 6343, ids = { 6343, 8198, 8204, 8205, 11580, 11581 },       spell_name = "Thunder Clap", show_cd = true },
         { key = "sunder",       title = "Sunder Armor",       kind = "debuff", spell = 7386, ids = { 7386, 7405, 8380, 11596, 11597 },             spell_name = "Sunder Armor", show_stacks = true },
@@ -155,6 +166,11 @@ CTH.SLOTS = {
         { key = "expose",   title = "Expose Armor",   kind = "debuff", spell = 8647, ids = { 8647, 8649, 8650, 11197, 11198 }, spell_name = "Expose Armor" },
         { key = "feint",    title = "Feint",          kind = "spell",  spell = 1966, ids = { 1966, 6768, 8637, 11303, 25302 }, spell_name = "Feint" },
         { key = "distract", title = "Distract",       kind = "spell",  spell = 1725, ids = { 1725 },                          spell_name = "Distract" },
+        -- Weapon poisons (kind="enchant"): MH/OH temp-enchant presence+expiry.
+        -- Target poison DEBUFFS stay in the aura debuff row; this face owns the
+        -- weapon-enchant half only (the bar cue + alert producer stay cue-gated).
+        { key = "poison_mh", title = "MH Poison", kind = "enchant", hand = "mainhand", spell = 8679, spell_name = "Instant Poison" },
+        { key = "poison_oh", title = "OH Poison", kind = "enchant", hand = "offhand", spell = 8679, spell_name = "Instant Poison" },
     },
 }
 
@@ -451,6 +467,30 @@ function CTH.get_active_hawks(now)
     return count, rem, soonest.start, soonest.duration or HAWK_DURATION, newest_rem
 end
 
+-- Per-entry snapshot for the Utility HUD's two independent hawk icons:
+-- positional, oldest first (index 1 = soonest to expire). Entries shift on
+-- FIFO eviction, so paint by index, not identity. The aggregate API above
+-- stays for the guide lanes and the aura badge.
+function CTH.get_hawk_entries(now)
+    now = now or (api.get_time and api.get_time() or 0)
+    local hawks = prune_hawks(now)
+    local entries = {}
+    for i = 1, #hawks do
+        local entry = hawks[i]
+        local rem = entry.expires - now
+        if rem < 0 then
+            rem = 0
+        end
+        entries[i] = {
+            start = entry.start,
+            duration = entry.duration or HAWK_DURATION,
+            expires = entry.expires,
+            remaining = rem,
+        }
+    end
+    return entries
+end
+
 local function is_summon_hawk_spell(spell_id)
     if HAWK_SPELL_IDS[spell_id] == true then
         return true
@@ -564,130 +604,6 @@ local function forever_totem_dur_enabled()
     return st.family == "FOREVER" and type(api.GetTotemDuration) == "function"
 end
 
-local function prepare_text_binding(icon)
-    if icon.text_binding ~= nil then
-        return icon.text_binding
-    end
-    if icon.text_binding_failed then
-        return nil
-    end
-    if type(api.create_duration_text_binding) ~= "function"
-        or type(api.create_duration_number_formatter) ~= "function" then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local ok_b, binding = pcall(api.create_duration_text_binding)
-    local ok_f, formatter = pcall(api.create_duration_number_formatter)
-    if not ok_b or binding == nil or not ok_f or formatter == nil then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local applied = pcall(function()
-        binding:SetFontString(icon.native_text or icon.text)
-        binding:SetFormatter(formatter)
-        binding:SetUpdateInterval(TICK)
-        binding:SetZeroDurationText("")
-        binding:SetExpiredText("")
-    end)
-    if not applied then
-        icon.text_binding_failed = true
-        return nil
-    end
-    icon.text_binding = binding
-    return binding
-end
-
-local function update_text_color_curve(binding, icon)
-    if type(api.create_duration_text_color_curve) ~= "function" then
-        return
-    end
-    if icon.text_curve_set then
-        return
-    end
-    local ok, curve, property = pcall(api.create_duration_text_color_curve, WARN_SECONDS,
-        { r = COLOR_WARN_TEXT[1], g = COLOR_WARN_TEXT[2], b = COLOR_WARN_TEXT[3], a = 1 },
-        { r = COLOR_TEXT[1], g = COLOR_TEXT[2], b = COLOR_TEXT[3], a = 1 })
-    if not ok or curve == nil then
-        return
-    end
-    local applied = pcall(function()
-        binding:SetTextColorCurve(curve, property)
-    end)
-    if applied then
-        icon.text_curve_set = true
-    end
-end
-
-local function release_text_binding(icon)
-    if icon.text_binding ~= nil and icon.text_binding_owned then
-        pcall(icon.text_binding.Disable, icon.text_binding)
-        icon.text_binding_owned = false
-        icon.text_value = nil
-    end
-    if icon.native_text ~= nil then
-        icon.native_text:Hide()
-    end
-end
-
-local function suppress_external_cd_text(icon)
-    if icon.cooldown.SetHideCountdownNumbers then
-        icon.cooldown:SetHideCountdownNumbers(true)
-    end
-    icon.cooldown.noCooldownCount = true
-    icon.cooldown.noOCC = true
-    icon.cooldown.hideText = true
-    icon.noCooldownCount = true
-    icon.noOCC = true
-    icon.hideText = true
-end
-
-local function apply_native_duration_object(icon, obj, show_text)
-    if obj == nil or type(icon.cooldown.SetCooldownFromDurationObject) ~= "function" then
-        return false
-    end
-    local sink_ok = pcall(icon.cooldown.SetCooldownFromDurationObject, icon.cooldown, obj, true)
-    if not sink_ok then
-        return false
-    end
-    suppress_external_cd_text(icon)
-    icon.cooldown:Show()
-    icon.text:Hide()
-    if show_text then
-        local binding = prepare_text_binding(icon)
-        if binding ~= nil then
-            update_text_color_curve(binding, icon)
-            local dur_ok = pcall(binding.SetDuration, binding, obj)
-            if dur_ok then
-                pcall(binding.Enable, binding)
-                icon.text_binding_owned = true
-                icon.native_text:Show()
-            end
-        end
-    else
-        release_text_binding(icon)
-    end
-    return true
-end
-
---=========================================================================================
--- Frame & Icon Construction
---=========================================================================================
-local function set_border_color(icon, color)
-    local borders = icon.borders
-    if not borders then
-        return
-    end
-    local c = color or COLOR_BORDER
-    local k = icon._border_color
-    if k and k[1] == c[1] and k[2] == c[2] and k[3] == c[3] and k[4] == c[4] then
-        return
-    end
-    icon._border_color = c
-    for _, tex in pairs(borders) do
-        tex:SetColorTexture(c[1], c[2], c[3], c[4])
-    end
-end
-
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "class_tools_hud_font")
     local size = tonumber(cfg_val(db, "class_tools_hud_text_size")) or 13
@@ -703,6 +619,11 @@ local function apply_icon_font(icon, db)
             st.utils.apply_font(icon.count_text, path, max(10, size - 2), outline)
         end
     end
+    -- v2.3.0 text pass: outline=none users otherwise get world-coloured text
+    -- with no fallback; mirror the Main HUD's guarded shadow.
+    hud_shared.apply_text_shadow(icon.text)
+    hud_shared.apply_text_shadow(icon.native_text)
+    hud_shared.apply_text_shadow(icon.count_text)
 end
 
 local function create_icon(parent, slot, index, db)
@@ -757,43 +678,6 @@ local function create_icon(parent, slot, index, db)
     apply_icon_font(f, db)
     f:Hide()
     return f
-end
-
-local function layout_icon_borders(icon, border_size)
-    local b = max(0, floor(border_size or 1))
-    local borders = icon.borders
-    if not borders then
-        return
-    end
-    for _, tex in pairs(borders) do
-        if b == 0 then
-            tex:Hide()
-        else
-            tex:Show()
-        end
-    end
-    if b == 0 then
-        return
-    end
-    borders.TOP:ClearAllPoints()
-    borders.TOP:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, b)
-    borders.TOP:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, b)
-    borders.TOP:SetHeight(b)
-
-    borders.BOTTOM:ClearAllPoints()
-    borders.BOTTOM:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, -b)
-    borders.BOTTOM:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, -b)
-    borders.BOTTOM:SetHeight(b)
-
-    borders.LEFT:ClearAllPoints()
-    borders.LEFT:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, 0)
-    borders.LEFT:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, 0)
-    borders.LEFT:SetWidth(b)
-
-    borders.RIGHT:ClearAllPoints()
-    borders.RIGHT:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, 0)
-    borders.RIGHT:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, 0)
-    borders.RIGHT:SetWidth(b)
 end
 
 --=========================================================================================
@@ -966,7 +850,7 @@ function CTH.layout(self)
                 icon.cooldown:Hide()
             end
             hide_vertical_bar(icon)
-            release_text_binding(icon)
+            hud_shared.release_text_binding(icon)
         end
     end
 
@@ -1006,35 +890,20 @@ function CTH.layout(self)
         icon:SetSize(size, size)
         icon:ClearAllPoints()
         icon:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + spacing), -row * (size + spacing))
-        layout_icon_borders(icon, border)
+        hud_shared.layout_icon_borders(icon, border)
         layout_vertical_bar(icon, size)
         icon:Show()
     end
 end
 
 function CTH.save_position(self)
-    local frame = CTH.frame
-    if not frame or type(frame.GetCenter) ~= "function" then
+    local x, y = hud_shared.hud_save_position(CTH.frame, api)
+    if x == nil then
         return
     end
-    local cx, cy = frame:GetCenter()
-    local ux, uy
-    if type(UIParent.GetCenter) == "function" then
-        ux, uy = UIParent:GetCenter()
-    end
-    if type(cx) ~= "number" or type(cy) ~= "number" or type(ux) ~= "number" or type(uy) ~= "number" then
-        return
-    end
-    if type(api.is_secret) == "function"
-        and (api.is_secret(cx) or api.is_secret(cy) or api.is_secret(ux) or api.is_secret(uy)) then
-        return
-    end
-    local fs = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
-    local us = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
-    local s = (type(fs) == "number" and type(us) == "number" and us > 0) and (fs / us) or 1
     local db = class_db(self)
-    db.class_tools_hud_x = floor((cx * s - ux) + 0.5)
-    db.class_tools_hud_y = floor((cy * s - uy) + 0.5)
+    db.class_tools_hud_x = x
+    db.class_tools_hud_y = y
     CTH.apply_settings(self)
 end
 
@@ -1193,7 +1062,11 @@ local function read_spell_cd(slot, now)
         local _
         start, duration, _, _, restricted = api.GetSpellCooldown(query)
         local fb = slot.spell
-        if canaccessvalue(duration) and (not start or duration == 0) and fb ~= nil and fb ~= query then
+        -- `start` is only touched after it is proven readable (canaccessallvalues),
+        -- like compat's own cooldown read - `not start` on a secret raises.
+        if canaccessvalue and canaccessvalue(duration) and duration == 0
+            and hud_shared.start_readable(api, canaccessallvalues, start)
+            and fb ~= nil and fb ~= query then
             local fb_restricted
             start, duration, _, _, fb_restricted = api.GetSpellCooldown(fb)
             if restricted then
@@ -1238,11 +1111,11 @@ local function paint_totem_slot(icon, now, show_text)
     icon.count_text:Hide()
 
     if have_totem == true then
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         ensure_icon_texture(icon, totem_icon)
         icon:SetAlpha(1)
         icon.texture:SetDesaturated(false)
-        set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
+        hud_shared.set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
         local st_n = type(start_time) == "number" and start_time or nil
         local dur_n = type(duration) == "number" and duration or nil
         -- Vertical-bar plain gate: GetTotemInfo is SecretWhenTotemSlotSecret on
@@ -1264,7 +1137,7 @@ local function paint_totem_slot(icon, now, show_text)
                 rem = 0
             end
             icon.cooldown:SetCooldown(st_n, dur_n)
-            suppress_external_cd_text(icon)
+            hud_shared.suppress_external_cd_text(icon)
             icon.cooldown:Show()
             set_countdown_text(icon, rem, show_text)
             if plain then
@@ -1290,21 +1163,21 @@ local function paint_totem_slot(icon, now, show_text)
                 empty_forever = true
             end
         end
-        if dur_obj ~= nil and not empty_forever and apply_native_duration_object(icon, dur_obj, show_text) then
+        if dur_obj ~= nil and not empty_forever and hud_shared.apply_native_duration_object(icon, dur_obj, show_text, api, TICK, WARN_SECONDS, COLOR_WARN_TEXT, COLOR_TEXT) then
             ensure_icon_texture(icon, nil)
             icon:SetAlpha(1)
             icon.texture:SetDesaturated(false)
-            set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
+            hud_shared.set_border_color(icon, TOTEM_COLORS[t_slot] or COLOR_ACTIVE_BORDER)
             hide_vertical_bar(icon)
             return
         end
     end
 
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     ensure_icon_texture(icon, nil)
     icon:SetAlpha(0.45)
     icon.texture:SetDesaturated(true)
-    set_border_color(icon, COLOR_BORDER)
+    hud_shared.set_border_color(icon, COLOR_BORDER)
     icon.cooldown:Hide()
     icon.text:Hide()
     hide_vertical_bar(icon)
@@ -1339,27 +1212,27 @@ local function paint_trap_slot(icon, now, show_text)
     end
 
     local is_restricted, start_n, dur_n, cd_rem, query = read_spell_cd(slot, now)
-    set_border_color(icon, trap_active and COLOR_GOLD_BORDER or COLOR_BORDER)
+    hud_shared.set_border_color(icon, trap_active and COLOR_GOLD_BORDER or COLOR_BORDER)
     icon:SetAlpha(1)
     icon.texture:SetDesaturated(false)
 
     if is_restricted and forever_spell_cd_enabled() then
         local cd_target = query ~= nil and query or slot.spell
         local obj = cd_target ~= nil and api.get_spell_cooldown_duration(cd_target, true) or nil
-        if apply_native_duration_object(icon, obj, show_text) then
+        if hud_shared.apply_native_duration_object(icon, obj, show_text, api, TICK, WARN_SECONDS, COLOR_WARN_TEXT, COLOR_TEXT) then
             return
         end
     end
 
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     if cd_rem > 0 and start_n and dur_n then
         icon.cooldown:SetCooldown(start_n, dur_n)
-        suppress_external_cd_text(icon)
+        hud_shared.suppress_external_cd_text(icon)
         icon.cooldown:Show()
         set_countdown_text(icon, cd_rem, show_text)
     elseif trap_active and placed and placed.start and placed.duration then
         icon.cooldown:SetCooldown(placed.start, placed.duration)
-        suppress_external_cd_text(icon)
+        hud_shared.suppress_external_cd_text(icon)
         icon.cooldown:Show()
         set_countdown_text(icon, trap_rem, show_text)
     else
@@ -1383,16 +1256,16 @@ local function paint_aura_slot(icon, now, show_text)
     end
 
     if active then
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         icon:SetAlpha(1)
         icon.texture:SetDesaturated(false)
-        set_border_color(icon, COLOR_ACTIVE_BORDER)
+        hud_shared.set_border_color(icon, COLOR_ACTIVE_BORDER)
         local rem_n = type(rem) == "number" and rem or 0
         local full_n = type(dur_n) == "number" and dur_n or 0
         if rem_n > 0 and full_n > 0 then
             local start_t = now - (full_n - rem_n)
             icon.cooldown:SetCooldown(start_t, full_n)
-            suppress_external_cd_text(icon)
+            hud_shared.suppress_external_cd_text(icon)
             icon.cooldown:Show()
             set_countdown_text(icon, rem_n, show_text)
         else
@@ -1402,32 +1275,116 @@ local function paint_aura_slot(icon, now, show_text)
         return
     end
 
-    set_border_color(icon, COLOR_BORDER)
+    hud_shared.set_border_color(icon, COLOR_BORDER)
     if slot.show_cd then
         local is_restricted, start_n, cd_dur, cd_rem, query = read_spell_cd(slot, now)
         if is_restricted and forever_spell_cd_enabled() then
             local cd_target = query ~= nil and query or slot.spell
             local obj = cd_target ~= nil and api.get_spell_cooldown_duration(cd_target, true) or nil
-            if apply_native_duration_object(icon, obj, show_text) then
+            if hud_shared.apply_native_duration_object(icon, obj, show_text, api, TICK, WARN_SECONDS, COLOR_WARN_TEXT, COLOR_TEXT) then
                 icon:SetAlpha(0.70)
                 icon.texture:SetDesaturated(false)
                 return
             end
         end
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         if cd_rem > 0 and start_n and cd_dur then
             icon:SetAlpha(0.75)
             icon.texture:SetDesaturated(true)
             icon.cooldown:SetCooldown(start_n, cd_dur)
-            suppress_external_cd_text(icon)
+            hud_shared.suppress_external_cd_text(icon)
             icon.cooldown:Show()
             set_countdown_text(icon, cd_rem, show_text)
             return
         end
     else
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
     end
 
+    icon:SetAlpha(0.55)
+    icon.texture:SetDesaturated(false)
+    icon.cooldown:Hide()
+    icon.text:Hide()
+end
+
+-- Weapon temp-enchant face (kind="enchant"): one icon per hand. Present paints
+-- lit with the readable remainder (expiry preferred, charges otherwise);
+-- definite-absent on an EQUIPPED weapon paints the warn face; unknown
+-- (nil detail / unequipped / throwing read) never claims missing - it dims to
+-- the inactive face, matching paint_aura_slot's absent rendering.
+local function paint_enchant_slot(icon, now, show_text)
+    local slot = icon.slot
+    ensure_icon_texture(icon, nil)
+    icon.count_text:Hide()
+    local detail = nil
+    if type(api.GetWeaponEnchantDetails) == "function" and slot.hand then
+        local ok, d = pcall(api.GetWeaponEnchantDetails, slot.hand)
+        if ok and type(d) == "table" then
+            detail = d
+        end
+    end
+    if type(detail) == "table" and detail.present == true then
+        hud_shared.release_text_binding(icon)
+        icon:SetAlpha(1)
+        icon.texture:SetDesaturated(false)
+        hud_shared.set_border_color(icon, COLOR_ACTIVE_BORDER)
+        icon.cooldown:Hide()
+        if show_text then
+            local label = nil
+            if type(detail.timeLeftMs) == "number" and detail.timeLeftMs > 0 then
+                if detail.timeLeftMs >= 60000 then
+                    label = tostring(math.ceil(detail.timeLeftMs / 60000)) .. "m"
+                else
+                    label = tostring(math.ceil(detail.timeLeftMs / 1000))
+                end
+            elseif type(detail.charges) == "number" and detail.charges >= 0 then
+                label = tostring(math.floor(detail.charges))
+            end
+            if label ~= nil then
+                if icon.text_value ~= label then
+                    icon.text_value = label
+                    icon.text:SetText(label)
+                end
+                icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
+                icon.text:Show()
+            else
+                icon.text:Hide()
+            end
+        else
+            icon.text:Hide()
+        end
+        return
+    end
+    if type(detail) == "table" and detail.present == false then
+        local inv_slot = (slot.hand == "offhand") and 17 or 16
+        local item_id = nil
+        if type(api.GetInventoryItemID) == "function" then
+            local ok, v = pcall(api.GetInventoryItemID, inv_slot)
+            if ok and type(v) == "number" then
+                item_id = v
+            end
+        end
+        if item_id ~= nil then
+            hud_shared.release_text_binding(icon)
+            icon:SetAlpha(1)
+            icon.texture:SetDesaturated(true)
+            hud_shared.set_border_color(icon, COLOR_WARN_BORDER)
+            icon.cooldown:Hide()
+            if show_text then
+                if icon.text_value ~= "!" then
+                    icon.text_value = "!"
+                    icon.text:SetText("!")
+                end
+                icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
+                icon.text:Show()
+            else
+                icon.text:Hide()
+            end
+            return
+        end
+    end
+    hud_shared.release_text_binding(icon)
+    hud_shared.set_border_color(icon, COLOR_BORDER)
     icon:SetAlpha(0.55)
     icon.texture:SetDesaturated(false)
     icon.cooldown:Hide()
@@ -1438,25 +1395,25 @@ local function paint_spell_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
     icon.count_text:Hide()
-    set_border_color(icon, COLOR_BORDER)
+    hud_shared.set_border_color(icon, COLOR_BORDER)
 
     local is_restricted, start_n, dur_n, cd_rem, query = read_spell_cd(slot, now)
     if is_restricted and forever_spell_cd_enabled() then
         local cd_target = query ~= nil and query or slot.spell
         local obj = cd_target ~= nil and api.get_spell_cooldown_duration(cd_target, true) or nil
-        if apply_native_duration_object(icon, obj, show_text) then
+        if hud_shared.apply_native_duration_object(icon, obj, show_text, api, TICK, WARN_SECONDS, COLOR_WARN_TEXT, COLOR_TEXT) then
             icon:SetAlpha(1)
             icon.texture:SetDesaturated(false)
             return
         end
     end
 
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     icon:SetAlpha(1)
     if cd_rem > 0 and start_n and dur_n then
         icon.texture:SetDesaturated(true)
         icon.cooldown:SetCooldown(start_n, dur_n)
-        suppress_external_cd_text(icon)
+        hud_shared.suppress_external_cd_text(icon)
         icon.cooldown:Show()
         set_countdown_text(icon, cd_rem, show_text)
     else
@@ -1469,21 +1426,21 @@ end
 local function paint_preview(icon, index, now, show_text)
     local slot = icon.slot
     hide_vertical_bar(icon)
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     ensure_icon_texture(icon, nil)
     icon.count_text:Hide()
     icon:SetAlpha(1)
     icon.texture:SetDesaturated(false)
     if slot.kind == "totem" and slot.totem_slot then
-        set_border_color(icon, TOTEM_COLORS[slot.totem_slot] or COLOR_ACTIVE_BORDER)
+        hud_shared.set_border_color(icon, TOTEM_COLORS[slot.totem_slot] or COLOR_ACTIVE_BORDER)
     elseif slot.kind == "trap" and index == 1 then
-        set_border_color(icon, COLOR_GOLD_BORDER)
+        hud_shared.set_border_color(icon, COLOR_GOLD_BORDER)
     else
-        set_border_color(icon, COLOR_ACTIVE_BORDER)
+        hud_shared.set_border_color(icon, COLOR_ACTIVE_BORDER)
     end
     local rem = 15 - ((now + index * 3) % 15)
     icon.cooldown:SetCooldown(now - (15 - rem), 15)
-    suppress_external_cd_text(icon)
+    hud_shared.suppress_external_cd_text(icon)
     icon.cooldown:Show()
     set_countdown_text(icon, rem, show_text)
 end
@@ -1543,6 +1500,8 @@ function CTH.update(self, now)
                 fc.trap = fc.trap + 1
             elseif kind == "buff" or kind == "debuff" then
                 fc.aura = fc.aura + 1
+            elseif kind == "enchant" then
+                fc.aura = fc.aura + 1
             elseif kind == "spell" then
                 fc.spell = fc.spell + 1
             else
@@ -1556,6 +1515,8 @@ function CTH.update(self, now)
                 paint_trap_slot(icon, now, show_text)
             elseif icon.slot.kind == "buff" or icon.slot.kind == "debuff" then
                 paint_aura_slot(icon, now, show_text)
+            elseif icon.slot.kind == "enchant" then
+                paint_enchant_slot(icon, now, show_text)
             else
                 paint_spell_slot(icon, now, show_text)
             end

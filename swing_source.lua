@@ -36,11 +36,20 @@ local swing_source = {}
 st.swing_source = swing_source
 
 -- See compat.lua: a restricted (secret) attack-speed read must degrade to "no update"
--- with the in-flight cycles keeping their schedules, never to an error. Exact no-op
--- where the probe is absent (every non-Mainline client, where this module is inert).
-local is_secret = issecretvalue or function()
-	return false
-end
+-- with the in-flight cycles keeping their schedules, never to an error. The probe is
+-- compat's THROW-AWARE api.is_secret (issecretvalue itself can raise under a
+-- restricted-taint caller on Forever - and this module only ever runs there), with a
+-- local fail-closed fallback for sandboxes that load this file without compat.
+local is_secret = (type(st.api) == "table" and type(st.api.is_secret) == "function")
+	and st.api.is_secret
+	or function(value)
+		local probe = issecretvalue
+		if type(probe) ~= "function" then
+			return false
+		end
+		local ok, answer = pcall(probe, value)
+		return (not ok) or answer == true
+	end
 
 local can_access = canaccessvalue or function()
 	return true
@@ -474,7 +483,7 @@ local function on_combat_changed(in_combat)
 	end
 end
 
-local info_initialized = false
+-- (No once-latch: INFO re-fires on every world entry - see on_entering_world.)
 
 local function on_player_entering_world()
 	-- A reload/zone change drops any in-flight swings; the counters keep stale stop
@@ -488,12 +497,13 @@ local function on_player_entering_world()
 			callbacks:Fire("SWING_TIMER_STOP", hand)
 		end
 	end
-	-- One report per session, on the first world entry (main.lua's registration
-	-- exists by then).
-	if not info_initialized then
-		info_initialized = true
-		callbacks:Fire("SWING_TIMER_INFO_INITIALIZED")
-	end
+	-- INFO fires on EVERY world entry (2026-12-17, mirroring the classic lib,
+	-- which reports on every PLAYER_ENTERING_WORLD): the old once-per-session
+	-- latch could fire before main.lua registered its callback, and main's 5 s
+	-- deadline then substituted the inert stub forever (D8 recovery needs a
+	-- second INFO that never came). Main's handler is idempotent (init_libs
+	-- once-guard + D8 guard), so re-firing is safe and self-healing.
+	callbacks:Fire("SWING_TIMER_INFO_INITIALIZED")
 end
 
 --------------------------------------------------------------------------------

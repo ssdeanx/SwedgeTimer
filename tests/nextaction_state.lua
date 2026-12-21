@@ -1882,7 +1882,7 @@ do
             end
         end
     end
-    eq(sites, 4, "font: the display half creates four FontStrings")
+    eq(sites, 2, "font: the display half creates two FontStrings (hold + rotation; label + captions removed 2026-12-17)")
     eq(fontless, 0, "font: every FontString in the display half carries a font")
     eq(late, 0, "font: every FontString in the display half is fonted before its first SetText")
 

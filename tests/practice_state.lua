@@ -1623,6 +1623,34 @@ local custom = H.new_session("hunter_forced_move", 0)
 H.begin_session(custom, 0, { windows = { { start_time = 1, end_time = 2, label = "x" } } })
 eq(#custom.windows, 1, "opts.windows overrides the spec windows")
 
+-- D8: a throwing spec hook never escapes and never half-commits.
+H.register_scenario({
+    key = "audit_d8_thrower", title = "D8 thrower", kind = "forced_move",
+    windows = function(now) return { { start_time = now + 1, end_time = now + 2, label = "w" } } end,
+    begin = function() error("begin boom", 0) end,
+    tick = function(session, now, elapsed, _out) error("tick boom", 0) end,
+    event = function() error("event boom", 0) end,
+    finish = function() error("finish boom", 0) end,
+    new_state = function() return {} end,
+})
+local thrown = H.new_session("audit_d8_thrower", 0)
+eq(thrown ~= nil, true, "D8: the thrower scenario registers")
+eq(H.begin_session(thrown, 0), false, "D8: a throwing begin refuses the session")
+eq(thrown.active, false, "D8: a throwing begin leaves the session INACTIVE (no half-commit)")
+eq(#thrown.windows, 0, "D8: a throwing begin publishes no windows")
+eq(H.tick_session(thrown, 1, 0.05, {}).active, nil, "D8: tick on an inactive session is a no-op")
+-- A non-throwing begin but throwing tick/event/finish stays contained.
+H.SCENARIOS["audit_d8_thrower"].begin = function() end
+eq(H.begin_session(thrown, 0), true, "D8: a clean begin activates after the fix")
+eq(thrown.active, true, "D8: the session is active with a clean begin")
+local tout = {}
+local ok_tick = pcall(H.tick_session, thrown, 1, 0.05, tout)
+check(ok_tick, "D8: a throwing tick does not escape tick_session")
+eq(thrown.active, true, "D8: the session stays active after a throwing tick")
+eq(H.scenario_event(thrown, "x", 1), nil, "D8: a throwing event grades nothing (contained)")
+eq(H.end_session(thrown, 2), true, "D8: end_session still ends after a throwing finish")
+eq(thrown.active, false, "D8: a throwing finish cannot resurrect the session")
+
 -- harness: queries + events ----------------------------------------------------------
 local esess = H.new_session("hunter_forced_move", 0)
 eq(H.scenario_event(esess, "x", 1), nil, "events do not fire before begin")
@@ -1838,6 +1866,15 @@ eq(en.energy_max, 100, "the pool caps at 100")
 eq(H.energy_update(en, 0), 0, "the first update only sets the clock baseline")
 eq(H.energy_update(en, 2), 20, "2 s of regen at 10/s reaches 20")
 eq(H.energy_update(en, 20), 100, "regen caps at the pool size")
+-- D7: a repeated/backward clock must not re-grant the same span.
+do
+    local d7_pool = H.new_energy_state({ energy = 0 })
+    eq(H.energy_update(d7_pool, 0), 0, "D7: baseline at 0")
+    eq(H.energy_update(d7_pool, 2), 20, "D7: 2s of regen")
+    eq(H.energy_update(d7_pool, 2), 20, "D7: a repeated timestamp grants nothing")
+    eq(H.energy_update(d7_pool, 1), 20, "D7: a backward timestamp grants nothing")
+    eq(H.energy_update(d7_pool, 3), 30, "D7: only the forward span since the true baseline accrues")
+end
 eq(H.energy_spend(en, 20, 30), 70, "spending floors at the pool value")
 eq(H.energy_spend(en, 20, 999), 0, "overspending floors at 0")
 eq(H.grade_powershift(en), "S", "shifting at 0 energy is S")

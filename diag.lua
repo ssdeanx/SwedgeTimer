@@ -78,10 +78,10 @@
 --                                    the Forever GCD object-sink counters (written ONLY
 --                                    by bars.lua note_gcd_diag / the LGC poll path; the
 --                                    report reads present/probe/sink outcomes - U1)
---   st.hud.icons                     the Main HUD's created icon count (hud creation
---                                    froze the slot list there; the resolved spec is a
---                                    creation-time local and is NOT stored, so spec=?
---                                    until hud.lua records it - see the pane report)
+--   st.hud.icons / created_spec      the Main HUD's created icon count and the
+--                                    Forever spec HUD.create resolved at creation
+--                                    (stored on the module, hud.lua Forever branch;
+--                                    nil on classic - renders honestly "?")
 --   st.aura_icons BUFFS/DEBUFFS/state.lists + MAX_FRAMES/BUFF_MAX_DURATION
 --                                    the Forever aura rows' list sizes and caps
 --   st.utility_hud get_slots/consumable_items_for/race_signature/

@@ -109,6 +109,8 @@ local function new_region(kind, name, parent)
     function r:SetAllPoints() end
     function r:SetColorTexture(rr, gg, bb, aa) self.color = { rr, gg, bb, aa } end
     function r:SetTextColor(rr, gg, bb, aa) self.text_color = { rr, gg, bb, aa } end
+    function r:SetShadowColor(rr, gg, bb, aa) self.shadow_color = { rr, gg, bb, aa } end
+    function r:SetShadowOffset(xo, yo) self.shadow_offset = { xo, yo } end
     function r:SetJustifyH(justify) self.justify = justify end
     function r:SetText(text) self.text = text; self.text_sets = (self.text_sets or 0) + 1 end
     -- StatusBar surface: the fill is a REAL StatusBar, and one instrumented log proves
@@ -415,6 +417,18 @@ eq(track_colour(fill)[1], pb.COLOR_MANA[1], "mana uses the blue fill")
 eq(track_colour(fill)[2], pb.COLOR_MANA[2], "mana uses the blue fill (green)")
 eq(bar.text.text, "3000", "the value text is the current power")
 eq(bar.text.shown, true, "the value text is shown")
+-- v2.3.0: the value text carries a black 1px-offset shadow (white text washed
+-- out on the bright energy/focus fills without one; aura_icons parity).
+check(type(bar.text.shadow_color) == "table", "the value text shadow colour is set")
+if type(bar.text.shadow_color) == "table" then
+    eq(bar.text.shadow_color[1], 0, "value text shadow is black (r)")
+    eq(bar.text.shadow_color[4], 1, "value text shadow is opaque")
+end
+check(type(bar.text.shadow_offset) == "table", "the value text shadow offset is set")
+if type(bar.text.shadow_offset) == "table" then
+    eq(bar.text.shadow_offset[1], 1, "value text shadow offset x is 1")
+    eq(bar.text.shadow_offset[2], -1, "value text shadow offset y is -1")
+end
 
 -- Half mana.
 power.value = 1500

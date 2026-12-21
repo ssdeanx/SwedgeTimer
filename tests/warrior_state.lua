@@ -2712,27 +2712,34 @@ do
     local slot = ST.WARRIOR.HUD_SLOTS[1]
     eq(slot.key, "op", "W7 probe: the slot under test is Overpower")
 
-    -- A live dodge window drives the glow and short-circuits the probe.
+    -- A live dodge window drives the glow and short-circuits the GLOW probe.
+    -- The mana tint (shipped ON, ~= false) still probes IsSpellUsable once per
+    -- get_hud_state, so total reads rise by exactly that one tint read - track
+    -- the glow arm separately by counting reads while the stamp is live: the
+    -- fallback itself must add ZERO reads (delta == tint-only == 1).
     sb.clock = 500
     ST.warrior_overpower_proc_until = 505
+    local base_calls = usable_calls
     local s = ST.WARRIOR.get_hud_state(ST, slot, 500)
     eq(s.glow, true, "W7 probe: a live window glows")
-    eq(usable_calls, 0, "W7 probe: a live window skips the probe")
+    eq(usable_calls - base_calls, 1, "W7 probe: a live window adds no glow read (only the shipped-on tint reads)")
     ST.warrior_overpower_proc_until = nil
 
     -- A stamp that is set but elapsed is the window's own verdict: the glow
-    -- stops and the probe is not consulted (the hud_state binding pin,
+    -- stops and the glow probe is not consulted (the hud_state binding pin,
     -- mirrored here so the lifecycle rule is provable inside this suite).
     ST.warrior_overpower_proc_until = 499
     local probe_calls_before = usable_calls
     s = ST.WARRIOR.get_hud_state(ST, slot, 500)
     eq(s.glow, false, "W7 probe: an elapsed window stops the glow")
-    eq(usable_calls, probe_calls_before, "W7 probe: an elapsed window skips the probe")
+    eq(usable_calls - probe_calls_before, 1, "W7 probe: an elapsed window adds no glow read (only the shipped-on tint reads)")
     ST.warrior_overpower_proc_until = nil
 
-    -- Empty stamp: the probe runs and arms the fallback.
+    -- Empty stamp: the glow probe runs (one read beyond the tint read) and
+    -- arms the fallback.
+    local empty_before = usable_calls
     s = ST.WARRIOR.get_hud_state(ST, slot, 500)
-    check(usable_calls > 0, "W7 probe: an empty stamp runs the probe")
+    eq(usable_calls - empty_before, 2, "W7 probe: an empty stamp runs the glow probe (tint + fallback reads)")
     eq(s.glow, true, "W7 probe: a usable spell arms the fallback glow")
     local unchanged = usable_calls
     ST.WARRIOR.on_bar_update(ST, "mainhand")
@@ -3649,7 +3656,7 @@ do
         local ST = sb.ST
         ST.interfaces_are_initialised = true
         ST.WARRIOR.post_init(ST)
-        eq(#ST.WARRIOR.guide.slots, 13, "Era guide: thirteen slots (the utility spine's six rows)")
+        eq(#ST.WARRIOR.guide.slots, 14, "Era guide: fourteen slots (the utility spine's six rows + gladiator, iconified 2026-12-17)")
         eq(ST.WARRIOR.guide.slots[7].key, "hamstring",
             "Era guide: the seventh slot names hamstring")
         local hud = ST.WARRIOR.HUD_SLOTS
@@ -3662,7 +3669,7 @@ do
         local ST = sb.ST
         ST.interfaces_are_initialised = true
         ST.WARRIOR.post_init(ST)
-        eq(#ST.WARRIOR.guide.slots, 12, "SoD guide: twelve slots (the utility spine's four rows)")
+        eq(#ST.WARRIOR.guide.slots, 13, "SoD guide: thirteen slots (the utility spine's four rows + gladiator)")
         eq(ST.WARRIOR.guide.slots[7].key, "rend",
             "SoD guide: the seventh slot names rend")
         eq(ST.WARRIOR.guide.slots[8].key, "op",
@@ -3677,11 +3684,11 @@ do
         local sb = build()
         sb.ST.interfaces_are_initialised = true
         sb.ST.WARRIOR.post_init(sb.ST)
-        eq(#sb.ST.WARRIOR.guide.slots, 10, "Wrath fury guide: ten slots (the utility spine's four rows)")
+        eq(#sb.ST.WARRIOR.guide.slots, 11, "Wrath fury guide: eleven slots (the utility spine's four rows + battle stance)")
         local arms = build({ known = { [47486] = true } })
         arms.ST.interfaces_are_initialised = true
         arms.ST.WARRIOR.post_init(arms.ST)
-        eq(#arms.ST.WARRIOR.guide.slots, 8, "Wrath arms guide: eight slots (the utility spine's two rows)")
+        eq(#arms.ST.WARRIOR.guide.slots, 10, "Wrath arms guide: ten slots (the utility spine's two rows + both stances)")
         local cata = build({ project = 14 })
         cata.ST.interfaces_are_initialised = true
         cata.ST.WARRIOR.post_init(cata.ST)
@@ -5547,7 +5554,7 @@ do
     eq(WST.WARRIOR.practice_rotation_family(), "WRATH",
         "residuals: the WotLK client plays the WotLK slice")
     eq(slice_keys(WST.WARRIOR.practice_rotation_for("WRATH")),
-        "op,execute,slam,bt,ww,hs,berserker_stance,bloodrage,shattering_throw,heroic_throw",
+        "op,execute,slam,bt,ww,hs,battle_stance,berserker_stance,bloodrage,shattering_throw,heroic_throw",
         "residuals: the WotLK fury slice is the class's own fury vocabulary")
     local arms = build({ project = 11, known = { [12294] = true, [2687] = true } })
     local AST = arms.ST
@@ -5556,7 +5563,7 @@ do
     AST.WARRIOR.on_aura_change(AST)
     eq(AST.warrior_is_arms, true, "residuals: the Mortal Strike probe freezes the arms branch")
     eq(slice_keys(AST.WARRIOR.practice_rotation_for("WRATH")),
-        "op,execute,rend,bladestorm,ms,hs,bloodrage,thunder_clap",
+        "op,execute,rend,bladestorm,ms,hs,battle_stance,berserker_stance,bloodrage,thunder_clap",
         "residuals: the WotLK arms slice is the class's own arms vocabulary")
     -- The Forever client.
     local forever = build({ project = 18, known = { [12328] = true, [1719] = true,
@@ -6285,8 +6292,8 @@ do
         shield_wall_remaining = 0,
     }, {})
     eq(out_sw.action, "shield_wall", "Prot Warrior: emergency Shield Wall <= 35% HP")
-    eq(out_sw.hold, true, "Prot Warrior: Shield Wall sets hold = true")
-    eq(out_sw.hold_text, "SHIELD WALL", "Prot Warrior: Shield Wall hold_text = SHIELD WALL")
+    eq(out_sw.hold, false, "Prot Warrior: Shield Wall sets NO hold overlay (icon carries the cue)")
+    eq(out_sw.hold_text, nil, "Prot Warrior: Shield Wall carries no name overlay")
 
     local out_ls = ST.WARRIOR.evaluate_prot({
         player_health_pct = 38,
@@ -6296,8 +6303,8 @@ do
         last_stand_remaining = 0,
     }, {})
     eq(out_ls.action, "last_stand", "Prot Warrior: emergency Last Stand <= 40% HP")
-    eq(out_ls.hold, true, "Prot Warrior: Last Stand sets hold = true")
-    eq(out_ls.hold_text, "LAST STAND", "Prot Warrior: Last Stand hold_text = LAST STAND")
+    eq(out_ls.hold, false, "Prot Warrior: Last Stand sets NO hold overlay (icon carries the cue)")
+    eq(out_ls.hold_text, nil, "Prot Warrior: Last Stand carries no name overlay")
 
     -- 6. Shield Block: rage >= 10 and buff missing or rage >= 40
     local out_sb = ST.WARRIOR.evaluate_prot({

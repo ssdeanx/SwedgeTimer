@@ -72,6 +72,10 @@ local function fetch_statusbar_texture(key)
     return texture --[[@as string]]
 end
 
+-- Shared flash-colour fallback (was a fresh table per flash frame at both
+-- call sites; hoisted 2026-12-17 - convert_color never mutates it).
+local FLASH_COLOR_DEFAULT = { 255, 255, 255, 0.6 }
+
 -- Initialize hand tables
 ST.mainhand = {}
 ST.offhand = {}
@@ -211,6 +215,16 @@ function ST:init_visuals_template(hand)
     visuals_frame.left_text = visuals_frame:CreateFontString(nil, "OVERLAY")
     visuals_frame.center_text = visuals_frame:CreateFontString(nil, "OVERLAY")
     visuals_frame.right_text = visuals_frame:CreateFontString(nil, "OVERLAY")
+    -- v2.3.0 text pass: guarded 1px black shadow fallback for outline=none
+    -- users (matches the HUD/cast/power/aura text shadow language).
+    for _, text in ipairs({ visuals_frame.left_text, visuals_frame.center_text, visuals_frame.right_text }) do
+        if type(text.SetShadowColor) == "function" then
+            pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+        end
+        if type(text.SetShadowOffset) == "function" then
+            pcall(text.SetShadowOffset, text, 1, -1)
+        end
+    end
 
     -- Create the line markers
     visuals_frame.gcd1a_marker = visuals_frame:CreateLine()
@@ -1239,7 +1253,7 @@ st.guard.label("zone", "Bar update")
 st.guard.label("class", "Bar update")
 st.guard.label("ldb", "Bar update")
 
-function ST:update_zones(hand)
+function ST:update_zones(hand, t)
     if not self:bar_is_built(hand) then
         return
     end
@@ -1261,7 +1275,7 @@ function ST:update_zones(hand)
     ctx.db = self:get_hand_table(hand)
     ctx.width = w
     ctx.height = h
-    ctx.time = st.api.get_time()
+    ctx.time = t or st.api.get_time() -- tick time passed in (no second clock read); fallback for direct calls
     ctx.progress = state and state.current_progress or nil
     local list = zones.list
     for i = 1, zones.count do
@@ -1454,7 +1468,7 @@ function ST:onupdate_common(hand, elapsed)
             frame.flash:Hide()
         else
             local alpha_pct = 1 - (flash_elapsed / dur)
-            local fc = db.flash_color or {255, 255, 255, 0.6}
+            local fc = db.flash_color or FLASH_COLOR_DEFAULT
             local fr, fg, fb, fa = self:convert_color(fc)
             frame.flash:SetVertexColor(fr or 1, fg or 1, fb or 1, (fa or 1) * alpha_pct)
         end
@@ -1571,7 +1585,7 @@ function ST:onupdate_common(hand, elapsed)
 
     -- C3: registered overlay zones (additive service; one table read when unused).
     if self.zones and self.zones.count > 0 then
-        self:update_zones(hand)
+        self:update_zones(hand, t)
     end
 
     -- LibDataBroker feed (see ldb.lua): the broker publishes the MAINHAND swing state and
@@ -1721,7 +1735,7 @@ function ST:trigger_swing_flash(hand)
     end
     frame.flash_start = st.api.get_time()
     frame.flash_duration = db.flash_duration or 0.15
-    local fc = db.flash_color or {255, 255, 255, 0.6}
+    local fc = db.flash_color or FLASH_COLOR_DEFAULT
     local fr, fg, fb, fa = self:convert_color(fc)
     frame.flash:SetVertexColor(fr, fg, fb, fa)
     frame.flash:Show()
@@ -2411,11 +2425,34 @@ function ST:new_combo_points(parent, opts)
     local texture = fetch_statusbar_texture(opts.texture)
 
     local point = opts.point or "BOTTOMLEFT"
+    -- v2.3.0 (agent P1-1): callers may anchor to a frame other than the
+    -- parent (rogue/druid combos hang under the power bar, which itself
+    -- owns the band under the anchor). Defaults keep the parent anchoring.
+    local relative_to = opts.relative_to or parent
+    local relative_point = opts.relative_point or point
     local x = tonumber(opts.x) or 0
     local y = tonumber(opts.y) or 0
     local frame = CreateFrame("Frame", nil, parent)
     frame:SetSize(total_w, height)
-    frame:SetPoint(point, parent, point, x, y)
+    -- v2.3.0: one canonical anchor setter (design reset + live power-bar
+    -- re-point reuse it so the natural anchor always stays the source of truth).
+    function frame:set_anchor(point_name, relative, anchor_rel_point, xx, yy)
+        point_name = point_name or "BOTTOMLEFT"
+        relative = relative or parent
+        anchor_rel_point = anchor_rel_point or point_name
+        xx = tonumber(xx) or 0
+        yy = tonumber(yy) or 0
+        frame.combo_anchor_point = point_name
+        frame.combo_anchor_relative = relative
+        frame.combo_anchor_relative_point = anchor_rel_point
+        frame.combo_anchor_x = xx
+        frame.combo_anchor_y = yy
+        if type(self.ClearAllPoints) == "function" then
+            self:ClearAllPoints()
+        end
+        self:SetPoint(point_name, relative, anchor_rel_point, xx, yy)
+    end
+    frame:set_anchor(point, relative_to, relative_point, x, y)
     if type(frame.EnableMouse) == "function" then
         frame:EnableMouse(false)
     end
@@ -2484,6 +2521,15 @@ function ST:new_combo_points(parent, opts)
     if text and type(text.SetTextColor) == "function" then
         text:SetTextColor(1, 1, 1, 1)
     end
+    -- v2.3.0 consistency: white bar text over the coloured fill carries the
+    -- same black 1px shadow as the power-bar value text (power_bar.lua);
+    -- guarded so stubs/clients without the setters paint shadowless.
+    if text and type(text.SetShadowColor) == "function" then
+        pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+    end
+    if text and type(text.SetShadowOffset) == "function" then
+        pcall(text.SetShadowOffset, text, 1, -1)
+    end
 
     local state = {
         style = normalize_style(opts.style),
@@ -2551,7 +2597,7 @@ function ST:new_combo_points(parent, opts)
         bar:SetStatusBarColor(0.55, 0.55, 0.55, 0.5)
         bar:SetMinMaxValues(0, 1)
         bar:SetValue(0)
-        if text then text:SetText("--") end
+        if text then text:SetText("--"); text:Show() end
         glow_stop()
     end
 
@@ -2593,7 +2639,11 @@ function ST:new_combo_points(parent, opts)
         bar:SetStatusBarColor(fill_r, fill_g, fill_b, fill_a or 1)
         bar:SetMinMaxValues(0, count)
         bar:SetValue(n)
-        if text then text:SetText(format("%d", n)) end
+        -- Readable mode: the pips/segments/bar ARE the readout; the count
+        -- text over them was pure duplication (removed 2026-12-17). The text
+        -- surface stays for the unknown/restricted faces, where it is the
+        -- only readable readout.
+        if text then text:Hide() end
         glow_update()
     end
 
@@ -2639,12 +2689,11 @@ function ST:new_combo_points(parent, opts)
         if text then
             if restricted == true or value_is_secret(value) then
                 text:SetText(value --[[@as string]])
-            elseif type(value) == "number" then
-                local n = floor(value + 0.5)
-                if n < 0 then n = 0 elseif n > count then n = count end
-                text:SetText(format("%d", n))
+                text:Show()
             else
-                text:SetText(value)
+                -- Readable raw value: the bar/segments show it; no text
+                -- duplicate (2026-12-17).
+                text:Hide()
             end
         end
         glow_stop()
@@ -2735,8 +2784,8 @@ function ST:new_combo_points(parent, opts)
                 frame:SetPoint("CENTER", UIParent, "CENTER", sx / scale, sy / scale)
             end,
             reset = dcfg.reset or function()
-                frame:ClearAllPoints()
-                frame:SetPoint(point, parent, point, x, y)
+                frame:set_anchor(frame.combo_anchor_point, frame.combo_anchor_relative,
+                    frame.combo_anchor_relative_point, frame.combo_anchor_x, frame.combo_anchor_y)
             end,
         }
         if type(dm.register_element) == "function" then

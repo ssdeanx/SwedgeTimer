@@ -603,8 +603,8 @@ end
 do
     local HUD_CLASSES = {
         { pretty = "Hunter", lower = "hunter", token = "HUNTER",
-          slots = { "steady", "raptor", "kill_command", "multi",
-              "bestial_wrath", "rapid_fire", "aimed", "trinket1", "trinket2" } },
+          slots = { "steady", "raptor", "kill_command", "multi", "aimed",
+              "counterattack", "trinket1", "trinket2" } },
         { pretty = "Warrior", lower = "warrior", token = "WARRIOR",
           slots = { "op", "execute", "slam", "cleave", "bt", "ww",
               "rend", "ms", "bladestorm", "raging_blow", "hamstring", "sunder",
@@ -1067,18 +1067,20 @@ do
     check(tables_src:find("or has no target", 1, true) == nil,
         "wiring: dim_oor desc no longer claims no-target/unknown dimming")
 
-    -- The removals changed no displayed name: hand groups still carry panel_title.
+    -- Hand groups are named from panel_title; the class identity it carries is
+    -- now actually rendered (2026-12-20: string.format had no %s specifier, so
+    -- the class name was silently dropped).
     local psb = build("Paladin")
     check(psb ~= nil, "wiring: the options tree builds for the name pins")
     if psb then
         local mh = psb.ST.opts_table.args.mainhand
-        check(type(mh) == "table" and mh.name == "Mainhand",
+        check(type(mh) == "table" and mh.name == "Mainhand Paladin",
             "wiring: paladin mainhand group still named by panel_title (got "
             .. tostring(type(mh) == "table" and mh.name or nil) .. ")")
     end
     local wsb = build("Warrior")
     if wsb then
-        local names = { mainhand = "Mainhand", offhand = "Offhand", ranged = "Ranged" }
+        local names = { mainhand = "Mainhand Warrior", offhand = "Offhand Warrior", ranged = "Ranged Warrior" }
         for hand, want in pairs(names) do
             local g = wsb.ST.opts_table.args[hand]
             check(type(g) == "table" and g.name == want,
@@ -1106,8 +1108,8 @@ do
     local hud_src = read_followup_source("hud.lua")
     check(hud_src:find('show_key = "hud_show_"', 1, true) ~= nil,
         "followup: hud.lua derives the toggle key from the slot key (hud_show_..key)")
-    check(hud_src:find("db[icon.show_key] == false", 1, true) ~= nil,
-        "followup: hud.lua hides the slot on == false (hide-on-false shape)")
+    check(hud_src:find("rawget(db, icon.show_key) == false", 1, true) ~= nil,
+        "followup: hud.lua hides the slot on == false (hide-on-false shape, rawget read)")
     local wsb = build("Warrior")
     check(wsb ~= nil, "followup: the warrior options tree builds")
     if wsb then
@@ -2182,8 +2184,8 @@ do
         "AUDIT P-C4: the lag warning is renamed")
     check(tables_src:find("Fixed uses the offset below; None disables the padding.", 1, true) ~= nil,
         "AUDIT P-C5: the padding desc names all three modes")
-    check(tables_src:find('name = "Show frame title"', 1, true) ~= nil,
-        "AUDIT P-C6: the frame title is renamed")
+    check(tables_src:find('name = "Show frame title"', 1, true) == nil,
+        "AUDIT P-C6: the frame-title widget is deleted with the caption surface (2026-12-17)")
     check(tables_src:find("Only weapon speed, result styling and panel position ship as options", 1, true) ~= nil,
         "AUDIT P-C7: the practice desc names the shipped subset")
     do
@@ -2728,6 +2730,12 @@ do
             "SODOPT: grid defaults on (nil = on)")
         check(g.design_grid.get() == 24,
             "SODOPT: grid step defaults to 24")
+        -- A stored 0 is a legal "no grid" value (designmode treats < MIN_GRID as
+        -- off); the getter must show it, never coerce it back to 24.
+        ssb.class_db.design_grid = 0
+        check(g.design_grid.get() == 0,
+            "SODOPT: a stored 0 grid step reads back as 0 (not the 24 fallback)")
+        ssb.class_db.design_grid = nil
         check(g.design_grid.disabled() == false,
             "SODOPT: grid step enabled while grid is on")
         check(g.design_snap.get() == true,

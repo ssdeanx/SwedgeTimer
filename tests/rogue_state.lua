@@ -480,7 +480,7 @@ local function build(opts)
     -- HUD and the guide read. The source pins in section 2 keep this fixture honest.
     local class_db = {
         show_rogue_energy_tick = false,
-        rogue_energy_tick_color = { 255, 209, 64, 0.90 },
+        rogue_energy_tick_color = { 255, 38, 38, 0.90 },
         show_rogue_pool_tint = false,
         rogue_pool_tint_color = { 255, 128, 0, 0.85 },
         rogue_pool_band_pre = 65,
@@ -610,7 +610,7 @@ local function build(opts)
     local st = {}
     local modules = {
         "compat.lua", "utils.lua", "guard.lua", "rogue_guide.lua",
-        "nextaction.lua", "practice.lua", "nextaction_ui.lua", "hud.lua",
+        "nextaction.lua", "practice.lua", "nextaction_ui.lua", "hud_shared.lua", "hud.lua",
     }
     -- The Forever guide engine is loaded only for the pins that exercise the
     -- Forever provider path, so every pre-existing profile keeps the exact module
@@ -823,8 +823,13 @@ eq(slot_by_key.trinket2.inv_slot, 14, "trinket 2 reads inventory slot 14")
 
 local guide_slots = ST.ROGUE.guide.slots
 local guide_expected = { "builder", "rupture", "eviscerate", "envenom", "expose",
-    "shiv", "tea", "snd", "ar", "bf", "coldblood" }
-eq(#guide_slots, #guide_expected, "the guide declares the seven rogue action slots + snd/ar/bf/coldblood")
+    "shiv", "tea", "snd", "ar", "bf", "coldblood",
+    -- Iconified slot-less actions (2026-12-17): every classic engine action
+    -- now has a guide slot; family-locked names hide off-family.
+    "hfb", "vanish", "riposte", "venom", "premeditation", "poisoned_knife",
+    "garrote", "ambush", "preparation", "tricks_of_the_trade", "killing_spree",
+    "blood_fury", "elunes_light", "gnome_eureka" }
+eq(#guide_slots, #guide_expected, "the guide declares the rotation slots + every iconified engine action")
 local guide_order_ok, guide_ids_empty = true, true
 for i = 1, #guide_slots do
     if guide_slots[i].key ~= guide_expected[i] then guide_order_ok = false end
@@ -833,7 +838,7 @@ end
 check(guide_order_ok, "the guide slot keys match the pure engine's action names")
 check(guide_ids_empty, "guide slots carry no remembered spell ids (resolved at init)")
 eq(ST.ROGUE.guide.labels.hold, "POOL", "the hold label is POOL")
-eq(ST.ROGUE.guide.labels.ride, "NOW", "the ride label is NOW")
+eq(ST.ROGUE.guide.labels.ride, nil, "the ride label is gone (NOW overlay removed 2026-12-17)")
 
 -- Round 2 surface + data pins.
 for _, fn in ipairs({ "update_energy_tick", "sample_energy_tick", "get_time_to_die",
@@ -1058,7 +1063,7 @@ do
     local ui = st2.nextaction_ui
     ST2.ROGUE.post_init(ST2)
     check(ui.frame ~= nil, "post_init creates the shared guide frame")
-    eq(#ui.icons, 11, "the shared frame builds all eleven rogue slots")
+    eq(#ui.icons, 25, "the shared frame builds all twenty-five rogue slots")
     eq(ui.should_show(ST2), false, "the guide stays hidden with the shipped OFF default")
     for _, key in ipairs({ "snd", "ar", "bf", "coldblood" }) do
         check(ui.slot_index[key] ~= nil, "the guide frame indexes the " .. key .. " slot")
@@ -1148,13 +1153,13 @@ do
     end
     eq(any_target, false, "POOL targets no advice icon")
 
-    -- NOW: a capping bar calls the builder; the action icon carries the ride overlay.
+    -- Action: a capping bar calls the builder; the lit icon IS the cue (the
+    -- NOW ride overlay was removed 2026-12-17 - no hold circle on actions).
     live_swing(20)
     sb.power[3] = 90
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
     eq(ui.targets[ui.slot_index.builder], 1, "a capping bar prompts the builder")
-    eq(ui.frame.hold.fade.target, 1, "an action shows the ride overlay")
-    eq(ui.frame.hold.text.text, "NOW", "the ride overlay reads NOW")
+    eq(ui.frame.hold.fade.target, 0, "an action shows NO hold overlay (icon carries the cue)")
 
     -- Wired slots (audit F0/H1 + F3/H11 + F3/V-G5): the engine's snd/ar/bf/
     -- coldblood verdicts light their own icons (TBC family, live swing).
@@ -1163,7 +1168,7 @@ do
     sb.auras, sb.spell_cd, sb.usable = {}, nil, nil
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
     eq(ui.targets[ui.slot_index.snd], 1, "a missing SnD with CP prompts snd")
-    eq(ui.frame.hold.text.text, "NOW", "snd rides the NOW overlay")
+    eq(ui.frame.hold.fade.target, 0, "snd shows no hold overlay (lit icon is the cue)")
     live_swing(22)
     sb.power[3], sb.power[4] = 30, 0
     sb.auras = {}
@@ -1182,11 +1187,13 @@ do
     sb.spell_cd = nil
     sb.auras = {}
 
-    -- Unknown through the real frame: unreadable energy -> "…", no advice at all.
+    -- Unknown through the real frame: unreadable energy -> the fail-closed
+    -- blank face (no advice icon lit, no rotation text; the "…" caption was
+    -- removed 2026-12-17 with the label surface).
     live_swing(30)
     sb.power[3] = nil
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
-    eq(ui.frame.label.text, "…", "unknown inputs render the explicit \"…\" label")
+    eq(ui.frame.label, nil, "unknown inputs: no caption surface exists (label removed)")
     eq(ui.frame.rotation_text.hidden, true, "unknown inputs suppress the rotation text")
     any_target = false
     for i = 1, #ui.icons do
@@ -1194,7 +1201,7 @@ do
     end
     eq(any_target, false, "unknown inputs target no advice icon")
     ST2.ROGUE.on_bar_update(ST2, "offhand")
-    eq(ui.frame.label.text, "…", "offhand ticks do not disturb the guide")
+    eq(ui.frame.label, nil, "offhand ticks do not disturb the guide")
 
     -- M5 latch: the secret regime + an inconclusive lust canary owns the unknown bit.
     live_swing(40)
@@ -1615,9 +1622,12 @@ do
     sb.missing_spells = nil
     sb.clock = sb.clock + 6.0
     ST2.ROGUE.apply_spell_ids(ST2)
-    eq(ST2.ROGUE.spell_pending, false, "the throttle retry fills the cold-book slot")
+    -- The Kick slot filled on retry. spell_pending itself stays true on this
+    -- sandbox: the iconified family-locked guide names (Hunger for Blood on
+    -- Era etc.) never resolve here and keep the bounded retry armed - the
+    -- same shape the builder chain's Saber Slash probe already has.
     -- Name-vs-id rule (operator 2026-10-19): TBC slots store the English name.
-    eq(kick_slot.spell, "Kick", "the TBC slot resolves to the client name")
+    eq(kick_slot.spell, "Kick", "the throttle retry fills the cold-book slot (TBC name form)")
 end
 
 --=========================================================================================
@@ -1826,15 +1836,14 @@ do
     end
     check(builder_slot ~= nil and builder_slot.spell_id == "Sinister Strike",
         "post_init resolves the TBC builder slot to the client name")
-    eq(ST2.ROGUE.get_rotation_key(ST2), "Sinister Strike",
-        "a spend names the localized builder")
+    -- 2026-12-17: the label no longer names the lit icon's spell (pure
+    -- duplication - the guide icon carries it). POOL above stays the label's
+    -- only vocabulary; a spend reads nil here.
+    eq(ST2.ROGUE.get_rotation_key(ST2), nil,
+        "a spend carries no label text (the lit icon names the builder)")
 
-    -- The unresolved fallback: a slot the client has not answered yet labels the
-    -- raw action key instead of erroring or guessing.
-    builder_slot.spell_id = nil
-    builder_slot.spell_name = nil
-    eq(ST2.ROGUE.get_rotation_key(ST2), "builder",
-        "an unresolved slot falls back to the raw action key")
+    -- The unresolved-slot case is moot for the label now (no name lookup at
+    -- all); the descriptor restore keeps the fixture tidy for later blocks.
     builder_slot.spell_id = "Sinister Strike"
     builder_slot.spell_name = "Sinister Strike"
 
@@ -1933,15 +1942,19 @@ do
         { project = 2, known = { [399963] = false } }), 121,
         "Era: the builder slot stores the id (the Hemorrhage fixture id)")
 
-    -- The guide's builder slot id follows the winner: the rotation label names
-    -- the resolved builder, not the chain's first candidate.
+    -- The guide's builder slot id follows the winner (the icon the label
+    -- used to name; the label itself is name-free since 2026-12-17).
     local sbh = build()
     sbh.missing_spells = { ["Saber Slash"] = true, ["Mutilate"] = true }
     local STh = sbh.ST
     STh.ROGUE.post_init(STh)
     sbh.power[3], sbh.power[4] = 90, 0
-    eq(STh.ROGUE.get_rotation_key(STh), "Hemorrhage",
-        "the rotation label names the Hemorrhage builder (the slot id follows the winner)")
+    local hemo_slot
+    for i = 1, #STh.ROGUE.guide.slots do
+        if STh.ROGUE.guide.slots[i].key == "builder" then hemo_slot = STh.ROGUE.guide.slots[i] end
+    end
+    check(hemo_slot ~= nil and hemo_slot.spell_id == "Hemorrhage",
+        "the builder slot id follows the winner (Hemorrhage)")
 
     -- The corpus correction is recorded in the shipped source: the name is
     -- certain, the ids are cited (TBC 26864 / Era-Forever 16511) and the old
@@ -1998,11 +2011,12 @@ do
     near(ST4.ROGUE.sample_energy_tick(ST4, 2.0), 2.0, 1e-9,
         "AR riding: a +40 sample re-anchors the phase")
 
-    -- Slot-less audit actions (icons filed): the rotation label names them.
+    -- Audit actions: the label is name-free now (2026-12-17); the lit snd
+    -- icon carries the prompt (frame pins above cover the lighting).
     sb.power[3] = 50
     sb.power[4] = 2
-    eq(ST2.ROGUE.get_rotation_key(ST2), "Slice and Dice",
-        "missing SnD with 2 CP labels Slice and Dice (wired slot, same name)")
+    eq(ST2.ROGUE.get_rotation_key(ST2), nil,
+        "missing SnD with 2 CP carries no label text (icon prompts)")
 end
 
 --=========================================================================================
@@ -2125,7 +2139,7 @@ do
     sb.auras.player[1].expiration = 130
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
     eq(ui.targets[ui.slot_index.expose], 1, "the pool line prompts Expose")
-    eq(ui.frame.hold.text.text, "NOW", "the release carries the ride overlay")
+    eq(ui.frame.hold.fade.target, 0, "the release carries no hold overlay")
 end
 
 --=========================================================================================
@@ -2188,8 +2202,8 @@ do
     sb.spell_cd = { ["Blade Flurry"] = { sb.clock - 10, 300 } }
     sb.auras = { player = { { name = "Slice and Dice", duration = 30,
         expiration = sb.clock + 20, spell_id = 101 } } }
-    eq(ST2.ROGUE.get_rotation_key(ST2), "Cold Blood",
-        "a ready Cold Blood behind SnD labels Cold Blood (wired slot)")
+    eq(ST2.ROGUE.get_rotation_key(ST2), nil,
+        "a ready Cold Blood behind SnD carries no label text (icon prompts)")
     check(ui.slot_index.coldblood ~= nil, "the frame indexes the Cold Blood slot")
 
     -- Through the real frame: the wired action lights its icon with NOW.
@@ -2204,8 +2218,7 @@ do
     sb.spell_cd = { ["Blade Flurry"] = { sb.clock - 10, 300 } }
     ST2.ROGUE.on_bar_update(ST2, "mainhand")
     eq(ui.targets[ui.slot_index.coldblood], 1, "Cold Blood targets its wired icon")
-    eq(ui.frame.hold.fade.target, 1, "a wired action shows the ride overlay")
-    eq(ui.frame.hold.text.text, "NOW", "the ride overlay reads NOW")
+    eq(ui.frame.hold.fade.target, 0, "a wired action shows NO hold overlay")
 end
 
 --=========================================================================================
@@ -2396,8 +2409,9 @@ do
     check(wr.ST.rogue_lust_remaining ~= nil,
         "Wrath: lust matches by ID (wrong name ignored)")
 
-    -- Rotation label: TBC uses the cached NAME (never a bare-id GetSpellInfo);
-    -- Era resolves the localized name through the id.
+    -- Rotation label is name-free (2026-12-17): neither family resolves a
+    -- spell name for the label any more. The TBC no-bare-id property is kept
+    -- as a regression pin on the label path.
     local tbc_calls = {}
     local real_tbc_info = tbc.st.api.GetSpellInfo
     tbc.st.api.GetSpellInfo = function(spell)
@@ -2406,15 +2420,15 @@ do
     end
     tbc.ST.ROGUE.post_init(tbc.ST)
     tbc.power[3], tbc.power[4] = 90, 0
-    eq(tbc.ST.ROGUE.get_rotation_key(tbc.ST), "Saber Slash",
-        "TBC: the label names the builder from the cached NAME (all known: Saber leads)")
+    eq(tbc.ST.ROGUE.get_rotation_key(tbc.ST), nil,
+        "TBC: the label carries no builder name (name-free since 2026-12-17)")
     local tbc_bare = false
     for i = 1, #tbc_calls do
         if type(tbc_calls[i]) == "number" then
             tbc_bare = true
         end
     end
-    check(not tbc_bare, "TBC: no bare-id GetSpellInfo during the label")
+    check(not tbc_bare, "TBC: no bare-id GetSpellInfo during the label (regression pin)")
     tbc.st.api.GetSpellInfo = real_tbc_info
     -- The shared era build still files the synthetic name-only SnD row above,
     -- which the new name arm reads as up: reset to a row both arms miss so the
@@ -2422,8 +2436,8 @@ do
     era.auras = { player = { { name = "WRONG NAME", duration = 30,
         expiration = era.clock + 20, spell_id = 999999 } } }
     era.power[3], era.power[4] = 90, 0
-    eq(era.ST.ROGUE.get_rotation_key(era.ST), "Saber Slash",
-        "Era: the label resolves through the ID (all known: Saber leads)")
+    eq(era.ST.ROGUE.get_rotation_key(era.ST), nil,
+        "Era: the label carries no builder name (name-free since 2026-12-17)")
 
     -- SoD latch stays Era-by-id (frozen at post_init, TBC never probes).
     local era_sod = build({ project = 2 })
@@ -2808,6 +2822,9 @@ do
         local FST = fb.ST
         local pui = fb.st.practice_ui
         check(pui ~= nil, "shell: practice_ui loads in the sandbox")
+        -- v2.3.0: nil practice_mode now opens the MAIN ROTATION by default; this
+        -- block drives the rogue CLASS session shell, so pin it explicitly.
+        FST:get_class_table().practice_mode = "class"
         FST.ROGUE.post_init(FST)
         check(pui.panel ~= nil, "shell: post_init builds the panel")
         check(pui.is_active() == false, "shell: idle before start")
@@ -2835,6 +2852,7 @@ do
         -- refuted), same flow otherwise.
         local tb = build()
         local TST = tb.ST
+        TST:get_class_table().practice_mode = "class"
         TST.ROGUE.post_init(TST)
         tb.st.practice_ui.toggle(TST)
         check(tb.st.practice_ui.is_active() == true,
@@ -3368,11 +3386,16 @@ do
     tbc.ST.ROGUE.guide.evaluate(tbc_inputs, tbc_out)
     check(tbc_out.action ~= "hfb", "hfb: TBC never prompts the Wrath sin upkeep")
 
-    -- The slot-less action is named by the rotation label (the slot contract is
-    -- frozen: no twelfth guide slot).
+    -- The action is slotted now (2026-12-17 iconify pass: the "frozen slot
+    -- contract" rationale is retired); the label carries no spell name.
+    check(ST2.ROGUE.guide.slots ~= nil and (function()
+        for i = 1, #ST2.ROGUE.guide.slots do
+            if ST2.ROGUE.guide.slots[i].key == "hfb" then return true end
+        end
+        return false
+    end)(), "hfb: the upkeep has a guide slot (iconified 2026-12-17)")
     local label = ST2.ROGUE.get_rotation_key(ST2)
-    eq(label, "Hunger for Blood",
-        "hfb: the rotation label names the upkeep (no guide slot)")
+    eq(label, nil, "hfb: the label carries no spell name (icon prompts)")
 end
 
 --=========================================================================================

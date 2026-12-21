@@ -299,11 +299,13 @@ local live_self = {
     mainhand = { speed = 2.3 },
     get_spell_gcd_duration = function() return 1.15 end,
 }
-eq(ST.PALADIN.get_rotation_key(live_self), "2/3",
-    "provider(live): 2.3s swing / 1.15 G -> 2/3 (the guide's own thresholds)")
+-- 2026-12-17: the live calculate_rotation branch was deleted (the in-guide
+-- rotation line owns the pattern; the standalone label is practice-only).
+eq(ST.PALADIN.get_rotation_key(live_self), nil,
+    "provider(live): no live pattern text (branch deleted)")
 live_self.mainhand.speed = 3.5
 live_self.get_spell_gcd_duration = function() return 1.5 end
-eq(ST.PALADIN.get_rotation_key(live_self), "1/2", "provider(live): 3.5s swing -> 1/2")
+eq(ST.PALADIN.get_rotation_key(live_self), nil, "provider(live): 3.5s swing -> nil (no live branch)")
 live_self.mainhand.speed = 0
 eq(ST.PALADIN.get_rotation_key(live_self), nil, "provider(live): no weapon speed -> nil")
 live_self.mainhand = nil
@@ -319,7 +321,7 @@ check(sim == st.practice_ui.sim, "provider(practice): the session's sim is the s
 st.practice_ui.is_active = function() return false end
 live_self.mainhand = { speed = 2.3 }
 live_self.get_spell_gcd_duration = function() return 1.15 end
-eq(ST.PALADIN.get_rotation_key(live_self), "2/3", "provider: non-active practice falls back to live")
+eq(ST.PALADIN.get_rotation_key(live_self), nil, "provider: non-active practice reads nil (no live fallback)")
 
 -- Missing engine: silent nil, never an error.
 local saved_na = st.nextaction
@@ -907,10 +909,11 @@ CST.active_class = "HUNTER"
         CST.raptor_strike_queued = nil
         cknown[34026] = true
         CST.HUNTER.resolve_guide_icons()
-        eq(CST.HUNTER.get_rotation_key(CST), "Kill Command",
-            "hunter rotation: ready Kill Command names the localized spell")
-        eq(RT2.current_rotation(CST), "Kill Command",
-            "hunter rotation: the consumer reads the same label")
+        -- 2026-12-17: spell names left the label (the lit icon names it).
+        eq(CST.HUNTER.get_rotation_key(CST), nil,
+            "hunter rotation: a ready Kill Command carries no label text (name-free)")
+        eq(RT2.current_rotation(CST), nil,
+            "hunter rotation: the consumer reads the same (empty) label")
         eq(RT2.format_value("Kill Command", "key", NAMES, DESCS), "Kill Command",
             "hunter rotation: an unknown key renders as itself (no consumer change)")
         local saved = cst.hunter_guide
@@ -926,11 +929,11 @@ CST.active_class = "WARRIOR"
         creset()
         cknown[7384] = true
         cknown[23881] = true
-        eq(CST.WARRIOR.get_rotation_key(CST), "Bloodthirst",
-            "warrior rotation: the TBC reader-ready default is Bloodthirst")
+        eq(CST.WARRIOR.get_rotation_key(CST), nil,
+            "warrior rotation: the TBC reader-ready pick carries no label text (name-free)")
         CST.warrior_overpower_proc_until = cclock + 5
-        eq(CST.WARRIOR.get_rotation_key(CST), "Overpower",
-            "warrior rotation: a live dodge window pre-empts Bloodthirst")
+        eq(CST.WARRIOR.get_rotation_key(CST), nil,
+            "warrior rotation: a live dodge window carries no label text (name-free)")
         CST.warrior_overpower_proc_until = nil
         CST.hs_queued = true
         eq(CST.WARRIOR.get_rotation_key(CST), "RIDE",
@@ -956,12 +959,12 @@ CST.active_class = "DRUID"
         CST.maul_queued = nil
         cpower_by_type[1] = 100
         cpowercost_impl = function() return { { cost = 10 } } end
-        eq(CST.DRUID.get_rotation_key(CST), "Maul",
-            "druid rotation: affordable Maul in bear form")
+        eq(CST.DRUID.get_rotation_key(CST), nil,
+            "druid rotation: affordable Maul carries no label text (name-free)")
         CST.form_index = 3
         cpower_by_type[3], cpower_by_type[4] = 100, 5
-        eq(CST.DRUID.get_rotation_key(CST), "Rip",
-            "druid rotation: 5 CP with Rip down on TBC prompts Rip")
+        eq(CST.DRUID.get_rotation_key(CST), nil,
+            "druid rotation: 5 CP with Rip down carries no label text (name-free)")
         local saved = cst.druid_guide
         cst.druid_guide = nil
         eq(CST.DRUID.get_rotation_key(CST), nil, "druid rotation: missing engine -> nil")
@@ -975,11 +978,11 @@ CST.active_class = "SHAMAN"
         creset()
         cknown[8050] = true
         cknown[17364] = true
-        eq(CST.SHAMAN.get_rotation_key(CST), "Flame Shock",
-            "shaman rotation: a missing Flame Shock prompts Flame Shock")
+        eq(CST.SHAMAN.get_rotation_key(CST), nil,
+            "shaman rotation: a missing Flame Shock carries no label text (name-free)")
         CST.weave_fs_duration, CST.weave_fs_expires = 12, cclock + 10
-        eq(CST.SHAMAN.get_rotation_key(CST), "Stormstrike",
-            "shaman rotation: with Flame Shock up, ready Stormstrike prompts")
+        eq(CST.SHAMAN.get_rotation_key(CST), nil,
+            "shaman rotation: ready Stormstrike carries no label text (name-free)")
         CST.weave_fs_duration, CST.weave_fs_expires = nil, nil
         CST.weave_is_casting = true
         eq(CST.SHAMAN.get_rotation_key(CST), "RIDE",
@@ -1014,10 +1017,12 @@ CST.active_class = "ROGUE"
                 CST.ROGUE.guide.slots[i].spell_id = 108
             end
         end
-        eq(CST.ROGUE.get_rotation_key(CST), "Sinister Strike",
-            "rogue rotation: a spend names the localized builder")
-        eq(RT2.current_rotation(CST), "Sinister Strike",
-            "rogue rotation: the consumer reads the same label")
+        -- 2026-12-17: the rogue label is name-free (the lit guide icon names
+        -- the spend); only the POOL advice remains in its vocabulary.
+        eq(CST.ROGUE.get_rotation_key(CST), nil,
+            "rogue rotation: a spend carries no label text (name-free)")
+        eq(RT2.current_rotation(CST), nil,
+            "rogue rotation: the consumer reads the same (empty) label")
         eq(RT2.format_value("Sinister Strike", "key", NAMES, DESCS), "Sinister Strike",
             "rogue rotation: an unknown key renders as itself (no consumer change)")
         local saved = cst.rogue_guide

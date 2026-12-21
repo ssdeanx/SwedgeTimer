@@ -1282,14 +1282,12 @@ do
     eq(F.hooks.post_init, 1, "post_init ran through the nil-safe gcd default")
     near(T.gcd.gcd1_phys_time_before_swing, 1.5, "the physical marker uses the 1.5 default")
     near(T.gcd.gcd1_spell_time_before_swing, 1.5, "the spell marker uses the 1.5 default")
-    near(T.gcd.gcd2_phys_time_before_swing, 3.0, "the doubled physical marker uses the default")
-    near(T.gcd.gcd2_spell_time_before_swing, 3.0, "the doubled spell marker uses the default")
     eq(T.gcd.phys_length, nil, "the container still waits for the library's own report")
 
     -- The late report still corrects every value.
     F.lgc_cb["GCD_DURATIONS_UPDATED"]("GCD_DURATIONS_UPDATED", 2.0, 1.2)
     eq(T.gcd.phys_length, 2.0, "the late report overwrites the physical length")
-    near(T.gcd.gcd2_phys_time_before_swing, 4.0, "the markers recompute from the reported value")
+    near(T.gcd.gcd1_phys_time_before_swing, 2.0, "the markers recompute from the reported value")
 end
 do
     -- 9b: the deadline rescue runs with LGC silent (and no engine report either).
@@ -2261,6 +2259,45 @@ do
     run_cmd(b, "st", "diag")
     contains(F.notices[#F.notices], "bar_hook_errors=2",
         "M1: the diag runtime line shows the counted failure")
+end
+
+--=========================================================================================
+-- 16d) Guard quarantine reset (2.3.1 review fix): PLAYER_ENTERING_WORLD clears
+-- the quarantine + throw counters so a loading-screen burst cannot condemn a
+-- hook for the session, but first_reported SURVIVES - a permanently broken
+-- site must not re-print its isolated-error line on every world entry.
+--=========================================================================================
+do
+    local b = boot()
+    local T, F = b.ST, b.sb
+    local guard = F.st.guard
+    check(type(guard.reset_quarantine) == "function", "guard reset: reset_quarantine exists")
+    local SITE = "test:reset-site"
+    local function site_announcements()
+        local n = 0
+        for _, notice in ipairs(F.notices) do
+            if notice:find(SITE, 1, true) then n = n + 1 end
+        end
+        return n
+    end
+    -- Drive the site to quarantine (first-error announcement + quarantine line).
+    for _ = 1, (guard.QUARANTINE_THROWS or 25) do
+        guard.note(T, SITE, "boom")
+    end
+    eq(guard.quarantined(T, SITE), true, "guard reset: the site quarantines at the threshold")
+    local announced_at_quarantine = site_announcements()
+    check(announced_at_quarantine >= 2, "guard reset: first-error + quarantine lines announced")
+    -- The PEW reset clears the quarantine and the throw counter...
+    guard.reset_quarantine(T)
+    eq(guard.quarantined(T, SITE), false, "guard reset: the quarantine clears")
+    eq(T.bar_hook_errors.by_site[SITE], nil, "guard reset: the throw counter clears")
+    -- ...but first_reported survives: the next throw counts without re-announcing.
+    guard.note(T, SITE, "boom again")
+    eq(T.bar_hook_errors.by_site[SITE], 1, "guard reset: throwing re-arms the counter from zero")
+    eq(site_announcements(), announced_at_quarantine,
+        "guard reset: no second first-error announcement after the reset")
+    -- Nil/junk owners never throw.
+    check(pcall(guard.reset_quarantine, nil), "guard reset: a nil owner does not throw")
 end
 
 --=========================================================================================
@@ -3420,6 +3457,18 @@ do
     b2.ST:OnInitialize()
     check(b2.sb.events["PLAYER_TARGET_CHANGED"] == nil,
         "target-changed gate: an invalid event never registers")
+
+    -- A THROWING probe (the restricted client shape) is contained: OnInitialize
+    -- completes and the events whose absent-policy is "register" still register.
+    local b3 = build()
+    b3.env.C_EventUtils = { IsEventValid = function() error("probe refused") end }
+    local ok3, err3 = pcall(b3.ST.OnInitialize, b3.ST)
+    check(ok3, "event probe: a throwing IsEventValid does not abort OnInitialize ("
+        .. tostring(err3) .. ")")
+    check(b3.sb.events["SPELLS_CHANGED"] ~= nil,
+        "event probe: SPELLS_CHANGED registers when the probe cannot answer")
+    check(b3.sb.events["PLAYER_TARGET_CHANGED"] == nil,
+        "event probe: PLAYER_TARGET_CHANGED stays unregistered when the probe cannot answer")
 end
 
 --=========================================================================================

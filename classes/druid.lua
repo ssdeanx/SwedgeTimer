@@ -123,19 +123,6 @@ function st.druid_energy.is_tick_gain(delta, proc_gain)
         st.druid_energy.adjust_gain_for_procs(delta, proc_gain))
 end
 
--- Pure: the bar label for a UnitPowerType reading: 3 (energy) -> Cat, 1 (rage) -> Bear,
--- anything else (mana) -> Caster (reference GetDruidFormLabel,
--- SuperSwingTimer_ClassMods.lua:4530-4538).
-function st.druid_energy.get_form_label(power_type)
-    if power_type == 3 then
-        return "Cat"
-    end
-    if power_type == 1 then
-        return "Bear"
-    end
-    return "Caster"
-end
-
 -- Pure: remaining seconds of a tracked target debuff for display, floored at 0, plus the
 -- bar's total span. A missing/non-positive expiration stamp falls back to the full
 -- duration, and a missing/non-positive duration to the bar's own fallback (reference
@@ -744,7 +731,6 @@ function ST.DRUID.post_init(self)
     self.druid_last_power = nil
     self.druid_last_power_type = nil
     self.druid_energy_color_applied = nil
-    self.druid_form_label_text = nil
     self.druid_debuff_scan_at = nil
     -- D6 badge state (see sample_maul_badge): the last rage reading, the at-cap
     -- segment's start stamp and the fight accumulators.
@@ -970,7 +956,6 @@ local DRUID_ENERGY_TICK_BG_COLOR = { 0, 0, 0, 0.5 }
 local DRUID_SOD_TF_PROC_GAIN = 60
 
 -- Form label overlay: same 8px-class small text as the tracker labels.
-local DRUID_FORM_LABEL_SIZE = 10
 
 -- Target debuff bars: one merged target scan feeds all three bars, throttled at the
 -- shaman flame-shock cadence (0.05 s; reference ClassMods.lua:4869-4871). The stack
@@ -987,7 +972,7 @@ local DRUID_DEBUFF_NAMES_RETRY_S = 5
 -- below the bar (the D5 countdown and the D6 badge are form-exclusive, so they share
 -- the anchor), and the pips row's gap below the bar's bottom-left corner (clear of
 -- the centred D5/D6 readout). The rage cap lives above with the badge sampler.
-local DRUID_OMEN_GLOW_COLOR = { 1.0, 0.85, 0.25, 0.9 }
+local DRUID_OMEN_GLOW_COLOR = { 0.35, 0.80, 1.0, 0.9 }
 local DRUID_COUNTDOWN_TEXT_SIZE = 10
 local DRUID_BADGE_TEXT_SIZE = 10
 local DRUID_BOTTOM_TEXT_GAP = 2
@@ -1599,27 +1584,9 @@ local function update_druid_energy_tick(self, vf, db, now, enabled, power_type, 
     fill:Show()
 end
 
--- Form label: "Cat" / "Bear" / "Caster" from the live power type (reference
--- GetDruidFormLabel, ClassMods.lua:4530-4538), shown while the player is shapeshifted.
--- The label is an overlay on the mainhand bar, so it can never clobber a configured
--- left/center/right text mode: in no form the overlay simply hides and the texts the
--- user configured keep drawing exactly as set.
-local function update_druid_form_label(self, vf, enabled, power_type)
-    local label = vf.druid_form_label
-    if not label then
-        return
-    end
-    if not enabled or type(self.form_index) ~= "number" or self.form_index == 0 then
-        label:Hide()
-        return
-    end
-    local text = druid_energy.get_form_label(power_type)
-    if self.druid_form_label_text ~= text then
-        self.druid_form_label_text = text
-        label:SetText(text)
-    end
-    label:Show()
-end
+-- (The Cat/Bear/Caster bar label was removed 2026-12-17: form identity
+-- rides the stance icon and the form-dependent bar colours; a centred
+-- word on the bar duplicated both and mislabeled every non-cat/bear form.)
 
 -- GCD tick overlay (discover #4): a 1 px line across the energy column at the height
 -- the fill will stand when the running GCD ends (the pure fraction in druid_energy).
@@ -1743,6 +1710,23 @@ function ST.DRUID.combo_points_anchor(self)
     return nil
 end
 
+-- Natural combo anchor (shared by creation and the live re-point in
+-- update_combo_points): under the power bar when enabled, otherwise the
+-- shipped BOTTOMLEFT -18 geometry.
+function ST.DRUID.combo_points_layout(self, db)
+    local anchor = ST.DRUID.combo_points_anchor(self)
+    local pb = type(self.power_bar) == "table" and self.power_bar or nil
+    if pb ~= nil and pb.frame ~= nil and type(pb.enabled_for) == "function" then
+        local root_db = type(self) == "table" and rawget(self, "db") or nil
+        local profile_db = type(root_db) == "table" and rawget(root_db, "profile") or nil
+        local pb_ok, pb_on = pcall(pb.enabled_for, db, profile_db)
+        if pb_ok and pb_on == true then
+            return "TOPLEFT", pb.frame, "BOTTOMLEFT", 0, -2
+        end
+    end
+    return "BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, -DRUID_PIPS_BOTTOM_GAP
+end
+
 function ST.DRUID.ensure_combo_points(self)
     ST.DRUID.ensure_combo_driver(self)
     local widget = self.combo_points_widget
@@ -1759,13 +1743,34 @@ function ST.DRUID.ensure_combo_points(self)
         if ok then db = class_db end
     end
     local style = type(db) == "table" and db.combo_points_style or nil
-    local ok, created = pcall(self.new_combo_points, self, anchor, {
-        point = "BOTTOMLEFT",
-        x = 0,
-        y = -DRUID_PIPS_BOTTOM_GAP,
+    -- v2.3.0 fine-tuning (operator order): highly visible cat combos. The
+    -- factory gold camouflages against cat energy yellow (power_bar
+    -- COLOR_ENERGY {1, 0.85, 0.10}) exactly like rogue, so druid paints
+    -- blaze orange (the class hue, low green channel = clear distance from
+    -- energy yellow) at a larger cell/gap than the shared 10px/2px default.
+    -- Constants only: secret-safe on every family (no value reads).
+    -- v2.3.0 agent P1-1 (parent-applied to druid, rogue twin): the power bar
+    -- owns [-2-height, -2] under the anchor; the static -18 combo at 13px
+    -- extended up to -5, i.e. 12 of its 13px sat inside the power bar's
+    -- band under its opaque frame. Hang under the power bar when it is
+    -- enabled (creation-time latch, same lifecycle as rogue; residual
+    -- noted in bench/plan_v230 §11). rawget read: the options census scans
+    -- db.<key> reads and must not register the addon root's profile field.
+    local layout_point, layout_relative, layout_relative_point, layout_x, layout_y =
+        ST.DRUID.combo_points_layout(self, db)
+    local combo_opts = {
+        point = layout_point,
+        x = layout_x,
+        y = layout_y,
+        relative_to = layout_relative,
+        relative_point = layout_relative_point,
         style = style,
+        color = { 255, 96, 20, 1 },
+        size = 13,
+        gap = 3,
         design = { key = "druid_pips", title = "Combo Points" },
-    })
+    }
+    local ok, created = pcall(self.new_combo_points, self, anchor, combo_opts)
     if not ok or created == nil then
         return nil
     end
@@ -1801,6 +1806,18 @@ function ST.DRUID.update_combo_points(self)
     end
     if type(widget.set_style) == "function" and type(db) == "table" then
         widget:set_style(db.combo_points_style)
+    end
+    -- Live re-point (v2.3.0 residual closure): toggling the power bar after
+    -- creation moves the combo row (under the bar <-> the -18 anchor).
+    if type(widget.set_anchor) == "function" then
+        local lp, lr, lrp, lx, ly = ST.DRUID.combo_points_layout(self, db)
+        if lr ~= nil and (widget.combo_anchor_relative ~= lr
+            or widget.combo_anchor_point ~= lp
+            or widget.combo_anchor_relative_point ~= lrp
+            or widget.combo_anchor_x ~= lx
+            or widget.combo_anchor_y ~= ly) then
+            widget:set_anchor(lp, lr, lrp, lx, ly)
+        end
     end
     if widget.combo_style == "pips" then
         local n = api.UnitPower("player", 4)
@@ -2117,16 +2134,6 @@ function ST.DRUID.setup_druid_visuals(self)
         vf.druid_omen_glow = glow
     end
 
-    if not vf.druid_form_label then
-        local label = vf:CreateFontString(nil, "OVERLAY")
-        label:SetPoint("CENTER", vf, "CENTER", 0, 0)
-        label:SetJustifyH("CENTER")
-        label:SetFont(get_tracker_font_path(self), DRUID_FORM_LABEL_SIZE, "OUTLINE")
-        label:SetTextColor(1, 1, 1, 0.95)
-        label:Hide()
-        vf.druid_form_label = label
-    end
-
     if not vf.druid_shred_countdown then
         -- D5 countdown text, below the bar (the D6 badge shares the anchor - the two
         -- are form-exclusive: cat energy vs bear rage).
@@ -2282,7 +2289,6 @@ function ST.DRUID.on_bar_update(self, hand)
     -- glow is enabled (a disabled pair neither scans nor keeps stale buffs).
     update_druid_player_buffs(db, now)
     local show_tick = db.show_druid_energy_tick ~= false
-    local show_label = db.show_druid_form_label ~= false
     -- Build-out round 1 toggles: every one nil-safe, nil = off (the options pass
     -- wires the widgets; no default-visible change ships without an explicit gate).
     local show_countdown = db.show_druid_shred_countdown == true
@@ -2296,8 +2302,7 @@ function ST.DRUID.on_bar_update(self, hand)
     -- happens while at least one of them is on (an all-off configuration reads
     -- nothing).
     local power_type
-    if show_tick or show_label or show_countdown or show_gcd_tick
-        or show_badge or show_omen then
+    if show_tick or show_countdown or show_gcd_tick or show_badge or show_omen then
         power_type = api.UnitPowerType("player")
     end
     -- The sample flag keeps the energy-cycle anchor alive for the countdown while
@@ -2306,7 +2311,6 @@ function ST.DRUID.on_bar_update(self, hand)
         sample_druid_tf_proc(self)
     end
     update_druid_energy_tick(self, vf, db, now, show_tick, power_type, h, show_countdown)
-    update_druid_form_label(self, vf, show_label, power_type)
     update_druid_gcd_tick(self, vf, now, show_gcd_tick, show_tick, power_type, h)
     update_druid_shred_countdown(self, vf, now, show_countdown, power_type)
     -- Combo points deliberately NOT ticked here: their own never-hidden driver
@@ -2573,6 +2577,21 @@ ST.DRUID.guide_slot_faerie_fire = { key = "faerie_fire", spell_id = 16857, coold
 ST.DRUID.guide_slot_demo_roar = { key = "demo_roar", spell_id = 99 }
 ST.DRUID.guide_slot_frenzied_regen = { key = "frenzied_regen", spell_id = 22842, cooldown_key = "frenzied_regen",
     swipe_duration = 180 }
+-- Iconified hold-text prompts (2026-12-17): press-now spells the classic
+-- engine used to name through the hold overlay. Rank-1 fallbacks; the
+-- client's own ranks resolve through the same name/id paths as the slots
+-- above, and an unresolvable id simply never lights (unknown-hides).
+ST.DRUID.guide_slot_tigers_fury = { key = "tigers_fury", spell_id = 5217 }
+ST.DRUID.guide_slot_berserk = { key = "berserk", spell_id = 50334 }
+ST.DRUID.guide_slot_savage_roar = { key = "savage_roar", spell_id = 52610 }
+ST.DRUID.guide_slot_innervate = { key = "innervate", spell_id = 29166 }
+ST.DRUID.guide_slot_leader_of_the_pack = { key = "leader_of_the_pack", spell_id = 24932 }
+ST.DRUID.guide_slot_cat_form = { key = "cat_form", spell_id = 768 }
+-- The classic engine's Forever-appendix actions (unreachable via the wrapper
+-- on a Forever client, which routes to forever_guide; declared so direct
+-- evaluate calls stay honest - spell ids are the Forever DB2 values).
+ST.DRUID.guide_slot_shifting_power = { key = "shifting_power", spell_id = 1322605 }
+ST.DRUID.guide_slot_elunes_light = { key = "elunes_light", spell_id = 1259799 }
 
 -- Resolve the guide icons to the client's current ranks; called once from post_init,
 -- before the shared frame builds its icons. A rank that does not resolve keeps the
@@ -2595,6 +2614,14 @@ function ST.DRUID.resolve_guide_icons()
         guide_slot_bite.spell_id = BITE_NAME
         guide_slot_shred.spell_id = SHRED_NAME
         guide_slot_claw.spell_id = CLAW_NAME
+        ST.DRUID.guide_slot_tigers_fury.spell_id = TF_NAME
+        ST.DRUID.guide_slot_berserk.spell_id = BERSERK_NAME
+        ST.DRUID.guide_slot_savage_roar.spell_id = SR_NAME
+        ST.DRUID.guide_slot_innervate.spell_id = INNERVATE_NAME
+        ST.DRUID.guide_slot_leader_of_the_pack.spell_id = "Leader of the Pack"
+        ST.DRUID.guide_slot_cat_form.spell_id = "Cat Form"
+        ST.DRUID.guide_slot_shifting_power.spell_id = SP_NAME
+        ST.DRUID.guide_slot_elunes_light.spell_id = ELUNES_LIGHT_NAME
         return
     end
     maul_current_id = resolve_rank(maul_ids, maul_current_id)
@@ -3282,6 +3309,15 @@ ST.DRUID.guide_slots_cat = {
     guide_slot_bite,
     guide_slot_shred,
     guide_slot_claw,
+    ST.DRUID.guide_slot_tigers_fury,
+    ST.DRUID.guide_slot_berserk,
+    ST.DRUID.guide_slot_savage_roar,
+    ST.DRUID.guide_slot_faerie_fire,
+    ST.DRUID.guide_slot_leader_of_the_pack,
+    ST.DRUID.guide_slot_innervate,
+    ST.DRUID.guide_slot_cat_form,
+    ST.DRUID.guide_slot_shifting_power,
+    ST.DRUID.guide_slot_elunes_light,
 }
 
 ST.DRUID.guide_slots_bear = {
@@ -3292,6 +3328,8 @@ ST.DRUID.guide_slots_bear = {
     ST.DRUID.guide_slot_faerie_fire,
     ST.DRUID.guide_slot_demo_roar,
     ST.DRUID.guide_slot_frenzied_regen,
+    ST.DRUID.guide_slot_innervate,
+    ST.DRUID.guide_slot_cat_form,
 }
 
 ST.DRUID.guide = {
@@ -3315,7 +3353,7 @@ ST.DRUID.guide = {
     end,
 
     -- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-    labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+    labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 --=========================================================================================
@@ -3699,12 +3737,12 @@ function ST.DRUID.get_hud_state(self, slot, now)
     end
 
     local db = self:get_class_table()
-    -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-    -- to honor, so the slot draws untinted rather than guessing.
-    if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+    -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+    -- nil value reads as ON (~= false); only an explicit false hides the tint.
+    if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
         s.usable = false
     end
-    if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+    if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
         s.in_range = false
     end
 
@@ -4001,37 +4039,11 @@ end
 -- - unknown-hides, never a guess.
 --=========================================================================================
 
--- The guide's hold-overlay texts mapped to the spell key the engine presses. A text
--- that is not in the table is UNKNOWN (M2, re-audit 2026-10-20): the class never
--- guesses a key for it. The guide only ever writes the nine texts below - its tenth
--- hold text, "RIDE", is the press-nothing hold and is listed in
--- ST.DRUID.PRACTICE_HOLD_PRESSES_NOTHING instead.
---
--- The druid's guide has NO general hold concept (the operator ruling HU-8: a hold is
--- a decision to CAST NOTHING, and the druid's guide names the spell to press). Nine
--- of the guide's ten hold texts are a CALL: the guide has no slot for the spell, so
--- the hold overlay names it and the practice layer presses that key.
---
--- THE ONE EXCEPTION is "RIDE" - the bear chain's queued Maul (the guide rides the
--- queue the player already placed). RIDE means PRESS NOTHING, so it never becomes an
--- action key: a synthetic "ride" button would score points for idling (the engine's
--- contract forbids that - a correct hold records no attempt) and would bank a false
--- mis-pick in the priority drill for every real pick. The step states it as a hold
--- instead: a cast during it is an illegal cast, doing nothing during it is correct
--- but worth no points.
-ST.DRUID.PRACTICE_HOLD_KEYS = {
-    ["TIGER'S FURY"] = "tigers_fury",
-    ["BERSERK"] = "berserk",
-    ["SAVAGE ROAR"] = "savage_roar",
-    ["FAERIE FIRE"] = "faerie_fire",
-    ["SHIFTING POWER"] = "shifting_power",
-    -- the APL utility layer's holds (the rotation table's utility spine)
-    ["LEADER OF THE PACK"] = "leader_of_the_pack",
-    ["INNERVATE"] = "innervate",
-    ["ELUNE'S LIGHT"] = "elunes_light",
-    -- the form upkeep's hold (the rotation table's cat_form row)
-    ["CAT FORM"] = "cat_form",
-}
+-- The guide's spell-naming prompts are ACTIONS now (iconified 2026-12-17):
+-- the engine writes action keys (tigers_fury, berserk, savage_roar,
+-- faerie_fire, shifting_power, leader_of_the_pack, innervate, elunes_light,
+-- cat_form) and druid_expected grades out.action directly. The old
+-- PRACTICE_HOLD_KEYS text->key table died with the hold texts.
 
 -- The guide's PRESS-NOTHING holds: the hold texts that mean "press no key". The
 -- guide writes exactly one today ("RIDE", the bear chain's queued Maul); a second
@@ -4570,21 +4582,11 @@ local function druid_expected(inputs)
             -- A press-nothing hold: the player presses NO key.
             return nil, out.hold_text
         end
-        local keys = ST.DRUID.PRACTICE_HOLD_KEYS
-        local key = nil
-        if type(keys) == "table" then
-            key = keys[out.hold_text]
-        end
-        if key == nil then
-            -- M2 (re-audit 2026-10-20): a hold text in NEITHER published table is
-            -- UNKNOWN, never a guessed key. The old slug fallback turned a future
-            -- hold text into a synthetic action - the deep audit's H1 shape (the
-            -- class invents a button the player can only press dishonestly). The
-            -- closed-vocabulary pin (tests/druid_guide_state.lua) is the tripwire:
-            -- a new hold text fails it before it can ever reach here.
-            return nil, nil
-        end
-        return key, out.hold_text
+        -- M2 (re-audit 2026-10-20, kept): a hold text outside the published
+        -- press-nothing table is UNKNOWN, never a guessed key. Spell-naming
+        -- prompts are actions now (iconified 2026-12-17), so the only hold
+        -- text left is RIDE; a new one fails the closed-vocabulary pin first.
+        return nil, nil
     end
     if type(out.action) == "string" then
         return out.action, nil
@@ -5032,55 +5034,6 @@ ST.DRUID.practice_drills = {
 -- output table: no per-tick allocation on the label tick.
 ST.DRUID.rotation_out = {}
 
--- The guide slot's localized spell name for an action key (the slot's current-rank
--- spell id, so a re-pointed icon re-points the label with it). Falls back to the
--- raw action key when the client's spell data has not answered yet.
--- Name-vs-id: TBC queries the English name; Era queries the id.
-local rotation_name_cache = {}
-local ROTATION_TBC_NAMES = {
-    maul = MAUL_NAME,
-    mangle = MANGLE_NAME,
-    rip = RIP_NAME,
-    rake = RAKE_NAME,
-    bite = BITE_NAME,
-    shred = SHRED_NAME,
-    claw = CLAW_NAME,
-}
-
-local function rotation_ability_name(action)
-    local spell_id
-    local slots = ST.DRUID.guide.slots
-    for i = 1, #slots do
-        if slots[i].key == action then
-            spell_id = slots[i].spell_id
-            break
-        end
-    end
-    if spell_id then
-        if st.family == "TBC" then
-            local tbc_name = ROTATION_TBC_NAMES[action]
-            if tbc_name then
-                local answered = api.GetSpellInfo(tbc_name)
-                if answered then
-                    return answered
-                end
-                return tbc_name
-            end
-        end
-        local name = rotation_name_cache[spell_id]
-        if not name then
-            name = api.GetSpellInfo(spell_id)
-            if name then
-                rotation_name_cache[spell_id] = name
-            end
-        end
-        if name then
-            return name
-        end
-    end
-    return action
-end
-
 function ST.DRUID.get_rotation_key(self)
     local guide = ST.DRUID.guide
     local engine = st.druid_guide
@@ -5089,8 +5042,11 @@ function ST.DRUID.get_rotation_key(self)
     end
     local out = guide.evaluate(guide.gather(self, ST.DRUID.guide_inputs),
         ST.DRUID.rotation_out)
+    -- 2026-12-17: spell names left the label (every action is slotted; the
+    -- lit icon names it). The label carries only press-nothing advice
+    -- (RIDE classic, POOL/WAIT on Forever).
     if out.action ~= nil then
-        return rotation_ability_name(out.action)
+        return nil
     end
     if out.hold then
         return out.hold_text

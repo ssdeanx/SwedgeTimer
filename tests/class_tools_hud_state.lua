@@ -55,6 +55,8 @@ local function make_sandbox(opts)
         secrecy = opts.secrecy or {},
         dur_objs = opts.dur_objs or {},
         auras_may_be_secret = opts.auras_may_be_secret == true,
+        enchants = opts.enchants or {},
+        inv_items = opts.inv_items or {},
         design_elements = {},
         class_db = opts.class_db or {},
         by_name = {},
@@ -85,6 +87,8 @@ local function make_sandbox(opts)
             shown = true, text = "", color = nil,
             SetPoint = function() end,
             SetFont = function() return true end,
+            SetShadowColor = function(self, r, g, b, a) self.shadow_color = { r, g, b, a } end,
+            SetShadowOffset = function(self, x, y) self.shadow_offset = { x, y } end,
             GetFont = function() return "Fonts\\FRIZQT__.TTF", 13, "OUTLINE" end,
             SetText = function(self, t) self.text = t end,
             SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end,
@@ -218,6 +222,12 @@ local function make_sandbox(opts)
                 if sb.family ~= "FOREVER" then return nil end
                 return sb.totem_durs[slot]
             end,
+            GetWeaponEnchantDetails = function(slot)
+                return sb.enchants[slot]
+            end,
+            GetInventoryItemID = function(slot)
+                return sb.inv_items[slot]
+            end,
             UnitAura = function(unit, idx, filter)
                 local list = (unit == "target" and filter == "HARMFUL") and sb.target_auras
                     or ((unit == "player" and filter == "HELPFUL") and sb.player_auras or {})
@@ -265,7 +275,7 @@ local function make_sandbox(opts)
         return {}
     end
 
-    for _, rel in ipairs({ "config_presets.lua", "class_tools_hud.lua" }) do
+    for _, rel in ipairs({ "config_presets.lua", "hud_shared.lua", "class_tools_hud.lua" }) do
         local chunk = assert(loadfile(ROOT .. rel))
         setfenv(chunk, env)
         chunk("SwedgeTimer", st)
@@ -303,12 +313,19 @@ do
     })
     b.CTH.init(b.ST)
     local fire, earth, water, air = b.CTH.icons[1], b.CTH.icons[2], b.CTH.icons[3], b.CTH.icons[4]
-    eq(#b.CTH.icons, 5, "SHAMAN: 5 slots created (4 totems + Lightning Shield)")
+    eq(#b.CTH.icons, 7, "SHAMAN: 7 slots created (4 totems + Lightning Shield + MH/OH imbues)")
     eq(fire.texture.texture, "searing_tex", "SHAMAN fire: shows active totem texture")
     eq(fire:GetAlpha(), 1, "SHAMAN fire: active alpha is 1")
     eq(fire.texture.desaturated, false, "SHAMAN fire: active not desaturated")
     eq(fire.cooldown.shown, true, "SHAMAN fire: active shows cooldown swipe")
     eq(fire.text.text, "40", "SHAMAN fire: shows 40s remaining")
+    -- v2.3.0 text pass: Class Tools texts carry the guarded 1px shadow fallback.
+    eq(fire.text.shadow_offset and fire.text.shadow_offset[1], 1,
+        "Class Tools v230: icon text shadow offset x is 1")
+    eq(fire.text.shadow_offset and fire.text.shadow_offset[2], -1,
+        "Class Tools v230: icon text shadow offset y is -1")
+    eq(fire.count_text.shadow_offset and fire.count_text.shadow_offset[1], 1,
+        "Class Tools v230: count text shadow offset is applied")
     eq(earth:GetAlpha(), 0.45, "SHAMAN earth empty: dim 0.45 alpha")
     eq(earth.texture.desaturated, true, "SHAMAN earth empty: desaturated")
     eq(water:GetAlpha(), 0.45, "SHAMAN water empty: dim 0.45 alpha")
@@ -390,6 +407,25 @@ do
     h_cnt = b.CTH.get_active_hawks(231)
     eq(h_cnt, 0, "HUNTER Summon Hawk: count returns 0 after all hawks expire")
 
+    -- get_hawk_entries: positional per-icon snapshot for the two Utility icons
+    b.sb.now = 300
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "hx1", 1293241)
+    b.sb.now = 309
+    driver.scripts.OnEvent(driver, "UNIT_SPELLCAST_SUCCEEDED", "player", "hx2", 1293527)
+    local entries = b.CTH.get_hawk_entries(309)
+    eq(#entries, 2, "HUNTER Summon Hawk entries: two active entries at t=309")
+    eq(entries[1].remaining, 9, "HUNTER Summon Hawk entries: slot 1 is the soonest (9s left)")
+    eq(entries[2].remaining, 18, "HUNTER Summon Hawk entries: slot 2 is the newest (18s left)")
+    eq(entries[1].start, 300, "HUNTER Summon Hawk entries: slot 1 start stamped")
+    eq(entries[2].duration, 18, "HUNTER Summon Hawk entries: slot 2 duration stamped")
+    eq(entries[2].expires, 327, "HUNTER Summon Hawk entries: slot 2 expiry stamped")
+    -- Independent expiry: slot 1 dies at 318, slot 2 survives with its own clock.
+    entries = b.CTH.get_hawk_entries(320)
+    eq(#entries, 1, "HUNTER Summon Hawk entries: slot 1 expired independently by t=320")
+    eq(entries[1].remaining, 7, "HUNTER Summon Hawk entries: survivor reads 7s at t=320")
+    entries = b.CTH.get_hawk_entries(400)
+    eq(#entries, 0, "HUNTER Summon Hawk entries: empty snapshot after full expiry")
+
     -- Era skips unlearned traps cleanly
     local era = make_sandbox({
         class = "HUNTER",
@@ -451,7 +487,7 @@ do
 
     local r = make_sandbox({ class = "ROGUE" })
     r.CTH.init(r.ST)
-    eq(#r.CTH.icons, 4, "ROGUE: 4 left-side tool slots")
+    eq(#r.CTH.icons, 6, "ROGUE: 6 left-side tool slots (SnD/Expose/Feint/Distract + MH/OH poisons)")
 
     local desc = r.sb.design_elements.class_tools_hud
     check(desc ~= nil, "Design Mode registered class_tools_hud element")
@@ -548,7 +584,7 @@ do
     decl_pin("DRUID", "thorns", "buff", { 467, 9910 }, "DRUID Thorns (class-utility long buff)")
     local ls_decl = decl_pin("SHAMAN", "lightning_shield", "buff", { 324, 10432 }, "SHAMAN Lightning Shield (class-utility long buff)")
     if ls_decl then
-        eq(ls_decl.show_stacks, true, "SHAMAN Lightning Shield slot: charges shown as stacks")
+        eq(ls_decl.show_stacks, nil, "SHAMAN Lightning Shield slot: no stack paint (stance icon owns the count)")
     end
 
     -- Known-gate bypass: the warrior never learns Expose Armor, so with every EA id
@@ -817,6 +853,55 @@ do
     d.sb.class_db.class_tools_hud_locked = false
     d.CTH.init(d.ST)
     check(d.CTH.icons[1].vbar == nil, "preview: design-mode paint allocates/hides no vertical bar")
+end
+
+-- Weapon temp-enchant faces (kind="enchant", 2026-12-17): present paints lit
+-- with expiry/charges; definite-absent on an equipped weapon paints the warn
+-- face; unknown/unequipped dims and never claims missing.
+do
+    local e = make_sandbox({
+        class = "ROGUE", family = "FOREVER", clock = 500,
+        enchants = {
+            mainhand = { present = true, timeLeftMs = 1740000, charges = 20 },
+            offhand = { present = false },
+        },
+        inv_items = { [16] = 12345, [17] = 23456 },
+    })
+    e.CTH.init(e.ST)
+    local mh, oh
+    for i = 1, #e.CTH.icons do
+        if e.CTH.icons[i].slot.key == "poison_mh" then mh = e.CTH.icons[i] end
+        if e.CTH.icons[i].slot.key == "poison_oh" then oh = e.CTH.icons[i] end
+    end
+    check(mh ~= nil and oh ~= nil, "enchant: ROGUE has poison_mh/poison_oh icons")
+    e.CTH.update(e.ST, 500)
+    eq(mh:GetAlpha(), 1, "enchant present: alpha 1")
+    eq(mh.texture.desaturated, false, "enchant present: not desaturated")
+    eq(mh.text.text, "29m", "enchant present: expiry minutes text (1740000ms -> 29m)")
+    eq(mh.text.shown, true, "enchant present: text shown")
+    eq(oh:GetAlpha(), 1, "enchant missing on equipped OH: alpha 1 (warn face, not dimmed)")
+    eq(oh.texture.desaturated, true, "enchant missing: desaturated warn face")
+    eq(oh.text.text, "!", "enchant missing: '!' warn text")
+    local bc = oh._border_color
+    check(type(bc) == "table" and bc[1] > 0.9 and bc[2] < 0.4, "enchant missing: red warn border")
+
+    -- Charges-only detail (no timeLeftMs) reads the charge count.
+    e.sb.enchants.mainhand = { present = true, charges = 17 }
+    e.CTH.update(e.ST, 500)
+    eq(mh.text.text, "17", "enchant present: charges text when no timeLeftMs")
+
+    -- Unknown detail (nil) dims and never claims missing.
+    e.sb.enchants.offhand = nil
+    e.CTH.update(e.ST, 500)
+    eq(oh:GetAlpha(), 0.55, "enchant unknown: dimmed inactive face")
+    eq(oh.text.shown, false, "enchant unknown: no warn text")
+
+    -- Definite-absent but NO weapon equipped: not missing, dims.
+    e.sb.enchants.offhand = { present = false }
+    e.sb.inv_items[17] = nil
+    e.CTH.update(e.ST, 500)
+    eq(oh:GetAlpha(), 0.55, "enchant absent+unequipped: dimmed (nothing to enchant)")
+    eq(oh.text.shown, false, "enchant absent+unequipped: no warn text")
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

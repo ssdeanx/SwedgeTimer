@@ -314,7 +314,7 @@ local function spell_known_name_id(spell_name)
 		return nil
 	end
 	local ok, _, _, _, _, _, _, id = pcall(api.GetSpellInfo, spell_name)
-	if not ok or is_secret(id) or type(id) ~= "number" then
+	if not ok or api.is_secret(id) or type(id) ~= "number" then
 		return nil
 	end
 	return id
@@ -355,7 +355,7 @@ function api.is_spell_known_state(spell_id, fallback_id)
 				ok, known = pcall(spell_known_probes[i], fallback_id)
 			end
 		end
-		if ok and not is_secret(known) then
+		if ok and not api.is_secret(known) then
 			if known == true then
 				return true, "known"
 			end
@@ -408,9 +408,11 @@ local create_color_curve = curve_util and curve_util.CreateColorCurve
 
 -- Every classic return is checked before any of them is used: a restricted duration would
 -- otherwise reach the "duration == 0" test below, and comparing a secret value raises.
+-- api.is_secret (the throw-aware probe, defined above) is used here because the raw
+-- issecretvalue can itself raise under a restricted-taint caller on Forever.
 local function spell_cooldown_values_are_secret(start_time, duration, enabled, mod_rate)
-	return is_secret(start_time) or is_secret(duration) or is_secret(enabled)
-		or is_secret(mod_rate)
+	return api.is_secret(start_time) or api.is_secret(duration) or api.is_secret(enabled)
+		or api.is_secret(mod_rate)
 end
 
 -- A finite number only: NaN and +-inf are not usable cooldown readings either.
@@ -465,7 +467,7 @@ local function cooldown_duration_fallback(token)
 		return nil
 	end
 	local now = api.get_time()
-	if not is_finite_number(now) or is_secret(now) then
+	if not is_finite_number(now) or api.is_secret(now) then
 		return nil
 	end
 	return now - (total - remaining), total
@@ -638,7 +640,7 @@ function api.get_spell_cooldown_duration(spell, ignore_gcd)
 		return object
 	end
 	local probe_ok, has_secret_values = pcall(probe, object)
-	if not probe_ok or is_secret(has_secret_values) then
+	if not probe_ok or api.is_secret(has_secret_values) then
 		return nil
 	end
 	return object, has_secret_values == true
@@ -663,7 +665,7 @@ function api.get_spell_cooldown_state(spell)
 	local fields_ok, on_gcd, active = pcall(function()
 		return info.isOnGCD, info.isActive
 	end)
-	if not fields_ok or is_secret(on_gcd) or is_secret(active) then
+	if not fields_ok or api.is_secret(on_gcd) or api.is_secret(active) then
 		return nil, nil
 	end
 	return on_gcd == true, active == true
@@ -849,7 +851,7 @@ function api.IsSpellUsable(spell)
 	end
 	-- A restricted reading reports unknown (nil), which every caller renders as "no
 	-- tint", never as a usable/insufficient claim.
-	if is_secret(usable) or is_secret(insufficient) then
+	if api.is_secret(usable) or api.is_secret(insufficient) then
 		return nil, nil
 	end
 	return usable, insufficient
@@ -885,7 +887,7 @@ if GetSpellBaseCooldown then
 		end
 		-- A restricted reading reports the absent-client shape (0, 0): callers treat a
 		-- non-positive base cooldown as "no value" and fall back to their own constant.
-		if is_secret(first) or is_secret(second) then
+		if api.is_secret(first) or api.is_secret(second) then
 			return 0, 0
 		end
 		return first, second
@@ -922,7 +924,7 @@ local legacy_unit_power_max = rawget(_G, "UnitPowerMax")
 if legacy_unit_power then
 	api.UnitPower = function(unit, power_type)
 		local value = legacy_unit_power(unit, power_type)
-		if is_secret(value) then
+		if api.is_secret(value) then
 			return nil
 		end
 		return value
@@ -935,7 +937,7 @@ end
 if legacy_unit_power_max then
 	api.UnitPowerMax = function(unit, power_type)
 		local value = legacy_unit_power_max(unit, power_type)
-		if is_secret(value) then
+		if api.is_secret(value) then
 			return nil
 		end
 		return value
@@ -967,10 +969,10 @@ api.GetPlayerPower = function(power_type)
 	end
 	local value = legacy_unit_power("player", power_type)
 	if not legacy_unit_power_max then
-		return value, nil, is_secret(value)
+		return value, nil, api.is_secret(value)
 	end
 	local max_value = legacy_unit_power_max("player", power_type)
-	return value, max_value, is_secret(value) or is_secret(max_value)
+	return value, max_value, api.is_secret(value) or api.is_secret(max_value)
 end
 
 -- Unit power type: UnitPowerType(unit) returns the numeric power-type id (0 mana,
@@ -987,7 +989,7 @@ if legacy_unit_power_type then
 		local power_type, token = legacy_unit_power_type(unit)
 		-- A restricted reading reports unknown (nil), which every mapping falls through
 		-- as "Caster" / no energy tick - the same shape an absent client gets.
-		if is_secret(power_type) or is_secret(token) then
+		if api.is_secret(power_type) or api.is_secret(token) then
 			return nil
 		end
 		return power_type, token
@@ -1010,7 +1012,7 @@ local legacy_unit_health_max = rawget(_G, "UnitHealthMax")
 if legacy_unit_health then
 	api.UnitHealth = function(unit)
 		local value = legacy_unit_health(unit)
-		if is_secret(value) then
+		if api.is_secret(value) then
 			return nil
 		end
 		return value
@@ -1023,7 +1025,7 @@ end
 if legacy_unit_health_max then
 	api.UnitHealthMax = function(unit)
 		local value = legacy_unit_health_max(unit)
-		if is_secret(value) then
+		if api.is_secret(value) then
 			return nil
 		end
 		return value
@@ -1048,10 +1050,10 @@ end
 -- nils. All three source paths are wrapped, including the classic-global pass-through.
 
 local function aura_entry_is_secret(name, icon, count, dispel_name, duration, expiration,
-									source, is_stealable, nameplate_show_personal, spell_id)
-	return is_secret(name) or is_secret(icon) or is_secret(count) or is_secret(dispel_name)
-		or is_secret(duration) or is_secret(expiration) or is_secret(source)
-		or is_secret(is_stealable) or is_secret(nameplate_show_personal) or is_secret(spell_id)
+										source, is_stealable, nameplate_show_personal, spell_id)
+	return api.is_secret(name) or api.is_secret(icon) or api.is_secret(count) or api.is_secret(dispel_name)
+		or api.is_secret(duration) or api.is_secret(expiration) or api.is_secret(source)
+		or api.is_secret(is_stealable) or api.is_secret(nameplate_show_personal) or api.is_secret(spell_id)
 end
 
 -- The C_UnitAuras read RAISES on a restricted row (RequiresUnitAuraAccess with
@@ -1550,7 +1552,7 @@ local legacy_unit_channel_info = UnitChannelInfo
 -- name is compared, start/end times are arithmetic (ms/1000, cast windows) and spell_id
 -- is matched against tables: if any of them is secret the payload is not usable.
 local function cast_payload_is_secret(name, start_ms, end_ms, spell_id)
-	return is_secret(name) or is_secret(start_ms) or is_secret(end_ms) or is_secret(spell_id)
+	return api.is_secret(name) or api.is_secret(start_ms) or api.is_secret(end_ms) or api.is_secret(spell_id)
 end
 
 if legacy_unit_casting_info then
@@ -1673,7 +1675,7 @@ local legacy_get_spell_haste = rawget(_G, "GetSpellHaste")
 if UnitSpellHaste then
 	api.UnitSpellHaste = function(unit)
 		local haste = UnitSpellHaste(unit)
-		if is_secret(haste) then
+		if api.is_secret(haste) then
 			return nil
 		end
 		return haste
@@ -1684,7 +1686,7 @@ end
 if legacy_get_spell_haste then
 	api.GetSpellHaste = function()
 		local haste = legacy_get_spell_haste()
-		if is_secret(haste) then
+		if api.is_secret(haste) then
 			return nil
 		end
 		return haste
@@ -1828,10 +1830,10 @@ if UnitAttackSpeed then
 		-- Any restricted main/offhand speed fails the whole read (nil): an unknown read
 		-- must never be mistaken for a weapon reading either way. A restricted ranged
 		-- speed (Forever third return) degrades to nil for the third value only.
-		if is_secret(main_speed) or is_secret(off_speed) then
+		if api.is_secret(main_speed) or api.is_secret(off_speed) then
 			return nil
 		end
-		if is_secret(ranged_speed) then
+		if api.is_secret(ranged_speed) then
 			ranged_speed = nil
 		end
 		return main_speed, off_speed, ranged_speed
@@ -1845,7 +1847,7 @@ end
 if UnitRangedDamage then
 	api.UnitRangedDamage = function(unit)
 		local damage = UnitRangedDamage(unit)
-		if is_secret(damage) then
+		if api.is_secret(damage) then
 			return nil
 		end
 		return damage
@@ -1910,14 +1912,14 @@ local c_spell_is_spell_in_range = C_Spell and C_Spell.IsSpellInRange
 function api.IsSpellInRange(spell, unit)
 	if is_spell_in_range then
 		local result = is_spell_in_range(spell, unit)
-		if is_secret(result) then
+		if api.is_secret(result) then
 			return nil
 		end
 		return result
 	end
 	if c_spell_is_spell_in_range then
 		local in_range = c_spell_is_spell_in_range(spell, unit)
-		if is_secret(in_range) or in_range == nil then
+		if api.is_secret(in_range) or in_range == nil then
 			return nil
 		end
 		if in_range == true then
@@ -1982,7 +1984,7 @@ local closest_unit_position = rawget(_G, "ClosestUnitPosition")
 local unit_creature_id = rawget(_G, "UnitCreatureID")
 
 local function finite_number(value)
-	return type(value) == "number" and not is_secret(value) and value == value
+	return type(value) == "number" and not api.is_secret(value) and value == value
 		and value ~= math.huge and value ~= -math.huge
 end
 
@@ -1997,8 +1999,8 @@ local function position_distance(unit)
 		local ok_player, px, py, pz, pmap = pcall(unit_position, "player")
 		local ok_unit, ux, uy, uz, umap = pcall(unit_position, unit)
 		if ok_player and ok_unit
-			and not is_secret(px) and not is_secret(py) and not is_secret(pz) and not is_secret(pmap)
-			and not is_secret(ux) and not is_secret(uy) and not is_secret(uz) and not is_secret(umap)
+			and not api.is_secret(px) and not api.is_secret(py) and not api.is_secret(pz) and not api.is_secret(pmap)
+			and not api.is_secret(ux) and not api.is_secret(uy) and not api.is_secret(uz) and not api.is_secret(umap)
 			and finite_number(px) and finite_number(py)
 			and finite_number(ux) and finite_number(uy)
 			and pmap == umap then
@@ -2021,7 +2023,7 @@ end
 function api.UnitDistance(unit)
 	if unit_distance_squared then
 		local ok, squared, checked = pcall(unit_distance_squared, unit)
-		if ok and not is_secret(squared) and not is_secret(checked)
+		if ok and not api.is_secret(squared) and not api.is_secret(checked)
 			and checked == true and finite_number(squared) and squared >= 0 then
 			return math.sqrt(squared)
 		end
@@ -2046,7 +2048,7 @@ function api.is_target_in_swing_range(hand)
 		swing_type = 2
 	end
 	local ok, in_range = pcall(swing_timer_api.IsTargetWithinSwingRange, swing_type)
-	if not ok or in_range == nil or is_secret(in_range) then
+	if not ok or in_range == nil or api.is_secret(in_range) then
 		return nil
 	end
 	return in_range == true
@@ -2083,7 +2085,7 @@ function api.GetUnitSpeed(unit)
 		return nil
 	end
 	local ok, current = pcall(get_unit_speed, unit)
-	if not ok or is_secret(current) then
+	if not ok or api.is_secret(current) then
 		return nil
 	end
 	if type(current) ~= "number" or current ~= current or current < 0
@@ -2104,7 +2106,7 @@ function api.IsPlayerMoving()
 		return nil
 	end
 	local ok, moving = pcall(is_player_moving)
-	if not ok or is_secret(moving) then
+	if not ok or api.is_secret(moving) then
 		return nil
 	end
 	if type(moving) ~= "boolean" then
@@ -2126,7 +2128,7 @@ function api.GetCombatRating(rating_index)
 		return 0
 	end
 	local ok, value = pcall(legacy_get_combat_rating, rating_index)
-	if not ok or is_secret(value) or type(value) ~= "number" then
+	if not ok or api.is_secret(value) or type(value) ~= "number" then
 		return nil
 	end
 	return value
@@ -2137,7 +2139,7 @@ function api.GetCombatRatingBonus(rating_index)
 		return 0
 	end
 	local ok, value = pcall(legacy_get_combat_rating_bonus, rating_index)
-	if not ok or is_secret(value) or type(value) ~= "number" then
+	if not ok or api.is_secret(value) or type(value) ~= "number" then
 		return nil
 	end
 	return value
@@ -2172,7 +2174,7 @@ function api.GetInventoryItemID(slot)
 		return nil
 	end
 	local item_id = get_inventory_item_id("player", slot)
-	if is_secret(item_id) then
+	if api.is_secret(item_id) then
 		return nil
 	end
 	return item_id
@@ -2183,7 +2185,7 @@ function api.GetInventoryItemTexture(slot)
 		return nil
 	end
 	local texture = get_inventory_item_texture("player", slot)
-	if is_secret(texture) then
+	if api.is_secret(texture) then
 		return nil
 	end
 	return texture
@@ -2207,14 +2209,14 @@ function api.GetInventoryItemCooldown(slot)
 	if type(start_time) == "table" then
 		local info = start_time
 		local enabled_raw = info.isEnabled
-		if is_secret(enabled_raw) then
+		if api.is_secret(enabled_raw) then
 			return 0, 0, 0, true
 		end
 		start_time = info.startTime
 		duration = info.duration
 		enabled = enabled_raw and 1 or 0
 	end
-	if is_secret(start_time) or is_secret(duration) or is_secret(enabled) then
+	if api.is_secret(start_time) or api.is_secret(duration) or api.is_secret(enabled) then
 		return 0, 0, 0, true
 	end
 	return start_time or 0, duration or 0, enabled or 0
@@ -2283,7 +2285,7 @@ local get_inventory_item_link = rawget(_G, "GetInventoryItemLink")
 
 function api.is_shield_equipped()
 	local item_id = api.GetInventoryItemID(17)
-	if not item_id or is_secret(item_id) then
+	if not item_id or api.is_secret(item_id) then
 		return false
 	end
 	local link = get_inventory_item_link and get_inventory_item_link("player", 17)
@@ -2369,9 +2371,9 @@ function api.GetTotemInfo(slot)
 	if have_totem == nil then
 		return nil
 	end
-	if is_secret(have_totem) or is_secret(totem_name) or is_secret(start_time)
-		or is_secret(duration) or is_secret(icon) or is_secret(mod_rate)
-		or is_secret(spell_id) then
+	if api.is_secret(have_totem) or api.is_secret(totem_name) or api.is_secret(start_time)
+		or api.is_secret(duration) or api.is_secret(icon) or api.is_secret(mod_rate)
+		or api.is_secret(spell_id) then
 		return nil
 	end
 	return have_totem, totem_name, start_time, duration, icon, mod_rate, spell_id
@@ -2388,7 +2390,7 @@ function api.GetTotemDuration(slot)
 		return nil
 	end
 	local ok, obj = pcall(get_totem_duration, slot)
-	if not ok or obj == nil or is_secret(obj) then
+	if not ok or obj == nil or api.is_secret(obj) then
 		return nil
 	end
 	return obj
@@ -2449,7 +2451,7 @@ function api.GetItemIcon(item_id)
 		return nil
 	end
 	local ok, icon = pcall(item_icon_probe, item_id)
-	if not ok or is_secret(icon) then
+	if not ok or api.is_secret(icon) then
 		return nil
 	end
 	return icon
@@ -2481,20 +2483,20 @@ function api.GetItemInfo(item)
 	end
 	local ok, name, link, quality, level, min_level, item_type, item_sub_type =
 		pcall(item_info_probe, item)
-	if not ok or name == nil or is_secret(name) then
+	if not ok or name == nil or api.is_secret(name) then
 		return nil
 	end
 	if type(name) == "table" then
 		local info = name
-		if is_secret(info.itemName) or is_secret(info.itemType)
-			or is_secret(info.itemSubType) then
+		if api.is_secret(info.itemName) or api.is_secret(info.itemType)
+			or api.is_secret(info.itemSubType) then
 			return nil
 		end
 		return info.itemName, info.itemLink, info.itemQuality, info.itemLevel,
 			info.itemMinLevel, info.itemType, info.itemSubType
 	end
-	if is_secret(link) or is_secret(quality) or is_secret(level) or is_secret(min_level)
-		or is_secret(item_type) or is_secret(item_sub_type) then
+	if api.is_secret(link) or api.is_secret(quality) or api.is_secret(level) or api.is_secret(min_level)
+		or api.is_secret(item_type) or api.is_secret(item_sub_type) then
 		return nil
 	end
 	return name, link, quality, level, min_level, item_type, item_sub_type
@@ -2507,7 +2509,7 @@ function api.GetItemCount(item)
 		return nil
 	end
 	local ok, count = pcall(item_count_probe, item)
-	if not ok or is_secret(count) or type(count) ~= "number" then
+	if not ok or api.is_secret(count) or type(count) ~= "number" then
 		return nil
 	end
 	return count
@@ -2526,7 +2528,7 @@ function api.GetItemCooldown(item)
 		return 0, 0, 0, true
 	end
 	local ok, start_time, duration, enabled = pcall(item_cooldown_probe, item)
-	if not ok or is_secret(start_time) or is_secret(duration) or is_secret(enabled) then
+	if not ok or api.is_secret(start_time) or api.is_secret(duration) or api.is_secret(enabled) then
 		return 0, 0, 0, true
 	end
 	return start_time or 0, duration or 0, enabled or 0
@@ -2548,7 +2550,7 @@ function api.GetWeaponEnchantInfo()
 		return nil, nil
 	end
 	local ok, has_main, _, _, _, has_off = pcall(get_weapon_enchant_info)
-	if not ok or is_secret(has_main) or is_secret(has_off) then
+	if not ok or api.is_secret(has_main) or api.is_secret(has_off) then
 		return nil, nil
 	end
 	if type(has_main) ~= "boolean" or type(has_off) ~= "boolean" then
@@ -2590,7 +2592,7 @@ if type(weapon_enchant_modern_namespace) == "table"
 end
 
 local function weapon_enchant_detail(has_enchant, time_left_ms, charges)
-	if is_secret(has_enchant) or is_secret(time_left_ms) or is_secret(charges) then
+	if api.is_secret(has_enchant) or api.is_secret(time_left_ms) or api.is_secret(charges) then
 		return nil
 	end
 	if type(has_enchant) ~= "boolean" then
@@ -2615,15 +2617,15 @@ local function weapon_enchant_detail_from_modern_table(enchants)
 	-- hasEnchant anywhere makes the whole slot unknown - skipping it could
 	-- fabricate a definite absent.
 	local ok, detail = pcall(function()
-		if is_secret(enchants) then
+		if api.is_secret(enchants) then
 			return nil
 		end
 		for index = 1, #enchants do
 			local entry = enchants[index]
-			if type(entry) ~= "table" or is_secret(entry) then
+			if type(entry) ~= "table" or api.is_secret(entry) then
 				return nil
 			end
-			if is_secret(entry.hasEnchant) then
+			if api.is_secret(entry.hasEnchant) then
 				return nil
 			end
 			if entry.hasEnchant == true then
@@ -2696,8 +2698,8 @@ function api.GetPetHappiness()
 		return nil
 	end
 	local ok, happiness, damage_percentage, loyalty_rate = pcall(get_pet_happiness_probe)
-	if not ok or is_secret(happiness) or is_secret(damage_percentage)
-		or is_secret(loyalty_rate) then
+	if not ok or api.is_secret(happiness) or api.is_secret(damage_percentage)
+		or api.is_secret(loyalty_rate) then
 		return nil
 	end
 	if not is_finite_number(happiness) then
@@ -2724,7 +2726,7 @@ function api.UnitGUID(unit)
 		return nil
 	end
 	local ok, guid = pcall(legacy_unit_guid, unit)
-	if not ok or is_secret(guid) or type(guid) ~= "string" then
+	if not ok or api.is_secret(guid) or type(guid) ~= "string" then
 		return nil
 	end
 	return guid
@@ -2751,7 +2753,7 @@ function api.UnitIsUnit(unit1, unit2)
 	if not ok then
 		return nil, false
 	end
-	if is_secret(result) then
+	if api.is_secret(result) then
 		return result, true
 	end
 	-- The pre-2026-11-06 caller accepted the numeric spellings too (`yours == true or
@@ -2775,7 +2777,7 @@ function api.UnitCreatureType(unit)
 		return nil
 	end
 	local ok, creature_type = pcall(legacy_unit_creature_type, unit)
-	if not ok or is_secret(creature_type) or type(creature_type) ~= "string" then
+	if not ok or api.is_secret(creature_type) or type(creature_type) ~= "string" then
 		return nil
 	end
 	return creature_type
@@ -2867,7 +2869,7 @@ end
 -- name it (no such spell on this client, or a client that cannot answer).
 local function client_spell_name(id)
 	local ok, name = pcall(api.GetSpellInfo, id)
-	if not ok or is_secret(name) then
+	if not ok or api.is_secret(name) then
 		return nil -- the client could not answer, or the answer is restricted
 	end
 	if type(name) == "string" then
@@ -2875,10 +2877,10 @@ local function client_spell_name(id)
 	end
 	if spell_api and spell_api.GetSpellInfo then
 		local bridge_ok, info = pcall(spell_api.GetSpellInfo, id)
-		if not bridge_ok or is_secret(info) then
+		if not bridge_ok or api.is_secret(info) then
 			return nil
 		end
-		if type(info) == "table" and type(info.name) == "string" and not is_secret(info.name) then
+		if type(info) == "table" and type(info.name) == "string" and not api.is_secret(info.name) then
 			return info.name
 		end
 	end
@@ -2891,7 +2893,7 @@ end
 --   nil   - the call threw, or the answer was restricted (secret): a restricted
 --           value is never compared, because comparison with one raises in-client.
 local function spell_data_present(ok, value)
-	if not ok or is_secret(value) then
+	if not ok or api.is_secret(value) then
 		return nil
 	end
 	if value == nil then

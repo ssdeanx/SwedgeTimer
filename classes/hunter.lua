@@ -267,7 +267,7 @@ local steady_shot_ids = get_tab({
 -- The Steady Shot id PER FAMILY: the icon fallback of the guide slot and of the
 -- HUD slot, replaced by the client's own rank the moment the resolver answers
 -- (resolve_guide_icons). One owner for both surfaces, so the two can never
--- disagree. 56641 is NOT a fallback on any client past 2.2 - it is the vanilla
+-- disagree. On TBC it is not a fallback at all - it is the vanilla
 -- rank and it does not exist on the TBC client at all (the corpus correction of
 -- 2026-10-20, bench/rotation_gap_vs_apl_2026-10-20.md §0.0 H3), which is why
 -- the HUD slot used to carry no name (and no icon) there.
@@ -2543,9 +2543,23 @@ ST.HUNTER.PRACTICE_SHOT_ORDER = { "steady", "multi", "aimed" }
 -- The drill's cast-shot order for the running family: FOREVER's real cast shots
 -- are Sniper/Aimed/Multi (Steady Shot is not a Forever spell); every other
 -- family keeps the shipped steady-first order untouched.
+-- A shot whose icon cannot resolve is skipped: practice_start_drill refuses a
+-- drill with any unresolved key (fail-loud), so one client-unconfirmed id
+-- (Sniper's) would otherwise block the whole Forever drill from starting.
 function ST.HUNTER.practice_shot_order()
     if st.family == "FOREVER" then
-        return { "sniper", "aimed", "multi" }
+        local full = { "sniper", "aimed", "multi" }
+        local out = {}
+        for i = 1, #full do
+            local key = full[i]
+            if ST.HUNTER.practice_shot_spell_id(key) ~= nil then
+                out[#out + 1] = key
+            end
+        end
+        if #out > 0 then
+            return out
+        end
+        return full
     end
     return ST.HUNTER.PRACTICE_SHOT_ORDER
 end
@@ -3102,7 +3116,7 @@ end
 -- no probe is spent there.
 local guide_slot_steady = { key = "steady", spell_id = SPELL_ID_BY_FAMILY.steady[st.family],
     cooldown_key = "steady", swipe_duration = 1.5, swipe_always = true }
-local guide_slot_raptor = { key = "raptor", spell_id = SPELL_ID_BY_FAMILY.raptor[st.family] }
+local guide_slot_raptor = { key = "raptor_strike", spell_id = SPELL_ID_BY_FAMILY.raptor[st.family] } -- key matches the engine emission (was "raptor": an orphan that could never light, fixed 2026-12-17)
 local guide_slot_kill_command = { key = "kill_command",
     spell_id = SPELL_ID_BY_FAMILY.kill_command[st.family] }
 local guide_slot_multi = { key = "multi", spell_id = SPELL_ID_BY_FAMILY.multi[st.family] }
@@ -3173,17 +3187,18 @@ local is_era_guide = st.family == "ERA"
 local is_wrath_guide = st.family == "WRATH"
 local is_forever_guide = st.family == "FOREVER"
 local guide_slots_base = { guide_slot_steady, guide_slot_raptor, guide_slot_kill_command,
-    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire }
+    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire, guide_slot_aimed }
 local guide_slots_tbc = { guide_slot_steady, guide_slot_raptor, guide_slot_kill_command,
     guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire,
-    guide_slot_aspect_viper, guide_slot_aspect_hawk }
+    guide_slot_aspect_viper, guide_slot_aspect_hawk, guide_slot_aimed,
+    guide_slot_arcane, guide_slot_serpent }
 local guide_slots_era = { guide_slot_aimed, guide_slot_raptor, guide_slot_multi,
     guide_slot_rapid_fire, guide_slot_serpent }
 local guide_slots_wrath = { guide_slot_kill_shot, guide_slot_chimera,
     guide_slot_explosive, guide_slot_aimed_wrath, guide_slot_arcane, guide_slot_steady,
     guide_slot_aspect_viper, guide_slot_aspect_dragonhawk, guide_slot_silencing_shot,
     guide_slot_serpent, guide_slot_explosive_trap, guide_slot_multi, guide_slot_black_arrow }
-local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed, guide_slot_raptor,
+local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed,
     guide_slot_multi, guide_slot_rapid_fire, guide_slot_bestial_wrath,
     guide_slot_kill_shot, guide_slot_raptor_strike,
     guide_slot_wyvern_strike, guide_slot_aspect_viper, guide_slot_arcane,
@@ -3195,7 +3210,7 @@ local guide_slots_era_sod = { guide_slot_chimera, guide_slot_aimed, guide_slot_r
 -- client cannot have. The HUD's dead-slot filter drops it too, so the two
 -- surfaces agree (bench/hunter_sod_build_2026-10-20.md).
 local guide_slots_mists = { guide_slot_steady, guide_slot_kill_command,
-    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire }
+    guide_slot_multi, guide_slot_bestial_wrath, guide_slot_rapid_fire, guide_slot_aimed }
 -- The Forever set carries NO Steady Shot: the Forever client has no Steady Shot at
 -- all (the corpus correction of 2026-10-20 - bench/rotation_gap_vs_apl_2026-10-20.md
 -- §0.0 H4: the spell arrived in 2.3 and the Forever spell data carries no
@@ -3204,7 +3219,7 @@ local guide_slots_mists = { guide_slot_steady, guide_slot_kill_command,
 -- in the same correction (bench/hunter_utility_live_2026-10-20.md §1); this is the
 -- guide half of it.
 local guide_slots_forever = { guide_slot_hawk, guide_slot_sniper,
-    guide_slot_raptor, guide_slot_raptor_strike, guide_slot_hunters_mark,
+    guide_slot_raptor, guide_slot_hunters_mark,
     guide_slot_mongoose_bite, guide_slot_immolation_trap, guide_slot_wing_clip,
     guide_slot_serpent, guide_slot_arcane, guide_slot_multi }
 
@@ -3378,11 +3393,10 @@ function ST.HUNTER.resolve_guide_icons()
     --
     -- This ONE decision is the running client's BUILD on the ERA family (the same
     -- 1.15.9 client runs the Era-base game and the SoD game, and the two games do
-    -- not carry the same spells). BOTH surfaces read it: the guide's slot set
-    -- swaps to the SoD set, and the HUD's Bestial Wrath slot - the one slot the
-    -- Era family carries on the SoD build only - keeps its id here and is DROPPED
-    -- on the Era-base build. So the two surfaces can never disagree about which
-    -- spells the running build has.
+    -- not carry the same spells). Both surfaces read it: the guide's slot set
+    -- swaps to the SoD set, and the GUIDE's Bestial Wrath slot takes the SoD
+    -- rank below (Bestial Wrath is a Utility-HUD cooldown on every family, so
+    -- no Main HUD slot reads it either way).
     if is_era_guide and not sod_slot_set_decided then
         sod_slot_set_decided = true
         local sod_rune = nil
@@ -3398,31 +3412,17 @@ function ST.HUNTER.resolve_guide_icons()
             -- the Chimera rune on top.
             ST.HUNTER.practice_rotation = ST.HUNTER.PRACTICE_ROTATIONS.SOD
             -- The SoD build HAS the Bestial Wrath (the 1.15.9 client's own spell
-            -- data maps 19574 to the Beast Mastery skill line), so the slot the
-            -- Era-base pick drops ships here - with the client's own rank when the
-            -- resolver answered, and with the owner table's SoD id otherwise.
-            -- Both surfaces read the same id.
+            -- data maps 19574 to the Beast Mastery skill line): the GUIDE slot
+            -- carries the client's own rank. Bestial Wrath is a long class
+            -- cooldown - it lives on the right Utility HUD, never on the Main
+            -- rotation HUD (2.3.2 review) - so no HUD_SLOTS entry is re-pointed.
             local sod_bestial = bestial_wrath_current_id
                 or SPELL_ID_BY_FAMILY.bestial_wrath.SOD
             guide_slot_bestial_wrath.spell_id = sod_bestial
-            for i = 1, #ST.HUNTER.HUD_SLOTS do
-                if ST.HUNTER.HUD_SLOTS[i].key == "bestial_wrath" then
-                    ST.HUNTER.HUD_SLOTS[i].spell = sod_bestial
-                end
-            end
-        else
-            -- The Era-BASE build: the Bestial Wrath slot is dropped (the game
-            -- never uses the 2.1 talent), exactly like the guide's Era slot set
-            -- does not declare it. The slot ships with no id until this decision,
-            -- so it was never offered as a dead cell in the meantime.
-            local live_slots = {}
-            for i = 1, #ST.HUNTER.HUD_SLOTS do
-                if ST.HUNTER.HUD_SLOTS[i].key ~= "bestial_wrath" then
-                    live_slots[#live_slots + 1] = ST.HUNTER.HUD_SLOTS[i]
-                end
-            end
-            ST.HUNTER.HUD_SLOTS = live_slots
         end
+        -- Era-BASE: Bestial Wrath is not offered (the game never uses the 2.1
+        -- talent) - the guide's Era slot set simply does not declare it, and
+        -- the Utility HUD's known gate hides the unlearned slot there.
         -- The neutral publish follows the SAME build decision: the SoD rotation
         -- asks for the Raptor Strike, so the `raptor` key must not be published as
         -- neutral on that build (a rotation action can never be neutral, and the
@@ -3923,6 +3923,10 @@ function ST.HUNTER.gather_guide_inputs(self, out)
         inputs.hawk_active_count = nil
     end
     inputs.hawk_remaining_cd = get_guide_cooldown(hawk_current_id)
+    -- forever_guide's hawk arm reads the spell-named input keys; publish
+    -- aliases so it consumes the gathered values instead of live probes.
+    inputs.summon_hawk_known = inputs.hawk_known
+    inputs.summon_hawk_remaining_cd = inputs.hawk_remaining_cd
     if sniper_cast_time == nil and sniper_current_id ~= nil then
         local cast_ms = select(4, api.GetSpellInfo(sniper_current_id))
         if type(cast_ms) == "number" and cast_ms > 0 then
@@ -4350,7 +4354,7 @@ ST.HUNTER.guide = {
     end,
 
     -- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-    labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+    labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 --=========================================================================================
@@ -4412,10 +4416,10 @@ ST.HUNTER.HUD_SLOTS = {
         spell = SPELL_ID_BY_FAMILY.kill_command[st.family] },
     { key = "multi", title = "Multi-Shot", kind = "spell",
         spell = SPELL_ID_BY_FAMILY.multi[st.family] },
-    { key = "bestial_wrath", title = "Bestial Wrath", kind = "spell",
-        spell = SPELL_ID_BY_FAMILY.bestial_wrath[st.family] },
-    { key = "rapid_fire", title = "Rapid Fire", kind = "spell",
-        spell = SPELL_ID_BY_FAMILY.rapid_fire[st.family] },
+    -- Bestial Wrath + Rapid Fire are LONG class cooldowns: they live on the
+    -- right Utility HUD (utility_hud.lua hunter slots), never on the Main
+    -- rotation HUD (operator rule, 2.3.2 review). The guide frame still
+    -- prompts them; the Main row is rotation abilities with a cooldown only.
     { key = "aimed", title = "Aimed Shot", kind = "spell",
         spell = SPELL_ID_BY_FAMILY.aimed[st.family] },
     -- Counterattack (alert-group producer + guide arm, 2026-12-13): spell
@@ -4611,12 +4615,12 @@ function ST.HUNTER.get_hud_state(self, slot, now)
     end
 
     local db = self:get_class_table()
-    -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-    -- to honor, so the slot draws untinted rather than guessing.
-    if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+    -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+    -- nil value reads as ON (~= false); only an explicit false hides the tint.
+    if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
         s.usable = false
     end
-    if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+    if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
         s.in_range = false
     end
 
@@ -4660,35 +4664,6 @@ end
 -- One reused output table: no per-tick allocation on the label tick.
 ST.HUNTER.rotation_out = {}
 
--- The guide slot's localized spell name for an action key (the slot's current-rank
--- spell id, so a re-pointed icon re-points the label with it). Falls back to the
--- raw action key when the client's spell data has not answered yet.
-local rotation_name_cache = {}
-
-local function rotation_ability_name(action)
-    local spell_id
-    local slots = ST.HUNTER.guide.slots
-    for i = 1, #slots do
-        if slots[i].key == action then
-            spell_id = slots[i].spell_id
-            break
-        end
-    end
-    if spell_id then
-        local name = rotation_name_cache[spell_id]
-        if not name then
-            name = api.GetSpellInfo(spell_id)
-            if name then
-                rotation_name_cache[spell_id] = name
-            end
-        end
-        if name then
-            return name
-        end
-    end
-    return action
-end
-
 function ST.HUNTER.get_rotation_key(self)
     local guide = ST.HUNTER.guide
     local engine = st.hunter_guide
@@ -4697,8 +4672,11 @@ function ST.HUNTER.get_rotation_key(self)
     end
     local out = guide.evaluate(guide.gather(self, ST.HUNTER.guide_inputs),
         ST.HUNTER.rotation_out)
+    -- 2026-12-17: spell names left the label - every emitted action is
+    -- guide-slotted now, so the lit icon names it. The label carries only
+    -- the press-nothing advice (HOLD/RIDE/WAIT hold_texts).
     if out.action ~= nil then
-        return rotation_ability_name(out.action)
+        return nil
     end
     if out.hold then
         return out.hold_text
@@ -6266,16 +6244,16 @@ end
 --     ability someone adds cannot silently become a free press.
 --
 -- THE KEYS:
---   raptor          Raptor Strike - a guide slot on the ERA, SoD, TBC and Forever
---                   slot sets, and a rotation row on NONE of them under this key.
---                   So a Raptor Strike press is legitimate and ungraded where the
---                   rotation never asks for that SPELL.
+--   raptor_strike   Raptor Strike - a guide slot on the ERA, SoD, TBC and Forever
+--                   slot sets (renamed from the orphan `raptor` key 2026-12-17,
+--                   so guide, panel and rotation share one key now). It is a
+--                   rotation row on NONE of the Era-base/TBC rotations, so a
+--                   Raptor Strike press is legitimate and ungraded there.
 --                   THE ERA BUCKET IS BUILD-AWARE: the SoD build runs on the ERA
 --                   client and the engine's family-scoped publish reads st.family
 --                   only, so the ERA bucket covers BOTH builds - and on the SoD
---                   build the rotation DOES ask for the Raptor Strike (under the
---                   key `raptor_strike` - the same spell, one key apart). The
---                   class's OWN build decision therefore drops the key there; see
+--                   build the rotation DOES ask for the Raptor Strike, so the
+--                   class's OWN build decision drops the key there; see
 --                   apply_neutral_build_pick below.
 --   concussive_shot Concussive Shot - a control spell the rotation never asks for.
 --   sprint          Sprint - a movement spell.
@@ -6309,7 +6287,7 @@ end
 --=========================================================================================
 ST.HUNTER.practice_neutral_actions = {
     ERA = {
-        raptor = true,
+        raptor_strike = true, -- guide/panel key (was "raptor", the orphan key; renamed 2026-12-17)
         concussive_shot = true,
         sprint = true,
         healthstone = true,
@@ -6317,7 +6295,7 @@ ST.HUNTER.practice_neutral_actions = {
         food = true,
     },
     TBC = {
-        raptor = true,
+        raptor_strike = true,
         concussive_shot = true,
         sprint = true,
         healthstone = true,
@@ -6527,7 +6505,7 @@ function ST.HUNTER.apply_neutral_build_pick()
         -- to correct.
         return false
     end
-    published.ERA.raptor = nil
+    published.ERA.raptor_strike = nil -- panel key renamed 2026-12-17 (was the orphan "raptor")
     return true
 end
 
@@ -6785,6 +6763,46 @@ ST.HUNTER.practice_panel = {
         scenario = "hunter_rotation",
         drills = { "hunter_forced_move" },
     },
+    -- The rotation cadence strip (the operator's practice reference, 2026-12-16): one
+    -- lane per rotation ability so the strip TRACKS each ability over time, and the
+    -- cues come from the class's own rotation table through the shared cadence maths.
+    -- A rotation row with no lane of its own lands on its own action's lane, so a
+    -- lane only ever carries cues for one ability. The lane list is a TABLE (the
+    -- strip's contract reads it directly); it is built with the same accessor the
+    -- panel uses, so the lanes and the cues can never disagree about the rotation.
+    timeline_lanes = (function()
+        local lanes = {}
+        local seen = {}
+        local rotation = ST.HUNTER.practice_rotation_for()
+        if type(rotation) == "table" then
+            for i = 1, #rotation do
+                local row = rotation[i]
+                if type(row) == "table" and type(row.action) == "string" and not seen[row.action] then
+                    seen[row.action] = true
+                    lanes[#lanes + 1] = { key = row.action, name = row.label or row.action }
+                end
+            end
+        end
+        return lanes
+    end)(),
+    upcoming = function(ui, now, horizon)
+        local module = ST.HUNTER
+        local rotation = ST.HUNTER.practice_rotation_for()
+        if type(rotation) ~= "table" or #rotation == 0 then
+            return {}
+        end
+        local anchor = now
+        if type(ui) == "table" and type(ui.playhead_anchor) == "function" then
+            local ok, resolved = pcall(ui.playhead_anchor, ui, now)
+            if ok and type(resolved) == "number" then
+                anchor = resolved
+            end
+        end
+        local out, count = st.practice.timeline_cadence(nil, rotation, anchor, now, horizon,
+            module.PRACTICE_GCD_SECONDS, module.PRACTICE_CYCLE_SECONDS)
+        return out
+    end,
+    timeline_title = "Rotation cadence",
     scenario_key = function() return ST.HUNTER.get_practice_scenario_key() end,
     order = function() return ST.HUNTER.practice_shot_order() end,
     label = function(key) return ST.HUNTER.practice_shot_label(key) end,

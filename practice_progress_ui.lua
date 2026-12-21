@@ -880,7 +880,10 @@ function ui.build_frame(ST)
     ui.frame = frame
     frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    frame:SetFrameStrata("HIGH")
+    -- DIALOG with the practice panel/timeline (v2.3.0 behind-window fix,
+    -- practice_ui.lua build_panel): this stats frame is a window too and
+    -- hid under the dashboard at HIGH. open_frame bumps the level on show.
+    frame:SetFrameStrata("DIALOG")
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -1284,6 +1287,16 @@ function ui.open_frame(ST)
     ui.history_offset = 1
     ui.refresh_frame(ST)
     frame:Show()
+    -- v2.3.0 raise-on-show (mirrors practice_ui.raise_window): newest
+    -- practice window wins within DIALOG. Guarded/pcall'd, same shape.
+    if type(frame.GetFrameLevel) == "function" and type(frame.SetFrameLevel) == "function" then
+        pcall(function()
+            local level = frame:GetFrameLevel()
+            if type(level) == "number" then
+                frame:SetFrameLevel(level + 1)
+            end
+        end)
+    end
     ui.frame_open = true
     return true
 end

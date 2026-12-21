@@ -51,6 +51,7 @@
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
+local api = st.api
 
 st.rotation_text = st.rotation_text or {}
 local RT = st.rotation_text
@@ -447,12 +448,21 @@ function RT.save_position(self)
     local scale = frame:GetScale() or 1
     local cx, cy = frame:GetCenter()
     local ux, uy = UIParent:GetCenter()
-    if not (cx and cy and ux and uy) then
+    if type(cx) ~= "number" or type(cy) ~= "number" or type(ux) ~= "number" or type(uy) ~= "number" then
+        return
+    end
+    -- A restricted geometry read keeps type() == number but raises on arithmetic.
+    -- api is captured at load and may be nil on a load-order edge, so resolve the
+    -- probe into a local first (never index a possibly-nil api inside OnDragStop).
+    local is_secret_fn = type(api) == "table" and api.is_secret or nil
+    if type(is_secret_fn) == "function"
+        and (is_secret_fn(cx) or is_secret_fn(cy) or is_secret_fn(ux) or is_secret_fn(uy) or is_secret_fn(scale)) then
         return
     end
     local point = RT.anchor_point_for(db.rotation_label_align)
     local centre_x = cx * scale - ux
-    local w = (frame:GetWidth() or 0) * scale
+    local width = frame:GetWidth()
+    local w = (type(width) == "number" and not (type(is_secret_fn) == "function" and is_secret_fn(width)) and width or 0) * scale
     local anchor_x = centre_x
     if point == "LEFT" then
         anchor_x = centre_x - w / 2

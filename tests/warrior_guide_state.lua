@@ -1826,8 +1826,8 @@ check(ui.inert ~= true, "the warrior provider is live")
 eq(ui.get_provider(ST), ST.WARRIOR.guide, "the warrior guide resolves as the frame's provider")
 
 local slots = ST.WARRIOR.guide.slots
-eq(#slots, 10, "the Wrath default (fury) declares the six core slots plus the utility spine's four rows")
-eq(#slots, 10, "the slot set is the six core slots plus the utility spine's four rows")
+eq(#slots, 11, "the Wrath default (fury) declares the six core slots plus the utility spine's four rows + battle stance")
+eq(#slots, 11, "the slot set is the six core slots plus the utility spine's four rows + battle stance")
 local expected_keys = { "op", "execute", "slam", "hs", "bt", "ww" }
 for i = 1, #expected_keys do
     eq(slots[i].key, expected_keys[i], "slot " .. i .. " is " .. expected_keys[i])
@@ -1842,15 +1842,15 @@ eq(slots[3].spell_id, 47475, "post_init resolved slam to the client's current ra
 eq(slots[4].spell_id, 47450, "post_init resolved hs to the client's current rank")
 eq(slots[5].spell_id, 30335, "post_init resolved bt to the wotlk-current rank")
 eq(slots[6].spell_id, 1680, "post_init resolved ww to the sim-cited base id")
-eq(ST.WARRIOR.guide.labels.next_action, "Next action:", "labels.next_action is the default")
+eq(ST.WARRIOR.guide.labels.next_action, nil, "labels.next_action is gone (caption surface removed)")
 eq(ST.WARRIOR.guide.labels.hold, "HOLD", "labels.hold is the default")
 eq(ST.WARRIOR.guide.labels.ride, "RIDE", "labels.ride is the default")
 eq(ST.WARRIOR.guide.rotation_key, nil, "no rotation text source is declared")
 eq(ST.WARRIOR.guide.rotation_names, nil, "no rotation name map is declared")
 
 -- The frame: one icon per slot, in order, showing the resolved rank textures.
-eq(#ui.icons, 10, "the frame holds one icon per slot")
-eq(sandbox.frames, 31, "frame count: group + the slots' icons/borders/cooldowns + hold")
+eq(#ui.icons, 11, "the frame holds one icon per slot")
+eq(sandbox.frames, 33, "frame count: group + the slots' icons/borders/cooldowns + hold")
 for i = 1, #slots do
     eq(ui.icons[i].slot, slots[i], "icon " .. i .. " follows the slot declaration order")
 end
@@ -1860,7 +1860,7 @@ eq(ui.icons[3].icon.texture.texture, "icon_slam", "the slam icon shows the curre
 eq(ui.icons[4].icon.texture.texture, "icon_hs", "the hs icon shows the current rank's texture")
 eq(ui.icons[5].icon.texture.texture, "icon_bt", "the bt icon shows the Bloodthirst texture")
 eq(ui.icons[6].icon.texture.texture, "icon_ww_r1", "the ww icon shows the rank-1 art (rank-invariant)")
-eq(ui.frame.label.text, "Next action:", "the label carries the default caption")
+eq(ui.frame.label, nil, "no caption surface exists (label removed 2026-12-17)")
 eq(ui.icons[1].remaining_key, "op_remaining", "the swipe field names are derived from the key")
 eq(ui.icons[5].expires_key, "bt_expires", "the expiry field name is derived from the key")
 eq(ui.icons[3].glow_key, nil, "the warrior slots carry no glow")
@@ -2620,8 +2620,8 @@ check(eui.frame ~= nil, "Era post_init builds the guide frame through the real h
 eq(eui.get_provider(EST), EST.WARRIOR.guide, "the Era guide resolves as the frame's provider")
 
 local eslots = EST.WARRIOR.guide.slots
-eq(#eslots, 13, "Era declares the seven core slots plus the utility spine's six rows")
-eq(#eslots, 13, "the Era slot set is the seven core slots plus the utility spine's six rows")
+eq(#eslots, 14, "Era declares the seven core slots plus the utility spine's six rows + gladiator")
+eq(#eslots, 14, "the Era slot set is the seven core slots plus the utility spine's six rows + gladiator")
 local eexpected_keys = { "op", "execute", "slam", "hs", "bt", "ww", "hamstring" }
 for i = 1, #eexpected_keys do
     eq(eslots[i].key, eexpected_keys[i], "Era slot " .. i .. " is " .. eexpected_keys[i])
@@ -2638,8 +2638,8 @@ eq(eslots[5].spell_id, 23884, "Era post_init resolved bt to the vanilla rank")
 eq(eslots[6].spell_id, 1680, "Era post_init resolved ww to the sim-cited base id")
 eq(eslots[7].spell_id, 18499, "Era post_init resolved hamstring to the known TBC rank")
 
-eq(#eui.icons, 13, "the Era frame holds one icon per slot")
-eq(era.frames, 40, "Era frame count: group + the slots' icons/borders/cooldowns + hold")
+eq(#eui.icons, 14, "the Era frame holds one icon per slot")
+eq(era.frames, 42, "Era frame count: group + the slots' icons/borders/cooldowns + hold")
 for i = 1, #eslots do
     eq(eui.icons[i].slot, eslots[i], "Era icon " .. i .. " follows the slot declaration order")
 end
@@ -2868,7 +2868,7 @@ eq(AST.warrior_is_arms, true, "Mortal Strike known freezes the arms branch")
 eq(AST.warrior_is_sod, false, "no runes freezes no SoD flag on Wrath")
 
 local aslots = AST.WARRIOR.guide.slots
-eq(#aslots, 8, "arms declares the six core slots plus the utility spine's two rows")
+eq(#aslots, 10, "arms declares the six core slots plus the utility spine's two rows + both stances")
 local aexpected_keys = { "op", "execute", "rend", "ms", "bladestorm", "hs" }
 for i = 1, #aexpected_keys do
     eq(aslots[i].key, aexpected_keys[i], "arms slot " .. i .. " is " .. aexpected_keys[i])
@@ -2879,8 +2879,8 @@ eq(aslots[3].spell_id, 47465, "arms post_init resolved rend to the WotLK rank")
 eq(aslots[4].spell_id, 47486, "arms post_init resolved ms to the WotLK rank")
 eq(aslots[5].spell_id, 63784, "arms bladestorm keeps its single id")
 eq(aslots[5].swipe_duration, 90, "arms bladestorm carries the 90 s swipe fallback")
-eq(#aui.icons, 8, "the arms frame holds one icon per slot")
-eq(arms_sb.frames, 26, "arms frame count: group + the slots' icons/borders/cooldowns + hold")
+eq(#aui.icons, 10, "the arms frame holds one icon per slot")
+eq(arms_sb.frames, 30, "arms frame count: group + the slots' icons/borders/cooldowns + hold")
 eq(aui.icons[3].icon.texture.texture, "icon_rend",
     "the rend icon shows the WotLK rank's texture")
 eq(aui.icons[4].icon.texture.texture, "icon_ms",
@@ -3041,7 +3041,7 @@ eq(SST.warrior_is_sod, true, "Raging Blow known freezes the SoD branch")
 eq(SST.warrior_is_arms, false, "no Mortal Strike known freezes no arms flag on SoD")
 
 local sslots = SST.WARRIOR.guide.slots
-eq(#sslots, 12, "SoD declares the eight core slots plus the utility spine's four rows")
+eq(#sslots, 13, "SoD declares the eight core slots plus the utility spine's four rows + gladiator")
 local sexpected_keys = { "execute", "slam", "hs", "bt", "ww", "raging_blow",
     "rend", "op" }
 for i = 1, #sexpected_keys do
@@ -3054,8 +3054,8 @@ eq(sslots[6].swipe_duration, 8, "SoD raging_blow carries the 8 s swipe fallback"
 eq(sslots[7].spell_id, 772, "SoD rend keeps the rank-1 fallback (no Rend book entry)")
 eq(sslots[7].swipe_duration, 1.5, "SoD rend carries the GCD-length swipe fallback")
 eq(sslots[8].spell_id, 7384, "SoD op keeps the Overpower rank-1 id")
-eq(#sui.icons, 12, "the SoD frame holds one icon per slot")
-eq(sod_sb.frames, 36, "SoD frame count: group + the slots' icons/borders/cooldowns + hold")
+eq(#sui.icons, 13, "the SoD frame holds one icon per slot")
+eq(sod_sb.frames, 38, "SoD frame count: group + the slots' icons/borders/cooldowns + hold")
 eq(sui.icons[6].icon.texture.texture, "icon_raging",
     "the raging icon shows the rune texture")
 

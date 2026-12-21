@@ -88,6 +88,8 @@ local function make_sandbox(opts)
             shown = true, text = "", color = nil,
             SetPoint = function() end,
             SetFont = function() return true end,
+            SetShadowColor = function(self, r, g, b, a) self.shadow_color = { r, g, b, a } end,
+            SetShadowOffset = function(self, x, y) self.shadow_offset = { x, y } end,
             GetFont = function() return "Fonts\\FRIZQT__.TTF", 13, "OUTLINE" end,
             SetText = function(self, t) self.text = t end,
             SetTextColor = function(self, r, g, b, a) self.color = { r, g, b, a } end,
@@ -249,7 +251,7 @@ local function make_sandbox(opts)
         return {}
     end
 
-    for _, rel in ipairs({ "config_presets.lua", "utility_hud.lua" }) do
+    for _, rel in ipairs({ "config_presets.lua", "hud_shared.lua", "utility_hud.lua" }) do
         local chunk = assert(loadfile(ROOT .. rel))
         setfenv(chunk, env)
         chunk("SwedgeTimer", st)
@@ -277,6 +279,17 @@ do
         eq(b.UH.options_visible(b.ST), true, cls .. ": options_visible is true")
         eq(b.UH.init(b.ST), true, cls .. ": init succeeds")
         check(b.UH.frame ~= nil and #b.UH.icons == #slots, cls .. ": built matching icon frames")
+        -- v2.3.0 text pass: all three Utility text surfaces carry the house
+        -- 1px shadow fallback (outline=none legibility).
+        local ui_icon = b.UH.icons[1]
+        if ui_icon then
+            eq(ui_icon.text.shadow_offset and ui_icon.text.shadow_offset[1], 1,
+                cls .. ": utility icon text shadow offset x is 1")
+            eq(ui_icon.text.shadow_offset and ui_icon.text.shadow_offset[2], -1,
+                cls .. ": utility icon text shadow offset y is -1")
+            eq(ui_icon.count_text.shadow_offset and ui_icon.count_text.shadow_offset[1], 1,
+                cls .. ": utility count text shadow offset is applied")
+        end
     end
 
     local mage = make_sandbox({ class = "MAGE" })
@@ -293,7 +306,9 @@ do
         return nil
     end
 
-    -- Wave 3 Forever raid slots: Druid Berserk (417141) and Rogue Death Mark (1325756)
+    -- Wave 3 Forever raid slots: Druid Berserk (417141). Rogue Death Mark is
+    -- deliberately NOT a Utility slot (review fix): it is a Forever rotation
+    -- finisher owned by the Main HUD, so only one cooldown swipe may exist.
     local dr = make_sandbox({ class = "DRUID", default_known = false, known = { [417141] = true } })
     dr.UH.init(dr.ST)
     local berserk_icon = find_icon(dr.UH.icons, "berserk")
@@ -306,13 +321,8 @@ do
 
     local rg = make_sandbox({ class = "ROGUE", default_known = false, known = { [1325756] = true } })
     rg.UH.init(rg.ST)
-    local dm_icon = find_icon(rg.UH.icons, "death_mark")
-    check(dm_icon ~= nil, "ROGUE Death Mark slot exists")
-    eq(dm_icon:IsShown(), true, "ROGUE Death Mark (1325756) shown when learned")
-    rg.sb.known[1325756] = false
-    rg.UH.invalidate_known_cache()
-    rg.UH.layout(rg.ST)
-    eq(dm_icon:IsShown(), false, "ROGUE Death Mark auto-hides when unlearned")
+    eq(find_icon(rg.UH.icons, "death_mark"), nil,
+        "ROGUE Death Mark has no Utility slot (Main HUD owns the cooldown face)")
 end
 
 -- 3. Spell-known auto-hide + unlocked preview cap (6 icons)
@@ -473,7 +483,7 @@ do
         { class = "SHAMAN",  known = { [36936] = true, [2484] = true }, want = { "totemic_recall", "earthbind_totem" } },
         { class = "DRUID",   known = { [6795] = true }, want = { "growl" } },
         { class = "ROGUE",   known = { [408] = true, [1776] = true }, want = { "kidney_shot", "gouge" } },
-        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "summon_hawk", "racial_elunes_light" } },
+        { class = "HUNTER",  known = { [1293241] = true, [1259799] = true }, want = { "racial_elunes_light" } },
     }
     for _, spec in ipairs(v225_checks) do
         local m = make_sandbox({ class = spec.class, family = "FOREVER", default_known = false, known = spec.known })
@@ -508,39 +518,25 @@ do
     end
     check(visible_idx >= 7, "utility_hud: Hunter has at least 7 visible icons to verify 2nd row wrap")
 
-    -- Summon Hawk live 2-slot guardian tracker renders directly on the Utility HUD icon
-    local hawk_count, hawk_rem, hawk_start = 1, 15, 985
-    g.st.class_tools_hud = {
-        get_active_hawks = function()
-            return hawk_count, hawk_rem, hawk_start, 18
-        end,
-    }
-    local hawk_icon
+    -- Summon Hawk guardians live on the MAIN HUD (summon_hawk_1/2 in
+    -- forever_guide.lua, operator order 2026-12-21): the Utility HUD carries
+    -- NO hawk slots anymore (the per-entry recorder paint moved with them).
+    -- Rapid Fire stays Utility-owned (long cooldown) at index 1.
     local has_hunters_mark = false
+    local has_summon_hawk = false
     for i = 1, #g.UH.icons do
-        if g.UH.icons[i].slot.key == "summon_hawk" then
-            hawk_icon = g.UH.icons[i]
-        elseif g.UH.icons[i].slot.key == "hunters_mark" then
+        if g.UH.icons[i].slot.key == "hunters_mark" then
             has_hunters_mark = true
         end
+        if g.UH.icons[i].slot.key == "summon_hawk_1" or g.UH.icons[i].slot.key == "summon_hawk_2" then
+            has_summon_hawk = true
+        end
     end
-    check(hawk_icon ~= nil, "utility_hud: Hunter has summon_hawk icon")
-    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "summon_hawk", "utility_hud: summon_hawk is always leftmost (index 1)")
+    eq(has_summon_hawk, false, "utility_hud: Summon Hawk guardians are Main-owned (no Utility hawk slots)")
+    eq(g.UH.icons[1] and g.UH.icons[1].slot.key, "rapid_fire", "utility_hud: rapid_fire is leftmost (index 1) after the hawk move")
     eq(has_hunters_mark, false, "utility_hud: hunters_mark removed from Hunter utility slots")
+    -- P2: face recount + drv stamp from an update tick (diag util2/drv).
     g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.text, "1", "utility_hud summon_hawk: shows count 1")
-    eq(hawk_icon.text.text, "15", "utility_hud summon_hawk: shows remaining 15s")
-    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border is 3px")
-    hawk_count, hawk_rem, hawk_start = 2, 3, 985
-    g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.text, "2", "utility_hud summon_hawk: shows count 2")
-    eq(hawk_icon.text.text, "3", "utility_hud summon_hawk: shows soonest remaining 3s")
-    eq(hawk_icon.borders.TOP.h, 3, "utility_hud summon_hawk: active glow border stays 3px at 2 stacks")
-    hawk_count, hawk_rem = 0, 0
-    g.UH.update(g.ST, 1000)
-    eq(hawk_icon.count_text.shown, false, "utility_hud summon_hawk: hides count_text when 0 active")
-    eq(hawk_icon.borders.TOP.h, 1, "utility_hud summon_hawk: restores 1px border when 0 active")
-    -- P2: face recount + drv stamp from the same updates (diag util2/drv).
     eq(g.UH.last_tick_at, 1000, "P2 util2: UH.update stamps last_tick_at")
     check(type(g.UH.face_counts) == "table"
         and g.UH.face_counts.shown + g.UH.face_counts.hidden == #g.UH.icons,
@@ -899,6 +895,13 @@ do
         eq(el_f.spell, 1259799, "racials: Elune's Light FOREVER primary 1259799")
         eq(b.UH.racial_slot_for("racial_elunes_light", "CLASSIC").skeleton, true,
             "racials: Elune's Light CLASSIC is a skeleton")
+        -- Shatter Curse (DB2 wowf 1.60.1.71309): Forever Orc primary 1299026,
+        -- skeleton on CLASSIC; bench/swing_plus_shatter_2026-12-17.md.
+        local sc_f = b.UH.racial_slot_for("racial_shatter_curse", "FOREVER")
+        eq(sc_f.spell, 1299026, "racials: Shatter Curse FOREVER primary 1299026")
+        eq(sc_f.skeleton, nil, "racials: Shatter Curse FOREVER resolves (no skeleton)")
+        eq(b.UH.racial_slot_for("racial_shatter_curse", "CLASSIC").skeleton, true,
+            "racials: Shatter Curse CLASSIC is a skeleton")
         -- TBC resolves through the CLASSIC bucket (consumable bucket precedent).
         eq(b.UH.racial_slot_for("racial_stoneform", "TBC").spell, 20594,
             "racials: TBC bucket resolves to CLASSIC primary")
@@ -961,7 +964,7 @@ do
         eq(found.racial_read_leyline, true, "skyborne: Read Leyline utility slot exists")
         eq(found.racial_skysight, true, "skyborne: Skysight utility slot exists (DB2-verified active)")
         eq(found.racial_walk_on_air, true, "skyborne: Walk on Air utility slot exists (DB2-verified active)")
-        eq(#b.UH.RACIAL_SLOTS, 16, "skyborne: 16 racial templates after Skysight/Walk on Air added")
+        eq(#b.UH.RACIAL_SLOTS, 17, "racials: 17 templates (16 + Shatter Curse, DB2-verified 2026-12-17)")
         local sk = b.UH.racial_slot_for("racial_skysight", "FOREVER")
         eq(sk.spell, 1259686, "skyborne: Skysight FOREVER primary is 1259686")
         set_eq(sk.ids, { 1259686 }, "skyborne: Skysight FOREVER ids are {1259686}")
@@ -1119,6 +1122,52 @@ do
         b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
         eq(b.UH.race_rebuilds, 1, "R5: a stable signature rebuilds nothing and does not count")
         eq(b.UH.icons, stable_icons, "icon rebuild: stable signature does not churn icons")
+    end
+
+    -- D4/D5: SPELLS_CHANGED re-lays out ONLY when the known-set flips, and a
+    -- race rebuild reuses pooled frames instead of creating fresh ones.
+    do
+        local b = make_sandbox({ class = "HUNTER", family = "FOREVER", clock = 1000,
+            default_known = false, known = { [3045] = true } })
+        b.UH.init(b.ST)
+        local function shown(key)
+            for i = 1, #b.UH.icons do
+                local ic = b.UH.icons[i]
+                if ic.slot.key == key then return ic:IsShown() end
+            end
+            return nil
+        end
+        eq(shown("rapid_fire"), true, "D4: known slot shown after init layout")
+        local layouts = 0
+        local orig_layout = b.UH.layout
+        b.UH.layout = function(self) layouts = layouts + 1; return orig_layout(self) end
+        -- No known-set change: SPELLS_CHANGED must not re-layout.
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 0, "D4: SPELLS_CHANGED with no known-set change skips layout")
+        -- Learn a new spell: the set flips, layout runs exactly once.
+        b.sb.known[5384] = true
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 1, "D4: learning a spell re-layouts once")
+        eq(shown("feign_death"), true, "D4: newly learned slot now shows")
+        -- Unlearn it again: flips back, layout runs again.
+        b.sb.known[5384] = false
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "SPELLS_CHANGED")
+        eq(layouts, 2, "D4: unlearning re-layouts")
+        eq(shown("feign_death"), false, "D4: unlearned slot hides again")
+        b.UH.layout = orig_layout
+
+        -- D5: a race rebuild reuses pooled frames (identity preserved), and
+        -- the pool never grows past the live set size.
+        local before = {}
+        for i = 1, #b.UH.icons do before[b.UH.icons[i]] = true end
+        b.sb.race_file, b.sb.race_localized = "Orc", "Orc"
+        b.UH.driver.scripts.OnEvent(b.UH.driver, "PLAYER_REGEN_ENABLED")
+        local reused = 0
+        for i = 1, #b.UH.icons do
+            if before[b.UH.icons[i]] then reused = reused + 1 end
+        end
+        check(reused >= 1, "D5: race rebuild reuses pooled icon frames (no fresh orphan set)")
+        check(#b.UH.icon_pool <= #b.UH.icons, "D5: pool is bounded by the live icon count")
     end
 end
 

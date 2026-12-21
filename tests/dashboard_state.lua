@@ -85,7 +85,7 @@ local function make_widget(kind, name, parent)
         CheckButton = { OnClick = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnEvent = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
         Slider = { OnValueChanged = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
         ScrollFrame = { OnMouseWheel = 1, OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1 },
-        EditBox = { OnEnterPressed = 1, OnEscapePressed = 1, OnEditFocusLost = 1, OnFocusGained = 1, OnTextChanged = 1, OnEnter = 1, OnLeave = 1, OnMouseDown = 1, OnMouseUp = 1, OnUpdate = 1, OnShow = 1, OnHide = 1 },
+        EditBox = { OnEnterPressed = 1, OnEscapePressed = 1, OnEditFocusLost = 1, OnEditFocusGained = 1, OnTextChanged = 1, OnEnter = 1, OnLeave = 1, OnMouseDown = 1, OnMouseUp = 1, OnUpdate = 1, OnShow = 1, OnHide = 1 },
         StatusBar = { OnEnter = 1, OnLeave = 1, OnUpdate = 1, OnShow = 1, OnHide = 1, OnMouseDown = 1, OnMouseUp = 1, OnMouseWheel = 1 },
     }
     local function validate_script(self, ev, fn, verb)
@@ -110,7 +110,10 @@ local function make_widget(kind, name, parent)
     function w:Hide() self.shown = false end
     function w:IsShown() return self.shown == true end
     function w:SetTexture(t) self.tex = t end
-    function w:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+    -- Real client semantics: SetColorTexture REPLACES the region texture with a
+    -- flat colour (this is the white-square bug dX fixed). Model it faithfully
+    -- so any dashboard path tinting an icon this way fails the pin below.
+    function w:SetColorTexture(r, g, b, a) self.color = { r, g, b, a }; self.tex = "COLOR_TEXTURE" end
     function w:SetVertexColor(r, g, b, a) self.vcolor = { r, g, b, a } end
     function w:SetText(t) self.text = t end
     function w:SetJustifyH(j) self.jh = j end
@@ -132,6 +135,7 @@ local created_frames = 0
 local acd_opened = nil
 local design_toggled = 0
 local practice_toggled = 0
+local practice_opened = 0
 local hud_applied = 0
 local bar_vis_calls = 0
 local bar_size_calls = 0
@@ -253,7 +257,8 @@ local ST = {
 local st = {
     family = "FOREVER",
     designmode = { toggle = function() design_toggled = design_toggled + 1 end },
-    practice_ui = { toggle = function() practice_toggled = practice_toggled + 1 end },
+    practice_ui = { toggle = function() practice_toggled = practice_toggled + 1 end,
+        open = function() practice_opened = practice_opened + 1 end },
     hud = { apply_settings = function() hud_applied = hud_applied + 1 end },
     class_tools_hud = {
         apply_settings = function() hud_applied = hud_applied + 1 end,
@@ -273,6 +278,10 @@ local st = {
                 -- Consumable item-kind slot (2026-12-13 HU-12): derivation must
                 -- enumerate it exactly like a spell slot (key/title only).
                 { key = "consumable_healthstone", title = "Healthstone", kind = "item", items = { 9421 } },
+                -- Rank-ladder fallback fixture (2026-12-15): the primary spell id is
+                -- absent on the client (GetSpellInfo(16857) -> nil) while a rank id in
+                -- `ids` resolves. The dashboard card must fall back to that rank icon.
+                { key = "faerie_fire", title = "Faerie Fire (Feral)", kind = "debuff", spell = 16857, ids = { 770, 9907 } },
             }
         end,
     },
@@ -286,7 +295,10 @@ local st = {
         end,
     },
     api = {
-        GetSpellInfo = function(id) return "Spell " .. tostring(id), nil, "icon:" .. tostring(id) end,
+        GetSpellInfo = function(id)
+            if id == 16857 then return nil end
+            return "Spell " .. tostring(id), nil, "icon:" .. tostring(id)
+        end,
         GetInventoryItemTexture = function(slot) return "trinketicon:" .. tostring(slot) end,
         GetItemIcon = function(id) return "itemicon:" .. tostring(id) end,
         is_secret = function() return false end,
@@ -420,15 +432,22 @@ do
         end
         return n
     end
-    eq(ability_card_count(), 8,
-        "dashboard abilities: 3 Main + 3 Utility (incl. item-kind consumable) + 2 Class Tools icon cards")
+    eq(ability_card_count(), 9,
+        "dashboard abilities: 3 Main + 4 Utility (incl. item-kind consumable + rank-ladder fallback) + 2 Class Tools icon cards")
     eq(find_ability_card("Arcane Shot (classic)"), nil,
         "dashboard abilities: the classic Main list does not render on Forever (fg source wins)")
+    local faerie = find_ability_card("Faerie Fire (Feral)")
+    check(faerie ~= nil, "dashboard abilities: the rank-fallback Faerie Fire card exists")
+    if faerie then
+        eq(faerie.icon.tex, "icon:770",
+            "dashboard abilities: an absent primary spell falls back to the first resolvable id in slot.ids")
+    end
 
     local aimed = find_ability_card("Aimed Shot")
     check(aimed ~= nil, "dashboard abilities: the Forever Aimed card exists")
     if aimed then
         eq(aimed.icon.tex, "icon:19434", "dashboard abilities: the spell icon resolves from the slot spell")
+        eq(aimed.icon.color, nil, "dashboard abilities: a resolved icon is never SetColorTexture-replaced (white-square bug)")
         -- Main-HUD contract: shipped defaults materialise hud_forever_show_<key>
         -- (getter is rawget == true); simulate the materialised default.
         class_db.hud_forever_show_aimed = true
@@ -499,6 +518,30 @@ end
 eq(found_hunter_stack, true, "dashboard: Class & Guide shows Hunter Melee Stack for HUNTER")
 eq(found_paladin_twist, false, "dashboard: Class & Guide hides Paladin Seal Twisting for HUNTER")
 
+-- 9b) Dashboard class + ability icons (2026-12-15): verified classicon_* on the
+-- header/Overview/Class page, and class-page ability toggles carry their ability
+-- icon (Rapid Fire 3045) while non-ability switches stay plain cards.
+eq(frame.class_icon and frame.class_icon.tex, "Interface\\Icons\\classicon_hunter",
+    "dashboard icons: header shows the active class icon (classicon_hunter)")
+eq(frame.overview_class_icon and frame.overview_class_icon.tex, "Interface\\Icons\\classicon_hunter",
+    "dashboard icons: Overview status card shows the active class icon")
+eq(frame.class_page_icon and frame.class_page_icon.tex, "Interface\\Icons\\classicon_hunter",
+    "dashboard icons: Class & Guide header shows the active class icon")
+do
+    local rf_card, proc_card = nil, nil
+    for _, ch in ipairs(frame.pages.class.body.children or {}) do
+        local t = ch.title and ch.title.text
+        if t == "Rapid Fire Aura Bar" then rf_card = ch end
+        if t == "Proc Alerts" then proc_card = ch end
+    end
+    check(rf_card ~= nil and rf_card.icon ~= nil,
+        "dashboard icons: class ability toggle (Rapid Fire Aura Bar) renders an icon card")
+    eq(rf_card and rf_card.icon.tex, "icon:3045",
+        "dashboard icons: Rapid Fire toggle icon resolves from spell 3045")
+    check(proc_card ~= nil and proc_card.icon == nil,
+        "dashboard icons: non-ability toggle (Proc Alerts) stays a plain card")
+end
+
 -- 10) Design & Practice tab
 D.select_tab("design")
 local found_grid, found_dst = false, false
@@ -519,7 +562,12 @@ practice_btn.scripts.OnClick(practice_btn)
 lock_btn.scripts.OnClick(lock_btn)
 all_opts_btn.scripts.OnClick(all_opts_btn)
 eq(design_toggled, 1, "dashboard: footer Design Mode button calls designmode.toggle")
-eq(practice_toggled, 1, "dashboard: footer Practice button calls practice_ui.toggle")
+eq(practice_opened, 1, "dashboard v230: footer Practice button calls practice_ui.open (never toggle-stops a running session)")
+eq(practice_toggled, 0, "dashboard v230: footer Practice button does NOT call toggle")
+-- The footer handler hides the dashboard first (v230 behind-window fix);
+-- later sections drive the Diag pane against a shown frame, so re-show it.
+check(frame:IsShown() == false, "dashboard v230: footer Practice button hides the dashboard")
+D.show(ST)
 eq(class_db.timers_locked, true, "dashboard: footer Lock button toggles timers_locked")
 eq(acd_opened, "SwedgeTimer_Options", "dashboard: footer All Settings opens AceConfigDialog")
 
@@ -1250,7 +1298,7 @@ do
     check(edit.highlight_args ~= nil and edit.highlight_args[1] == 0,
         "diag-pane copy: Copy highlights from the start")
     edit.highlight_count = 0
-    edit.scripts.OnFocusGained(edit)
+    edit.scripts.OnEditFocusGained(edit)
     eq(edit.highlight_count, 1, "diag-pane copy: focusing the EditBox selects all text")
 
     before = builds
@@ -1292,14 +1340,14 @@ end
 do
     local WN = st.whats_new
     check(type(WN) == "table", "whatsnew: whats_new.lua registers st.whats_new")
-    eq(WN.releases[1].version, "2.2.9", "whatsnew data: newest entry is the shipped 2.2.9")
-    eq(WN.releases[1].pending, false, "whatsnew data: 2.2.9 entry shipped (pending = false after the release flip)")
-    eq(WN.releases[1].date, "2026-12", "whatsnew data: 2.2.9 entry carries the release-flip date (not in-development)")
-    eq(WN.releases[1].summary:find("In development: ", 1, true), nil, "whatsnew data: 2.2.9 summary prefix stripped at release flip")
+    eq(WN.releases[1].version, "2.3.2", "whatsnew data: newest entry is the shipped 2.3.2")
+    eq(WN.releases[1].pending, false, "whatsnew data: 2.3.0 entry shipped (pending = false after the release flip)")
+    eq(WN.releases[1].date, "2026-12", "whatsnew data: 2.3.0 entry carries the release-flip date (not in-development)")
+    eq(WN.releases[1].summary:find("In development: ", 1, true), nil, "whatsnew data: 2.3.0 summary prefix stripped at release flip")
     eq(WN.resolve_release("2.2.7").version, "2.2.7", "whatsnew data: exact version match wins over the newest entry")
     eq(WN.resolve_release("2.2.8").pending, false, "whatsnew data: resolve_release(2.2.8) returns the flipped entry")
     eq(WN.resolve_release("2.2.8").version, "2.2.8", "whatsnew data: 2.2.8 resolves once shipped")
-    eq(WN.resolve_release("9.9.9").version, "2.2.9", "whatsnew data: unknown version falls back to newest entry")
+    eq(WN.resolve_release("9.9.9").version, "2.3.2", "whatsnew data: unknown version falls back to newest entry")
     local tag_ok = true
     local shapes_ok = true
     for _, rel in ipairs(WN.releases) do
@@ -1531,7 +1579,7 @@ do
         if n == "SwedgeTimerWhatsNewFrame" then in_special = true end
     end
     check(in_special, "whatsnew popup: registered in UISpecialFrames (ESC closes)")
-    eq(#wn._wn_chips, 4, "whatsnew popup: one version chip per release entry")
+    eq(#wn._wn_chips, 5, "whatsnew popup: one version chip per release entry")
     check(#wn._wn_pool >= 8, "whatsnew popup: pooled item cards cover the largest entry")
     check(wn._wn_pool[1]:IsShown() and wn._wn_pool[1].title_fs.text ~= "",
         "whatsnew popup: first pooled item card renders title text")
@@ -1545,11 +1593,11 @@ do
     eq(D.show_whats_new(ST, true), true, "whatsnew gate: force bypasses the toggle (explicit reopen)")
     ST.db.profile.show_whats_new = nil
     wn._wn_chips[1].btn.scripts.OnClick(wn._wn_chips[1].btn)
-    check(wn._wn_hero_headline.text:find("2.2.9", 1, true) ~= nil,
-        "whatsnew popup: chip renders the shipped 2.2.9 entry")
+    check(wn._wn_hero_headline.text:find("2.3.2", 1, true) ~= nil,
+        "whatsnew popup: chip renders the shipped 2.3.2 entry")
     check(wn._wn_subtitle.text:find("in development", 1, true) == nil,
         "whatsnew popup: shipped entry carries no in-development label")
-    check(wn._wn_subtitle.text:find("SwedgeTimer v2.2.9", 1, true) ~= nil,
+    check(wn._wn_subtitle.text:find("SwedgeTimer v2.3.2", 1, true) ~= nil,
         "whatsnew popup: subtitle shows the shipped version cleanly")
     check(wn._wn_auto_box:GetChecked() == true, "whatsnew popup: footer checkbox reflects profile (nil = on)")
     wn._wn_auto_box.scripts.OnClick(wn._wn_auto_box)

@@ -1252,8 +1252,10 @@ do
         eq(ST2.DRUID.defaults.show_druid_rip_bar, false, "dedupe forever: druid Rip bar ships false")
         eq(ST2.DRUID.defaults.show_druid_rake_bar, false, "dedupe forever: druid Rake bar ships false")
         eq(ST2.SHAMAN.defaults.show_shaman_flame_shock_bar, false, "dedupe forever: shaman Flame Shock bar ships false")
-        eq(ST2.WARRIOR.defaults.show_warrior_shield_block_bar, true,
-            "dedupe forever: the neighbouring Shield Block bar keeps its true default")
+        -- Shield Block bar deduped 2026-12-17 (2.3.1): the aura buff row owns
+        -- its duration on Forever now.
+        eq(ST2.WARRIOR.defaults.show_warrior_shield_block_bar, false,
+            "dedupe forever: the Shield Block bar ships false on FOREVER (aura row owns it)")
         eq(ST2.DRUID.defaults.show_druid_mangle_bar, true,
             "dedupe forever: the Mangle default is unchanged (its Forever off-gate lives in classes/druid.lua)")
         eq(rawget(ST2.PALADIN.defaults, "jotc_bar_enabled"), nil,
@@ -1323,7 +1325,9 @@ do
     -- (e) The chain: set_opts reaches the pass through migrate_sizing_defaults_226.
     st.family = "FOREVER"
     local chained = { WARRIOR = { show_warrior_rend_bar = true } }
-    eq(ST.migrate_sizing_defaults_226(chained), 1,
+    -- 2, not 1: the 2.3.1 ownership pass chained beside it writes the sunder
+    -- key false on this minimal profile (nil meant the old Forever default).
+    eq(ST.migrate_sizing_defaults_226(chained), 2,
         "dedupe chain: the sizing pass carries the dedupe flip on FOREVER")
     eq(chained.WARRIOR.show_warrior_rend_bar, false, "dedupe chain: the Rend bar flipped through the chain")
     eq(rawget(chained, DEDUPE_FLAG), true, "dedupe chain: the dedupe flag latched through the chain")
@@ -1334,6 +1338,184 @@ do
         "dedupe chain: the sizing pass changes nothing classic for deduped keys")
     eq(chained_classic.WARRIOR.show_warrior_rend_bar, true, "dedupe chain: classic Rend stays true")
     st.family = nil
+end
+
+--=========================================================================================
+-- 2.3.1 Forever Class Tools ownership refresh (operator order 2026-12-17):
+-- Battle Shout + Lightning Shield duration moved INTO Class Tools (shipped
+-- false on Forever until now -> key removed so the new true default applies);
+-- CTH Sunder + warrior shield-block bar moved OUT to the aura rows (sunder:
+-- previously nil on Forever -> written false, a saved true is a player pick;
+-- shield-block bar: saved true -> false). ST.migrate_forever_cth_ownership_240
+-- runs chained from the sizing pass, FOREVER only, exact-match flips.
+--=========================================================================================
+do
+    check(type(ST.migrate_forever_cth_ownership_240) == "function",
+        "ownership240 migration: config.lua defines ST.migrate_forever_cth_ownership_240")
+    eq(ST.FOREVER_CTH_OWNERSHIP_240_FLAG, "forever_cth_ownership_240",
+        "ownership240 migration: the flag is the versioned profile key")
+    local OWN_FLAG = ST.FOREVER_CTH_OWNERSHIP_240_FLAG
+    local function ownership_profile()
+        return {
+            WARRIOR = {
+                class_tools_hud_show_battle_shout = false,
+                show_warrior_shield_block_bar = true,
+            },
+            SHAMAN = { class_tools_hud_show_lightning_shield = false },
+        }
+    end
+
+    st.family = "FOREVER"
+    local prof = ownership_profile()
+    eq(ST.migrate_forever_cth_ownership_240(prof), 4,
+        "ownership240 migration: all four exact-match flips land on FOREVER")
+    eq(rawget(prof.WARRIOR, "class_tools_hud_show_battle_shout"), nil,
+        "ownership240 migration: battle_shout key removed (new true default applies)")
+    eq(rawget(prof.SHAMAN, "class_tools_hud_show_lightning_shield"), nil,
+        "ownership240 migration: lightning_shield key removed (new true default applies)")
+    eq(prof.WARRIOR.class_tools_hud_show_sunder, false,
+        "ownership240 migration: sunder written false (nil meant the old Forever default)")
+    eq(prof.WARRIOR.show_warrior_shield_block_bar, false,
+        "ownership240 migration: shield-block bar flipped false")
+    eq(rawget(prof, OWN_FLAG), true, "ownership240 migration: the flag latches")
+    eq(ST.migrate_forever_cth_ownership_240(prof), 0, "ownership240 migration: a second run changes nothing")
+
+    -- Player picks survive: saved-true sunder (hand-ticked) and saved-false
+    -- shield block are byte-distinct from the old shipped defaults.
+    local picks = ownership_profile()
+    picks.WARRIOR.class_tools_hud_show_sunder = true
+    picks.WARRIOR.show_warrior_shield_block_bar = false
+    eq(ST.migrate_forever_cth_ownership_240(picks), 2,
+        "ownership240 migration: only the two moved-in keys flip when picks are saved")
+    eq(picks.WARRIOR.class_tools_hud_show_sunder, true,
+        "ownership240 migration: a deliberate sunder=true pick survives untouched")
+    eq(picks.WARRIOR.show_warrior_shield_block_bar, false,
+        "ownership240 migration: a deliberate shield-block false stays false")
+
+    local no_rows = {}
+    eq(ST.migrate_forever_cth_ownership_240(no_rows), 0, "ownership240 migration: absent class rows migrate nothing")
+    eq(rawget(no_rows, "WARRIOR"), nil, "ownership240 migration: an absent WARRIOR row is NOT created")
+    eq(rawget(no_rows, "SHAMAN"), nil, "ownership240 migration: an absent SHAMAN row is NOT created")
+    check(pcall(ST.migrate_forever_cth_ownership_240, false), "ownership240 migration: a non-table profile does not throw")
+
+    st.family = "ERA"
+    local classic = ownership_profile()
+    eq(ST.migrate_forever_cth_ownership_240(classic), 0, "ownership240 migration: a classic profile changes nothing")
+    eq(classic.WARRIOR.class_tools_hud_show_battle_shout, false, "ownership240 migration: classic false stays false")
+    eq(classic.WARRIOR.show_warrior_shield_block_bar, true, "ownership240 migration: classic shield-block stays true")
+    eq(rawget(classic, OWN_FLAG), nil, "ownership240 migration: classic runs do not latch the flag")
+
+    -- The chain: set_opts reaches the pass through migrate_sizing_defaults_226.
+    st.family = "FOREVER"
+    local chained = ownership_profile()
+    local n = ST.migrate_sizing_defaults_226(chained)
+    check(n >= 4, "ownership240 chain: the sizing pass carries the ownership flips on FOREVER")
+    eq(rawget(chained.WARRIOR, "class_tools_hud_show_battle_shout"), nil,
+        "ownership240 chain: battle_shout key removed through the chain")
+    eq(rawget(chained, OWN_FLAG), true, "ownership240 chain: the ownership flag latched through the chain")
+    st.family = nil
+end
+
+--=========================================================================================
+-- 2.3.1 warrior/rogue ranged strip (operator order 2026-12-17): the ranged
+-- hand ships ON at 5 px. Existing profiles flip ONLY the exact old shipped
+-- pair (enabled=false AND bar_height=15); hand-set values survive. All
+-- families (not Forever-gated), chained from the sizing pass.
+--=========================================================================================
+do
+    check(type(ST.migrate_ranged_strip_240) == "function",
+        "ranged240 migration: config.lua defines ST.migrate_ranged_strip_240")
+    eq(ST.RANGED_STRIP_240_FLAG, "ranged_strip_240",
+        "ranged240 migration: the flag is the versioned profile key")
+    local STRIP_FLAG = ST.RANGED_STRIP_240_FLAG
+    local function strip_profile()
+        return {
+            WARRIOR = { ranged = { enabled = false, bar_height = 15 } },
+            ROGUE = { ranged = { enabled = false, bar_height = 15 } },
+            HUNTER = { ranged = { enabled = true, bar_height = 20 } },
+        }
+    end
+
+    -- Fresh defaults ship the strip (both classes).
+    eq(ST.WARRIOR.defaults.ranged.enabled, true, "ranged240 defaults: warrior ranged ships ON")
+    eq(ST.WARRIOR.defaults.ranged.bar_height, 5, "ranged240 defaults: warrior ranged ships at 5 px")
+    eq(ST.ROGUE.defaults.ranged.enabled, true, "ranged240 defaults: rogue ranged ships ON")
+    eq(ST.ROGUE.defaults.ranged.bar_height, 5, "ranged240 defaults: rogue ranged ships at 5 px")
+
+    local prof = strip_profile()
+    eq(ST.migrate_ranged_strip_240(prof), 2,
+        "ranged240 migration: both exact old-default pairs flip")
+    eq(prof.WARRIOR.ranged.enabled, true, "ranged240 migration: warrior strip enabled")
+    eq(prof.WARRIOR.ranged.bar_height, 5, "ranged240 migration: warrior strip at 5 px")
+    eq(prof.ROGUE.ranged.enabled, true, "ranged240 migration: rogue strip enabled")
+    eq(prof.ROGUE.ranged.bar_height, 5, "ranged240 migration: rogue strip at 5 px")
+    eq(prof.HUNTER.ranged.bar_height, 20, "ranged240 migration: hunter ranged untouched")
+    eq(rawget(prof, STRIP_FLAG), true, "ranged240 migration: the flag latches")
+    eq(ST.migrate_ranged_strip_240(prof), 0, "ranged240 migration: a second run changes nothing")
+
+    -- Player picks survive: enabled=true at any height, or off at a custom height.
+    local picks = strip_profile()
+    picks.WARRIOR.ranged.enabled = true
+    picks.WARRIOR.ranged.bar_height = 12
+    picks.ROGUE.ranged.bar_height = 9
+    eq(ST.migrate_ranged_strip_240(picks), 0,
+        "ranged240 migration: hand-set pairs never flip")
+    eq(picks.WARRIOR.ranged.bar_height, 12, "ranged240 migration: custom warrior height survives")
+    eq(picks.ROGUE.ranged.enabled, false, "ranged240 migration: deliberate off at custom height survives")
+
+    local no_rows = {}
+    eq(ST.migrate_ranged_strip_240(no_rows), 0, "ranged240 migration: absent class rows migrate nothing")
+    eq(rawget(no_rows, "WARRIOR"), nil, "ranged240 migration: an absent WARRIOR row is NOT created")
+    check(pcall(ST.migrate_ranged_strip_240, false), "ranged240 migration: a non-table profile does not throw")
+
+    -- The chain: the sizing pass carries it on every family.
+    local chained = strip_profile()
+    local n = ST.migrate_sizing_defaults_226(chained)
+    check(n >= 2, "ranged240 chain: the sizing pass carries the strip flips")
+    eq(chained.ROGUE.ranged.bar_height, 5, "ranged240 chain: rogue strip flipped through the chain")
+    eq(rawget(chained, STRIP_FLAG), true, "ranged240 chain: the strip flag latched through the chain")
+end
+
+--=========================================================================================
+-- 2.3.2 review fix: warrior/rogue ranged font_size -> text_size carry-over.
+-- The presets shipped font_size=10 (a key nothing reads; bars.lua reads
+-- text_size). Existing profiles keep font_size=10 and must gain text_size=10
+-- once; a player-saved text_size is never overwritten.
+--=========================================================================================
+do
+    check(type(ST.migrate_ranged_font_size_232) == "function",
+        "font232 migration: config.lua defines ST.migrate_ranged_font_size_232")
+    eq(ST.RANGED_FONT_SIZE_232_FLAG, "ranged_font_size_232",
+        "font232 migration: the flag is the versioned profile key")
+    local FONT_FLAG = ST.RANGED_FONT_SIZE_232_FLAG
+    local function font_profile()
+        return {
+            WARRIOR = { ranged = { font_size = 10 } },
+            ROGUE = { ranged = { font_size = 10 } },
+            HUNTER = { ranged = { font_size = 10 } },
+        }
+    end
+    local prof = font_profile()
+    eq(ST.migrate_ranged_font_size_232(prof), 2,
+        "font232 migration: warrior+rogue exact font_size=10 carries to text_size")
+    eq(prof.WARRIOR.ranged.text_size, 10, "font232 migration: warrior gained text_size=10")
+    eq(prof.ROGUE.ranged.text_size, 10, "font232 migration: rogue gained text_size=10")
+    eq(prof.HUNTER.ranged.text_size, nil, "font232 migration: hunter untouched (no ranged preset bug)")
+    eq(rawget(prof, FONT_FLAG), true, "font232 migration: the flag latches")
+    eq(ST.migrate_ranged_font_size_232(prof), 0, "font232 migration: a second run changes nothing")
+
+    local picks = font_profile()
+    picks.WARRIOR.ranged.text_size = 12
+    picks.ROGUE.ranged.font_size = 13
+    eq(ST.migrate_ranged_font_size_232(picks), 0,
+        "font232 migration: a saved text_size / non-10 font_size never flips")
+    eq(picks.WARRIOR.ranged.text_size, 12, "font232 migration: player text_size survives")
+
+    local chained = font_profile()
+    local n = ST.migrate_sizing_defaults_226(chained)
+    check(n >= 2, "font232 chain: the sizing pass carries the carry-over")
+    eq(chained.WARRIOR.ranged.text_size, 10, "font232 chain: warrior text_size written through the chain")
+    eq(rawget(chained, FONT_FLAG), true, "font232 chain: the flag latched through the chain")
 end
 
 

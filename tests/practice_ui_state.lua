@@ -1340,7 +1340,7 @@ do
     eq(u.panel.movable, true, "the panel is movable")
     eq(u.panel.clamped, true, "the panel is clamped to screen")
     eq(u.panel.drag_buttons, "LeftButton", "the panel drags with the left button")
-    eq(u.panel.strata, "HIGH", "the panel sits at the HIGH strata")
+    eq(u.panel.strata, "DIALOG", "the panel sits at the DIALOG strata (v230 behind-window fix: HIGH hid under the dashboard)")
     eq(u.result_frame.strata, "HIGH", "the result popup sits at the HIGH strata")
     check(type(u.driver:GetScript("OnUpdate")) == "function", "the driver OnUpdate is wired")
     check(u.panel.fight_btn:GetScript("OnClick") ~= nil, "the fight button is wired")
@@ -1587,9 +1587,11 @@ do
     -- ui.open (the options entry) raises the trainer and NEVER stops it.
     u.start(T)
     u.panel:Hide()
+    local level_before_open = u.panel:GetFrameLevel()
     u.open(T)
     eq(u.active, true, "open leaves a running session running")
     eq(u.panel.shown, true, "open raises the panel")
+    eq(u.panel:GetFrameLevel(), level_before_open + 1, "v230: open raises the panel window above older dialogs (+1 level)")
     u.stop(T)
     u.open(T)
     eq(u.active, true, "open starts a stopped trainer")
@@ -6503,7 +6505,7 @@ local PRACTICE_CLASS_SPECS = {
     {
         key = "HUNTER",
         family_id = 2,
-        guide_key = "raptor",
+        guide_key = "raptor_strike",
         common = "food",
         client_id = 10256,
         modules = { "hunter_guide.lua", "classes/hunter.lua" },
@@ -7843,7 +7845,9 @@ do
     eq(u.playhead_frame.title.text, "Rotation cadence (preview)",
         "hunter: no `upcoming` -> the class's own cadence preview")
     check((u.timeline_sched_count or 0) > 0, "hunter: the preview schedules the class's rows")
-    eq(u.playhead_frame.height, 56 + 30 + 14, "hunter: one published lane = one 30 px row")
+    -- v2.3.0: a drill class with no lane list gets ONE lane per rotation ability
+    -- (steady + multi here), so the strip tracks each ability on its own row.
+    eq(u.playhead_frame.height, 56 + 2 * 30 + 14, "hunter: one lane per rotation ability")
     eq(u.timeline_frame, nil, "hunter: no log frame is built for a class with no log lanes")
 
     -- The class publishes `upcoming`: its cues take over the strip.
@@ -7965,8 +7969,13 @@ do
     eq(u.panel.shown, false, "32a: stop hides the panel")
     b.sb.class_db.practice_mode = nil
     u.start(T)
+    eq(u.panel.fight_btn.shown, false,
+        "32a: the unsaved default opens the MAIN ROTATION (the scenario hides the fight button)")
+    u.stop(T)
+    b.sb.class_db.practice_mode = "class"
+    u.start(T)
     eq(u.panel.fight_btn.shown, true,
-        "32a: a later class session restores the Start Fight button")
+        "32a: an explicit class pick still restores the Start Fight button")
     eq(u.playhead_frame.shown, true, "32a: and shows the strip again")
     u.stop(T)
 end

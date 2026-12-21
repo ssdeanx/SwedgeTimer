@@ -1796,7 +1796,7 @@ eq(slots[3].spell_id, 53301, "an unlearned Explosive keeps the rank-1 fallback")
 eq(slots[4].spell_id, 49050, "an unlearned Wrath Aimed keeps the rank-1 fallback")
 eq(slots[5].spell_id, 49045, "an unlearned Arcane keeps the rank-1 fallback")
 eq(slots[6].spell_id, 49052, "post_init resolved steady to the client's current rank")
-eq(ST.HUNTER.guide.labels.next_action, "Next action:", "labels.next_action is the default")
+eq(ST.HUNTER.guide.labels.next_action, nil, "labels.next_action is gone (caption surface removed)")
 eq(ST.HUNTER.guide.labels.hold, "HOLD", "labels.hold is the default")
 eq(ST.HUNTER.guide.labels.ride, "RIDE", "labels.ride is the default")
 eq(ST.HUNTER.guide.rotation_key, nil, "no rotation text source is declared")
@@ -1812,7 +1812,7 @@ eq(ui.icons[1].icon.texture.texture, nil,
     "an unresolvable Kill Shot icon simply stays texture-less (no error)")
 eq(ui.icons[6].icon.texture.texture, "icon_steady",
     "the steady icon shows the current rank's texture")
-eq(ui.frame.label.text, "Next action:", "the label carries the default caption")
+eq(ui.frame.label, nil, "no caption surface exists (label removed 2026-12-17)")
 eq(ui.icons[6].remaining_key, "steady_remaining", "the swipe field names derive from the key")
 eq(ui.icons[6].duration_key, "steady_duration", "the swipe length field derives from the key")
 eq(ui.icons[1].remaining_key, nil, "the kill_shot slot carries no swipe fields")
@@ -2344,7 +2344,7 @@ do
     tST.ranged = { start = 99.0, speed = 3.0, ends_at = 102.0, auto_repeat_active = true }
     tST.HUNTER.post_init(tST)
     local tslots = tST.HUNTER.guide.slots
-    eq(#tslots, 8, "the TBC client declares the base set plus its mana-swap slots")
+    eq(#tslots, 11, "the TBC client declares the base set plus mana-swap and leveling rows (aimed/arcane/serpent iconified 2026-12-17)")
     eq(tslots[1].spell_id, 34120, "TBC steady resolves to the TBC rank")
     eq(tslots[2].spell_id, 27014, "TBC raptor resolves to the TBC rank")
     eq(tslots[3].spell_id, 34026, "TBC Kill Command resolves")
@@ -2498,7 +2498,7 @@ do
     eq(#eslots, 5, "the Era client declares the Era set with the Rapid Fire and Serpent rows")
     check(#eslots <= 6, "the Era slot set stays at the contract's six or fewer")
     eq(eslots[1].key, "aimed", "Era slot 1 is aimed (the primary filler)")
-    eq(eslots[2].key, "raptor", "Era slot 2 is raptor (the melee surface)")
+    eq(eslots[2].key, "raptor_strike", "Era slot 2 is raptor_strike (the melee surface; key matches the engine emission)")
     eq(eslots[3].key, "multi", "Era slot 3 is multi (the weave prompt)")
     eq(eslots[1].cooldown_key, "aimed", "the aimed slot carries its live-cast swipe key")
     eq(eslots[1].swipe_duration, 3.0, "the aimed slot carries the cast-length swipe fallback")
@@ -2645,7 +2645,7 @@ do
     eq(tgathered.aimed_remaining_cd, nil,
         "TBC gather: no Aimed cooldown is read (query count unchanged)")
     eq(tgathered.steady_known, true, "TBC gather: Steady stays known")
-    eq(#tST.HUNTER.guide.slots, 8, "TBC with Aimed data still declares the TBC slot set")
+    eq(#tST.HUNTER.guide.slots, 11, "TBC with Aimed data still declares the TBC slot set")
     eq(tST.HUNTER.guide.evaluate(tgathered, {}).action, "kill_command",
         "TBC with Aimed data: Kill Command still wins the fresh tick")
 end
@@ -2847,13 +2847,13 @@ do
     sST.ranged = { start = 99.0, speed = 3.0, ends_at = 102.0, auto_repeat_active = true }
     sST.HUNTER.post_init(sST)
     local sslots = sST.HUNTER.guide.slots
-    eq(#sslots, 13, "SoD declares the thirteen-slot spine")
+    eq(#sslots, 12, "SoD declares the twelve-slot spine (duplicate raptor descriptor dropped 2026-12-17)")
     check(#sslots >= 4, "the SoD slot set carries the whole spine")
     do
         local keys = {}
         for i = 1, #sslots do keys[#keys + 1] = sslots[i].key end
         eq(table.concat(keys, ","),
-            "chimera,aimed,raptor,multi,rapid_fire,bestial_wrath,kill_shot,raptor_strike,"
+            "chimera,aimed,multi,rapid_fire,bestial_wrath,kill_shot,raptor_strike,"
                 .. "wyvern_strike,aspect_viper,arcane,aspect_falcon,wing_clip",
             "SoD slots are the Era set with Chimera first, then the APL's utility spine")
     end
@@ -2863,11 +2863,15 @@ do
     -- The Bestial Wrath: the SoD client HAS the spell (its own spell data maps
     -- 19574 to the Beast Mastery skill line), so the SoD set declares the slot
     -- the Era-base set drops - with the client's own id.
-    eq(sslots[6].key, "bestial_wrath", "SoD declares the Bestial Wrath slot")
-    eq(sslots[6].spell_id, 19574, "the SoD Bestial Wrath slot carries the client's own rank")
+    local sod_bw
+    for i = 1, #sslots do
+        if sslots[i].key == "bestial_wrath" then sod_bw = sslots[i] end
+    end
+    check(sod_bw ~= nil, "SoD declares the Bestial Wrath slot")
+    eq(sod_bw and sod_bw.spell_id, 19574, "the SoD Bestial Wrath slot carries the client's own rank")
     local sui = sst.nextaction_ui
-    eq(#sui.icons, 13, "the SoD frame holds one icon per slot")
-    eq(sod.frames, 29, "SoD frame count: group + hold + 13 icons/borders + 1 cooldown")
+    eq(#sui.icons, 12, "the SoD frame holds one icon per slot")
+    eq(sod.frames, 27, "SoD frame count: group + hold + 12 icons/borders + 1 cooldown")
     eq(sui.icons[1].icon.texture.texture, "icon_chimera_sod",
         "the Chimera icon shows the rune texture")
 
@@ -2977,13 +2981,13 @@ do
     fST.ranged = { start = 99.0, speed = 3.0, ends_at = 102.0, auto_repeat_active = true }
     fST.HUNTER.post_init(fST)
     local fslots = fST.HUNTER.guide.slots
-    eq(#fslots, 11, "the Forever client declares the eleven-slot spine (no Steady Shot)")
+    eq(#fslots, 10, "the Forever client declares the ten-slot spine (no Steady Shot; duplicate raptor dropped)")
     check(#fslots >= 4, "the Forever slot set carries the whole spine")
     do
         local keys = {}
         for i = 1, #fslots do keys[#keys + 1] = fslots[i].key end
         eq(table.concat(keys, ","),
-            "hawk,sniper,raptor,raptor_strike,hunters_mark,mongoose_bite,"
+            "hawk,sniper,raptor_strike,hunters_mark,mongoose_bite,"
                 .. "immolation_trap,wing_clip,serpent,arcane,multi",
             "Forever slots are the upkeep, the cast, the melee surface and the APL's spine")
     end
@@ -3001,8 +3005,8 @@ do
     eq(steady_slot, nil,
         "the Forever guide declares NO Steady slot (the client has no Steady Shot)")
     local fui = fst.nextaction_ui
-    eq(#fui.icons, 11, "the Forever frame holds one icon per slot")
-    eq(fw.frames, 25, "Forever frame count: group + hold + 11 icons/borders + 1 cooldown")
+    eq(#fui.icons, 10, "the Forever frame holds one icon per slot")
+    eq(fw.frames, 23, "Forever frame count: group + hold + 10 icons/borders + 1 cooldown")
     eq(fui.icons[1].icon.texture.texture, nil,
         "a spell-less hawk icon simply stays texture-less (no error)")
     eq(fui.icons[2].icon.texture.texture, nil,
@@ -3381,7 +3385,7 @@ do
         "classes/hunter.lua: the arcane slot is declared")
     check(hunter_src:find("is_spell_known") ~= nil,
         "classes/hunter.lua: the spec/rune detection reads spell knowledge")
-    -- Rule F1 (Summon Hawk upkeep): ids DB2-filled (2.2.9) and the count
+    -- Rule F1 (Summon Hawk upkeep): ids DB2-filled (2.3.0) and the count
     -- feeds from the CTH recorder, so the classes-side marker is gone; the
     -- pure-engine marker in hunter_guide.lua stays (engine-declared rule).
     check(hunter_src:find("NOT YET IMPLEMENTED (rule F1)", 1, true) == nil,
@@ -3493,70 +3497,15 @@ do
         "band: 2b holds with unknown band on a 0 probe")
 end
 
--- Rotation-text tiers (hunter_wa_map §1, wago eEJOoHci- TBC pack): the WA
--- speed→label readout as pure data + lookup. CLIENT-OBSERVED, SIM-UNCONFIRMED,
--- display-only (evaluate never reads them). Custom texts/colors stay filed
--- with the WA option keys (options scope); the tables carry the WA defaultText
--- labels only.
+-- Rotation-text tiers: DELETED 2026-12-17. The WA speed->label tables and
+-- rotation_tier() had no live caller (evaluate hard-writes rotation_key nil;
+-- the standalone label is name-free now). Absence pins keep them gone.
 do
-    local std = hg.ROTATION_TIERS_STANDARD
-    local weave = hg.ROTATION_TIERS_WEAVE
-    check(type(std) == "table" and type(weave) == "table",
-        "tiers: both WA tables are declared")
-    eq(#std, 9, "tiers: Standard carries the WA 9 tiers")
-    eq(#weave, 5, "tiers: Melee Weave carries the WA 5 tiers")
-    local want_std = {
-        { 2.33, "5:4:1:1" }, { 1.95, "5:5:1:1" }, { 1.74, "5:6:1:1" },
-        { 1.27, "1:1" }, { 1.09, "5:9:1:1" }, { 0.90, "2:3" },
-        { 0.70, "1:2" }, { 0.57, "2:5" }, { 0, "1:3" },
-    }
-    for i = 1, #want_std do
-        eq(std[i].speed_gt, want_std[i][1],
-            "tiers: Standard tier " .. i .. " thresholds the WA " .. want_std[i][1])
-        eq(std[i].label, want_std[i][2],
-            "tiers: Standard tier " .. i .. " labels the WA " .. want_std[i][2])
-    end
-    local want_weave = {
-        { 1.83, "5:5:1:1 3w" }, { 1.62, "2:2 1w" }, { 1.22, "6:9:1:1 3w" },
-        { 0.94, "6:11:1:1 3w" }, { 0, "3:7 2w" },
-    }
-    for i = 1, #want_weave do
-        eq(weave[i].speed_gt, want_weave[i][1],
-            "tiers: Weave tier " .. i .. " thresholds the WA " .. want_weave[i][1])
-        eq(weave[i].label, want_weave[i][2],
-            "tiers: Weave tier " .. i .. " labels the WA " .. want_weave[i][2])
-    end
-
-    -- Lookup: first threshold the speed strictly exceeds wins (WA verbatim).
-    eq(hg.rotation_tier(3.0), "5:4:1:1", "tier: a fast cycle reads the top tier")
-    eq(hg.rotation_tier(2.33, 1), "5:5:1:1",
-        "tier boundary: equality falls through (strict >)")
-    eq(hg.rotation_tier(1.96, 1), "5:5:1:1", "tier: just above 1.95 reads 5:5:1:1")
-    eq(hg.rotation_tier(1.95, 1), "5:6:1:1", "tier boundary: 1.95 falls through")
-    eq(hg.rotation_tier(0.5, 1), "1:3", "tier: a slow cycle reads the bottom tier")
-    eq(hg.rotation_tier(0, 1), "1:3", "tier: zero reads the bottom tier")
-    eq(hg.rotation_tier(2.0, 2), "5:5:1:1 3w", "tier: mode 2 reads the weave table")
-    eq(hg.rotation_tier(1.83, 2), "2:2 1w", "tier boundary: weave equality falls through")
-    eq(hg.rotation_tier(0.5, 2), "3:7 2w", "tier: weave bottom tier")
-    -- Mode default + the filed dynamic 3 read Standard (the WA's no-target default).
-    eq(hg.rotation_tier(3.0, nil), "5:4:1:1", "tier: a nil mode reads Standard")
-    eq(hg.rotation_tier(3.0, 3), "5:4:1:1", "tier: the filed mode 3 reads Standard")
-    eq(hg.rotation_tier(3.0, 99), "5:4:1:1", "tier: a bogus mode reads Standard")
-    -- Unknown speed never guesses.
-    eq(hg.rotation_tier(nil), nil, "tier: nil speed reads nil")
-    eq(hg.rotation_tier(0 / 0), nil, "tier: NaN speed reads nil")
-    eq(hg.rotation_tier("2.5"), nil, "tier: a non-number reads nil")
-
-    -- Display-only: no tier input exists and evaluate never calls the lookup.
-    local f = assert(io.open(ROOT .. "hunter_guide.lua", "r"))
-    local src = f:read("*a")
-    f:close()
-    local _, defs = src:gsub("rotation_tier%s*%(", "")
-    eq(defs, 1, "tier: the lookup is defined once and never called in-engine")
-    check(src:find("inputs%.rotation", 1, true) == nil,
-        "tier: the frozen input set carries no tier field")
+    eq(hg.ROTATION_TIERS_STANDARD, nil, "tiers: the Standard table is deleted (dead code)")
+    eq(hg.ROTATION_TIERS_WEAVE, nil, "tiers: the Weave table is deleted (dead code)")
+    eq(hg.rotation_tier, nil, "tiers: the lookup is deleted (dead code)")
     eq(evaluate({}).action, "steady",
-        "tier: the engine baseline is unchanged by the readout")
+        "tier: the engine baseline is unchanged by the readout's absence")
 end
 
 --=========================================================================================
@@ -4121,14 +4070,14 @@ do
     end
     local EXPECT = {
         { project = 2, family = "ERA",
-          ids = { raptor = 14266, multi = 25294, rapid_fire = 3045, aimed = 20904 } },
+          ids = { raptor_strike = 14266, multi = 25294, rapid_fire = 3045, aimed = 20904 } },
         { project = 5, family = "TBC",
-          ids = { steady = 34120, raptor = 27014, kill_command = 34026, multi = 27021,
+          ids = { steady = 34120, raptor_strike = 27014, kill_command = 34026, multi = 27021,
             bestial_wrath = 19574, rapid_fire = 3045 } },
         { project = 11, family = "WRATH",
           ids = { steady = 49052, multi = 49048, aimed = 49050 } },
         { project = 18, family = "FOREVER",
-          ids = { raptor = 14266, multi = 2643 } },
+          ids = { raptor_strike = 14266, multi = 2643 } },
     }
     for _, case in ipairs(EXPECT) do
         local sb = build({ project = case.project })
@@ -4167,6 +4116,12 @@ do
         end
         check(shared > 0, case.family .. ": the guide and the HUD share at least one slot")
         check(agree, case.family .. ": the guide and the HUD carry the same id for every shared slot")
+        -- The renamed pair (2026-12-17): guide key raptor_strike, HUD key
+        -- raptor - same spell, must still agree on the id when both carry one.
+        if g_by_key.raptor_strike and h_by_key.raptor and h_by_key.raptor.spell then
+            eq(g_by_key.raptor_strike.spell_id, h_by_key.raptor.spell,
+                case.family .. ": guide raptor_strike and HUD raptor carry the same id")
+        end
     end
 end
 

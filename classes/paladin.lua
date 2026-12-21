@@ -85,6 +85,12 @@ ST.PALADIN.lcd_register_errors = ST.PALADIN.lcd_register_errors or 0
 local soc_ids = get_tab({
     20375, 20915, 20918, 20919, 20920, 27170
 })
+-- 20375 is Seal of Command on EVERY shipped family (bench C3 verdict,
+-- paladin_apl_utility_build_2026-10-20.md §3: the 1.15 client puts it in the
+-- Retribution skill line and the Classic sim's SoC table starts at 20375;
+-- Era Crusader ranks are 21082/20162/20305/20306/20307/20308). The older
+-- "Crusader on Era" claim in the rotation-gap corpus was REFUTED there and
+-- corrected below at the twist/soc rows - do not reintroduce it.
 local sov_ids = get_tab({
     31801, 348704
 })
@@ -1936,7 +1942,7 @@ function ST.PALADIN.setup_seal_icons(self)
         timer:SetPoint("CENTER", 0, 0)
         timer:SetJustifyH("CENTER")
         timer:SetShadowColor(0, 0, 0, 1)
-        timer:SetShadowOffset(2, -2)
+        timer:SetShadowOffset(1, -1)
         timer:SetFont(STANDARD_TEXT_FONT, SEAL_TIMER_TEXT_SIZE, "THICKOUTLINE")
         timer:Hide()
         slot.timer = timer
@@ -2996,7 +3002,7 @@ function ST.PALADIN.setup_jotc_bar(self)
     timer:SetPoint("CENTER", 0, 0)
     timer:SetJustifyH("CENTER")
     timer:SetShadowColor(0, 0, 0, 1)
-    timer:SetShadowOffset(2, -2)
+    timer:SetShadowOffset(1, -1)
     timer:SetFont(STANDARD_TEXT_FONT, JOTC_TIMER_TEXT_SIZE, "THICKOUTLINE")
     timer:Hide()
     vf.jotc_bar = {
@@ -4011,6 +4017,10 @@ ST.PALADIN.guide = {
         -- the slot carries Divine Storm instead (same slot, same key, DS texture;
         -- no twisting there and the FCFS engine prompts DS on this channel).
         { key = "sob", spell_id = guide_sob_spell_id, cooldown_key = "sob",
+            -- F3: suffix is the ARCHIVE frame name (IconBlood); the id is
+            -- Righteousness (21084) on Era/Forever and Divine Storm on Wrath -
+            -- the suffix names the frame slot, not the spell (see the block
+            -- comment above). Kept for the frozen frame contract.
             name_suffix = "IconBlood", level = 5, swipe_duration = 30,
             swipe_always = true, idle_alpha = 0.5 },
         -- The twist cue (archive icon_twist): Command full width with the
@@ -4024,31 +4034,31 @@ ST.PALADIN.guide = {
             name_suffix = "JudgeTime", level = 9, size = { 22.5, 24.9 },
             offset = { -9, -10 }, keep_aspect = true, border_size = 1,
             glow = true, glow_key = "NextActionJudge", swipe_duration = 8 },
-        -- Fillers (archive filler_consec / filler_exo) pop over everything, captioned.
+        -- Fillers (archive filler_consec / filler_exo) pop over everything.
         { key = "consecration", spell_id = 26573, name_suffix = "FillerC",
-            level = 13, zoom = 0.2, label = "FILLER" },
+            level = 13, zoom = 0.2 },
         { key = "exorcism", spell_id = 879, name_suffix = "FillerE",
-            level = 14, zoom = 0.15, label = "FILLER" },
+            level = 14, zoom = 0.15 },
         -- Execute (Era Hammer of Wrath): the engine's filler_kind "how" needs a
         -- slot of its own or the frame drops it as an unknown key. Same filler
-        -- shape (no swipe, captioned, above everything); the rank-1 id carries
+        -- shape (no swipe, above everything); the rank-1 id carries
         -- the icon every rank shares. On Wrath the slot carries Holy Wrath (the
         -- FCFS engine's "how" channel there); same slot, same key, HW texture.
         { key = "how", spell_id = guide_how_spell_id, name_suffix = "FillerH",
-            level = 15, zoom = 0.15, label = "FILLER" },
+            level = 15, zoom = 0.15 },
         -- Shockadin Holy Shock (bench/sod_paladin_variants_2026-10-19.md §4;
         -- 20930r3 max rank per sim/paladin/holy_shock.go; APL-cited, in-client
         -- UNCONFIRMED): the engine's filler_kind "holy_shock" needs a slot or
         -- the frame drops it as an unknown key. Same filler shape (no swipe,
-        -- captioned, above everything); lights only when prompted (unknown-hides).
+        -- above everything); lights only when prompted (unknown-hides).
         { key = "holy_shock", spell_id = 20930, name_suffix = "FillerHS",
-            level = 16, zoom = 0.15, label = "FILLER" },
+            level = 16, zoom = 0.15 },
         -- Shockadin Aura Mastery (407624 legs rune per sim/paladin/aura_mastery.go;
         -- Sanctified holy-multiplier, Libram-of-Sanctity-gated; APL-cited, in-client
         -- UNCONFIRMED): the engine's filler_kind "aura_mastery" rides the same
         -- generic mapping. Same filler shape; lights only when prompted.
         { key = "aura_mastery", spell_id = 407624, name_suffix = "FillerAM",
-            level = 17, zoom = 0.15, label = "FILLER" },
+            level = 17, zoom = 0.15 },
         -- The WotLK APL's UTILITY BAND (bench/paladin_apl_utility_build_2026-10-20.md
         -- §2): Hand of Reckoning (the APL's i=1) and Hammer of Wrath (i=2). The
         -- engine's Wrath order carries both above the damage rows, so they land
@@ -4176,7 +4186,7 @@ ST.PALADIN.guide = {
     -- Key -> display text: the engine's own map, never duplicated here.
     rotation_names = st.nextaction and st.nextaction.display_names or nil,
 
-    labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+    labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 ST.PALADIN.guide_slots_ret = ST.PALADIN.guide.slots
@@ -4189,17 +4199,19 @@ ST.PALADIN.guide_slots_prot = {
         name_suffix = "IconJudgement", level = 10, offset = { -9, -10 },
         size = { 22.5, 24.9 }, glow = true, swipe_duration = 8 },
     { key = "consecration", spell_id = 26573, cooldown_key = "consecration",
-        name_suffix = "IconConsecration", level = 20, zoom = 0.2, label = "FILLER",
+        name_suffix = "IconConsecration", level = 20, zoom = 0.2,
         swipe_duration = 8 },
     { key = "rf", spell_id = 25780, spell_name = "Righteous Fury", cooldown_key = "rf",
         name_suffix = "IconRF", level = 16 },
     { key = "sor", spell_id = 21084, spell_name = "Seal of Righteousness", cooldown_key = "sor",
         name_suffix = "IconSoR", level = 1, swipe_duration = 30, swipe_always = true },
+    { key = "sof", spell_id = 20423, spell_name = "Seal of Fury", cooldown_key = "sof",
+        name_suffix = "IconSoF", level = 2, swipe_duration = 30, swipe_always = true },
     { key = "exorcism", spell_id = 879, cooldown_key = "exorcism",
-        name_suffix = "IconExorcism", level = 24, zoom = 0.15, label = "FILLER",
+        name_suffix = "IconExorcism", level = 24, zoom = 0.15,
         swipe_duration = 15 },
     { key = "how", spell_id = 24275, cooldown_key = "how",
-        name_suffix = "IconHoW", level = 44, zoom = 0.15, label = "EXECUTE",
+        name_suffix = "IconHoW", level = 44, zoom = 0.15,
         swipe_duration = 6 },
 }
 
@@ -4736,12 +4748,12 @@ function ST.PALADIN.get_hud_state(self, slot, now)
     end
 
     local db = self:get_class_table()
-    -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-    -- to honor, so the slot draws untinted rather than guessing.
-    if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+    -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+    -- nil value reads as ON (~= false); only an explicit false hides the tint.
+    if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
         s.usable = false
     end
-    if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+    if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
         s.in_range = false
     end
 
@@ -5619,7 +5631,7 @@ ST.PALADIN.practice_action_meta = {
         note = "the twist cue (a seal swap inside the window)",
         families = { ERA = true, SOD = true, TBC = true, FOREVER = true },
         ids = {},
-        source = "the class's own twist tree (nextaction.lua's twist window); the Era APL's twist rows are basic_ret.apl.json i=2 (Seal of the Crusader 20375 r1) and i=3 (Seal of Righteousness 20293 r8), both IF autoTimeToNext < 0.4s, and the SoD p8-twist.apl.json i=5/6 cast the twist with paladinCastWithMacro - a macro cast, so the row carries no spell id of its own",
+        source = "the class's own twist tree (nextaction.lua's twist window); the Era APL's twist rows are basic_ret.apl.json i=2 (Seal of Command 20375 r1) and i=3 (Seal of Righteousness 20293 r8), both IF autoTimeToNext < 0.4s, and the SoD p8-twist.apl.json i=5/6 cast the twist with paladinCastWithMacro - a macro cast, so the row carries no spell id of its own. (20375 is SoC on Era too - bench/paladin_apl_utility_build_2026-10-20.md §3 C3 refuted the older Crusader reading.)",
 
         live = true,
         engine = true,    },
@@ -5628,7 +5640,7 @@ ST.PALADIN.practice_action_meta = {
         families = { ERA = true, SOD = true, TBC = true, FOREVER = true },
         ids = { ERA = 20375, SOD = 20375, FOREVER = 20920 },
         tbc_name = "Seal of Command",
-        source = "tbc-new default.apl.json i=5 (Seal of Command 20375 r1 - the reseal guard); forever twist_of_light i=4 (Seal of Command 20920 r5); sod p8-exodin i=3 / p8-wrath i=5 (castPaladinPrimarySeal - the primary-seal macro). The id 20375 is the Seal of the CRUSADER on the Era client and the Seal of Command on TBC (bench/rotation_gap_vs_apl_2026-10-20.md §6.3)",
+        source = "tbc-new default.apl.json i=5 (Seal of Command 20375 r1 - the reseal guard); forever twist_of_light i=4 (Seal of Command 20920 r5); sod p8-exodin i=3 / p8-wrath i=5 (castPaladinPrimarySeal - the primary-seal macro). 20375 is Seal of Command on every shipped family including Era (bench/paladin_apl_utility_build_2026-10-20.md §3 C3; the older Crusader reading in rotation_gap §6.3 was refuted there)",
 
         live = true,
         engine = true,    },
@@ -7166,14 +7178,13 @@ end
 -- Shared-layer seams (class-isolation 2026-10-21)
 --=========================================================================================
 -- The paladin's OWN rotation-text provider (C5: moved out of rotationtext.lua,
--- because a shared module must not define a class's function). Practice-aware,
--- like the archive's source: while a practice session runs the simulation's own
--- determine_rotation is used (it honours a locked rotation preset); otherwise
--- the live swing speed and GCD - the exact values the guide feeds its engine
--- (gather_guide_inputs: speed = self.mainhand.speed, G =
--- self:get_spell_gcd_duration()) - run through the shared threshold function
--- st.nextaction.calculate_rotation. The rotation tables live in the pure engine
--- and are never duplicated here.
+-- because a shared module must not define a class's function). Practice-only
+-- since 2026-12-17: while a practice session runs the simulation's own
+-- determine_rotation is used (it honours a locked rotation preset). The live
+-- calculate_rotation branch was removed - it painted the SAME pattern string
+-- the in-guide rotation line already shows (one pattern text per surface
+-- pair); on Era/Forever the standalone was the only painter and the pattern
+-- text retires there with the duplicate.
 -- >>> rotationtext provider >>>
 ST.PALADIN.get_rotation_key = function(self)
     local pui = st.practice_ui
@@ -7181,12 +7192,7 @@ ST.PALADIN.get_rotation_key = function(self)
         and st.practice.determine_rotation and pui.sim then
         return st.practice.determine_rotation(pui.sim)
     end
-    local na = st.nextaction
-    if not (na and na.calculate_rotation) then
-        return nil
-    end
-    local d = self.mainhand
-    return na.calculate_rotation((d and d.speed) or 0, self:get_spell_gcd_duration())
+    return nil
 end
 -- <<< rotationtext provider <<<
 

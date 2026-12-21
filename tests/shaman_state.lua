@@ -541,6 +541,31 @@ end
 check(monotonic, "spark fraction never moves backwards across the swing rollover")
 near(spark_fractions[#spark_fractions], 1.0, 1e-6, "spark lands at ~1.0 by the end of the cast")
 eq(ST.weave_cast_swing_start, 0, "the captured swing anchor survives the rollover")
+eq(ST.weave_cast_swing_speed, 2.0, "the cast-start swing speed is held for the whole cast")
+
+-- 8b) Axis consistency: after the swing rolls over (and shortens), the held speed/end
+-- are still the cast-start ones - the marker and clip amount are measured on them,
+-- not on the live swing. The LB cast time (2.5 s) exceeds a 2 s swing (marker clamps
+-- to 0 either way), so a longer cast-start swing is used where the two disagree.
+ST.SHAMAN.on_spellcast_event(ST, "UNIT_SPELLCAST_STOP", "player", "cast-spark")
+clock = 3.6
+set_scripted_swing(clock, 3.5)
+ST.SHAMAN.on_spellcast_event(ST, "UNIT_SPELLCAST_START", "player", "cast-axis", 25449)
+eq(ST.weave_cast_swing_speed, 3.5, "the cast-start swing speed is captured")
+local held_end = ST.weave_cast_swing_ends_at
+set_scripted_swing(clock + 0.1, 2.0)
+ST.SHAMAN.on_bar_update(ST, "mainhand")
+eq(ST.weave_cast_swing_speed, 3.5, "a rollover does not replace the held swing speed")
+eq(ST.weave_cast_swing_ends_at, held_end, "a rollover does not replace the held swing end")
+local effective = ST.SHAMAN.get_weave_effective_cast_time(ST, ST.weave_catalog.LB)
+local expected_marker = st.weave.clamp_fraction(st.weave.get_marker_fraction(3.5, effective, 0) or 0)
+local live_marker = st.weave.clamp_fraction(st.weave.get_marker_fraction(2.0, effective, 0) or 0)
+check(expected_marker ~= live_marker, "the axis pin is meaningful: the swings disagree")
+local marker = visuals_frame.weave_marker
+check(type(marker) == "table" and type(marker.offset) == "number"
+    and math.abs(marker.offset / BAR_WIDTH - expected_marker) < 1e-6,
+    "the marker rides the cast-start swing, not the rolled-over one")
+set_scripted_swing(clock, 2.0)
 
 -- end_weave_cast clears both anchors.
 ST.SHAMAN.on_spellcast_event(ST, "UNIT_SPELLCAST_STOP", "player", "cast-spark")

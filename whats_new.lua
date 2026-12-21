@@ -14,7 +14,7 @@
 -- diag pane, family-probe hardening) plus this lane (dashboard styling +
 -- What's New popup). The 2.2.8 entry ships current (pending = false):
 -- resolve_release prefers the exact version match, so a 2.2.7 build keeps
--- showing the shipped 2.2.7 notes. The 2.2.9 entry ships current
+-- showing the shipped 2.2.7 notes. The 2.3.0 entry ships current
 -- (pending = false) from the WoW MCP audit wave (bench/wow_fix_2026-12-14.md):
 -- numeric icon gates, api.SetCVar, C_Container item-cooldown probe, hardening.
 --=========================================================================================
@@ -30,16 +30,51 @@ st.whats_new = WN
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
     {
-        version = "2.2.9",
+        version = "2.3.2",
         date = "2026-12",
         pending = false,
-        headline = "2.2.9 — WoW MCP audit fixes: icons, CVar toggle, item cooldowns",
-        summary = "A focused audit-fix release. Stance, cast-bar and proc-alert icons now paint on WoW Forever/Retail (numeric icon ids accepted); Hide Blizzard Swing Timer really sets the showSwingTimer CVar via C_CVar; item cooldowns read on Mists/Classic via C_Container; plus compat hardening (ranged attack-speed return, pcall-wrapped probes) and the recognised ## OptionalDeps toc directive. The Forever deep-audit wave adds a talent-guarded Summon Hawk count badge for BM hunters, newly verified Forever buff/debuff tracking (Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack, Sunfire), and Forever execution polish (recoverable power-bar driver, latched combo repaints, probe hardening).",
+        headline = "2.3.2 — deep-audit fixes: one owner per signal, dead settings settled, secret-safe hardening",
+        summary = "The deep-audit wave. Ownership: Water Shield's duration now tracks in the shaman aura row (it was shown nowhere), Lightning Shield's count is owned only by the stance icon, and Summon Hawk lives on the Main HUD as two per-guardian icons. Settings: four dead preset keys were wired or removed per wire-not-strip, the never-registered border group and its unreachable disablers are gone, and two dashboard sliders share the options ranges. Hardening (Forever focus, no-op elsewhere): the hunter cast label fails closed on a secret identity, the shaman weave marker rides the cast-start swing across a rollover, swing_source and compat use the throw-aware secret probe everywhere, IsEventValid probes are pcall-wrapped, and drag-save geometry is guarded before arithmetic.",
+        items = {
+            { tag = "FIX", title = "Water Shield duration tracked", desc = "The shaman aura buff row now carries Water Shield's 600 s countdown; the stance icon keeps identity/count only." },
+            { tag = "FIX", title = "One owner per signal", desc = "Lightning Shield charges paint only on the stance icon; the two Summon Hawk guardians each own a Main HUD icon now." },
+            { tag = "FIX", title = "Dead settings settled", desc = "Ranged font size now actually applies (font_size carries to text_size once); bar_y_offset and has_class_options were removed." },
+            { tag = "FIX", title = "Tints default on", desc = "Mana/range tints and the HUD proc glow read their shipped-on default for profiles saved before the keys existed." },
+            { tag = "FIX", title = "Secret-safe hardening", desc = "Throw-aware secret probes in swing_source and compat, pcall-wrapped event probes, guarded drag-save geometry, and a fail-closed hunter cast label." },
+            { tag = "FIX", title = "Weave axis consistency", desc = "The shaman weave marker and clip amount stay on the swing the cast started in, even after a rollover." },
+            { tag = "FIX", title = "Dashboard spell icons", desc = "Ability icons paint their real art again (no more white squares); Rapid Fire and Bestial Wrath moved to the Utility HUD." },
+        },
+    },
+    {
+        version = "2.3.1",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.1 — two-hawk tracking, aura bars inside the icon, one owner per signal",
+        summary = "The operator-feedback wave. Summon Hawk shows two independent Utility icons (green then gold, own countdowns). Aura duration bars moved inside the icon's bottom edge (up to 6 px reclaimed) and the rows no longer hop on the Auto Shot window. Long maintains have one owner: Battle Shout and Lightning Shield durations in Class Tools, weapon poisons/imbues as MH/OH faces, Sunder deduped to the aura row. The Forever Orc racial Shatter Curse (1299026) joins the Utility HUD. Warriors and rogues get a 5 px ranged auto-attack strip by default. Guides went icon-first: duplicate text removed (rogue NOW overlay, Next-action caption, FILLER captions, druid form label, rotation-label spell names) and every text-only prompt became a lit guide icon; POOL/HOLD/RIDE/WAIT advice stays as text. Swing pipeline: clock-bias seeding after loading screens, Forever readiness re-reported every world entry, classic bars open on the swing itself.",
+        items = {
+            { tag = "NEW", title = "Two Summon Hawk icons (BM Hunter)", desc = "One Utility icon per active guardian with its own countdown and border (green, gold at two) — see exactly when the first hawk drops." },
+            { tag = "NEW", title = "Shatter Curse (Forever Orc)", desc = "The new Orc defensive racial (spell 1299026, 3 min) tracked in the Utility HUD and the buff row." },
+            { tag = "NEW", title = "Poison & imbue faces (Rogue/Shaman)", desc = "MH/OH weapon-enchant icons in Class Tools with expiry/charges; a red warn face when a weapon has none." },
+            { tag = "NEW", title = "Ranged strip for Warrior/Rogue", desc = "A thin 5 px ranged auto-attack bar by default (existing profiles on the old defaults flip once; custom sizes are kept)." },
+            { tag = "UI-UX", title = "Aura bar inside the icon", desc = "The red duration bar overlays the icon's bottom edge instead of hanging below it — shorter stacks, same readability." },
+            { tag = "FIX", title = "Aura rows no longer hop", desc = "The Auto Shot window strip no longer re-anchors the rows; they hold position through every shot window." },
+            { tag = "UI-UX", title = "Icon-first guides", desc = "Text-only prompts (Tiger's Fury, Berserk, Savage Roar, HfB, Vanish-for-Garrote and more) are lit icons now; duplicate captions and spell-name labels removed. POOL/HOLD/RIDE advice stays." },
+            { tag = "FIX", title = "Swing pipeline hardening", desc = "Post-loading-screen clock seeding, Forever engine readiness re-reported every world entry, bars open on the swing itself, quarantined hooks forgiven after loading screens." },
+        },
+    },
+    {
+        version = "2.3.0",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.0 — WoW MCP audit fixes, rotation-only Main HUD, dashboard icons",
+        summary = "A focused audit-fix release. Stance, cast-bar and proc-alert icons now paint on WoW Forever/Retail (numeric icon ids accepted); Hide Blizzard Swing Timer really sets the showSwingTimer CVar via C_CVar; item cooldowns read on Mists/Classic via C_Container; plus compat hardening (ranged attack-speed return, pcall-wrapped probes) and the recognised ## OptionalDeps toc directive. The Forever deep-audit wave adds a talent-guarded Summon Hawk count badge for BM hunters, newly verified Forever buff/debuff tracking (Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack, Sunfire), and Forever execution polish (recoverable power-bar driver, latched combo repaints, probe hardening). The final polish makes the Main HUD rotation-only (class cooldowns on the right Utility HUD), dedupes Forever Class Tools duration faces onto the aura rows, and adds verified class + ability icons across the dashboard.",
         items = {
             { tag = "FIX", title = "Icons paint on Forever/Retail", desc = "The stance icon, cast-bar icons and proc-alert icons accepted only string texture paths, but modern clients return numeric icon ids — they stayed blank. All three resolvers now accept both." },
             { tag = "FIX", title = "Hide Blizzard Swing Timer works", desc = "The toggle called a SetCVar global that no longer exists; it now goes through the compat wrapper (C_CVar.SetCVar), so Blizzard unregisters its swing timer too." },
             { tag = "FIX", title = "Item cooldowns on Mists/Classic", desc = "Rogue Tea/bandage and Utility HUD item slots read cooldowns again via the documented C_Container probe." },
             { tag = "FIX", title = "Compat hardening", desc = "UnitAttackSpeed exposes the ranged speed on Forever, three probes are pcall-wrapped like their siblings, and practice icons go through st.api only." },
+            { tag = "NEW", title = "Rotation-only Main HUD", desc = "Long class cooldowns (Rapid Fire, Vanish, Shield Wall, Last Stand, Reckless Swings, Divine Favor, Elemental Mastery) now live on the right Utility HUD; totems/shields on Class Tools/stance, durations on the aura rows. Death Mark stays Main-owned as a rotation finisher." },
+            { tag = "UI-UX", title = "Dashboard class + ability icons", desc = "Verified class icons on the header, Overview and Class page, and every ability toggle in Class & Guide now shows its own spell icon (rank/name/fallback resolution)." },
             { tag = "NEW", title = "Summon Hawk badge (BM Hunter)", desc = "Talent-guarded count badge in the buff row: hawks active (0/1/2) plus soonest expiry, riding the cast recorder since no client aura exists for the guardian hawks." },
             { tag = "NEW", title = "More Forever buffs tracked", desc = "Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack and Sunfire ranks join the aura rows." },
             { tag = "NEW", title = "Long buffs in Class Tools", desc = "Blessings (+greater), Mark/Gift of the Wild, Thorns, Lightning Shield charges and Oath of Light track in the Class Tools row, where long countdowns stay readable." },
@@ -85,17 +120,6 @@ WN.releases = {
             { tag = "FIX", title = "Hunter white fill on the cast bar", desc = "The white fill moved to the Auto Shot (cast) bar where it belongs; the ranged swing bar keeps the hunter class colour. One-time exact-match migration." },
             { tag = "FIX", title = "Range answers fresh at the event instant", desc = "Target-change and swing-range payloads refresh range state immediately (no 50 ms stale-target pairing) and unknown is never dimmed as out-of-range." },
             { tag = "NEW", title = "RGX optional aura seam + diag tokens", desc = "RGX-Framework declared as an optional dependency; aura identity reads try a ready RGX first and fall back locally. /st diag shows rgx=, lrc3=, rngcache= and gcd counters." },
-        },
-    },
-    {
-        version = "2.2.6",
-        date = "2026-12",
-        headline = "2.2.6 — the standalone /st dashboard arrives",
-        summary = "A brand-themed control center replaces hunting through AceConfig for everyday settings, alongside racial cooldowns in the Utility HUD and buff/proc progress bars.",
-        items = {
-            { tag = "NEW", title = "Standalone /st dashboard", desc = "Seven-tab Neon Magenta & Obsidian control center: swing/power toggles, live preview, RGBA swatches, HUD presets, Design Mode and Practice Gym shortcuts." },
-            { tag = "NEW", title = "Racial cooldowns in Utility HUD", desc = "Active racials tracked across all six classes (auto-hiding unlearned), plus the Forever 1.60.1 racial set in the aura rows." },
-            { tag = "NEW", title = "Buff/proc progress bars", desc = "Buff and proc icons render the same 3 px remaining-duration bar as debuffs." },
         },
     },
 }

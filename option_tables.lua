@@ -1024,10 +1024,10 @@ function ST:generate_top_level_options_table()
         type = "range",
         order = 1.15,
         name = "Power bar height",
-        desc = "Height of the power bar in pixels (default 14).",
+        desc = "Height of the power bar in pixels (default 15).",
         min = 10, max = 30, step = 1,
         get = function()
-            return ST:get_class_table().power_bar_height or 14
+            return ST:get_class_table().power_bar_height or 15
         end,
         set = function(_, value)
             ST:get_class_table().power_bar_height = value
@@ -1694,14 +1694,23 @@ function ST:generate_top_level_options_table()
                     "each. A class that ships no scenario (or no drills) refuses that session "..
                     "with a clear message - it never falls back to another class's drill.",
                 values = {
-                    class = "Class session (default)",
-                    scenario = "Rotation scenario",
+                    class = "Class session",
+                    scenario = "Rotation scenario (default)",
                     drills = "Drill list",
                 },
                 get = function()
                     local mode = ST:get_class_table().practice_mode
-                    if mode == "scenario" or mode == "drills" then
+                    if mode == "scenario" or mode == "drills" or mode == "class" then
                         return mode
+                    end
+                    -- Mirrors practice_ui's default: the main rotation opens
+                    -- practice wherever it can run (live swing engine + class
+                    -- scenario), the class session stays the default otherwise.
+                    local pui = ST.practice_ui
+                    if type(pui) == "table"
+                        and type(pui.practice_rotation_default_available) == "function"
+                        and pui.practice_rotation_default_available(ST) then
+                        return "scenario"
                     end
                     return "class"
                 end,
@@ -2179,7 +2188,7 @@ function ST:set_opts_case_dict()
         mainhand = {
             pretty_name = "Mainhand",
             title = "Mainhand Controls",
-            panel_title = string.format("Mainhand", self.player_class_pretty),
+            panel_title = "Mainhand" .. (self.player_class_pretty and (" " .. self.player_class_pretty) or ""),
             desc = "This panel and its subpanels configure the settings for the mainhand timer.\n",
             hands = {"mainhand"},
             order_offset = 1,
@@ -2187,7 +2196,7 @@ function ST:set_opts_case_dict()
         offhand = {
             pretty_name = "Offhand",
             title = "Offhand Controls",
-            panel_title = string.format("Offhand", self.player_class_pretty),
+            panel_title = "Offhand" .. (self.player_class_pretty and (" " .. self.player_class_pretty) or ""),
             desc = "This panel and its subpanels configure the settings for the offhand timer.\n",
             hands = {"offhand"},
             order_offset = 2,
@@ -2195,7 +2204,7 @@ function ST:set_opts_case_dict()
         ranged = {
             pretty_name = "Ranged",
             title = "Ranged Controls",
-            panel_title = string.format("Ranged", self.player_class_pretty),
+            panel_title = "Ranged" .. (self.player_class_pretty and (" " .. self.player_class_pretty) or ""),
             desc = "This panel and its subpanels configure the settings for the ranged timer.\n",
             hands = {"ranged"},
             order_offset = 3,
@@ -2483,23 +2492,10 @@ function ST:set_opts_funcs()
             end
         end
 
-        -- Solid Border disabler
-        ST.opts_funcs[hand].solid_border_disable = function()
-            if hand == "mainhand" or hand == "offhand" or hand == "ranged" then
-                return ST:get_hand_table(hand).border_mode_key ~= "Solid"
-            else
-                return ST:get_hand_table("mainhand").border_mode_key ~= "Solid"
-            end
-        end
-
-        -- Texture Border disabler
-        ST.opts_funcs[hand].texture_border_disable = function()
-            if hand == "mainhand" or hand == "offhand" or hand == "ranged" then
-                return ST:get_hand_table(hand).border_mode_key ~= "Texture"
-            else
-                return ST:get_hand_table("mainhand").border_mode_key ~= "Texture"
-            end
-        end
+        -- (No solid/texture border disablers: the border widgets they would gate
+        -- are not registered - the dashboard's Bar Border section owns border
+        -- width/texture/color, and border_mode_key has no widget on any surface.
+        -- Removed 2026-12-20, deep audit B6; see bench/deep_audit_2026-12-15.md.)
 
         -- GCD1a anchor disabler
         ST.opts_funcs[hand].gcd1a_anchor_disable = function()
@@ -3993,14 +3989,6 @@ function ST.class_opts_funcs.PALADIN(self)
             order = 5.23,
             name = "Show rotation text",
             desc = "Show the recommended rotation pattern under the guide.",
-            get = "getter",
-            set = "setter",
-        },
-        nextaction_show_label = {
-            type = "toggle",
-            order = 5.24,
-            name = "Show frame title",
-            desc = "Show the small frame label.",
             get = "getter",
             set = "setter",
         },
@@ -6340,8 +6328,6 @@ function ST.class_opts_funcs.HUNTER(self)
         { key = "hud_show_raptor", name = "Raptor Strike", desc = "Show the Raptor Strike icon (with its GCD swipe)." },
         { key = "hud_show_kill_command", name = "Kill Command", desc = "Show the Kill Command icon (glows once it is ready in combat)." },
         { key = "hud_show_multi", name = "Multi-Shot", desc = "Show the Multi-Shot icon (with its GCD swipe)." },
-        { key = "hud_show_bestial_wrath", name = "Bestial Wrath", desc = "Show the Bestial Wrath icon." },
-        { key = "hud_show_rapid_fire", name = "Rapid Fire", desc = "Show the Rapid Fire icon." },
         { key = "hud_show_aimed", name = "Aimed Shot", desc = "Show the Aimed Shot icon (with its GCD swipe)." },
         { key = "hud_show_counterattack", name = "Counterattack", desc = "Show the Counterattack icon (glows while usable)." },
         { key = "hud_show_trinket1", name = "Trinket 1", desc = "Show the top trinket slot (hidden while the slot is empty)." },
@@ -6634,15 +6620,6 @@ function ST.class_opts_funcs.DRUID(self)
                 local db = ST:get_class_table()
                 return db.show_druid_energy_tick == false
             end,
-        },
-        show_druid_form_label = {
-            type = "toggle",
-            order = 7.3,
-            name = "Form label",
-            desc = "Show the current shape (Cat / Bear / Caster) on the mainhand bar "..
-                "while shapeshifted; the configured bar texts are untouched in no form.",
-            get = "getter",
-            set = "setter",
         },
         show_druid_mangle_bar = {
             type = "toggle",
@@ -8534,7 +8511,7 @@ function ST:generate_bar_position_options_table()
                     end
                     return base
                 end,
-                min = 6, max = 60, step = 1,
+                min = 5, max = 60, step = 1, -- floor 5: warrior/rogue ranged strip ships at 5 px
                 get = function()
                     if hand == "mainhand" or hand == "offhand" then
                         if type(ST.melee_pair_height) == "function" then

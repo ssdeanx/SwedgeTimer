@@ -2713,6 +2713,31 @@ do
         "rating bonus absent API: keeps the historical 0 shape")
 end
 --=========================================================================================
+-- api.is_secret is throw-aware (2026-12-12 contract, throw case)
+--=========================================================================================
+-- issecretvalue itself can RAISE under a restricted-taint caller on Forever; a
+-- refused probe must answer "secret" (fail closed), never propagate the error and
+-- never read as accessible.
+do
+    -- Fresh compat sandbox: the throwing probe is installed BEFORE compat loads,
+    -- because compat captures issecretvalue as a load-time upvalue.
+    local env = setmetatable({}, { __index = _G })
+    env._G = env
+    env.issecretvalue = function(value)
+        if value == "refused" then error("secret probe refused") end
+        return false
+    end
+    local st = {}
+    local chunk = assert(loadfile(ROOT .. "compat.lua"))
+    setfenv(chunk, env)
+    local loaded, err = pcall(chunk, "SwedgeTimer", st)
+    check(loaded, "api.is_secret sandbox: compat loads (" .. tostring(err) .. ")")
+    local ok, answer = pcall(st.api.is_secret, "refused")
+    check(ok, "api.is_secret: a refused probe does not throw")
+    eq(answer, true, "api.is_secret: a refused probe answers secret (fail closed)")
+    eq(st.api.is_secret("readable"), false, "api.is_secret: an honest answer stays false")
+end
+--=========================================================================================
 -- Non-vacuity floor
 --=========================================================================================
 check(checks >= 100, "non-vacuity floor: the suite exercised at least 100 checks")

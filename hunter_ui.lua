@@ -43,6 +43,31 @@
 local addon_name, st = ...
 local LSM = LibStub("LibSharedMedia-3.0")
 local api = st.api
+-- Access probes captured at load (the compat.lua pattern): the read paths below
+-- test them per value so a legitimately ABSENT id/name on classic never reads as
+-- "restricted" (review fix: bare canaccessallvalues(nil) errors/raises on clients
+-- without the global, and conflates absent with secret).
+local canaccessvalue_local = canaccessvalue
+local canaccessallvalues_local = canaccessallvalues
+local function value_readable(v)
+    if v == nil then return false end
+    if type(api) == "table" and type(api.is_secret) == "function" then
+        return not api.is_secret(v)
+    end
+    if type(canaccessvalue_local) == "function" then
+        local ok, ans = pcall(canaccessvalue_local, v)
+        return ok and ans == true
+    end
+    return true
+end
+local function all_readable(a, b)
+    if a == nil or b == nil then return false end
+    if type(canaccessallvalues_local) == "function" then
+        local ok, ans = pcall(canaccessallvalues_local, a, b)
+        if ok then return ans == true end
+    end
+    return value_readable(a) and value_readable(b)
+end
 
 st.hunter_ui = st.hunter_ui or {}
 local ui = st.hunter_ui
@@ -55,7 +80,7 @@ st.guard.label("hunter_ui", "Hunter UI")
 --=========================================================================================
 local CAST_BAR_GAP = 2                     -- HUNTER_CAST_BAR_GAP, Constants:162
 -- Operator sizing 2026-12-10: the Auto Shot hidden-window face renders as a thin
--- 6 px strip directly above the ranged bar; the normal cast bar (15 px default)
+-- 8 px strip directly above the ranged bar; the normal cast bar (15 px default)
 -- sits right above the strip. The two faces never share space, so they cannot
 -- overlap or jump when the mode flips.
 local AUTO_STRIP_HEIGHT = 8
@@ -427,6 +452,11 @@ function ui.poll(self)
     if not self then
         return
     end
+    -- D3 recovery: a quarantined hook cleared tick_installed; re-claim the
+    -- anchor host so the set comes back without a reload.
+    if not ui.tick_installed and ui.tick_host == nil then
+        claim_tick_host(self)
+    end
     -- Driver stamp (diag expansion P1 residual 3): every poll attempt stamps
     -- on the api clock the badges already use, so diag's hun line can age
     -- this tick host (a quarantined host stops stamping and the age grows).
@@ -455,6 +485,10 @@ function ui.poll(self)
         if ui.tick_host and type(ui.tick_host.SetScript) == "function" then
             ui.tick_host:SetScript("OnUpdate", nil)
         end
+        -- Recoverable quarantine (D3): clear the installed latch so the next
+        -- claim_tick_host reinstalls the hook instead of leaving the set
+        -- dead for the session. The failure count resets with it.
+        ui.tick_installed = false
         ui.hide_all(self)
     end
 end
@@ -702,6 +736,16 @@ local function create_rapid_fire_bar(parent, ranged_frame, texture, font_path, t
     -- The label is written per frame, so it carries a font from the start: a
     -- FontString with no font throws "Font not set" on the first SetText.
     st.utils.apply_font(bar.label, font_path, text_size, "")
+    -- v2.3.0 text pass (consistency): the label sits beside the bar over the
+    -- open world, flags "" carry no outline -- same guarded 1px black
+    -- shadow as the cast-bar texts above (apply_font "" sites elsewhere
+    -- already shadow; this one and create_badge were the misses).
+    if type(bar.label.SetShadowColor) == "function" then
+        bar.label:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(bar.label.SetShadowOffset) == "function" then
+        bar.label:SetShadowOffset(1, -1)
+    end
     bar.label:SetPoint("LEFT", bar, "RIGHT", 2, 0)
     bar.label:SetJustifyH("LEFT")
     bar.label:SetTextColor(unpack(RAPID_FIRE_BAR_COLOR))
@@ -781,6 +825,11 @@ local function create_badge(name, parent, font_path, text_size)
     -- The tracked-icon pattern (reference ClassMods.lua:6224-6279): icon texture with
     -- the standard inset, an additive gold glow overlay, one text. Callers place the
     -- text (BW: the countdown above the icon; Frenzy: the stack count bottom-right).
+    -- The six lazy 20px badges pass no text size; default to 10px so labels like
+    -- "FEED -25%" fit inside the 20px icon instead of overflowing into neighbours.
+    if type(text_size) ~= "number" or text_size <= 0 then
+        text_size = 10
+    end
     local frame = CreateFrame("Frame", addon_name .. name, parent or UIParent)
     frame:SetSize(BADGE_ICON_SIZE, BADGE_ICON_SIZE)
     frame:EnableMouse(false)
@@ -798,6 +847,14 @@ local function create_badge(name, parent, font_path, text_size)
     -- The badge text is written per frame, so it carries a font from the start: a
     -- FontString with no font throws "Font not set" on the first SetText.
     st.utils.apply_font(frame.text, font_path, text_size, "")
+    -- v2.3.0 text pass (consistency): badge text sits over the icon texture
+    -- and the additive glow -- same guarded 1px black shadow as siblings.
+    if type(frame.text.SetShadowColor) == "function" then
+        frame.text:SetShadowColor(0, 0, 0, 1)
+    end
+    if type(frame.text.SetShadowOffset) == "function" then
+        frame.text:SetShadowOffset(1, -1)
+    end
     frame.text:SetTextColor(1, 1, 1, 0.95)
     frame.text:Hide()
     frame:Hide()
@@ -824,20 +881,76 @@ function ui.build(self, ranged_frame)
     -- never-hidden parent from its first frame. The ranged bar frame is still the ANCHOR
     -- target for every widget below. A hand with no anchor frame (degenerate build)
     -- keeps the pre-fix wiring: children of the bar frame, ticked by its own OnUpdate.
-    ui.owner = self
+    -- D3: build into LOCALS and publish to ui.* only once every widget exists.
+    -- ui.init retries every tick while not ready, so a throw mid-build must
+    -- never leave half-published widgets behind (each retry would otherwise
+    -- recreate the same named frames and orphan the previous set). The parent
+    -- (tick host) is claimed first so widget frame levels stay bar-child levels;
+    -- on a retry the already-claimed host is reused, not re-installed.
+    -- Publish the ranged frame for layering sync BEFORE creating widgets: child
+    -- frame levels default to host level + 1, so sync must run first (HU-37 pins).
     ui.ranged_frame = ranged_frame
     local parent = ui.tick_host or claim_tick_host(self)
     if not parent and ranged_frame then
         parent = ranged_frame
     end
-    ui.cast_frame = create_cast_bar(parent, ranged_frame, texture, font_path, db_hand)
-    ui.range_helper = create_range_helper(parent, ranged_frame)
-    ui.rapid_fire_bar = create_rapid_fire_bar(parent, ranged_frame, texture,
+    sync_tick_host_layering()
+    local cast_frame = create_cast_bar(parent, ranged_frame, texture, font_path, db_hand)
+    local range_helper = create_range_helper(parent, ranged_frame)
+    local rapid_fire_bar = create_rapid_fire_bar(parent, ranged_frame, texture,
         font_path, text_size)
-    ui.aspect_icon = create_aspect_icon(parent)
+    local aspect_icon = create_aspect_icon(parent)
     -- H1 target warning (option-gated nil = off; text set once, visibility per frame).
-    ui.target_warning = create_target_warning(ui.cast_frame, font_path)
+    local target_warning = create_target_warning(cast_frame, font_path)
 
+    -- Client spell tokens (Era ids; TBC/Wrath localized names with the ids as fallback).
+    local wing_clip_token = resolve_spell(WING_CLIP_ID)
+    local raptor_token = resolve_spell(RAPTOR_STRIKE_ID)
+    local auto_shot_token, auto_shot_name = resolve_spell(AUTO_SHOT_ID)
+    local _, rapid_fire_name = resolve_spell(RAPID_FIRE_SPELL_ID)
+
+    -- Aspect aura matchers: spell ids always, localized names resolved from the
+    -- client's own spell data (a localized aura name never matches the English list).
+    local aspect_names, aspect_textures = {}, {}
+    for spell_id in pairs(ASPECT_SPELL_IDS) do
+        local aspect_name, _, icon = api.GetSpellInfo(spell_id)
+        if aspect_name then
+            aspect_names[aspect_name] = spell_id
+            aspect_textures[spell_id] = icon
+        end
+    end
+
+    -- Movement-safe cast zone (option-gated; nil = off) and the H6 pet badges. The
+    -- zone lives on the ranged bar's visuals frame (nil when that is absent, in which
+    -- case its update is a no-op). Badge text placement follows the reference: BW's
+    -- countdown above the icon, Frenzy's stack count bottom-right.
+    local cast_zone, cast_zone_marker = create_cast_zone(ranged_frame)
+    local bw_badge = create_badge("HunterBWBadge", parent, font_path, text_size)
+    bw_badge.text:SetPoint("BOTTOM", bw_badge, "TOP", 0, 2)
+    bw_badge.text:SetJustifyH("CENTER")
+    local frenzy_badge = create_badge("HunterFrenzyBadge", parent, font_path, text_size)
+    frenzy_badge.text:SetPoint("BOTTOMRIGHT", frenzy_badge, "BOTTOMRIGHT", -1, 1)
+    frenzy_badge.text:SetJustifyH("RIGHT")
+
+    -- Badge spell tokens: localized names and icon textures from the client's own data
+    -- (the ids stay the primary matcher, so a cold cache only disables the name
+    -- fallback and leaves a texture-less badge hidden).
+    local bw_name, _, bw_texture = api.GetSpellInfo(BW_SPELL_ID)
+    local frenzy_name, _, frenzy_texture = api.GetSpellInfo(FRENZY_EFFECT_ID)
+    if bw_texture then
+        bw_badge.tex:SetTexture(bw_texture)
+    end
+    if frenzy_texture then
+        frenzy_badge.tex:SetTexture(frenzy_texture)
+    end
+
+    -- Publish atomically: every widget exists before any ui.* field does.
+    ui.owner = self
+    ui.cast_frame = cast_frame
+    ui.range_helper = range_helper
+    ui.rapid_fire_bar = rapid_fire_bar
+    ui.aspect_icon = aspect_icon
+    ui.target_warning = target_warning
     -- Transition state: nil/false means "normal anchors". (The melee stack is stateless:
     -- apply_melee_stack compares the live anchor points each tick, so a toggle-off or a
     -- drag is handled without a cached "was stacked" flag.)
@@ -846,50 +959,17 @@ function ui.build(self, ranged_frame)
     ui.rf_width = nil
     ui.aspect_anchor = nil
     ui.cast_height = nil
-
-    -- Client spell tokens (Era ids; TBC/Wrath localized names with the ids as fallback).
-    ui.wing_clip_token = resolve_spell(WING_CLIP_ID)
-    ui.raptor_token = resolve_spell(RAPTOR_STRIKE_ID)
-    ui.auto_shot_token, ui.auto_shot_name = resolve_spell(AUTO_SHOT_ID)
-    local _, rapid_fire_name = resolve_spell(RAPID_FIRE_SPELL_ID)
+    ui.wing_clip_token = wing_clip_token
+    ui.raptor_token = raptor_token
+    ui.auto_shot_token, ui.auto_shot_name = auto_shot_token, auto_shot_name
     ui.rapid_fire_name = rapid_fire_name
-
-    -- Aspect aura matchers: spell ids always, localized names resolved from the
-    -- client's own spell data (a localized aura name never matches the English list).
-    ui.aspect_names = {}
-    ui.aspect_textures = {}
-    for spell_id in pairs(ASPECT_SPELL_IDS) do
-        local aspect_name, _, icon = api.GetSpellInfo(spell_id)
-        if aspect_name then
-            ui.aspect_names[aspect_name] = spell_id
-            ui.aspect_textures[spell_id] = icon
-        end
-    end
-
-    -- Movement-safe cast zone (option-gated; nil = off) and the H6 pet badges. The
-    -- zone lives on the ranged bar's visuals frame (nil when that is absent, in which
-    -- case its update is a no-op). Badge text placement follows the reference: BW's
-    -- countdown above the icon, Frenzy's stack count bottom-right.
-    ui.cast_zone, ui.cast_zone_marker = create_cast_zone(ranged_frame)
-    ui.bw_badge = create_badge("HunterBWBadge", parent, font_path, text_size)
-    ui.bw_badge.text:SetPoint("BOTTOM", ui.bw_badge, "TOP", 0, 2)
-    ui.bw_badge.text:SetJustifyH("CENTER")
-    ui.frenzy_badge = create_badge("HunterFrenzyBadge", parent, font_path, text_size)
-    ui.frenzy_badge.text:SetPoint("BOTTOMRIGHT", ui.frenzy_badge, "BOTTOMRIGHT", -1, 1)
-    ui.frenzy_badge.text:SetJustifyH("RIGHT")
-
-    -- Badge spell tokens: localized names and icon textures from the client's own data
-    -- (the ids stay the primary matcher, so a cold cache only disables the name
-    -- fallback and leaves a texture-less badge hidden).
-    ui.bw_name, _, ui.bw_texture = api.GetSpellInfo(BW_SPELL_ID)
-    ui.frenzy_name, _, ui.frenzy_texture = api.GetSpellInfo(FRENZY_EFFECT_ID)
-    if ui.bw_texture then
-        ui.bw_badge.tex:SetTexture(ui.bw_texture)
-    end
-    if ui.frenzy_texture then
-        ui.frenzy_badge.tex:SetTexture(ui.frenzy_texture)
-    end
-
+    ui.aspect_names = aspect_names
+    ui.aspect_textures = aspect_textures
+    ui.cast_zone, ui.cast_zone_marker = cast_zone, cast_zone_marker
+    ui.bw_badge = bw_badge
+    ui.frenzy_badge = frenzy_badge
+    ui.bw_name, ui.bw_texture = bw_name, bw_texture
+    ui.frenzy_name, ui.frenzy_texture = frenzy_name, frenzy_texture
     -- Transition caches for the new widgets (nil = "no change seen yet").
     ui.zone_width = nil
     ui.zone_left = nil
@@ -901,6 +981,13 @@ function ui.build(self, ranged_frame)
     ui.frenzy_text = nil
 
     ui.ready = true
+end
+
+-- D3: allow a profile/hand rebuild to re-run ui.build. Widgets are rebuilt
+-- from scratch (old frames are hidden by the caller's lifecycle); the tick
+-- host latch is kept so the hook is not double-installed.
+function ui.reset_ready()
+    ui.ready = false
 end
 
 function ui.init(self)
@@ -962,11 +1049,17 @@ local function read_live_cast()
     -- check alone lets a live Auto Shot reading through as a "cast" instead of
     -- the hidden window. The English fallback covers a cold cache the same way
     -- the reference's `or "Auto Shot"` does.
+    -- Secret-safe: when the name/id cannot be read the identity is UNKNOWN, and
+    -- an unknown cast is never treated as a normal cast - the name would be
+    -- compared, keyed and formatted downstream, which raises on a secret. Fail
+    -- closed: let the hidden-window face draw instead.
     local auto_name = ui.auto_shot_name or "Auto Shot"
-    if canaccessallvalues(spell_id, name) then
-        if spell_id == AUTO_SHOT_ID or name == auto_name then
-            return nil
-        end
+    if (spell_id ~= nil and not value_readable(spell_id))
+        or (name ~= nil and not value_readable(name)) then
+        return nil
+    end
+    if spell_id == AUTO_SHOT_ID or name == auto_name then
+        return nil
     end
     if type(cast_start) ~= "number" or type(cast_end) ~= "number" or cast_end <= cast_start then
         return nil
@@ -986,12 +1079,17 @@ local function read_secret_cast()
         return nil
     end
     local auto_name = ui.auto_shot_name or "Auto Shot"
-    if canaccessallvalues(raw_spell_id, raw_name) then
+    -- Secret-safe: an unreadable name/id is never compared (raises on a secret)
+    -- and is never handed downstream for keying or formatting - drop it, the
+    -- duration object still drives the bar.
+    local readable_name, readable_id
+    if raw_spell_id ~= nil and raw_name ~= nil and all_readable(raw_spell_id, raw_name) then
         if raw_spell_id == AUTO_SHOT_ID or raw_name == auto_name then
             return nil
         end
+        readable_name, readable_id = raw_name, raw_spell_id
     end
-    return dur_obj, is_channel, raw_name
+    return dur_obj, is_channel, readable_name, readable_id
 end
 
 -- The hidden Auto Shot window of the current ranged cycle, cached on the phase-1 ranged
@@ -1047,6 +1145,11 @@ local function apply_cast_face(frame, is_window, cast_height)
     local strip_h = AUTO_STRIP_HEIGHT
     local height = is_window and strip_h or cast_height
     local bottom = CAST_BAR_GAP + (is_window and 0 or strip_h + CAST_STACK_GAP)
+    -- aura_icons reads this so the thin strip face never becomes the aura
+    -- anchor (2026-12-17 jumping fix): the idle reserve already covers the
+    -- strip's space, so the rows hold the cast-face position through the
+    -- Auto Shot window instead of dropping to strip-top + gap on every shot.
+    ui.cast_is_window_face = is_window == true
     local key = (is_window and "window" or "cast") .. "|" .. tostring(height) .. "|" .. tostring(bottom)
     if ui.cast_face_key ~= key then
         ui.cast_face_key = key
@@ -1075,6 +1178,7 @@ local function hide_cast_bar()
     frame.tint:Hide()
     frame.latency:Hide()
     ui.cast_face_key = nil
+    ui.cast_is_window_face = nil
     ui.tint_key = nil
     -- The cast is gone: drop the fill anchor so the next cast re-anchors on its own
     -- first tick instead of inheriting the previous cast's elapsed time.
@@ -1110,8 +1214,19 @@ function ui.update_cast_bar(self, db, now)
     end
 
     -- Height is read live (options apply without reload) and applied per face by
-    -- apply_cast_face below: window face = 6 px strip, cast face = this height.
-    local height = db.hunter_cast_bar_height or CAST_BAR_FALLBACK_HEIGHT
+    -- apply_cast_face below: window face = AUTO_STRIP_HEIGHT strip, cast face = this height.
+    -- Clamped to the shipped AceConfig range (6..40, see option_tables.lua):
+    -- the same bounds aura_icons.hunter_idle_reserve uses, so the aura idle
+    -- reserve (22 + height) always matches this bar's actual top.
+    local height = tonumber(db.hunter_cast_bar_height) or CAST_BAR_FALLBACK_HEIGHT
+    if height ~= height then
+        height = CAST_BAR_FALLBACK_HEIGHT
+    end
+    if height < 6 then
+        height = 6
+    elseif height > 40 then
+        height = 40
+    end
     local color = db.hunter_cast_bar_color or CAST_BAR_FALLBACK_COLOR
     local r = color[1] or color.r or CAST_BAR_FALLBACK_COLOR[1]
     local g = color[2] or color.g or CAST_BAR_FALLBACK_COLOR[2]
@@ -1125,6 +1240,8 @@ function ui.update_cast_bar(self, db, now)
 
     local cast_name, cast_spell_id, cast_start, cast_end = read_live_cast()
     if cast_name == nil and st.family == "FOREVER" then
+        -- The name/id are nil unless readable (read_secret_cast fails closed):
+        -- the duration object alone can still paint the bar.
         local secret_dur, _, secret_name = read_secret_cast()
         if secret_dur ~= nil then
             local sb = ensure_secret_cast_bar(frame)
@@ -1145,6 +1262,8 @@ function ui.update_cast_bar(self, db, now)
                 end
                 local ok_dur = pcall(sb.SetTimerDuration, sb, secret_dur)
                 if ok_dur then
+                    -- SetText is AllowedWhenTainted (Text aspect) on Forever, and the
+                    -- name is only ever non-nil when it was proven readable.
                     if secret_name ~= nil then
                         pcall(sb.text.SetText, sb.text, secret_name)
                         if not sb.text:IsShown() then
@@ -1236,7 +1355,9 @@ function ui.update_cast_bar(self, db, now)
         end
     end
 
-    local bar_width = frame:GetWidth() or 0
+    -- readable_width: a restricted geometry read must not throw the tick; the
+    -- bar is simply not resized this frame (0 width clamps the fill to 1 px).
+    local bar_width = readable_width(frame:GetWidth()) or 0
     local progress = 0
     if duration > 0 then
         progress = elapsed / duration
@@ -1288,7 +1409,7 @@ function ui.update_cast_bar(self, db, now)
     end
 
     update_cast_text(mode, cast_name, remaining, cast_spell_id)
-    -- The 6 px strip face carries no legible text; the cast face keeps its label.
+    -- The thin strip face carries no legible text; the cast face keeps its label.
     if mode ~= "cast" and frame.text:IsShown() then
         frame.text:Hide()
     end
@@ -1348,7 +1469,7 @@ function ui.update_cast_zone(self, db, now)
         return
     end
     local cast_window = st.hunter_window.cast_window()
-    local bar_width = (ui.ranged_frame and ui.ranged_frame:GetWidth()) or 0
+    local bar_width = readable_width(ui.ranged_frame and ui.ranged_frame:GetWidth()) or 0
     local width = math.min((cast_window / cycle_duration) * bar_width, bar_width)
     if width < 0 then
         width = 0
@@ -1770,8 +1891,12 @@ function ui.update_rapid_fire(self, db, now)
         bar:ClearAllPoints()
         bar:SetPoint("BOTTOM", anchor_target, "TOP", 0, 2)
     end
-    local width = ranged_frame and ranged_frame:GetWidth() or ui.cast_frame:GetWidth()
-    if ui.rf_width ~= width then
+    -- readable_width: a restricted geometry read must not throw; keep the last
+    -- known width instead of collapsing the bar to 0.
+    local width = readable_width(ranged_frame and ranged_frame:GetWidth())
+        or readable_width(ui.cast_frame:GetWidth())
+        or ui.rf_width
+    if width ~= nil and ui.rf_width ~= width then
         ui.rf_width = width
         bar:SetWidth(width)
     end
@@ -2728,6 +2853,14 @@ function ui.update_aspect_icon(self, db, now)
     -- flag a restricted pass-through; a restricted row that cannot be identified is
     -- "keep scanning", never "absent". Nothing formats, compares or table-keys a secret.
     local reader = (type(api.UnitAuraRaw) == "function") and api.UnitAuraRaw or api.UnitAura
+    -- A restricted row cannot answer "which aspect": in combat the client hides
+    -- aura identity. This scan follows the stance icon's tri-state contract
+    -- (stance_icon.lua scan_answer): a hit is the aspect, a scan with readable
+    -- rows but no match is "no aspect" (hide), and rows that existed but could
+    -- not be identified is UNKNOWN - the icon keeps its last face. A secret is
+    -- opaque, never absent (operator report 2026-12-16: aspect vanished in combat).
+    local readable_rows = 0
+    local saw_row = false
     for index = 1, AURA_SCAN_LIMIT do
         local row_name, row_icon, row_count, row_dispel, row_duration, row_expiration,
         row_source, row_stealable, row_nameplate, row_spell_id, restricted =
@@ -2742,7 +2875,9 @@ function ui.update_aspect_icon(self, db, now)
                 and row_spell_id == nil then
                 break
             end
+            readable_rows = readable_rows + 1
         end
+        saw_row = true
         if not id_is_secret and type(row_spell_id) == "number"
             and ASPECT_SPELL_IDS[row_spell_id] then
             aspect_id = row_spell_id
@@ -2755,6 +2890,10 @@ function ui.update_aspect_icon(self, db, now)
     end
     local texture = aspect_id and ui.aspect_textures[aspect_id]
     if not texture then
+        if readable_rows == 0 and saw_row then
+            -- Unidentified rows only: unknown, keep the last face.
+            return
+        end
         if icon:IsShown() then
             icon:Hide()
         end

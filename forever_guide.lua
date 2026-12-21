@@ -133,7 +133,13 @@ FG.SPELLS = {
     AIMED_SHOT      = { name = "Aimed Shot",       id = 19434,   ids = { 19434, 20900, 20901, 20902, 20903, 20904 } },
     RAPID_FIRE      = { name = "Rapid Fire",       id = 3045,    ids = { 3045 } },
     SNIPER_SHOT     = { name = "Sniper Shot",      id = 1310687, ids = { 1310687, 1310786 } },
-    SUMMON_HAWK     = { name = "Summon Hawk",      id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
+    -- Per-guardian Main HUD slots (operator order 2026-12-21): the two active
+    -- Summon Hawk guardians each own a Main HUD icon with its own countdown,
+    -- driven by the CTH cast recorder (class_tools_hud.get_hawk_entries).
+    -- ONE ladder, two faces: the ids table is shared by reference so the
+    -- no-id-claimed-by-two-names invariant stays honest (identical lists).
+    SUMMON_HAWK_1   = { name = "Summon Hawk 1",    id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
+    SUMMON_HAWK_2   = { name = "Summon Hawk 2",    id = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 } },
     ASPECT_HAWK     = { name = "Aspect of the Hawk", id = 13165, ids = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 } },
     -- Dec 2026 APL additions (wowsims/forever spell_data_auto_gen.go Ranked tables,
     -- pinned commit 0bc8bf0): Explosive Trap + Volley power the AoE arms below.
@@ -175,6 +181,9 @@ FG.SPELLS = {
     SEAL_CRUSADER   = { name = "Seal of the Crusader", id = 21082, ids = { 21082, 20162, 20305, 20306, 20307, 20308 } },
     CONSECRATION    = { name = "Consecration",     id = 26573,   ids = { 26573, 20116, 20922, 20923, 20924 } },
     EXORCISM        = { name = "Exorcism",         id = 879,     ids = { 879, 5614, 5615, 10312, 10313, 10314, 415068, 415069, 415070, 415071, 415072, 415073 } },
+    -- Forever ladder: 27180 (the TBC rank in classes/paladin.lua how_ids) is
+    -- deliberately absent here - this table is Forever's own spell data, and
+    -- merging the TBC rank in would claim an id this client does not carry.
     HAMMER_OF_WRATH = { name = "Hammer of Wrath",  id = 24275,   ids = { 24275, 24274, 24239 } },
     HOLY_SHOCK      = { name = "Holy Shock",       id = 20473,   ids = { 20473, 20929, 20930, 25903 } },
     DIVINE_FAVOR    = { name = "Divine Favor",     id = 20216,   ids = { 20216 } },
@@ -257,7 +266,8 @@ FG.SPELLS_BY_CLASS = {
         FG.SPELLS.SERPENT_STING, FG.SPELLS.RAPTOR_STRIKE, FG.SPELLS.STRIDER_KICK,
         FG.SPELLS.MONGOOSE_BITE, FG.SPELLS.COUNTERATTACK, FG.SPELLS.HUNTERS_MARK, FG.SPELLS.ARCANE_SHOT,
         FG.SPELLS.MULTI_SHOT, FG.SPELLS.WING_CLIP, FG.SPELLS.IMMOLATION_TRAP,
-        FG.SPELLS.AIMED_SHOT, FG.SPELLS.SNIPER_SHOT, FG.SPELLS.SUMMON_HAWK,
+        FG.SPELLS.AIMED_SHOT, FG.SPELLS.SNIPER_SHOT,
+        FG.SPELLS.SUMMON_HAWK_1, FG.SPELLS.SUMMON_HAWK_2,
         FG.SPELLS.ASPECT_HAWK, FG.SPELLS.EXPLOSIVE_TRAP, FG.SPELLS.RAPID_FIRE, FG.SPELLS.VOLLEY,
     },
     WARRIOR = {
@@ -355,6 +365,8 @@ local SPELL_KEY_BY_NAME = {
     ["Aimed Shot"] = "aimed",
     ["Sniper Shot"] = "sniper",
     ["Summon Hawk"] = "hawk",
+    ["Summon Hawk 1"] = "summon_hawk_1",
+    ["Summon Hawk 2"] = "summon_hawk_2",
     ["Aspect of the Hawk"] = "aspect_hawk",
     ["Explosive Trap"] = "explosive_trap",
     ["Volley"] = "volley",
@@ -454,10 +466,10 @@ FG.HUD_SPEC_ACTIONS = {
     },
     HUNTER = {
         melee = { "explosive_trap", "raptor", "hunters_mark", "immolation_trap",
-            "mongoose_bite", "counterattack", "strider_kick", "hawk", "wing_clip" },
+            "mongoose_bite", "counterattack", "strider_kick", "summon_hawk_1", "summon_hawk_2", "wing_clip" },
         ranged = { "rapid_fire", "hunters_mark", "explosive_trap", "raptor",
             "strider_kick", "mongoose_bite", "counterattack", "immolation_trap", "wing_clip",
-            "volley", "multi", "serpent", "hawk", "arcane", "aimed", "sniper" },
+            "volley", "multi", "serpent", "summon_hawk_1", "summon_hawk_2", "arcane", "aimed", "sniper" },
     },
     ROGUE = {
         combat_ss = { "riposte", "expose", "garrote", "vanish", "shank", "death_mark",
@@ -493,13 +505,68 @@ FG.HUD_SPEC_ACTIONS = {
     },
 }
 
+-- MAIN HUD IS ROTATION-ONLY (operator rule 2026-12-15): the Main HUD tracks
+-- low-cooldown rotational abilities only. Long class cooldowns live on the
+-- right Utility HUD (utility_hud.lua), totems/shields on the left Class Tools
+-- HUD or the stance icon, and buff/proc/debuff durations on the aura rows.
+-- These evaluator actions still prompt through the guide frame but are never
+-- offered as Main HUD slots (get_hud_slots filters them from both the union
+-- and the spec-resolved sets; FG.SPELLS_BY_CLASS keeps them for the guide).
+-- Adding a key here requires an existing covering face (see audit check in
+-- tests/forever_hud_templates_state.lua).
+FG.MAIN_HUD_EXCLUDE = {
+    HUNTER = {
+        rapid_fire = true,   -- 5 min class cooldown -> right Utility HUD (+ buff aura duration)
+        aspect_hawk = true,  -- permanent aspect identity -> hunter aspect icon / stance surface
+    },
+    WARRIOR = {
+        shield_wall = true,    -- long defensive cooldown -> Utility HUD
+        last_stand = true,     -- long defensive cooldown -> Utility HUD
+        reckless_swings = true, -- Forever burst cooldown -> Utility HUD
+        battle_shout = true,   -- maintained shout buff -> Class Tools / aura buff row
+        bloodthrill = true,    -- proc state -> aura buff row
+    },
+    PALADIN = {
+        divine_favor = true, -- long burst cooldown -> Utility HUD
+        rf = true,           -- long duration buff -> Class Tools / long-buff aura row
+    },
+    ROGUE = {
+        vanish = true, -- long class cooldown -> Utility HUD
+    },
+    DRUID = {
+        barkskin = true,       -- defensive cooldown -> Utility HUD
+        frenzied_regen = true, -- defensive cooldown -> Utility HUD
+        innervate = true,      -- long mana cooldown -> Utility HUD
+        enrage = true,         -- 1 min bear cooldown -> Utility HUD
+        tigers_fury = true,    -- absent on Forever; Class Tools / aura buff row
+    },
+    SHAMAN = {
+        elemental_mastery = true, -- long burst cooldown -> Utility HUD
+        searing = true,           -- fire totem maintenance -> Class Tools totem clock
+        windfury_totem = true,    -- air totem maintenance -> Class Tools totem clock
+        strength_of_earth = true, -- earth totem maintenance -> Class Tools totem clock
+        mana_spring_totem = true, -- water totem maintenance -> Class Tools totem clock
+        watershield = true,       -- shield identity/count -> stance icon; duration -> aura buff row (408510)
+        lightningshield = true,   -- shield identity/count -> stance icon; duration -> Class Tools
+    },
+}
+
+-- True when a key is a Main HUD rotation slot for the class (not in the
+-- class-cooldown / non-rotation exclusion table).
+function FG.is_main_hud_key(class, key)
+    local excluded = FG.MAIN_HUD_EXCLUDE[class]
+    return excluded == nil or excluded[key] ~= true
+end
+
 -- Forever Main HUD slots for a class. With a resolved spec the spell slots are
--- filtered to that spec's evaluator-emitted actions (HUD_SPEC_ACTIONS above);
--- the trinkets always ride along (visibility is the toggle's job, not the
--- slot list's). A nil spec, an unknown spec, or a spec whose arm emits nothing
--- (druid caster) returns the full spec-blind union, so the HUD can never come
--- up empty from an unresolvable spec. Callers that curate toggles (the options
--- panel, the dashboard) call with no spec and keep the union.
+-- filtered to that spec's evaluator-emitted actions (HUD_SPEC_ACTIONS above),
+-- and FG.MAIN_HUD_EXCLUDE always drops class cooldowns / non-rotation entries
+-- (rotation-only Main HUD rule); the trinkets always ride along (visibility is
+-- the toggle's job, not the slot list's). A nil spec, an unknown spec, or a
+-- spec whose arm emits nothing (druid caster) returns the full spec-blind
+-- union, so the HUD can never come up empty from an unresolvable spec.
+-- Callers that curate toggles (the options panel, the dashboard) call with no
+-- spec and keep the union (rotation slots only).
 function FG.get_hud_slots(class, spec)
     class = class or "WARRIOR"
     local list = FG.SPELLS_BY_CLASS[class]
@@ -519,7 +586,7 @@ function FG.get_hud_slots(class, spec)
     for i = 1, #list do
         local sp = list[i]
         local key = SPELL_KEY_BY_NAME[sp.name] or string.lower(sp.name:gsub("%s+", "_"))
-        if allow == nil or allow[key] == true then
+        if FG.is_main_hud_key(class, key) and (allow == nil or allow[key] == true) then
             slots[#slots + 1] = {
                 key = key,
                 title = sp.name,
@@ -616,7 +683,8 @@ local FG_GUIDE_SWIPE = {
     mongoose_bite = { "mongoose_bite", 1.5 },
     strider_kick = { "strider_kick", 1.5 },
     immolation_trap = { "immolation_trap", 1.5 },
-    hawk = { "summon_hawk", 1.5 },
+    summon_hawk_1 = { "summon_hawk", 1.5 },
+    summon_hawk_2 = { "summon_hawk", 1.5 },
     wing_clip = { "wing_clip", 1.5 },
     aspect_hawk = { "hawk", 1.5 },
     arcane = { "arcane", 1.5 },
@@ -762,6 +830,32 @@ function FG.get_hud_state(class, self, slot, now)
     -- families always pass restricted == nil, so nothing there changes.
     local restricted_state = restricted == true and dur <= 0
 
+    -- Per-guardian Summon Hawk faces (operator order 2026-12-21): slots
+    -- summon_hawk_1/2 paint from the deterministic CTH cast recorder's own
+    -- 18s entries (each guardian's start/duration/remaining), never from the
+    -- shared spell cooldown - slot 2 hard-empties when only one guardian is
+    -- up. Falls through to the normal read when the recorder is unavailable.
+    if (slot.key == "summon_hawk_1" or slot.key == "summon_hawk_2")
+        and st.class_tools_hud and type(st.class_tools_hud.get_hawk_entries) == "function" then
+        local hawk_index = slot.key == "summon_hawk_1" and 1 or 2
+        local ok_entries, entries = pcall(st.class_tools_hud.get_hawk_entries, now)
+        local entry = (ok_entries and type(entries) == "table") and entries[hawk_index] or nil
+        local hawk_state = {
+            remaining = nil, duration = nil, start = nil, reverse = nil,
+            text_remaining = nil, desaturate = nil, usable = nil, in_range = nil,
+            glow = nil, count = nil, texture = nil, hidden = nil,
+        }
+        if type(entry) == "table" and type(entry.remaining) == "number" and entry.remaining > 0 then
+            hawk_state.remaining = entry.remaining
+            hawk_state.duration = entry.duration
+            hawk_state.start = entry.start
+            hawk_state.text_remaining = entry.remaining
+            return hawk_state
+        end
+        hawk_state.hidden = true
+        return hawk_state
+    end
+
     -- If ability is not on cooldown, show the running GCD swipe. The addon already
     -- tracks the GCD (self.gcd, as every class hud_gcd_remaining does), so read that
     -- instead of re-asking the client once per slot per tick; the probe query is only
@@ -769,11 +863,18 @@ function FG.get_hud_state(class, self, slot, now)
     local gcd_object, gcd_on_gcd
     if rem <= 0 and not restricted_state then
         local g = self and self.gcd
-        if type(g) == "table" and type(g.expires) == "number" then
+        -- Same probe-before-compare rule as is_ready above: a secret keeps
+        -- type() == "number" but raises on the first arithmetic/comparison.
+        if type(g) == "table" and type(g.expires) == "number"
+            and not (type(st.api) == "table" and st.api.is_secret and st.api.is_secret(g.expires)) then
             local g_rem = g.expires - now
             if g_rem > 0 then
+                local g_dur = g.spell_length or g.duration or 1.5
+                if type(st.api) == "table" and st.api.is_secret and st.api.is_secret(g_dur) then
+                    g_dur = 1.5
+                end
                 rem = g_rem
-                dur = g.spell_length or g.duration or 1.5
+                dur = g_dur
             end
         elseif type(g) == "table" and g.gcd_object ~= nil then
             -- Forever object channel (2026-11-09): while cooldown timing is restricted the
@@ -1405,7 +1506,10 @@ function FG.evaluate_hunter(spec, inputs, out)
             out.action = "strider_kick"
             out.spell_name = "Strider Kick"
         elseif is_known(inputs, "Summon Hawk", "summon_hawk_known") and is_ready(inputs.summon_hawk_remaining_cd) and (type(inputs.hawk_active_count) ~= "number" or inputs.hawk_active_count < 2) then
-            out.action = "hawk"
+            -- Per-guardian slot: the evaluator cues the NEXT free guardian
+            -- (count 0/unknown -> slot 1, count 1 -> slot 2, count 2 -> none).
+            local hawk_count = type(inputs.hawk_active_count) == "number" and inputs.hawk_active_count or 0
+            out.action = hawk_count >= 1 and "summon_hawk_2" or "summon_hawk_1"
             out.spell_name = "Summon Hawk"
         elseif is_known(inputs, "Wing Clip", "wing_clip_known") and (inputs.strider_kick_known ~= true or (type(inputs.strider_kick_remaining_cd) == "number" and inputs.strider_kick_remaining_cd > 1.5)) and is_ready(inputs.wing_clip_remaining_cd) then
             out.action = "wing_clip"
@@ -1479,8 +1583,10 @@ function FG.evaluate_hunter(spec, inputs, out)
         out.spell_name = "Serpent Sting"
     elseif is_known(inputs, "Summon Hawk", "summon_hawk_known") and is_ready(inputs.summon_hawk_remaining_cd) and (type(inputs.hawk_active_count) ~= "number" or inputs.hawk_active_count < 2) then
         -- HHA sequence leg (Summon x2 -> Arcane): the count<2 Summon cue leads
-        -- Arcane; full sequence state is a documented skeleton.
-        out.action = "hawk"
+        -- Arcane; full sequence state is a documented skeleton. The action
+        -- names the next free guardian slot (Main HUD per-guardian faces).
+        local hawk_count = type(inputs.hawk_active_count) == "number" and inputs.hawk_active_count or 0
+        out.action = hawk_count >= 1 and "summon_hawk_2" or "summon_hawk_1"
         out.spell_name = "Summon Hawk"
     elseif is_known(inputs, "Arcane Shot", "arcane_known") and is_ready(inputs.arcane_remaining_cd) then
         out.action = "arcane"
@@ -1537,10 +1643,11 @@ function FG.evaluate_rogue(spec, inputs, out)
     -- model the parry window); the live reactive cue stays - it must be pressed
     -- inside the proc window or never.
     if is_known(inputs, "Riposte", "riposte_known") and inputs.riposte_usable == true and energy >= 10 then
+        -- Riposte has a guide slot on Forever: the lit icon is the cue (the
+        -- old RIPOSTE text over it was name-over-icon duplication, removed
+        -- 2026-12-17 alongside the classic slot).
         out.action = "riposte"
         out.spell_name = "Riposte"
-        out.hold = true
-        out.hold_text = "RIPOSTE"
         return out
     end
 

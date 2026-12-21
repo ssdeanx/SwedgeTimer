@@ -300,7 +300,7 @@ do
     eq(w.combo_restricted, true, "R3: a restricted bar read publishes restricted=true")
     w:set_readable(4)
     eq(w.combo_bar.value, 4, "A bar: readable 4 reached the StatusBar")
-    eq(w.combo_text.text, "4", "A bar: readable text formats the count")
+    eq(w.combo_text:IsShown(), false, "A bar: readable mode hides the count text (pips/bar are the readout)")
     w:set_unknown()
     eq(w.combo_text.text, "--", "A bar: unknown face text is --")
     eq(w.combo_unknown, true, "A bar: unknown face flag set")
@@ -315,7 +315,7 @@ do
     w:set_style("bar")
     eq(w.combo_style, "bar", "A switch: style switches live")
     eq(w.combo_bar.value, 2, "A switch: readable state repaints into the bar")
-    eq(w.combo_text.text, "2", "A switch: bar text follows")
+    eq(w.combo_text:IsShown(), false, "A switch: readable bar carries no count text")
     w:set_style("segments")
     eq(w.combo_segments[3].value, 2, "A switch: readable state repaints into segments")
     w:set_style("bogus")
@@ -347,7 +347,7 @@ do
     eq(repaint_count(), after_switch, "S7 latch: the new style latches too")
 end
 
--- F2 latch (2.2.9): readable/unknown paints latch on same mode+n+style; a
+-- F2 latch (2.3.0): readable/unknown paints latch on same mode+n+style; a
 -- style switch clears by key (style is part of the latch), paint_raw stays
 -- unlatched, and the glow transition still runs on a latched readable tick.
 do
@@ -452,6 +452,15 @@ local function build_class(token)
     ST.get_anchor_frame = function() return sb.anchor end
     -- The REAL factory from Part A (its own env/st closure paints the widget).
     ST.new_combo_points = STA.new_combo_points
+    -- v2.3.0 P1-1 harness: a power bar the ensure path can hang the combo
+    -- row under (enabled unless the fixture opts out via power_bar_enabled).
+    sb.power_frame = make_region(sb, "Frame", "PowerBar", env.UIParent)
+    ST.power_bar = {
+        frame = sb.power_frame,
+        enabled_for = function(cdb)
+            return cdb == nil or cdb.power_bar_enabled ~= false
+        end,
+    }
     env.LibStub = function(major)
         if major == "AceAddon-3.0" then return { GetAddon = function() return ST end } end
         if major == "LibSharedMedia-3.0" then
@@ -502,6 +511,18 @@ do
         check(w.parent ~= sb.visuals, "B druid: the widget does NOT parent to vf")
         eq(sb.visuals.druid_pips, nil, "B druid: nothing combo-shaped is left on vf")
         eq(w.combo_style, "segments", "B druid: the shipped style reaches the factory")
+        -- v2.3.0 P1-1: with the power bar enabled the combo row hangs under
+        -- ITS bottom edge (TOPLEFT -> power BOTTOMLEFT, y=-2), never inside
+        -- the power bar's opaque band.
+        if w.point then
+            eq(w.point[1], "TOPLEFT", "B druid v230 P1-1: combo hangs from the power bar (point)")
+            eq(w.point[2], sb.power_frame, "B druid v230 P1-1: combo relative_to is the power frame")
+            eq(w.point[3], "BOTTOMLEFT", "B druid v230 P1-1: combo relative_point is BOTTOMLEFT")
+            eq(w.point[5], -2, "B druid v230 P1-1: combo y leaves a 2px gap under the power bar")
+        end
+        -- v2.3.0 visibility: larger 13px cells (colour pinned after first paint below).
+        eq(w.combo_segments[1].width, 13, "B druid v230: cells are the larger 13px")
+        eq(w.combo_segments[1].height, 13, "B druid v230: cell height follows the size")
     end
     local driver = ST.combo_points_driver
     check(driver ~= nil, "B druid: a separate driver frame exists")
@@ -517,6 +538,30 @@ do
     fire_driver(sb)
     check(w ~= nil and w:IsShown(), "B druid: cat form shows the widget (driver tick, no bar hook)")
     if w then eq(w.combo_segments[1].value, 3, "B druid: segments received the live count") end
+    -- v2.3.0 residual closure: toggling the power bar after creation re-points
+    -- the combo row live (under the bar <-> the shipped -18 anchor).
+    sb.class_db.power_bar_enabled = false
+    fire_driver(sb)
+    if w then
+        eq(w.point and w.point[1], "BOTTOMLEFT", "B druid v230: power bar off re-points to BOTTOMLEFT")
+        eq(w.point and w.point[2], sb.anchor, "B druid v230: power bar off re-points to the anchor frame")
+        eq(w.point and w.point[5], -18, "B druid v230: power bar off keeps the -18 gap")
+    end
+    sb.class_db.power_bar_enabled = true
+    fire_driver(sb)
+    if w then
+        eq(w.point and w.point[1], "TOPLEFT", "B druid v230: power bar on re-points under the power bar")
+        eq(w.point and w.point[2], sb.power_frame, "B druid v230: power bar on re-points to the power frame")
+        eq(w.point and w.point[5], -2, "B druid v230: power bar on keeps the 2px gap")
+    end
+    -- v2.3.0 visibility: blaze-orange fill (not factory gold -- gold
+    -- camouflages on cat energy yellow). Pinned after the first raw paint,
+    -- which is what sets the fill colour (creation shows the unknown face).
+    if w and w.combo_segments[1].color then
+        eq(w.combo_segments[1].color[1], 1, "B druid v230: segment fill red channel is full")
+        eq(w.combo_segments[1].color[2], 96 / 255, "B druid v230: segment fill is blaze orange (green 96/255, clear of energy yellow)")
+        eq(w.combo_segments[1].color[3], 20 / 255, "B druid v230: segment fill blue is 20/255")
+    end
     -- Hidden-bar independence: on_bar_update alone must NOT repaint; the driver does.
     sb.cp = 1
     local okb, errb = pcall(cls.on_bar_update, ST, "mainhand")
@@ -598,6 +643,16 @@ do
         eq(w.parent, sb.anchor, "B rogue: the widget parents to the ANCHOR frame")
         check(w.parent ~= sb.visuals, "B rogue: the widget does NOT parent to vf")
         eq(w.combo_style, "segments", "B rogue: the shipped style reaches the factory")
+        -- v2.3.0 P1-1: with the power bar enabled the combo row hangs under
+        -- ITS bottom edge (TOPLEFT -> power BOTTOMLEFT, y=-2), never inside
+        -- the power bar's opaque band.
+        if w.point then
+            eq(w.point[1], "TOPLEFT", "B rogue v230 P1-1: combo hangs from the power bar (point)")
+            eq(w.point[2], sb.power_frame, "B rogue v230 P1-1: combo relative_to is the power frame")
+            eq(w.point[3], "BOTTOMLEFT", "B rogue v230 P1-1: combo relative_point is BOTTOMLEFT")
+            eq(w.point[5], -2, "B rogue v230 P1-1: combo y leaves a 2px gap under the power bar")
+        end
+        eq(w.height, 12, "B rogue v230: combo height 12 fits the 12px bar-style text")
     end
     local driver = ST.combo_points_driver
     check(driver ~= nil, "B rogue: a separate driver frame exists")
@@ -610,6 +665,29 @@ do
     fire_driver(sb)
     check(w ~= nil and w:IsShown(), "B rogue: shown without any bar hook (driver tick)")
     if w then eq(w.combo_segments[1].value, 2, "B rogue: segments received the live count") end
+    -- v2.3.0 residual closure: toggling the power bar after creation re-points
+    -- the combo row live for the rogue too.
+    sb.class_db.power_bar_enabled = false
+    fire_driver(sb)
+    if w then
+        eq(w.point and w.point[1], "BOTTOMLEFT", "B rogue v230: power bar off re-points to BOTTOMLEFT")
+        eq(w.point and w.point[2], sb.anchor, "B rogue v230: power bar off re-points to the anchor frame")
+        eq(w.point and w.point[5], -18, "B rogue v230: power bar off keeps the -18 gap")
+    end
+    sb.class_db.power_bar_enabled = true
+    fire_driver(sb)
+    if w then
+        eq(w.point and w.point[1], "TOPLEFT", "B rogue v230: power bar on re-points under the power bar")
+        eq(w.point and w.point[2], sb.power_frame, "B rogue v230: power bar on re-points to the power frame")
+    end
+    -- v2.3.0: rogue combos are saturated RED, not factory gold -- gold
+    -- (255,210,64) is the energy bar's own hue and read as invisible on it.
+    -- Pinned after the first raw paint (creation shows the unknown face).
+    if w and w.combo_segments[1].color then
+        eq(w.combo_segments[1].color[1], 1, "B rogue v230: segment fill red channel is full")
+        eq(w.combo_segments[1].color[2], 38 / 255, "B rogue v230: segment fill is red (green 38/255, far from energy yellow)")
+        eq(w.combo_segments[1].color[3], 38 / 255, "B rogue v230: segment fill blue is 38/255")
+    end
     -- On-bar-update independence, same shape as druid.
     sb.cp = 5
     local okb, errb = pcall(cls.on_bar_update, ST, "mainhand")
@@ -640,7 +718,7 @@ do
     if w then
         eq(w.combo_style, "bar", "B rogue: the style key reaches the factory live")
         eq(w.combo_bar.value, 4, "B rogue bar: the live count reaches the bar")
-        eq(w.combo_text.text, "4", "B rogue bar: readable text")
+        eq(w.combo_text:IsShown(), false, "B rogue bar: readable mode hides the count text")
     end
     -- Enable: false hides, nil reads the shipped default on.
     sb.class_db.combo_points_enabled = false

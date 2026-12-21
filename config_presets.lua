@@ -487,7 +487,6 @@ ST.DRUID.defaults = {
     -- druidEnergyTick colour, Constants.lua:982).
     show_druid_energy_tick = true,
     druid_energy_tick_color = {255, 209, 46, 1.0},
-    show_druid_form_label = true,
     -- Combo points (v2.2.8, operator order: ON by default; this explicitly
     -- overrides the standing nil=off rule for this enable key). Cat form only
     -- (ST.DRUID.update_combo_points). Style ships "segments": on origin/forever
@@ -607,15 +606,21 @@ ST.DRUID.defaults = {
     hud_forever_show_starfire = true,
     hud_forever_show_wrath = true,
     hud_forever_show_hurricane = true,
-    hud_forever_show_barkskin = false,
-    hud_forever_show_frenzied_regen = false,
-    hud_forever_show_enrage = false,
+    -- Rotation-only Main HUD (operator rule 2026-12-15): class cooldowns,
+    -- defensive cooldowns, totems/shields and long buffs are NOT Main HUD slots
+    -- (forever_guide.MAIN_HUD_EXCLUDE). They live on the Utility HUD, Class
+    -- Tools HUD, stance icon or aura rows.
     hud_forever_show_demo_roar = false,
     hud_forever_show_faerie_fire = false,
-    hud_forever_show_innervate = false,
-    hud_forever_show_tigers_fury = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
+    -- Forever aura-row dedupe (2026-12-15): the native debuff/buff rows own
+    -- these durations, so the duplicate Class Tools faces ship off on Forever
+    -- (Classic has no aura rows and keeps them on). Still toggleable per-slot.
+    class_tools_hud_show_faerie_fire = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_demo_roar = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_tigers_fury = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_omen_of_clarity = not FOREVER_DEDUPED_BARS_OFF,
     druid_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
@@ -715,12 +720,12 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            maul = true, swipe = true, demo_roar = false, enrage = false, faerie_fire = false,
+            maul = true, swipe = true, demo_roar = false, faerie_fire = false,
             claw = true, shred = true, rip = true, bite = true, lacerate = true,
-            primal_bite = true, barkskin = false, frenzied_regen = false, rake = true, ravage = true,
-            tigers_fury = false, trinket1 = false, trinket2 = false, shifting_power = true,
+            primal_bite = true, rake = true, ravage = true,
+            trinket1 = false, trinket2 = false, shifting_power = true,
             moonfire = true, insect_swarm = true, starfire = true, wrath = true,
-            hurricane = true, innervate = false,
+            hurricane = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -728,12 +733,12 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
     full = {
         label = "Forever Full + Trinkets",
         slots = {
-            maul = true, swipe = true, demo_roar = true, enrage = true, faerie_fire = true,
+            maul = true, swipe = true, demo_roar = true, faerie_fire = true,
             claw = true, shred = true, rip = true, bite = true, lacerate = true,
-            primal_bite = true, barkskin = true, frenzied_regen = true, rake = true, ravage = true,
-            tigers_fury = true, trinket1 = true, trinket2 = true, shifting_power = true,
+            primal_bite = true, rake = true, ravage = true,
+            trinket1 = true, trinket2 = true, shifting_power = true,
             moonfire = true, insect_swarm = true, starfire = true, wrath = true,
-            hurricane = true, innervate = true,
+            hurricane = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -741,12 +746,12 @@ ST.DRUID.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            maul = true, swipe = true, demo_roar = false, enrage = false, faerie_fire = false,
+            maul = true, swipe = true, demo_roar = false, faerie_fire = false,
             claw = true, shred = true, rip = true, bite = false, lacerate = false,
-            primal_bite = false, barkskin = false, frenzied_regen = false, rake = false,
-            ravage = false, tigers_fury = false, trinket1 = false, trinket2 = false, shifting_power = false,
+            primal_bite = false, rake = false,
+            ravage = false, trinket1 = false, trinket2 = false, shifting_power = false,
             moonfire = false, insect_swarm = false, starfire = false, wrath = false,
-            hurricane = false, innervate = false,
+            hurricane = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -839,8 +844,6 @@ ST.HUNTER.defaults = {
     hud_show_raptor = true,
     hud_show_kill_command = true,
     hud_show_multi = true,
-    hud_show_bestial_wrath = true,
-    hud_show_rapid_fire = true,
     hud_show_aimed = true,
     hud_show_counterattack = true,
     hud_show_trinket1 = true,
@@ -858,12 +861,11 @@ ST.HUNTER.defaults = {
     hud_forever_show_aimed = true,
     hud_forever_show_sniper = true,
     hud_forever_show_volley = true,
-    hud_forever_show_rapid_fire = true,
     hud_forever_show_serpent = false,
     hud_forever_show_immolation_trap = false,
     hud_forever_show_explosive_trap = false,
-    hud_forever_show_hawk = false,
-    hud_forever_show_aspect_hawk = false,
+    hud_forever_show_summon_hawk_1 = true,
+    hud_forever_show_summon_hawk_2 = true,
     hud_forever_show_hunters_mark = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
@@ -980,7 +982,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T1 Shot Rotation",
         slots = {
             steady = true, raptor = false, kill_command = true, multi = true,
-            bestial_wrath = false, rapid_fire = false, aimed = true,
+            aimed = true,
             counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -990,7 +992,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T2 Full BM + Trinkets",
         slots = {
             steady = true, raptor = true, kill_command = true, multi = true,
-            bestial_wrath = true, rapid_fire = true, aimed = true,
+            aimed = true,
             counterattack = true, trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
@@ -1000,7 +1002,7 @@ ST.HUNTER.HUD_TEMPLATES = {
         label = "H-T3 Minimal + Glow",
         slots = {
             steady = true, raptor = false, kill_command = true, multi = false,
-            bestial_wrath = false, rapid_fire = false, aimed = false,
+            aimed = false,
             counterattack = false, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
@@ -1024,8 +1026,8 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = false, arcane = true, multi = true, wing_clip = true,
-            immolation_trap = false, aimed = true, sniper = true, hawk = false, aspect_hawk = false,
-            trinket1 = false, trinket2 = false, explosive_trap = false, volley = true, rapid_fire = true,
+            immolation_trap = false, aimed = true, sniper = true, summon_hawk_1 = true, summon_hawk_2 = true,
+            trinket1 = false, trinket2 = false, explosive_trap = false, volley = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1035,8 +1037,8 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = true, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = true, arcane = true, multi = true, wing_clip = true,
-            immolation_trap = true, aimed = true, sniper = true, hawk = true, aspect_hawk = true,
-            trinket1 = true, trinket2 = true, explosive_trap = true, volley = true, rapid_fire = true,
+            immolation_trap = true, aimed = true, sniper = true, summon_hawk_1 = true, summon_hawk_2 = true,
+            trinket1 = true, trinket2 = true, explosive_trap = true, volley = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1046,9 +1048,8 @@ ST.HUNTER.HUD_TEMPLATES_FOREVER = {
         slots = {
             serpent = false, raptor = true, strider_kick = true, mongoose_bite = true,
             counterattack = true, hunters_mark = false, arcane = true, multi = false, wing_clip = false,
-            immolation_trap = false, aimed = false, sniper = false, hawk = false,
-            aspect_hawk = false, trinket1 = false, trinket2 = false, explosive_trap = false, volley = false,
-            rapid_fire = false,
+            immolation_trap = false, aimed = false, sniper = false, summon_hawk_1 = false, summon_hawk_2 = false,
+            trinket1 = false, trinket2 = false, explosive_trap = false, volley = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1071,7 +1072,6 @@ ST.MAGE.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("MAGE", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1083,7 +1083,6 @@ ST.MAGE.defaults = {
 ------------------------------------------------------------------------------------
 ST.PALADIN.defaults = {
     tag = "PALADIN",
-    has_class_options = true,
 
     -- Generic cast bar (cast_bar.lua): OPT-IN for paladin - shipped OFF.
     -- The only timed rotation cast is Hammer of Wrath (1 s, execute window);
@@ -1167,7 +1166,6 @@ ST.PALADIN.defaults = {
     nextaction_cs_max_delay_ms = 900,
     nextaction_hold_enabled = true,
     nextaction_show_rotation_text = true,
-    nextaction_show_label = true,
     nextaction_show_judgement = true,
     nextaction_show_fillers = true,
     -- Filler mana thresholds: no single sim value exists, so both are kept
@@ -1264,14 +1262,20 @@ ST.PALADIN.defaults = {
     hud_forever_show_how = true,
     hud_forever_show_holy_shock = true,
     hud_forever_show_holy_shield = true,
-    hud_forever_show_divine_favor = false,
     hud_forever_show_sor = false,
     hud_forever_show_soc = false,
     hud_forever_show_sotc = false,
     hud_forever_show_sof = false,
-    hud_forever_show_rf = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
+    -- Forever aura-row dedupe (2026-12-15): only Righteous Fury is covered
+    -- elsewhere on Forever (long-buff row + guide). The seal countdowns stay
+    -- ON everywhere: the stance icon is identity-only, and the standalone
+    -- paladin seal icons track SoC + Seal of Blood on non-Era families (their
+    -- Forever mapping is unverified), so Class Tools is the only readable
+    -- SoR/SoF duration face until an in-client Forever seal-icon pass proves
+    -- a replacement.
+    class_tools_hud_show_rf = not FOREVER_DEDUPED_BARS_OFF,
     -- Paladin Specialization (auto = detect from shield/talents, retribution, protection)
     paladin_spec = "auto",
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
@@ -1364,7 +1368,7 @@ ST.PALADIN.HUD_TEMPLATES_FOREVER = {
         slots = {
             holy_strike = true, judge = true, sor = false, soc = false, sotc = false, sof = false,
             consecration = true, exorcism = true, how = true, holy_shock = true,
-            divine_favor = false, holy_shield = true, rf = false, trinket1 = false, trinket2 = false,
+            holy_shield = true, trinket1 = false, trinket2 = false,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1374,7 +1378,7 @@ ST.PALADIN.HUD_TEMPLATES_FOREVER = {
         slots = {
             holy_strike = true, judge = true, sor = true, soc = true, sotc = true, sof = true,
             consecration = true, exorcism = true, how = true, holy_shock = true,
-            divine_favor = true, holy_shield = true, rf = true, trinket1 = true, trinket2 = true,
+            holy_shield = true, trinket1 = true, trinket2 = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1384,7 +1388,7 @@ ST.PALADIN.HUD_TEMPLATES_FOREVER = {
         slots = {
             holy_strike = true, judge = true, sor = false, soc = false, sotc = false, sof = false,
             consecration = true, exorcism = true, how = true, holy_shock = false,
-            divine_favor = false, holy_shield = false, rf = false, trinket1 = false,
+            holy_shield = false, trinket1 = false,
             trinket2 = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
@@ -1408,7 +1412,6 @@ ST.PRIEST.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("PRIEST", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1433,7 +1436,8 @@ ST.ROGUE.defaults = {
     -- its choice. Tuning is options-driven; the data lives here so a profile
     -- keeps its choice.
     show_rogue_energy_tick = false,
-    rogue_energy_tick_color = {255, 209, 64, 0.90},
+    -- v2.3.0: gold -> red (see ROGUE_ENERGY_TICK_FALLBACK_COLOR, classes/rogue.lua).
+    rogue_energy_tick_color = {255, 38, 38, 0.90},
     show_rogue_pool_tint = false,
     rogue_pool_tint_color = {255, 128, 0, 0.85},
     rogue_pool_band_pre = 65,
@@ -1549,12 +1553,20 @@ ST.ROGUE.defaults = {
     hud_forever_show_death_mark = true,
     hud_forever_show_garrote = true,
     hud_forever_show_shank = true,
-    hud_forever_show_vanish = true,
     hud_forever_show_expose = false,
     hud_forever_show_snd = false,
     hud_forever_show_envenom = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
+    -- Forever aura-row dedupe (2026-12-15): SnD buff row + Expose debuff row
+    -- own these durations; Class Tools focus stays on feint/distract.
+    class_tools_hud_show_snd = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_expose = not FOREVER_DEDUPED_BARS_OFF,
+    -- Weapon poison faces (MH/OH temp enchants): on by default everywhere. The
+    -- bar-text cue (show_rogue_poison_cue) and its alert producer stay opt-in;
+    -- this Class Tools face is the always-available surface.
+    class_tools_hud_show_poison_mh = true,
+    class_tools_hud_show_poison_oh = true,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.ROGUE.HUD_TEMPLATES below; the options select applies one on
@@ -1576,11 +1588,11 @@ ST.ROGUE.defaults = {
         gcd1b_marker_enabled = false,
 	},
 	ranged = {
-        enabled = false,
+        enabled = true,
         show_behaviour = "conditional",
         show_condition = "either",
         require_in_range = false,
-		bar_height = 15,
+		bar_height = 5, -- thin ranged-auto strip (operator order 2026-12-17; was disabled at 15 px)
         -- ABOVE the melee row, never below it (operator order 2026-10-28: "ranged bar
         -- shouldnt be below mh/oh bar because thats where power bar should be for each
         -- class"). The slot under the bottom-most melee row belongs to power_bar.lua;
@@ -1663,7 +1675,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
         slots = {
             ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true, hemo = true,
             backstab = true, riposte = true, envenom = false, expose = false, trinket1 = false,
-            trinket2 = false, death_mark = true, garrote = true, shank = true, vanish = true,
+            trinket2 = false, death_mark = true, garrote = true, shank = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1673,7 +1685,7 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
         slots = {
             ss = true, eviscerate = true, snd = true, rupture = true, mutilate = true, hemo = true,
             backstab = true, riposte = true, envenom = true, expose = true, trinket1 = true,
-            trinket2 = true, death_mark = true, garrote = true, shank = true, vanish = true,
+            trinket2 = true, death_mark = true, garrote = true, shank = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1684,7 +1696,6 @@ ST.ROGUE.HUD_TEMPLATES_FOREVER = {
             ss = true, eviscerate = true, snd = false, rupture = true, mutilate = true,
             hemo = true, backstab = false, riposte = false, envenom = false, expose = false,
             trinket1 = false, trinket2 = false, death_mark = false, garrote = false, shank = false,
-            vanish = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1797,15 +1808,16 @@ ST.SHAMAN.defaults = {
     hud_forever_show_firenova = true,
     hud_forever_show_weave = true,
     hud_forever_show_chain_lightning = true,
-    hud_forever_show_windfury_totem = true,
-    hud_forever_show_strength_of_earth = false,
-    hud_forever_show_watershield = false,
-    hud_forever_show_elemental_mastery = false,
-    hud_forever_show_lightningshield = false,
-    hud_forever_show_searing = false,
-    hud_forever_show_mana_spring_totem = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
+    -- Forever aura-row dedupe (2026-12-15; ownership refresh 2026-12-17): the
+    -- stance icon owns shield identity/count only, so the Class Tools face owns
+    -- the shield DURATION on every family (it was shown nowhere on Forever).
+    class_tools_hud_show_lightning_shield = true,
+    -- Weapon imbue faces (MH/OH temp enchants): on by default everywhere; the
+    -- weave alert producer stays as-is (center-screen persistent alarming).
+    class_tools_hud_show_imbue_mh = true,
+    class_tools_hud_show_imbue_oh = true,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.SHAMAN.HUD_TEMPLATES below; the options select applies one on
@@ -1897,9 +1909,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
         label = "Forever Core",
         slots = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
-            weave = true, lightningshield = false, watershield = false, searing = false,
-            strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = true,
-            elemental_mastery = false, windfury_totem = true, mana_spring_totem = false,
+            weave = true, trinket1 = false, trinket2 = false, chain_lightning = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1908,9 +1918,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
         label = "Forever Full + Trinkets",
         slots = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
-            weave = true, lightningshield = true, watershield = true, searing = true,
-            strength_of_earth = true, trinket1 = true, trinket2 = true, chain_lightning = true,
-            elemental_mastery = true, windfury_totem = true, mana_spring_totem = true,
+            weave = true, trinket1 = true, trinket2 = true, chain_lightning = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -1919,9 +1927,7 @@ ST.SHAMAN.HUD_TEMPLATES_FOREVER = {
         label = "Forever Minimal",
         slots = {
             flameshock = true, stormstrike = true, earthshock = true, firenova = true,
-            weave = true, lightningshield = false, watershield = false, searing = false,
-            strength_of_earth = false, trinket1 = false, trinket2 = false, chain_lightning = false,
-            elemental_mastery = false, windfury_totem = false, mana_spring_totem = false,
+            weave = true, trinket1 = false, trinket2 = false, chain_lightning = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -1944,7 +1950,6 @@ ST.WARLOCK.defaults = {
 
     },
     ranged = {
-		bar_y_offset = -102,
         bar_color_default = get_default_class_color("WARLOCK", 1),
         gcd1a_marker_mode = "spell",
         gcd1b_marker_mode = "spell",
@@ -1987,7 +1992,9 @@ ST.WARRIOR.defaults = {
     warrior_thunder_clap_bar_color = {89, 140, 191, 0.90},
     show_warrior_demo_shout_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_demo_shout_bar_color = {166, 128, 77, 0.90},
-    show_warrior_shield_block_bar = true,
+    -- Shield Block: the Forever aura buff row owns its duration, so the
+    -- internal bar ships off on Forever only (classic keeps it on).
+    show_warrior_shield_block_bar = not FOREVER_DEDUPED_BARS_OFF,
     warrior_shield_block_bar_color = {51, 140, 255, 0.90},
     show_warrior_slam_cast_bar = true,
     show_warrior_overpower_flash = true,
@@ -2089,15 +2096,20 @@ ST.WARRIOR.defaults = {
     hud_forever_show_spearing_strike = true,
     hud_forever_show_hs = false,
     hud_forever_show_sunder = false,
-    hud_forever_show_shield_wall = false,
-    hud_forever_show_last_stand = false,
     hud_forever_show_demo_shout = false,
     hud_forever_show_thunder_clap = false,
-    hud_forever_show_battle_shout = false,
-    hud_forever_show_bloodthrill = false,
-    hud_forever_show_reckless_swings = false,
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
+    -- Forever aura-row dedupe (2026-12-15; ownership refresh 2026-12-17): the
+    -- native debuff row owns Demo Shout / Thunder Clap / Sunder durations, so
+    -- those Class Tools faces ship off on Forever. Battle Shout is a long
+    -- maintain (operator call 2026-12-17), so Class Tools owns it on EVERY
+    -- family and the aura buff row no longer carries it. EA (any-source) /
+    -- Commanding / Oath are unique faces and stay on everywhere.
+    class_tools_hud_show_battle_shout = true,
+    class_tools_hud_show_demo_shout = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_thunder_clap = not FOREVER_DEDUPED_BARS_OFF,
+    class_tools_hud_show_sunder = not FOREVER_DEDUPED_BARS_OFF,
     -- Layout template selection (bench/hud_templates_2026-10-19.md §7): nil =
     -- Custom (current behavior, zero default-visible change). The curated sets
     -- live in ST.WARRIOR.HUD_TEMPLATES below; the options select applies one on
@@ -2119,11 +2131,11 @@ ST.WARRIOR.defaults = {
         gcd1b_marker_enabled = false,
 	},
 	ranged = {
-        enabled = false,
+        enabled = true,
         show_behaviour = "conditional",
         show_condition = "either",
         require_in_range = false,
-		bar_height = 15,
+		bar_height = 5, -- thin ranged-auto strip (operator order 2026-12-17; was disabled at 15 px)
         -- ABOVE the melee row, never below it (operator order 2026-10-28: "ranged bar
         -- shouldnt be below mh/oh bar because thats where power bar should be for each
         -- class"). The slot under the bottom-most melee row belongs to power_bar.lua;
@@ -2210,11 +2222,11 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
     core = {
         label = "Forever Core",
         slots = {
-            hs = false, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            hs = false, rend = true, op = true, ms = true, bt = true,
             ww = true, execute = true, slam = true, sunder = false, thunder_clap = false,
             demo_shout = false, revenge = true, shield_slam = true, shield_block = true,
-            shield_wall = false, last_stand = false, hamstring = true, cleave = true,
-            battle_shout = false, trinket1 = false, trinket2 = false, reckless_swings = false, spearing_strike = true,
+            hamstring = true, cleave = true,
+            trinket1 = false, trinket2 = false, spearing_strike = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,
@@ -2222,11 +2234,11 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
     full = {
         label = "Forever Full + Trinkets",
         slots = {
-            hs = true, rend = true, op = true, bloodthrill = true, ms = true, bt = true, ww = true,
+            hs = true, rend = true, op = true, ms = true, bt = true, ww = true,
             execute = true, slam = true, sunder = true, thunder_clap = true, demo_shout = true,
-            revenge = true, shield_slam = true, shield_block = true, shield_wall = true,
-            last_stand = true, hamstring = true, cleave = true, battle_shout = true,
-            trinket1 = true, trinket2 = true, reckless_swings = true, spearing_strike = true,
+            revenge = true, shield_slam = true, shield_block = true,
+            hamstring = true, cleave = true,
+            trinket1 = true, trinket2 = true, spearing_strike = true,
         },
         hud_icon_size = 36, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = true,
@@ -2234,11 +2246,11 @@ ST.WARRIOR.HUD_TEMPLATES_FOREVER = {
     minimal = {
         label = "Forever Minimal",
         slots = {
-            hs = false, rend = true, op = true, bloodthrill = false, ms = true, bt = true,
+            hs = false, rend = true, op = true, ms = true, bt = true,
             ww = true, execute = false, slam = false, sunder = false, thunder_clap = false,
             demo_shout = false, revenge = false, shield_slam = false, shield_block = false,
-            shield_wall = false, last_stand = false, hamstring = false, cleave = false,
-            battle_shout = false, trinket1 = false, trinket2 = false, reckless_swings = false, spearing_strike = false,
+            hamstring = false, cleave = false,
+            trinket1 = false, trinket2 = false, spearing_strike = false,
         },
         hud_icon_size = 28, hud_spacing = 2,
         hud_orientation = "horizontal", hud_match_bar_width = false,

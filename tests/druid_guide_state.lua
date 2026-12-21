@@ -318,6 +318,12 @@ local SPELL_INFOS = {
     [50334] = { name = "Berserk", icon = "icon_berserk" },
     [52610] = { name = "Savage Roar", icon = "icon_sr" },
     [16870] = { name = "Clearcasting", icon = "icon_omen" },
+    [16857] = { name = "Faerie Fire (Feral)", icon = "icon_ff" },
+    [24932] = { name = "Leader of the Pack", icon = "icon_lotp" },
+    [29166] = { name = "Innervate", icon = "icon_innervate" },
+    [768] = { name = "Cat Form", icon = "icon_catform" },
+    [1322605] = { name = "Shifting Power", icon = "icon_sp" },
+    [1259799] = { name = "Elune's Light", icon = "icon_el" },
 }
 
 local MODULES = { "compat.lua", "utils.lua", "guard.lua", "nextaction_ui.lua", "druid_guide.lua",
@@ -715,11 +721,14 @@ check(ui.inert ~= true, "the druid provider is live")
 eq(ui.get_provider(ST), ST.DRUID.guide, "the druid guide resolves as the frame's provider")
 
 local slots = ST.DRUID.guide.slots
-eq(#slots, 7, "seven slots are declared (six originals + Claw)")
-check(#slots <= 8, "the slot set stays within the frame's contract (paladin ships eight)")
-local expected_keys = { "maul", "mangle", "rip", "rake", "bite", "shred", "claw" }
+eq(#slots, 16, "sixteen slots are declared (seven originals + nine iconified prompts, 2026-12-17)")
+check(#slots <= 18, "the slot set stays within the frame's practical width (icons stack at one point)")
+local expected_keys = { "maul", "mangle", "rip", "rake", "bite", "shred", "claw",
+    "tigers_fury", "berserk", "savage_roar", "faerie_fire", "leader_of_the_pack", "innervate", "cat_form",
+    "shifting_power", "elunes_light" }
 local expected_icons = { "icon_maul", "icon_mangle_bear", "icon_rip", "icon_rake",
-    "icon_bite", "icon_shred", "icon_claw" }
+    "icon_bite", "icon_shred", "icon_claw", "icon_tf", "icon_berserk", "icon_sr",
+    "icon_ff", "icon_lotp", "icon_innervate", "icon_catform", "icon_sp", "icon_el" }
 for i = 1, #expected_keys do
     eq(slots[i].key, expected_keys[i], "slot " .. i .. " is " .. expected_keys[i])
 end
@@ -740,21 +749,21 @@ eq(slots[5].spell_id, 22568, "bite keeps the spec's id")
 eq(slots[6].spell_id, 5221, "shred keeps the spec's id")
 eq(slots[7].key, "claw", "the seventh slot is the Forever builder Claw")
 eq(slots[7].spell_id, 9850, "claw keeps the sim's Forever id (no rank table)")
-eq(ST.DRUID.guide.labels.next_action, "Next action:", "labels.next_action is the default")
+eq(ST.DRUID.guide.labels.next_action, nil, "labels.next_action is gone (caption surface removed)")
 eq(ST.DRUID.guide.labels.hold, "HOLD", "labels.hold is the default")
 eq(ST.DRUID.guide.labels.ride, "RIDE", "labels.ride is the default")
 eq(ST.DRUID.guide.rotation_key, nil, "no rotation text source is declared")
 eq(ST.DRUID.guide.rotation_names, nil, "no rotation name map is declared")
 
 -- The frame: one icon per slot, in order.
-eq(#ui.icons, 7, "the frame holds one icon per slot")
-eq(sandbox.frames, 20, "frame count: group + 7 icons/borders + 3 cooldowns + hold + combo driver (v2.2.8)")
+eq(#ui.icons, 16, "the frame holds one icon per slot")
+eq(sandbox.frames, 39, "frame count: group + 16 icons/borders + cooldowns + hold + combo driver")
 for i = 1, #slots do
     eq(ui.icons[i].slot, slots[i], "icon " .. i .. " follows the slot declaration order")
     eq(ui.icons[i].icon.texture.texture, expected_icons[i],
         "icon " .. i .. " shows " .. expected_icons[i])
 end
-eq(ui.frame.label.text, "Next action:", "the label carries the default caption")
+eq(ui.frame.label, nil, "no caption surface exists (label removed 2026-12-17)")
 eq(ui.icons[2].remaining_key, "mangle_remaining", "the swipe field names derive from the key")
 eq(ui.icons[4].expires_key, "rake_expires", "the expiry field name derives from the key")
 eq(ui.icons[1].remaining_key, nil, "the unwiped slots carry no swipe fields")
@@ -848,7 +857,7 @@ local cooldowns_resolve = true
 for i = 1, #slots do
     if slots[i].cooldown_key and gathered[slots[i].cooldown_key .. "_remaining"] == nil
         and slots[i].cooldown_key ~= "rip" and slots[i].cooldown_key ~= "rake"
-        and slots[i].cooldown_key ~= "mangle" then
+        and slots[i].cooldown_key ~= "mangle" and slots[i].cooldown_key ~= "faerie_fire" then
         cooldowns_resolve = false
     end
 end
@@ -1698,7 +1707,7 @@ do
     EST.DRUID.post_init(EST)
     check(eui.frame ~= nil, "the Era sandbox builds the guide frame")
     local eslots = EST.DRUID.guide.slots
-    eq(#eslots, 7, "the Era slot set stays at seven (Claw declared, dark until its probe lands)")
+    eq(#eslots, 16, "the Era slot set stays at sixteen (Claw declared, dark until its probe lands)")
     EST.form_index = 3
     era.energy = 100
     era.combo = 0
@@ -1837,17 +1846,20 @@ do
 end
 
 --=========================================================================================
--- 7) Tiger's Fury is never prompted as an ACTION anywhere (no TF slot exists on
--- any family), and the families without a mid-rotation TF rule never hold for
--- it either. WRATH and ERA-with-runes hold TIGER'S FURY by design (sections 9
--- and 10); this sweep pins every other family.
+-- 7) Tiger's Fury IS a slotted action now (iconified 2026-12-17; the slot
+-- sits dark on families whose verdicts never fire it). The families without
+-- a mid-rotation TF rule (no WRATH, no ERA-with-runes inputs here) never
+-- prompt it either way; this sweep pins every other family.
 --=========================================================================================
 do
-    local banned = { tiger = true, tigers_fury = true, tf = true }
+    local banned = { tiger = true, tf = true }
+    local tf_declared = false
     for i = 1, #slots do
         check(not banned[slots[i].key],
             "slot " .. tostring(slots[i].key) .. " is not a Tiger's Fury slot")
+        if slots[i].key == "tigers_fury" then tf_declared = true end
     end
+    check(tf_declared, "the TF slot is declared (iconified 2026-12-17)")
     local families = { NONE, "TBC", "ERA", "FOREVER", "RETAIL" }
     local forms = { NONE, 0, 1, 3, 5 }
     local swept = 0
@@ -1864,7 +1876,7 @@ do
                             target_short_lived = true, time_to_die = 5,
                             can_powershift = true })
                         check(not banned[out.action],
-                            "no input combination prompts Tiger's Fury")
+                            "no input combination prompts a banned TF key")
                         if out.action ~= nil then
                             check(ui.slot_index[out.action] ~= nil,
                                 "every prompted action still names a declared slot")
@@ -1979,9 +1991,8 @@ end
 do
     local out = wevaluate({ form_index = 3, energy = 39.999, tf_ready = true,
         combo_points = 0 })
-    eq(out.action, nil, "W1: 39.999 energy with TF ready holds, never an action")
-    eq(out.hold, true, "W1: the TF call rides the hold overlay")
-    eq(out.hold_text, "TIGER'S FURY", "W1: the TF call reads TIGER'S FURY")
+    eq(out.hold, false, "W1: the TF call is an action, no hold overlay")
+    eq(out.action, "tigers_fury", "W1: the TF call prompts the icon")
     eq(wevaluate({ form_index = 3, energy = 40, tf_ready = true,
         combo_points = 0 }).action, "shred",
         "W1 boundary: exactly 40 energy is not under 40 -> Shred")
@@ -1997,28 +2008,28 @@ do
         combo_points = 0 }).hold, false,
         "W1: NaN energy cannot prove the line")
     eq(wevaluate({ form_index = 3, energy = 20, tf_ready = true, combo_points = 5,
-        sr_remaining = NONE }).hold_text, "TIGER'S FURY",
+        sr_remaining = NONE }).action, "tigers_fury",
         "W1 outranks the SR upkeep")
     -- Leeway: 1.5 s of GCD remainder lowers the line to 25.
     eq(wevaluate({ form_index = 3, energy = 24.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 1.5 }).hold_text, "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 1.5 }).action, "tigers_fury",
         "W1 leeway: 1.5 s GCD moves the line to 25")
     eq(wevaluate({ form_index = 3, energy = 25, tf_ready = true,
         combo_points = 0, gcd_remaining = 1.5 }).action, "shred",
         "W1 leeway boundary: exactly 25 energy with 1.5 s GCD -> Shred")
     -- Clearcasting adds a second of leeway (the proc keeps filling the bar).
     eq(wevaluate({ form_index = 3, energy = 29.999, tf_ready = true,
-        combo_points = 0, clearcast = true }).hold_text, "TIGER'S FURY",
+        combo_points = 0, clearcast = true }).action, "tigers_fury",
         "W1 leeway: Clearcasting moves the idle line to 30")
     eq(wevaluate({ form_index = 3, energy = 30, tf_ready = true,
         combo_points = 0, clearcast = true }).action, "shred",
         "W1 leeway boundary: exactly 30 energy on a proc -> the free Shred")
     -- An unreadable GCD contributes nothing: the line degrades to the frozen 40.
     eq(wevaluate({ form_index = 3, energy = 39.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = NONE }).hold_text, "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = NONE }).action, "tigers_fury",
         "W1 leeway: an unknown GCD keeps the 40 line")
     eq(wevaluate({ form_index = 3, energy = 39.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 0 / 0 }).hold_text, "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 0 / 0 }).action, "tigers_fury",
         "W1 leeway: a NaN GCD keeps the 40 line")
 end
 
@@ -2026,9 +2037,9 @@ end
 do
     local out = wevaluate({ form_index = 3, energy = 100, berserk_ready = true,
         tf_cd_remaining = 15, combo_points = 0 })
-    eq(out.action, nil, "W2: the Berserk call is a hold, never an action")
-    eq(out.hold, true, "W2: the Berserk call rides the hold overlay")
-    eq(out.hold_text, "BERSERK", "W2: the Berserk call reads BERSERK")
+    eq(out.action, "berserk", "W2: the Berserk call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "W2: the Berserk call is an action, no hold overlay")
+    eq(out.action, "berserk", "W2: the Berserk call prompts the icon")
     eq(wevaluate({ form_index = 3, energy = 100, berserk_ready = true,
         tf_cd_remaining = 15, combo_points = 0, rip_remaining = NONE }).hold,
         false,
@@ -2048,23 +2059,23 @@ do
         tf_cd_remaining = NONE, combo_points = 0 }).hold, false,
         "W2: an unknown TF cooldown never Berserks")
     eq(wevaluate({ form_index = 3, energy = NONE, berserk_ready = true,
-        tf_cd_remaining = 30, combo_points = 0 }).hold_text, "BERSERK",
+        tf_cd_remaining = 30, combo_points = 0 }).action, "berserk",
         "W2: unreadable energy never withholds the cooldown call (no energy gate)")
     eq(wevaluate({ form_index = 3, energy = 20, berserk_ready = true,
-        tf_cd_remaining = 30, tf_ready = true, combo_points = 0 }).hold_text,
-        "TIGER'S FURY",
+        tf_cd_remaining = 30, tf_ready = true, combo_points = 0 }).action,
+        "tigers_fury",
         "W1 outranks W2: a ready TF is taken before Berserk")
 end
 
--- W3: Savage Roar upkeep (>= 1 CP, expired) rides the hold overlay (no SR slot).
+-- W3: Savage Roar upkeep (>= 1 CP, expired) is a slotted action (2026-12-17).
 do
     local out = wevaluate({ form_index = 3, energy = 90, combo_points = 1,
         sr_remaining = NONE })
-    eq(out.action, nil, "W3: the SR call is a hold, never an action")
-    eq(out.hold, true, "W3: the SR call rides the hold overlay")
-    eq(out.hold_text, "SAVAGE ROAR", "W3: the SR call reads SAVAGE ROAR")
+    eq(out.action, "savage_roar", "W3: the SR call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "W3: the SR call is an action, no hold overlay")
+    eq(out.action, "savage_roar", "W3: the SR call prompts the icon")
     eq(wevaluate({ form_index = 3, energy = 90, combo_points = 1,
-        sr_remaining = 0 }).hold_text, "SAVAGE ROAR",
+        sr_remaining = 0 }).action, "savage_roar",
         "W3: a remaining of exactly 0 is expired")
     eq(wevaluate({ form_index = 3, energy = 90, combo_points = 1,
         sr_remaining = 0.0001 }).action, "shred",
@@ -2162,8 +2173,8 @@ do
         target_short_lived = true }).action, "shred",
         "W8: a NaN Rip cannot prove the guard even on an execute target")
     eq(wevaluate({ form_index = 3, energy = 90, combo_points = 5, sr_remaining = NONE,
-        rip_remaining = 10, rake_remaining = 8, mangle_remaining = 6 }).hold_text,
-        "SAVAGE ROAR",
+        rip_remaining = 10, rake_remaining = 8, mangle_remaining = 6 }).action,
+        "savage_roar",
         "W3 outranks W8: an expired Roar is refreshed before any Bite")
 end
 
@@ -2201,11 +2212,11 @@ do
                         })
                         check(out.hold_text ~= "SHIFT",
                             "Wrath sweep: powershifting never prompts")
+                        -- TF/Berserk/Roar are slotted actions now (2026-12-17);
+                        -- the only hold this sweep may still see is RIDE.
                         if out.hold == true then
-                            check(out.hold_text == "TIGER'S FURY"
-                                or out.hold_text == "BERSERK"
-                                or out.hold_text == "SAVAGE ROAR",
-                                "Wrath sweep: the only holds are TF/Berserk/Roar")
+                            check(out.hold_text == "RIDE",
+                                "Wrath sweep: the only hold is RIDE (TF/Berserk/Roar are actions)")
                         end
                         if out.action ~= nil then
                             check(ui.slot_index[out.action] ~= nil,
@@ -2221,7 +2232,7 @@ do
     local out = {}
     provider.evaluate(win({ form_index = 3, energy = 20, tf_ready = true,
         combo_points = 0 }), out)
-    eq(out.hold_text, "TIGER'S FURY", "the provider delegates the Wrath TF hold")
+    eq(out.action, "tigers_fury", "the provider delegates the Wrath TF hold")
 end
 
 --=========================================================================================
@@ -2244,9 +2255,8 @@ end
 do
     local out = sevaluate({ form_index = 3, energy = 40, tf_ready = true,
         combo_points = 0 })
-    eq(out.action, nil, "S1: 40 energy with TF ready holds, never an action")
-    eq(out.hold, true, "S1: the SoD TF call rides the hold overlay")
-    eq(out.hold_text, "TIGER'S FURY", "S1: the SoD TF call reads TIGER'S FURY")
+    eq(out.hold, false, "S1: the SoD TF call is an action, no hold overlay")
+    eq(out.action, "tigers_fury", "S1: the SoD TF call prompts the icon")
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 40.0001,
         tf_ready = true, combo_points = 0 }).action, "shred",
         "S1 boundary: 40.0001 energy overcaps -> Shred")
@@ -2259,9 +2269,9 @@ end
 do
     local out = sevaluate({ form_index = 3, energy = 90, berserk_ready = true,
         tf_ready = false, combo_points = 0 })
-    eq(out.action, nil, "S2: the SoD Berserk call is a hold, never an action")
-    eq(out.hold, true, "S2: the SoD Berserk call rides the hold overlay")
-    eq(out.hold_text, "BERSERK", "S2: the SoD Berserk call reads BERSERK")
+    eq(out.action, "berserk", "S2: the SoD Berserk call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "S2: the SoD Berserk call is an action, no hold overlay")
+    eq(out.action, "berserk", "S2: the SoD Berserk call prompts the icon")
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
         berserk_ready = true, tf_ready = true, combo_points = 0 }).hold, false,
         "S2: a ready TF is taken first (S1 outranks on energy, else no call)")
@@ -2274,10 +2284,9 @@ end
 do
     local out = sevaluate({ form_index = 3, energy = 90, combo_points = 2,
         sr_remaining = NONE })
-    eq(out.hold_text, "SAVAGE ROAR", "S3: an absent Roar with CP holds SAVAGE ROAR")
-    eq(out.action, nil, "S3: the Roar call carries no action")
+    eq(out.action, "savage_roar", "S3: an absent Roar with CP holds SAVAGE ROAR")
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
-        combo_points = 2, sr_remaining = 0 }).hold_text, "SAVAGE ROAR",
+        combo_points = 2, sr_remaining = 0 }).action, "savage_roar",
         "S3: a remaining of exactly 0 is expired")
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
         combo_points = 0, sr_remaining = NONE }).hold, false,
@@ -2354,9 +2363,9 @@ do
     local out = sevaluate({ form_index = 3, energy = 90, combo_points = 5,
         sr_remaining = 10, rip_remaining = 10, rake_remaining = 8,
         mangle_remaining = 6, time_to_die = 20 })
-    eq(out.action, nil, "S3b: the clip call is a hold, never an action")
-    eq(out.hold, true, "S3b: the clip rides the hold overlay")
-    eq(out.hold_text, "SAVAGE ROAR", "S3b: the clip reads SAVAGE ROAR")
+    eq(out.action, "savage_roar", "S3b: the clip call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "S3b: the clip is an action, no hold overlay")
+    eq(out.action, "savage_roar", "S3b: the clip prompts the icon")
     -- The current Roar already covers the end: no clip (normal upkeep later).
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
         combo_points = 5, sr_remaining = 25, rip_remaining = 10,
@@ -2382,14 +2391,14 @@ do
         "S3b: no combo points cannot prove a clip")
     -- An expired Roar belongs to S3, not the clip (same hold either way).
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
-        combo_points = 2, sr_remaining = 0, time_to_die = 20 }).hold_text,
-        "SAVAGE ROAR",
+        combo_points = 2, sr_remaining = 0, time_to_die = 20 }).action,
+        "savage_roar",
         "S3 outranks S3b: an expired Roar refreshes, never clips")
     -- 1 CP fresh length (14 s): 10 s left with 12 s to die clips; 15 s does not.
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
         combo_points = 1, sr_remaining = 10, rip_remaining = 10,
-        rake_remaining = 8, mangle_remaining = 6, time_to_die = 12 }).hold_text,
-        "SAVAGE ROAR",
+        rake_remaining = 8, mangle_remaining = 6, time_to_die = 12 }).action,
+        "savage_roar",
         "S3b: the 1 CP fresh length (14 s) covers 12 s -> clip")
     eq(sevaluate({ family = "ERA", sod_runes = true, form_index = 3, energy = 90,
         combo_points = 1, sr_remaining = 10, rip_remaining = 10,
@@ -2483,7 +2492,7 @@ do
     local out = {}
     provider.evaluate(sin({ form_index = 3, energy = 20, tf_ready = true,
         combo_points = 0 }), out)
-    eq(out.hold_text, "TIGER'S FURY", "the provider delegates the SoD TF hold")
+    eq(out.action, "tigers_fury", "the provider delegates the SoD TF hold")
 end
 
 --=========================================================================================
@@ -2601,7 +2610,11 @@ do
     -- The APL utility layer's gather reads (the rotation table's utility spine):
     -- every one of them is knowledge-gated or tri-state, and an unreadable read
     -- stays unknown (the engine never prompts off a guess).
+    sandbox.missing_spells = { [29166] = true }
+    sandbox.missing_names = { ["Innervate"] = true }
     local util = ST.DRUID.guide.gather(ST, {})
+    sandbox.missing_spells = nil
+    sandbox.missing_names = nil
     eq(util.lop_known, false, "utility gather: an unproven Leader of the Pack is not known")
     eq(util.lop_active, false,
         "utility gather: a scanned player without the Leader of the Pack reads proven absent")
@@ -2712,9 +2725,9 @@ do
     }
     stick()
     stick()
-    eq(sui.frame.hold.fade.target, 1, "SoD display: an expired Roar holds the frame")
-    eq(sui.frame.hold.text.text, "SAVAGE ROAR", "SoD display: the hold reads SAVAGE ROAR")
-    eq(starget("rip"), 0, "SoD display: the Roar call carries no action")
+    eq(sui.frame.hold.fade.target, 0, "SoD display: an expired Roar carries no hold overlay")
+    eq(starget("savage_roar"), 1, "SoD display: the Roar icon lights")
+    eq(starget("rip"), 0, "SoD display: Rip stays dark under the Roar call")
 end
 
 --=========================================================================================
@@ -2794,24 +2807,24 @@ do
     -- slot exists for it). Baseline cp is 0, Rip/Rake/Mangle healthy.
     local out = fevaluate({ form_index = 3, energy = 50, sp_ready = true,
         combo_points = 0 })
-    eq(out.action, nil, "F1: the Shifting Power call is a hold, never an action")
-    eq(out.hold, true, "F1: the call rides the hold overlay")
-    eq(out.hold_text, "SHIFTING POWER", "F1: the call reads SHIFTING POWER")
+    eq(out.action, "shifting_power", "F1: the Shifting Power call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "F1: the call is an action, no hold overlay")
+    eq(out.action, "shifting_power", "F1: the call prompts the icon")
     eq(out.filler_slot, nil, "F1: the call carries no filler")
     eq(out.judge_slot, nil, "F1: the call carries no judge cue")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 50.0001,
         sp_ready = true, combo_points = 0 }).action, "shred",
         "F1 boundary: 50.0001 energy has no room -> Shred")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 40,
-        sp_ready = true, combo_points = 0, clearcast = true }).hold_text,
-        "SHIFTING POWER",
+        sp_ready = true, combo_points = 0, clearcast = true }).action,
+        "shifting_power",
         "F1 boundary: exactly 40 energy on a proc still holds")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 40.0001,
         sp_ready = true, combo_points = 0, clearcast = true }).action, "shred",
         "F1 boundary: 40.0001 energy on a proc falls to the free Shred")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 39.999,
-        sp_ready = true, combo_points = 0, clearcast = true }).hold_text,
-        "SHIFTING POWER",
+        sp_ready = true, combo_points = 0, clearcast = true }).action,
+        "shifting_power",
         "F1: 39.999 energy on a proc still holds SHIFTING POWER")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 20,
         sp_ready = false, combo_points = 0 }).hold, false,
@@ -2828,8 +2841,8 @@ do
     -- F1 outranks the maintenance chain (the gain comes first, the W1
     -- precedent) and is Forever-gated.
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 20,
-        sp_ready = true, combo_points = 5, rip_remaining = NONE }).hold_text,
-        "SHIFTING POWER",
+        sp_ready = true, combo_points = 5, rip_remaining = NONE }).action,
+        "shifting_power",
         "F1 outranks the Rip refresh")
     eq(evaluate({ form_index = 3, energy = 20, sp_ready = true,
         combo_points = 0 }).hold, false,
@@ -2960,7 +2973,7 @@ do
     local out = {}
     provider.evaluate(fin({ form_index = 3, energy = 20, sp_ready = true,
         combo_points = 0 }), out)
-    eq(out.hold_text, "SHIFTING POWER", "the provider delegates the Forever hold")
+    eq(out.action, "shifting_power", "the provider delegates the Forever hold")
 end
 
 -- The Forever display through a real Forever sandbox: proven-ready Shifting
@@ -2988,9 +3001,9 @@ do
     end
     ftick()
     ftick()
-    eq(fui.frame.hold.fade.target, 1, "Forever display: ready Shifting Power holds the frame")
-    eq(fui.frame.hold.text.text, "SHIFTING POWER", "Forever display: the hold reads SHIFTING POWER")
-    eq(ftarget("rip"), 0, "Forever display: the hold carries no action")
+    eq(fui.frame.hold.fade.target, 0, "Forever display: ready Shifting Power carries no hold overlay")
+    eq(ftarget("shifting_power"), 1, "Forever display: the Shifting Power icon lights")
+    eq(ftarget("rip"), 0, "Forever display: Rip stays dark under the SP call")
     eq(ftarget("shred"), 0, "Forever display: the builder stays dark under the hold")
 end
 
@@ -3274,27 +3287,27 @@ end
 -- W1 latency term: leeway is max(gcd_remaining, latency) + 1 s on Clearcasting.
 do
     eq(wevaluate({ form_index = 3, energy = 24.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 0, latency = 1.5 }).hold_text,
-        "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 0, latency = 1.5 }).action,
+        "tigers_fury",
         "W1 latency: 1.5 s latency moves the line to 25")
     eq(wevaluate({ form_index = 3, energy = 25, tf_ready = true,
         combo_points = 0, gcd_remaining = 0, latency = 1.5 }).action, "shred",
         "W1 latency boundary: exactly 25 energy with 1.5 s latency -> Shred")
     eq(wevaluate({ form_index = 3, energy = 24.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 1.5, latency = 0.5 }).hold_text,
-        "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 1.5, latency = 0.5 }).action,
+        "tigers_fury",
         "W1 max: the GCD wins over a smaller latency (line 25)")
     eq(wevaluate({ form_index = 3, energy = 24.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 0.5, latency = 1.5 }).hold_text,
-        "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 0.5, latency = 1.5 }).action,
+        "tigers_fury",
         "W1 max: the latency wins over a smaller GCD (line 25)")
     eq(wevaluate({ form_index = 3, energy = 39.999, tf_ready = true,
-        combo_points = 0, gcd_remaining = 0, latency = 0 / 0 }).hold_text,
-        "TIGER'S FURY",
+        combo_points = 0, gcd_remaining = 0, latency = 0 / 0 }).action,
+        "tigers_fury",
         "W1 latency: a NaN latency contributes nothing (line 40)")
     eq(wevaluate({ form_index = 3, energy = 14.999, tf_ready = true,
         combo_points = 0, gcd_remaining = 1.5, latency = 1.5,
-        clearcast = true }).hold_text, "TIGER'S FURY",
+        clearcast = true }).action, "tigers_fury",
         "W1 latency + proc: max(1.5, 1.5) + 1 moves the line to 15")
 end
 
@@ -3303,9 +3316,9 @@ do
     local out = fevaluate({ form_index = 3, energy = 100,
         berserk_ready = true, rip_remaining = 8, mangle_remaining = 6,
         rake_remaining = 8 })
-    eq(out.action, nil, "F1b: the Forever Berserk call is a hold, never an action")
-    eq(out.hold, true, "F1b: the call rides the hold overlay")
-    eq(out.hold_text, "BERSERK", "F1b: the call reads BERSERK")
+    eq(out.action, "berserk", "F1b: the Forever Berserk call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "F1b: the call is an action, no hold overlay")
+    eq(out.action, "berserk", "F1b: the call prompts the icon")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 100,
         berserk_ready = true, rip_remaining = NONE, mangle_remaining = 6,
         rake_remaining = 8 }).action, "shred",
@@ -3324,12 +3337,12 @@ do
         "F1b: an unknown Berserk never calls")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 20,
         sp_ready = true, berserk_ready = true, rip_remaining = 8,
-        mangle_remaining = 6, rake_remaining = 8 }).hold_text,
-        "SHIFTING POWER",
+        mangle_remaining = 6, rake_remaining = 8 }).action,
+        "shifting_power",
         "F1 outranks F1b: room for the gain comes first")
     eq(fevaluate({ family = "FOREVER", form_index = 3, energy = 100,
         berserk_ready = true, rip_remaining = 8, mangle_remaining = 6,
-        rake_remaining = 8, clearcast = NONE }).hold_text, "BERSERK",
+        rake_remaining = 8, clearcast = NONE }).action, "berserk",
         "F1b outranks the maintenance chain")
     eq(evaluate({ form_index = 3, energy = 100, berserk_ready = true,
         rip_remaining = 8 }).hold, false,
@@ -3434,29 +3447,29 @@ eq(dg.FF_SHRED_COST, 42, "the FF Shred cost is frozen at 42 (UNCONFIRMED Wrath/F
 eq(dg.FF_RIP_COST, 30, "the FF Rip cost is frozen at 30 (UNCONFIRMED Wrath/Forever)")
 eq(dg.FF_RAKE_COST, 40, "the FF Rake cost is frozen at 40 (UNCONFIRMED Forever)")
 
--- W1b: the FF fish rides the hold overlay (no FF slot exists), ahead of
+-- W1b: the FF fish is a slotted action, ahead of
 -- Berserk like the sim. Baseline: healthy SR/Rip/Rake/Mangle, no proc.
 do
     local out = wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
         rake_remaining = 8, mangle_remaining = 6 })
-    eq(out.action, nil, "W1b: the FF call is a hold, never an action")
-    eq(out.hold, true, "W1b: the call rides the hold overlay")
-    eq(out.hold_text, "FAERIE FIRE", "W1b: the call reads FAERIE FIRE")
+    eq(out.action, "faerie_fire", "W1b: the FF call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "W1b: the call is an action, no hold overlay")
+    eq(out.action, "faerie_fire", "W1b: the call prompts the icon")
     eq(wevaluate({ form_index = 3, energy = 86.999, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
-        rake_remaining = 8, mangle_remaining = 6 }).hold_text, "FAERIE FIRE",
+        rake_remaining = 8, mangle_remaining = 6 }).action, "faerie_fire",
         "W1b boundary: 86.999 energy still fishes")
     eq(wevaluate({ form_index = 3, energy = 87, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
         rake_remaining = 8, mangle_remaining = 6 }).action, "shred",
         "W1b boundary: exactly 87 energy falls through to the builder")
     eq(wevaluate({ form_index = 3, energy = 20, tf_ready = true,
-        ff_ready = true, combo_points = 0 }).hold_text, "TIGER'S FURY",
+        ff_ready = true, combo_points = 0 }).action, "tigers_fury",
         "W1 outranks W1b: a ready TF is taken before the fish")
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         berserk_ready = true, tf_cd_remaining = 30, combo_points = 0,
-        rip_remaining = 8 }).hold_text, "FAERIE FIRE",
+        rip_remaining = 8 }).action, "faerie_fire",
         "W1b outranks W2: the fish comes before Berserk")
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
@@ -3488,7 +3501,7 @@ do
         "W1b deferral: a 5CP Rip due with room outranks the fish")
     eq(wevaluate({ form_index = 3, energy = 20, ff_ready = true,
         combo_points = 5, sr_remaining = 30, rip_remaining = NONE,
-        mangle_remaining = 6 }).hold_text, "FAERIE FIRE",
+        mangle_remaining = 6 }).action, "faerie_fire",
         "W1b deferral boundary: a due Rip the bar cannot cover still fishes")
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
@@ -3498,7 +3511,7 @@ do
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
         rake_remaining = 8, mangle_remaining = 6,
-        time_to_die = 30 }).hold_text, "FAERIE FIRE",
+        time_to_die = 30 }).action, "faerie_fire",
         "W1b spend math: a long fight still fishes")
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
@@ -3508,13 +3521,13 @@ do
     eq(wevaluate({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0, sr_remaining = 30, rip_remaining = 10,
         rake_remaining = 8, mangle_remaining = 6,
-        time_to_die = 0 / 0 }).hold_text, "FAERIE FIRE",
+        time_to_die = 0 / 0 }).action, "faerie_fire",
         "W1b spend math: a NaN clock defaults to the long fight and fishes")
     local provider = ST.DRUID.guide
     local out = {}
     provider.evaluate(win({ form_index = 3, energy = 80, ff_ready = true,
         combo_points = 0 }), out)
-    eq(out.hold_text, "FAERIE FIRE", "the provider delegates the Wrath FF hold")
+    eq(out.action, "faerie_fire", "the provider delegates the Wrath FF hold")
 end
 
 -- waitForFf (sim wotlk waitForFf): FF imminent pools Mangle/Rake/Shred.
@@ -3570,9 +3583,9 @@ do
     local out = fishing({ energy = 20, ff_ready = true,
         omen_icd_ready = true, sp_cd_remaining = 5, combo_points = 0,
         rip_remaining = 8, rake_remaining = 8, mangle_remaining = 6 })
-    eq(out.action, nil, "F6c: the FF call is a hold, never an action")
-    eq(out.hold, true, "F6c: the call rides the hold overlay")
-    eq(out.hold_text, "FAERIE FIRE", "F6c: the call reads FAERIE FIRE")
+    eq(out.action, "faerie_fire", "F6c: the FF call is an action, never a hold (iconified 2026-12-17)")
+    eq(out.hold, false, "F6c: the call is an action, no hold overlay")
+    eq(out.action, "faerie_fire", "F6c: the call prompts the icon")
     eq(fishing({ energy = 20, ff_ready = true, combo_points = 0,
         rip_remaining = 8, rake_remaining = 8, mangle_remaining = 6,
         sp_cd_remaining = 5 }).action, "shred",
@@ -3595,7 +3608,7 @@ do
         "F6c: 40 energy leaves the Shred affordable after regen (50 >= 42)")
     eq(fishing({ energy = 31, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 0, rip_remaining = 8,
-        rake_remaining = 8, mangle_remaining = 6 }).hold_text, "FAERIE FIRE",
+        rake_remaining = 8, mangle_remaining = 6 }).action, "faerie_fire",
         "F6c boundary: 31 energy regens under the Shred cost (41 < 42)")
     eq(fishing({ energy = 32, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 0, rip_remaining = 8,
@@ -3603,7 +3616,7 @@ do
         "F6c boundary: 32 energy regens exactly the Shred cost (42 >= 42 blocks)")
     eq(fishing({ energy = 20, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 0, rip_remaining = 8,
-        rake_remaining = 0.5, mangle_remaining = 6 }).hold_text, "FAERIE FIRE",
+        rake_remaining = 0.5, mangle_remaining = 6 }).action, "faerie_fire",
         "F6c rakeSoon: a due Rake the regen cannot cover still fishes")
     eq(fishing({ energy = 35, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 0, rip_remaining = 8,
@@ -3611,7 +3624,7 @@ do
         "F6c rakeSoon: a due Rake the regen covers outranks the fish")
     eq(fishing({ energy = 19, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 5, rip_remaining = 0.5,
-        rake_remaining = 8, mangle_remaining = 6 }).hold_text, "FAERIE FIRE",
+        rake_remaining = 8, mangle_remaining = 6 }).action, "faerie_fire",
         "F6c ripSoon: a due Rip the regen cannot cover still fishes")
     eq(fishing({ energy = 20, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 5, rip_remaining = 0.5,
@@ -3620,7 +3633,7 @@ do
     eq(fishing({ energy = 20, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 5, rip_remaining = 0.5,
         rake_remaining = 8, mangle_remaining = 6,
-        fight_elapsed = 5 }).hold_text, "FAERIE FIRE",
+        fight_elapsed = 5 }).action, "faerie_fire",
         "F6c ripSoon: a young fight is not Rip-due, so the fish stands")
     eq(fishing({ energy = 20, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 5, rip_remaining = NONE,
@@ -3640,8 +3653,8 @@ do
         sp_cd_remaining = 5, combo_points = 0 }).hold, false,
         "F6c: an FF on cooldown never calls (false is not true)")
     eq(fishing({ energy = 20, sp_ready = true, omen_icd_ready = true,
-        sp_cd_remaining = 0, combo_points = 0, ff_ready = true }).hold_text,
-        "SHIFTING POWER",
+        sp_cd_remaining = 0, combo_points = 0, ff_ready = true }).action,
+        "shifting_power",
         "F1 outranks F6c: room for the gain comes first")
     eq(fishing({ energy = 100, ff_ready = true, omen_icd_ready = true,
         sp_cd_remaining = 5, combo_points = 5, rip_remaining = 8,
@@ -3653,7 +3666,7 @@ do
     provider.evaluate(fin({ form_index = 3, energy = 20, ff_ready = true,
         omen_icd_ready = true, sp_cd_remaining = 5, combo_points = 0,
         rip_remaining = 8, rake_remaining = 8, mangle_remaining = 6 }), fout)
-    eq(fout.hold_text, "FAERIE FIRE", "the provider delegates the Forever FF hold")
+    eq(fout.action, "faerie_fire", "the provider delegates the Forever FF hold")
 end
 
 -- The Wolfshead Helm input (bench/filed_closure_sweep_2026-10-19.md §7 BS-2): the
@@ -3777,9 +3790,8 @@ do
         has_target = true, feral_ff_ready = true, ff_debuff_remaining = false,
     }
     local out = evaluate(era_ff)
-    eq(out.hold, true, "utility: the Era Faerie Fire upkeep holds")
-    eq(out.hold_text, "FAERIE FIRE", "utility: the Era Faerie Fire hold text")
-    eq(out.action, nil, "utility: a hold never carries an action")
+    eq(out.hold, false, "utility: the Era Faerie Fire upkeep is an action, no hold")
+    eq(out.action, "faerie_fire", "utility: the Era Faerie Fire prompt")
     -- The debuff still fresh: no prompt (the Era row refreshes at 14 s or less).
     out = evaluate({ family = "ERA", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
@@ -3789,7 +3801,7 @@ do
     out = evaluate({ family = "ERA", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         has_target = true, feral_ff_ready = true, ff_debuff_remaining = 10 })
-    eq(out.hold_text, "FAERIE FIRE", "utility: the Era Faerie Fire refresh row fires")
+    eq(out.action, "faerie_fire", "utility: the Era Faerie Fire refresh row fires")
     -- Unknown hides: no target, an unreadable cooldown, an unanswered debuff.
     out = evaluate({ family = "ERA", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
@@ -3807,7 +3819,7 @@ do
     out = evaluate({ family = "TBC", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         has_target = true, feral_ff_ready = true, ff_debuff_remaining = false })
-    eq(out.hold_text, "FAERIE FIRE", "utility: the TBC Faerie Fire upkeep holds")
+    eq(out.action, "faerie_fire", "utility: the TBC Faerie Fire upkeep holds")
     out = evaluate({ family = "TBC", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         has_target = true, feral_ff_ready = true, ff_debuff_remaining = 5 })
@@ -3829,8 +3841,7 @@ do
         lop_known = true, lop_active = false, fight_elapsed = 10,
     }
     out = evaluate(lop)
-    eq(out.hold_text, "LEADER OF THE PACK", "utility: the Leader of the Pack holds")
-    eq(out.action, nil, "utility: the Leader of the Pack never carries an action")
+    eq(out.action, "leader_of_the_pack", "utility: the Leader of the Pack prompt")
     out = evaluate({ family = "ERA", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         lop_known = true, lop_active = true, fight_elapsed = 10 })
@@ -3853,7 +3864,7 @@ do
         family = "ERA", form_index = 0, innervate_ready = true, mana_percent = 0.3,
     }
     out = evaluate(inn)
-    eq(out.hold_text, "INNERVATE", "utility: the Innervate holds")
+    eq(out.action, "innervate", "utility: the Innervate holds")
     out = evaluate({ family = "ERA", form_index = 0, innervate_ready = true,
         mana_percent = 0.5 })
     eq(out.hold_text, nil, "utility: a healthy mana pool - no Innervate")
@@ -3874,7 +3885,7 @@ do
     out = evaluate({ family = "ERA", sod_runes = true, form_index = 3, combo_points = 0,
         energy = 60, rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         innervate_ready = true, mana_percent = 0.3 })
-    eq(out.hold_text, "INNERVATE", "utility: the SoD Innervate row is a cat row")
+    eq(out.action, "innervate", "utility: the SoD Innervate row is a cat row")
     -- The TBC APL carries no Innervate row.
     out = evaluate({ family = "TBC", form_index = 0, innervate_ready = true,
         mana_percent = 0.3 })
@@ -3884,7 +3895,7 @@ do
     out = evaluate({ family = "FOREVER", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         elunes_light_ready = true })
-    eq(out.hold_text, "ELUNE'S LIGHT", "utility: the Elune's Light holds")
+    eq(out.action, "elunes_light", "utility: the Elune's Light holds")
     out = evaluate({ family = "FOREVER", form_index = 3, combo_points = 0, energy = 60,
         rip_remaining = 8, rake_remaining = 7, mangle_remaining = 6,
         elunes_light_ready = NONE })
@@ -3905,9 +3916,8 @@ do
         family = "ERA", form_index = 0, feral_spec = true, cat_form_active = false,
     }
     local out = evaluate(cform)
-    eq(out.hold, true, "U-CF: the Cat Form upkeep holds")
-    eq(out.hold_text, "CAT FORM", "U-CF: the hold text reads CAT FORM")
-    eq(out.action, nil, "U-CF: a hold never carries an action")
+    eq(out.hold, false, "U-CF: the Cat Form upkeep is an action, no hold")
+    eq(out.action, "cat_form", "U-CF: the Cat Form prompt lights the icon")
     -- Unknown hides: an unproven spec, an unanswered aura walk.
     out = evaluate({ family = "ERA", form_index = 0, feral_spec = false,
         cat_form_active = false })
@@ -3933,7 +3943,7 @@ do
     eq(out.hold_text, nil, "U-CF: the cat form is already there")
     out = evaluate({ family = "ERA", form_index = 4, feral_spec = true,
         cat_form_active = false })
-    eq(out.hold_text, "CAT FORM", "U-CF: the travel form asks for the cat form")
+    eq(out.action, "cat_form", "U-CF: the travel form asks for the cat form")
     out = evaluate({ family = "ERA", form_index = 5, feral_spec = true,
         cat_form_active = false })
     eq(out.hold_text, nil, "U-CF: a caster form is not the cat rotation's")
@@ -3947,10 +3957,10 @@ do
     -- to WotLK, whose APL carries no Cat Form row.
     out = evaluate({ family = "TBC", form_index = 0, feral_spec = true,
         cat_form_active = false })
-    eq(out.hold_text, "CAT FORM", "U-CF: the TBC row fires")
+    eq(out.action, "cat_form", "U-CF: the TBC row fires")
     out = evaluate({ family = "FOREVER", form_index = 0, feral_spec = true,
         cat_form_active = false })
-    eq(out.hold_text, "CAT FORM", "U-CF: the Forever row fires")
+    eq(out.action, "cat_form", "U-CF: the Forever row fires")
     out = evaluate({ family = "WRATH", form_index = 0, feral_spec = true,
         cat_form_active = false })
     eq(out.hold_text, nil, "U-CF: the WotLK APL carries no Cat Form row")
@@ -3971,10 +3981,10 @@ do
     out = evaluate({ family = "ERA", sod_runes = true, form_index = 0,
         feral_spec = true, cat_form_active = false, innervate_ready = true,
         mana_percent = 0.3 })
-    eq(out.hold_text, "CAT FORM", "U-CF: on SoD the Cat Form row outranks the Innervate")
+    eq(out.action, "cat_form", "U-CF: on SoD the Cat Form row outranks the Innervate")
     out = evaluate({ family = "ERA", form_index = 0, feral_spec = true,
         cat_form_active = false, innervate_ready = true, mana_percent = 0.3 })
-    eq(out.hold_text, "INNERVATE", "U-CF: on Era the Innervate row outranks the Cat Form")
+    eq(out.action, "innervate", "U-CF: on Era the Innervate row outranks the Cat Form")
 end
 
 -- The form upkeep's class-side reads: the Feral-tree spec probe (the family's
@@ -4008,18 +4018,16 @@ do
 end
 
 --=========================================================================================
--- 21) The hold vocabulary is closed, and RIDE is the one press-nothing hold
+-- 21) The hold vocabulary is closed: RIDE is the only hold text left
 --=========================================================================================
--- The guide's holds are not one thing: NINE of its ten hold texts name the spell to
--- PRESS (the guide has no slot for the spell, so the hold overlay carries the call),
--- while "RIDE" means PRESS NOTHING (the bear chain's queued Maul - the guide rides
--- the queue the player already placed). The deep-audit's H1 was the class turning
--- that one press-nothing hold into a synthetic action.
---
--- The vocabulary is pinned HERE (the guide owns the texts): every hold text the guide
--- can write is covered by exactly one of the class's two tables, and "RIDE" is the
--- only press-nothing one. A new hold text in the guide fails this pin, so it can
--- never be graded by a guessed slug.
+-- The guide's spell-naming prompts became actions in the 2026-12-17 iconify
+-- pass, so exactly ONE hold text remains: "RIDE", the press-nothing hold (the
+-- bear chain's queued Maul - the guide rides the queue the player already
+-- placed; casting during it is illegal, doing nothing is correct). Any new
+-- hold text in the guide fails this pin, so it can never be graded by a
+-- guessed slug (the M2 rule). The class publishes exactly that one
+-- press-nothing entry; the old PRACTICE_HOLD_KEYS text->key table died with
+-- the texts it mapped.
 do
     local function read(path)
         local f = assert(io.open(ROOT .. path, "r"))
@@ -4028,57 +4036,26 @@ do
         return text
     end
 
-    -- The guide's own hold texts, read out of the source (every `hold_text = "..."`).
     local source = read("druid_guide.lua")
     local texts = {}
     for text in source:gmatch('hold_text%s*=%s*"([^"]*)"') do
         texts[text] = true
     end
-    local known = {
-        ["CAT FORM"] = true,
-        ["INNERVATE"] = true,
-        ["RIDE"] = true,
-        ["FAERIE FIRE"] = true,
-        ["TIGER'S FURY"] = true,
-        ["BERSERK"] = true,
-        ["SAVAGE ROAR"] = true,
-        ["LEADER OF THE PACK"] = true,
-        ["SHIFTING POWER"] = true,
-        ["ELUNE'S LIGHT"] = true,
-    }
     local count = 0
     for text in pairs(texts) do
         count = count + 1
-        check(known[text] == true,
-            "hold vocabulary: the guide's hold text is a known one (" .. text .. ")")
+        eq(text, "RIDE", "hold vocabulary: the only hold text is RIDE (got " .. text .. ")")
     end
-    eq(count, 10, "hold vocabulary: the guide writes ten hold texts")
+    eq(count, 1, "hold vocabulary: the guide writes exactly one hold text")
 
-    -- The class's two tables: the spell-naming holds and the press-nothing holds.
     local sb = build()
-    local keys = sb.ST.DRUID.PRACTICE_HOLD_KEYS
     local nothing = sb.ST.DRUID.PRACTICE_HOLD_PRESSES_NOTHING
-    check(type(keys) == "table" and type(nothing) == "table",
-        "hold vocabulary: the class publishes both hold tables")
-    for text in pairs(texts) do
-        local spell_named = keys[text] ~= nil
-        local press_nothing = nothing[text] == true
-        check(spell_named ~= press_nothing,
-            "hold vocabulary: " .. text .. " is covered by exactly one of the two tables")
-    end
-    -- RIDE is the press-nothing hold, and never a spell to press.
+    check(type(nothing) == "table", "hold vocabulary: the class publishes the press-nothing table")
     eq(nothing["RIDE"], true, "hold vocabulary: RIDE is the press-nothing hold")
-    eq(keys["RIDE"], nil, "hold vocabulary: RIDE is never a spell-naming hold")
+    eq(sb.ST.DRUID.PRACTICE_HOLD_KEYS, nil, "hold vocabulary: the text->key table is deleted (actions grade directly)")
     local nothing_count = 0
     for _ in pairs(nothing) do nothing_count = nothing_count + 1 end
     eq(nothing_count, 1, "hold vocabulary: the guide has exactly one press-nothing hold")
-    -- No hold text maps to the "ride" key: that key would be a button the player can
-    -- only press dishonestly (points for idling) and would bank a false mis-pick in
-    -- the priority drill for every real pick.
-    for text, key in pairs(keys) do
-        check(key ~= "ride",
-            "hold vocabulary: no hold text maps to the 'ride' key (" .. text .. ")")
-    end
 end
 
 if failures == 0 then

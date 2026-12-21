@@ -1145,6 +1145,11 @@ local function begin_weave_cast(self, family, live_start, live_end, keep_swing_a
 		-- begin in whatever swing is current now.
 		if not (keep_swing_anchor and self.weave_cast_swing_start ~= nil) then
 			self.weave_cast_swing_start = d.start
+			-- The swing speed and end stamp are held with the anchor: the marker
+			-- fraction and the clip amount must be measured on the SAME swing the
+			-- cast started in, or a rollover mid-cast compares two different cycles.
+			self.weave_cast_swing_speed = d.speed
+			self.weave_cast_swing_ends_at = d.ends_at
 			-- Anchored on the cast's own start stamp, not on the tick's now: a START
 			-- payload that arrives after the cast began must still report where in the
 			-- swing the cast started.
@@ -1152,6 +1157,8 @@ local function begin_weave_cast(self, family, live_start, live_end, keep_swing_a
 		end
 	else
 		self.weave_cast_swing_start = nil
+		self.weave_cast_swing_speed = nil
+		self.weave_cast_swing_ends_at = nil
 		self.weave_cast_start_swing_fraction = nil
 	end
 end
@@ -1163,6 +1170,8 @@ local function end_weave_cast(self)
 	self.weave_cast_end_time = nil
 	self.weave_cast_start_swing_fraction = nil
 	self.weave_cast_swing_start = nil
+	self.weave_cast_swing_speed = nil
+	self.weave_cast_swing_ends_at = nil
 	self.weave_cast_duration = nil
 end
 
@@ -1602,6 +1611,8 @@ function ST.SHAMAN.post_init(self)
 	self.weave_cast_end_time = nil
 	self.weave_cast_start_swing_fraction = nil
 	self.weave_cast_swing_start = nil
+	self.weave_cast_swing_speed = nil
+	self.weave_cast_swing_ends_at = nil
 	self.weave_cast_duration = nil
 	self.weave_marker_icon = nil
 	self.weave_mw_stacks = 0
@@ -1934,14 +1945,24 @@ end
 -- SuperSwingTimer_ClassMods.lua:454-464, 3458-3464). While no cast is live the clip
 -- estimate assumes a fresh cast, which is also what dims the marker.
 local function get_weave_spark_display(self, d, entry, now, latency)
-	local duration = d.speed
+	local cast_live = self.weave_is_casting and self.weave_cast_start_time
+		and self.weave_cast_duration and self.weave_cast_duration > 0
+	-- While a cast is live, the marker and the clip amount ride the swing the CAST
+	-- started in (held at cast start), not the swing that is current now: after a
+	-- rollover the live speed/end belong to the next cycle and would compare two
+	-- different swings against the cast's own start fraction.
+	local swing_speed = d.speed
+	local swing_ends_at = d.ends_at
+	if cast_live then
+		swing_speed = self.weave_cast_swing_speed or d.speed
+		swing_ends_at = self.weave_cast_swing_ends_at or d.ends_at
+	end
+	local duration = swing_speed
 	local effective = self.SHAMAN.get_weave_effective_cast_time(self, entry)
 	local marker_fraction = st.weave.get_marker_fraction(duration, effective, latency)
 	local cast_start_fraction = self.weave_cast_start_swing_fraction
 	local cast_remaining = effective
 	local cast_total = self.weave_cast_duration
-	local cast_live = self.weave_is_casting and self.weave_cast_start_time
-		and self.weave_cast_duration and self.weave_cast_duration > 0
 	if cast_live then
 		if type(self.weave_cast_end_time) == "number" then
 			cast_remaining = math.max(0, self.weave_cast_end_time - now)
@@ -1953,7 +1974,7 @@ local function get_weave_spark_display(self, d, entry, now, latency)
 			cast_total = self.weave_cast_end_time - self.weave_cast_start_time
 		end
 	end
-	local clip_amount = st.weave.get_clip_amount(now, latency, cast_remaining, d.ends_at)
+	local clip_amount = st.weave.get_clip_amount(now, latency, cast_remaining, swing_ends_at)
 	local clipped = st.weave.is_clipped(clip_amount, cast_start_fraction, marker_fraction)
 	local spark_fraction
 	if cast_live and cast_total > 0 then
@@ -4128,7 +4149,7 @@ ST.SHAMAN.guide = {
 	end,
 
 	-- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-	labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+	labels = { hold = "HOLD", ride = "RIDE" },
 }
 
 --=========================================================================================
@@ -4442,12 +4463,12 @@ function ST.SHAMAN.get_hud_state(self, slot, now)
 	end
 
 	local db = self:get_class_table()
-	-- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-	-- to honor, so the slot draws untinted rather than guessing.
-	if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+	-- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+	-- nil value reads as ON (~= false); only an explicit false hides the tint.
+	if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
 		s.usable = false
 	end
-	if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+	if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
 		s.in_range = false
 	end
 
@@ -5756,67 +5777,6 @@ ST.SHAMAN.rotation_out = {}
 -- spell id, so a re-pointed icon re-points the label with it). Falls back to the
 -- raw action key when the client's spell data has not answered yet.
 -- Name-vs-id: TBC queries the slot's English name; Era queries the id.
-local rotation_name_cache = {}
-local ROTATION_TBC_NAMES = {
-	stormstrike = WEAVE_STORMSTRIKE_NAME,
-	flameshock = WEAVE_FLAME_SHOCK_NAME,
-	weave = "Lightning Bolt",
-	firenova = WEAVE_FIRE_NOVA_NAME,
-	earthshock = WEAVE_EARTH_SHOCK_NAME,
-	twist = WEAVE_WINDFURY_TOTEM_NAME,
-	feralspirit = WEAVE_FERAL_SPIRIT_NAME,
-	fireele = WEAVE_FIRE_ELEMENTAL_NAME,
-	magma = WEAVE_MAGMA_TOTEM_NAME,
-	lavalash = WEAVE_LAVA_LASH_NAME,
-	shamanisticrage = WEAVE_SR_NAME,
-	chainlightning = "Chain Lightning",
-	moltenblast = WEAVE_MOLTEN_BLAST_NAME,
-	lightningshield = "Lightning Shield",
-	searing = WEAVE_SEARING_TOTEM_NAME,
-	bloodlust = "Bloodlust",
-	strength_of_earth = "Strength of Earth Totem",
-	mana_spring = "Mana Spring Totem",
-	frostshock = "Frost Shock",
-}
-
-local function rotation_ability_name(action)
-	local spell_id
-	-- The class's FULL slot vocabulary, not the family's cut: the label must
-	-- resolve for every action the engine can name, including one the family's
-	-- rotation slice does not carry (the guide's own gate decides whether the
-	-- action fires, not the practice vocabulary).
-	local slots = ST.SHAMAN.GUIDE_SLOTS
-	for i = 1, #slots do
-		if slots[i].key == action then
-			spell_id = slots[i].spell_id
-			break
-		end
-	end
-	if spell_id then
-		if st.family == "TBC" then
-			local tbc_name = ROTATION_TBC_NAMES[action]
-			if tbc_name then
-				local answered = api.GetSpellInfo(tbc_name)
-				if answered then
-					return answered
-				end
-				return tbc_name
-			end
-		end
-		local name = rotation_name_cache[spell_id]
-		if not name then
-			name = api.GetSpellInfo(spell_id)
-			if name then
-				rotation_name_cache[spell_id] = name
-			end
-		end
-		if name then
-			return name
-		end
-	end
-	return action
-end
-
 function ST.SHAMAN.get_rotation_key(self)
 	local guide = ST.SHAMAN.guide
 	local engine = st.shaman_guide
@@ -5828,8 +5788,10 @@ function ST.SHAMAN.get_rotation_key(self)
 	end
 	local out = guide.evaluate(guide.gather(self, ST.SHAMAN.guide_inputs),
 		ST.SHAMAN.rotation_out)
+	-- 2026-12-17: spell names left the label (the lit icon names the
+	-- action); the label carries only press-nothing advice (RIDE/WAIT).
 	if out.action ~= nil then
-		return rotation_ability_name(out.action)
+		return nil
 	end
 	if out.hold then
 		return out.hold_text

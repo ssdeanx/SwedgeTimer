@@ -94,6 +94,7 @@ local LSM = LibStub("LibSharedMedia-3.0")
 local LCG = LibStub("LibCustomGlow-1.0")
 -- Cross-client API wrappers (see compat.lua).
 local api = st.api
+local hud_shared = st.hud_shared
 
 st.hud = st.hud or {}
 local HUD = st.hud
@@ -656,7 +657,10 @@ local function create_icon(parent, slot, index, db)
     f.text:SetPoint("CENTER", 0, 0)
     f.text:SetJustifyH("CENTER")
     f.text:SetShadowColor(0, 0, 0, 1)
-    f.text:SetShadowOffset(0, 0)
+    -- v2.3.0: offset 0,0 left the colour-shadow inert (the glyphs hid it); the
+    -- house 1,-1 offset gives every other HUD/cast/aura text its outline=none
+    -- fallback legibility.
+    f.text:SetShadowOffset(1, -1)
     f.text:SetText("")
 
     -- SEC-14 (2026-11-09): the client's DurationTextBinding attaches a secret Text aspect
@@ -671,7 +675,7 @@ local function create_icon(parent, slot, index, db)
         f.native_text:SetPoint("CENTER", 0, 0)
         f.native_text:SetJustifyH("CENTER")
         f.native_text:SetShadowColor(0, 0, 0, 1)
-        f.native_text:SetShadowOffset(0, 0)
+        f.native_text:SetShadowOffset(1, -1)
         f.native_text:Hide()
     end
 
@@ -968,7 +972,9 @@ end
 -- trinket slot is shown only outside design mode (the WA hides an empty one).
 function HUD.icon_should_show(self, icon, designing)
     local db = self:get_class_table()
-    if db[icon.show_key] == false then
+    -- rawget: a missing toggle key must answer nil (ON by convention), never
+    -- materialise an AceDB '**' defaults row on the saved profile.
+    if rawget(db, icon.show_key) == false then
         return false
     end
     local slot = icon.slot
@@ -1364,7 +1370,7 @@ function HUD.refresh_layout_cache(self)
     end
     for i = 1, #LAYOUT_KEYS do
         local key = LAYOUT_KEYS[i]
-        cache[key] = db[key]
+        cache[key] = rawget(db, key)
     end
     local designing = db.hud_locked == false
     for i = 1, #HUD.icons do
@@ -1382,7 +1388,7 @@ function HUD.layout_changed(self)
     local changed = false
     for i = 1, #LAYOUT_KEYS do
         local key = LAYOUT_KEYS[i]
-        local value = db[key]
+        local value = rawget(db, key)
         if cache[key] ~= value then
             cache[key] = value
             changed = true
@@ -1409,7 +1415,14 @@ function HUD.save_position(self)
     local scale = frame:GetScale() or 1
     local cx, cy = frame:GetCenter()
     local ux, uy = UIParent:GetCenter()
-    if not (cx and cy and ux and uy) then
+    if type(cx) ~= "number" or type(cy) ~= "number" or type(ux) ~= "number" or type(uy) ~= "number" then
+        return
+    end
+    -- A restricted geometry read keeps type() == number but raises on arithmetic
+    -- (the utility/class-tools HUDs guard the same reads); skip the save instead.
+    local is_secret_fn = type(api) == "table" and api.is_secret or nil
+    if type(is_secret_fn) == "function"
+        and (is_secret_fn(cx) or is_secret_fn(cy) or is_secret_fn(ux) or is_secret_fn(uy) or is_secret_fn(scale)) then
         return
     end
     local db = self:get_class_table()
@@ -1488,86 +1501,26 @@ end
 -- Lazily build the native countdown binding for an icon. Failure is latched: a client that
 -- cannot build it keeps the object swipe and simply shows no fabricated text.
 local function prepare_text_binding(icon)
-    if icon.text_binding ~= nil then
-        return icon.text_binding
-    end
-    if icon.text_binding_failed then
-        return nil
-    end
-    local binding
-    local ok = pcall(function()
-        binding = api.create_duration_text_binding()
-    end)
-    if not ok or binding == nil then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local formatter
-    local fmt_ok = pcall(function()
-        formatter = api.create_duration_number_formatter()
-    end)
-    if not fmt_ok or formatter == nil then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local configured = pcall(function()
-        binding:SetFontString(icon.native_text or icon.text)
-        -- Unitless integer face: the NumericRuleFormatter truncates to whole seconds
-        -- ("4", "2"), never the SecondsFormatter's "4 Seconds" or raw "2.518".
-        binding:SetFormatter(formatter)
-        -- The HUD ticks at TICK; the binding updates the font string itself, never Lua.
-        binding:SetUpdateInterval(TICK)
-        binding:SetZeroDurationText("")
-        binding:SetExpiredText("")
-    end)
-    if not configured then
-        icon.text_binding_failed = true
-        return nil
-    end
-    icon.text_binding = binding
-    return binding
+    return hud_shared.prepare_text_binding(icon, api, TICK)
 end
 
 -- The warn colour without reading the number: the binding evaluates this curve against the
 -- (possibly secret-valued) remaining duration natively. Rebuilt only when the db colours
 -- change; a build that cannot create the curve keeps the plain text colour.
 local function update_text_color_curve(self, icon, db, binding)
-    if type(api.create_duration_text_color_curve) ~= "function" then
-        return
-    end
     local warn_color = color_or(db.hud_text_warn_color, TEXT_WARN_COLOR_FALLBACK)
     local normal_color = color_or(db.hud_text_color, TEXT_COLOR_FALLBACK)
-    local key = icon.text_curve_key
-    if key ~= nil and key[1] == warn_color and key[2] == normal_color then
-        return
-    end
     local wr, wg, wb, wa = self:convert_color(warn_color)
     local nr, ng, nb, na = self:convert_color(normal_color)
-    local ok, curve, property = pcall(api.create_duration_text_color_curve, WARN_SECONDS,
-        { r = wr, g = wg, b = wb, a = wa or 1 }, { r = nr, g = ng, b = nb, a = na or 1 })
-    if not ok or curve == nil then
-        return
-    end
-    local applied = pcall(function()
-        binding:SetTextColorCurve(curve, property)
-    end)
-    if applied then
-        icon.text_curve_key = { warn_color, normal_color }
-    end
+    hud_shared.update_text_color_curve(binding, icon, api, WARN_SECONDS,
+        { wr, wg, wb, wa }, { nr, ng, nb, na }, true)
 end
 
 -- Give the countdown text back to the numeric path: disable the native updates and drop the
 -- cached text state so the numeric branch re-applies its own string and colour.
 local function release_text_binding(icon)
-    if icon.text_binding ~= nil and icon.text_binding_owned then
-        pcall(icon.text_binding.Disable, icon.text_binding)
-        icon.text_binding_owned = false
-        icon.text_value = nil
-        icon.text_color = nil
-    end
-    if icon.native_text ~= nil then
-        icon.native_text:Hide()
-    end
+    hud_shared.release_text_binding(icon)
+    icon.text_color = nil
 end
 
 function HUD.paint(self, icon, s, now)
@@ -1854,7 +1807,7 @@ function HUD.paint(self, icon, s, now)
     end
 
     -- proc glow
-    local want_glow = (db.hud_glow_enabled and not glow_unknown and s.glow) and true or false
+    local want_glow = (db.hud_glow_enabled ~= false and not glow_unknown and s.glow) and true or false
     if want_glow ~= icon.glowing then
         icon.glowing = want_glow
         if want_glow then

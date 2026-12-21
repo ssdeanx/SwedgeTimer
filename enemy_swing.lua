@@ -645,10 +645,18 @@ enemy_swing.active = false
 
 -- Event-validity probe: where the client exposes C_EventUtils, the probe has the final
 -- say (mirrors swing_source.lua's is_event_valid discipline); without it the family
--- gate above already decided.
+-- gate above already decided. The probe is pcall-wrapped (it can throw on a client
+-- that restricts it): a definite answer is honoured, and a THROW only falls back to
+-- the family decision instead of aborting the load chunk.
 local function is_event_valid(event_name)
+    -- Same convention as the unit reads below: the client global is read
+    -- directly with a type guard (no rawget(_G), so a sandbox's own env table
+    -- is honoured).
     if C_EventUtils ~= nil and C_EventUtils.IsEventValid ~= nil then
-        return C_EventUtils.IsEventValid(event_name) == true
+        local ok, answer = pcall(C_EventUtils.IsEventValid, event_name)
+        if ok then
+            return answer == true
+        end
     end
     return true
 end

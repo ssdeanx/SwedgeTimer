@@ -389,13 +389,28 @@ end
 
 do
     -- Provider absent: the class publishes a rotation table -> the neutral preview.
-    local b, ui, ST = make_strip(nil, "HUNTER")
-    ST.HUNTER.practice_rotation = {
-        { action = "steady", label = "Steady Shot", spell_id = 49001, live = true, engine = true },
-        { action = "multi", label = "Multi-Shot", spell_id = 2643, live = true, engine = true },
+    -- The real in-game shape: every class has a drill panel whose scenario route
+    -- matches, so its own rotation is the lane source. Everything is set BEFORE the
+    -- strip is built - the row count is fixed at build.
+    local b = build()
+    local ui, ST = b.ui, b.ST
+    ST.active_class = "HUNTER"
+    ST.HUNTER = {
+        practice_panel = {
+            drill_key = "hunter_forced_move",
+            scenario_key = function() return "hunter_forced_move" end,
+        },
+        practice_rotation = {
+            { action = "steady", label = "Steady Shot", spell_id = 49001, live = true, engine = true },
+            { action = "multi", label = "Multi-Shot", spell_id = 2643, live = true, engine = true },
+        },
     }
     ST.HUNTER.PRACTICE_GCD_SECONDS = 1.5
     ST.HUNTER.PRACTICE_CYCLE_SECONDS = 3.5
+    ui.panel = make_frame()
+    ui.build_playhead(ST)
+    ui.active = true
+    ui.playhead_running = true
     ui.playhead_show(ST, 0)
     eq(ui.timeline_sched_source, "cadence", "no provider: the cadence preview drives the strip")
     eq(ui.playhead_frame.title.text, "Rotation cadence (preview)",
@@ -403,6 +418,17 @@ do
     eq(ui.playhead_frame.shown, true, "no provider: the strip still shows")
     check((ui.timeline_sched_count or 0) >= 3, "no provider: the preview fills the horizon")
     eq(ui.timeline_sched[1].spell_id, 49001, "no provider: the cue carries the row's own spell id")
+
+    -- All-classes lanes (v2.3.0): with no lane list published, the strip derives
+    -- ONE lane per rotation ability and each cue rides its own ability's lane --
+    -- never all cues stacked on row 1.
+    eq(ui.playhead_row_count, 2, "all classes: one lane per rotation ability")
+    local cue_lanes = {}
+    for i = 1, (ui.timeline_sched_count or 0) do
+        cue_lanes[ui.timeline_sched[i].lane] = true
+    end
+    check(cue_lanes["steady"] == true and cue_lanes["multi"] == true,
+        "all classes: cues carry their own ability's lane")
 
     -- The strip's icons MOVE with the clock (same events, smaller x as time passes).
     ui.playhead_draw(0)

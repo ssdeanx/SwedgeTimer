@@ -27,6 +27,16 @@ local function near(got, want, label)
         print("FAIL  " .. label .. "  (got " .. tostring(got) .. ", want " .. tostring(want) .. ")")
     end
 end
+
+-- v2.3.0 visual pass: the Omen of Clarity proc halo is cyan/ice (distinct from
+-- the yellow tick fill it used to match and look like a 1px widening).
+do
+    local f = assert(io.open(ROOT .. "classes/druid.lua", "r"))
+    local src = f:read("*a"):gsub("\r\n", "\n")
+    f:close()
+    check(src:find("local DRUID_OMEN_GLOW_COLOR = { 0.35, 0.80, 1.0, 0.9 }", 1, true) ~= nil,
+        "druid v230: DRUID_OMEN_GLOW_COLOR is the distinct cyan halo (not the tick yellow)")
+end
 -- Compares the colour the module handed to the bar with a 0-255 db table, through the
 -- same convert_color scaling main.lua applies.
 local function colour_eq(vertex, db_table, label)
@@ -1132,38 +1142,23 @@ do
     ST.interfaces_are_initialised = true
     ST.DRUID.post_init(ST)
     local vf = sb.visuals
-    check(vf.druid_form_label ~= nil, "post_init creates the form label widget")
+    -- The form label surface was removed 2026-12-17 (form identity rides the
+    -- stance icon + form-dependent bar colours; the centred word duplicated
+    -- both and mislabeled non-cat/bear forms). Absence pins in every form:
+    eq(vf.druid_form_label, nil, "post_init creates no form label widget (surface removed)")
 
     ST.form_index = 3
     sb.power_type = 3
     ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(vf.druid_form_label.text, "Cat", "energy power type labels the mainhand text Cat")
-    check(not vf.druid_form_label.hidden, "the label shows while shapeshifted")
+    eq(vf.druid_form_label, nil, "cat form: no label widget exists")
+    check(not pcall(function() return vf.druid_form_label.text end) or vf.druid_form_label == nil,
+        "cat form: nothing to paint")
 
-    ST.form_index = 1
-    sb.power_type = 1
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(vf.druid_form_label.text, "Bear", "rage power type labels the mainhand text Bear")
-
-    ST.form_index = 5
-    sb.power_type = 0
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    eq(vf.druid_form_label.text, "Caster", "mana-powered shapeshifts label the mainhand text Caster")
-
-    -- No form: the overlay hides and the configured text modes are never written to.
     ST.form_index = 0
     sb.power_type = 0
     sb.class_db.left_text_key = "attack_speed"
     ST.DRUID.on_bar_update(ST, "mainhand")
-    check(vf.druid_form_label.hidden, "no form: the label hides")
     eq(sb.class_db.left_text_key, "attack_speed", "no form: the configured text mode is untouched")
-
-    -- Option off hides the overlay even while shapeshifted.
-    sb.class_db.show_druid_form_label = false
-    ST.form_index = 3
-    sb.power_type = 3
-    ST.DRUID.on_bar_update(ST, "mainhand")
-    check(vf.druid_form_label.hidden, "the label option off hides the widget")
 end
 
 --=========================================================================================
@@ -1198,7 +1193,7 @@ do
     eq(sb.target_aura_calls, 0, "all off: no target aura scans")
     check(vf.druid_energy_tick_bg.hidden and vf.druid_energy_tick_fill.hidden,
         "all off: the energy tick is hidden")
-    check(vf.druid_form_label.hidden, "all off: the form label is hidden")
+    eq(vf.druid_form_label, nil, "all off: no form label widget exists (surface removed)")
     for key in pairs(vf.druid_debuff) do
         local bar = vf.druid_debuff[key]
         check(bar.bg.hidden and bar.fill.hidden and bar.glow.hidden and bar.label.hidden,
@@ -1412,8 +1407,9 @@ do
         return text
     end
 
+    -- (show_druid_form_label removed 2026-12-17 with the form-label surface.)
     local new_toggle_keys = {
-        "show_druid_energy_tick", "show_druid_form_label",
+        "show_druid_energy_tick",
         "show_druid_mangle_bar", "show_druid_rip_bar", "show_druid_rake_bar",
     }
     local new_colour_keys = {
@@ -2553,7 +2549,12 @@ do
     check(type(era_sb.last_cost_id) == "number", "Era: Maul cost reads by id")
 
     -- Guide slots: TBC carry NAMES (GetSpellInfo takes names there), Era keeps ids.
-    eq(type(TST.DRUID.guide.slots[1].spell_id) == "string", true, "TBC: guide slots carry names")
+    -- Every slot, not just slot 1: the iconified prompts (tigers_fury etc.)
+    -- shipped numeric on TBC in 2.3.1 and lit blank - the loop pins the class.
+    for i = 1, #TST.DRUID.guide.slots do
+        eq(type(TST.DRUID.guide.slots[i].spell_id), "string",
+            "TBC: guide slot " .. tostring(TST.DRUID.guide.slots[i].key) .. " carries a name")
+    end
     eq(EST.DRUID.guide.slots[1].spell_id, 48480, "Era: guide slots keep the rank-resolved id")
 end
 
@@ -3949,18 +3950,17 @@ do
     eq(step(ST, ride_ctx).action, nil,
         "ride: the class never asks the panel for a 'ride' key")
 
-    -- 7. The class's hold vocabulary: the press-nothing set is exactly the guide's
-    --    one press-nothing hold, and the spell-naming set never names it.
+    -- 7. The class's hold vocabulary: exactly one press-nothing hold (RIDE).
+    --    The spell-naming texts became actions in the 2026-12-17 iconify pass,
+    --    so the old PRACTICE_HOLD_KEYS text->key table is deleted; practice
+    --    grades those prompts as out.action directly.
     local nothing = ST.DRUID.PRACTICE_HOLD_PRESSES_NOTHING
-    local keys = ST.DRUID.PRACTICE_HOLD_KEYS
-    check(type(nothing) == "table" and type(keys) == "table",
-        "ride: the class publishes its hold vocabulary")
+    check(type(nothing) == "table", "ride: the class publishes its press-nothing vocabulary")
+    eq(ST.DRUID.PRACTICE_HOLD_KEYS, nil, "ride: the text->key hold table is deleted (actions grade directly)")
     eq(nothing["RIDE"], true, "ride: RIDE is the press-nothing hold")
-    eq(keys["RIDE"], nil, "ride: RIDE is never a spell-naming hold")
     local nothing_count = 0
     for text in pairs(nothing) do
         nothing_count = nothing_count + 1
-        check(keys[text] == nil, "ride: " .. text .. " is not in both hold tables")
     end
     eq(nothing_count, 1, "ride: the guide has exactly one press-nothing hold")
 end
@@ -4569,14 +4569,8 @@ do
     eq(de.is_natural_gain(false), false, "FAILURE CHECK: boolean delta strictly fails")
     eq(de.is_natural_gain(0 / 0), false, "FAILURE CHECK: NaN delta strictly fails")
 
-    -- 4) get_form_label: power-type mapping with unknown fallback
-    eq(de.get_form_label(3), "Cat", "energy power type labels Cat")
-    eq(de.get_form_label(1), "Bear", "rage power type labels Bear")
-    -- Failure / unknown type fallbacks:
-    eq(de.get_form_label(0), "Caster", "mana power type labels Caster")
-    eq(de.get_form_label(4), "Caster", "FAILURE CHECK: other power types fail to Caster")
-    eq(de.get_form_label(nil), "Caster", "FAILURE CHECK: nil power type fails to Caster")
-    eq(de.get_form_label("3"), "Caster", "FAILURE CHECK: string power type fails to Caster")
+    -- 4) get_form_label deleted 2026-12-17 with the form-label surface.
+    eq(de.get_form_label, nil, "get_form_label is deleted (form label surface removed)")
 
     -- 5) get_debuff_remaining: remaining/total & fallback protection
     do
@@ -4722,14 +4716,14 @@ do
     ST.form_index = 1
     ST.DRUID.resolve_guide_slots(ST)
     eq(ST.DRUID.guide.slots, ST.DRUID.guide_slots_bear, "resolve_guide_slots switches guide.slots to bear in bear form")
-    eq(#ST.DRUID.guide_slots_bear, 7, "guide_slots_bear defines 7 abilities")
+    eq(#ST.DRUID.guide_slots_bear, 9, "guide_slots_bear defines 9 abilities (7 originals + innervate + cat_form)")
     eq(ST.DRUID.HUD_SLOTS, ST.DRUID.hud_slots_bear, "resolve_guide_slots switches HUD_SLOTS to bear in bear form")
     eq(#ST.DRUID.hud_slots_bear, 9, "hud_slots_bear defines 9 slots (7 abilities + 2 trinkets)")
 
     ST.form_index = 3
     ST.DRUID.resolve_guide_slots(ST)
     eq(ST.DRUID.guide.slots, ST.DRUID.guide_slots_cat, "resolve_guide_slots restores guide.slots to cat in cat form")
-    eq(#ST.DRUID.guide_slots_cat, 7, "guide_slots_cat defines 7 abilities")
+    eq(#ST.DRUID.guide_slots_cat, 16, "guide_slots_cat defines 16 abilities (7 originals + 9 iconified prompts)")
     eq(ST.DRUID.HUD_SLOTS, ST.DRUID.hud_slots_cat, "resolve_guide_slots restores HUD_SLOTS to cat in cat form")
     eq(#ST.DRUID.hud_slots_cat, 11, "hud_slots_cat defines 11 slots")
 
@@ -4811,8 +4805,7 @@ do
         rage = 15,
     }, {})
     eq(out_ff.action, "faerie_fire", "Feral Bear: prompts Faerie Fire when missing on target")
-    eq(out_ff.hold, true, "Feral Bear: Faerie Fire sets hold = true")
-    eq(out_ff.hold_text, "FAERIE FIRE", "Feral Bear: Faerie Fire sets hold_text = FAERIE FIRE")
+    eq(out_ff.hold, false, "Feral Bear: Faerie Fire carries no hold overlay (iconified)")
 
     -- Rule 5: Demoralizing Roar upkeep (missing or <= 6s, unless Demo Shout active)
     local out_demo = de.evaluate({

@@ -958,7 +958,7 @@ function ui.begin_drill_session(self, now)
     -- A drill session that opened its own fight runs the strip from here; one that
     -- opens stopped waits for Start Fight (the operator's start/stop rule).
     ui.playhead_session_open(self, now, ui.practice_drill_active() == true)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     ui.sync_to_addon(self)
     self:Print("Practice mode started. Type /st practice to stop.")
@@ -1370,6 +1370,14 @@ end
 -- A session begins: a fresh pure session, the live clock stamp and the drill key.
 function ui.begin_progress_session(self, now)
     local P = st.practice_progress
+    -- D6 re-entry guard: several mode starts call this unconditionally after a
+    -- stop/start handoff. Overwriting a LIVE session discards its graded
+    -- attempts (the completion bonus is also lost when the next end folds a
+    -- fresh session). Keep the live session and its counters; callers that
+    -- truly start a new run flush first (ui.stop does).
+    if type(ui.progress_session) == "table" then
+        return
+    end
     -- The badge's opt-in is read per session, so a toggle flipped in the options
     -- takes effect on the next session without a reload.
     ui.badge_enabled = ui.badge_is_enabled(self)
@@ -2018,7 +2026,14 @@ function ui.build_panel(self)
     ui.panel = panel
     panel:SetSize(PANEL_WIDTH, 160) -- resized to the content below
     anchor_to_mainhand_bar(self, panel, "TOPLEFT", "TOPRIGHT", PANEL_ANCHOR_GAP, 0)
-    panel:SetFrameStrata("HIGH")
+    -- v2.3.0 behind-window fix: the panel is a WINDOW (movable, closable), so
+    -- it builds at DIALOG like the dashboard (dashboard.lua create_dashboard)
+    -- instead of HIGH -- at HIGH it painted UNDER any open dialog window
+    -- (dashboard, talent/trade frames) launched from. Session overlays (cue
+    -- strip, rotation display, result popup) stay HIGH; raise_window() bumps
+    -- the level on every show so the newest practice window wins within
+    -- DIALOG too.
+    panel:SetFrameStrata("DIALOG")
     panel:SetMovable(true)
     panel:EnableMouse(true)
     panel:RegisterForDrag("LeftButton")
@@ -2363,7 +2378,13 @@ function ui.build_panel(self)
     ui.badge_frame = badge
     badge:SetSize(BADGE_WIDTH, BADGE_HEIGHT)
     badge:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, -4)
-    badge:SetFrameStrata("HIGH")
+    -- v2.3.0 consistency: inherit the panel's strata (in-file guarded
+    -- pattern, cf. the container at the ability-icon builder). The badge
+    -- used to pin HIGH explicitly; with the panel now at DIALOG that put
+    -- the badge a strata BELOW its own parent window.
+    if type(panel.GetFrameStrata) == "function" and panel:GetFrameStrata() ~= nil then
+        badge:SetFrameStrata(panel:GetFrameStrata())
+    end
     badge:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -3643,7 +3664,9 @@ function ui.build_timeline(self)
     ui.timeline_x = ui.timeline_x or TIMELINE_DEFAULT_X
     ui.timeline_y = ui.timeline_y or TIMELINE_DEFAULT_Y
     frame:SetPoint("CENTER", UIParent, "CENTER", ui.timeline_x, ui.timeline_y)
-    frame:SetFrameStrata("HIGH")
+    -- DIALOG with the panel (v2.3.0 behind-window fix, see build_panel): the
+    -- fight log is a window too and must never hide under the dashboard.
+    frame:SetFrameStrata("DIALOG")
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -3823,7 +3846,7 @@ function ui.toggle_timeline()
             ui.playhead_frame:Show()
         end
     else
-        frame:Show()
+        frame:Show(); ui.raise_window(frame)
         ui.timeline_visible = true
         ui.timeline_needs_render = true
         if ui.playhead_frame then
@@ -3887,6 +3910,28 @@ function ui.playhead_lanes()
     local panel = ui.practice_panel()
     if panel and type(panel.timeline_lanes) == "table" and #panel.timeline_lanes > 0 then
         return panel.timeline_lanes
+    end
+    -- Every class's own rotation, one lane per ability: the reference's top strip
+    -- tracks each ability on its own row. A class DRILL gets its own lanes; the
+    -- shipped sim session has no class drill and keeps the sim's lane list (its
+    -- events ARE those rails), so a drill cue never lands on another class's rails.
+    if ui.practice_class_drill() then
+        local module = practice_class_module()
+        local rotation = ui.practice_rotation_rows(module)
+        if type(rotation) == "table" and #rotation > 0 then
+            local derived = {}
+            local seen = {}
+            for i = 1, #rotation do
+                local row = rotation[i]
+                if type(row) == "table" and type(row.action) == "string" and not seen[row.action] then
+                    seen[row.action] = true
+                    derived[#derived + 1] = { key = row.action, name = row.label or row.action }
+                end
+            end
+            if #derived > 0 then
+                return derived
+            end
+        end
     end
     local lanes = ui.timeline_lanes()
     if type(lanes) == "table" and #lanes > 0 then
@@ -5010,6 +5055,26 @@ function ui.toggle(self)
     end
 end
 
+-- v2.3.0 behind-window fix: bump a practice WINDOW's frame level on every
+-- show, so the window the player just asked for wins within its strata over
+-- any older dialog (the panel/timeline build at DIALOG; a static level lost
+-- to whichever dialog was created/shown last). Guarded/pcall'd: a client or
+-- stub without the level surface simply keeps its build level. Level bumps
+-- are unbounded over a session but tiny (one per show) and level only ever
+-- orders siblings -- no leak class.
+function ui.raise_window(frame)
+    if frame == nil or type(frame.GetFrameLevel) ~= "function"
+        or type(frame.SetFrameLevel) ~= "function" then
+        return
+    end
+    pcall(function()
+        local level = frame:GetFrameLevel()
+        if type(level) == "number" then
+            frame:SetFrameLevel(level + 1)
+        end
+    end)
+end
+
 -- Open (never close) the practice trainer. Every OPTIONS-driven entry point uses
 -- this: closing the options window, or pressing the page's practice button while a
 -- session runs, must leave the session alive. The panel's own X (ui.stop) is the
@@ -5021,7 +5086,7 @@ function ui.open(self)
         return
     end
     if ui.panel then
-        ui.panel:Show()
+        ui.panel:Show(); ui.raise_window(ui.panel)
     end
     if ui.driver then
         ui.driver:Show()
@@ -5060,6 +5125,21 @@ end
 -- frame-and-clock wiring only.
 --=========================================================================================
 
+-- Can the MAIN ROTATION trainer open by default on this client/class? True when
+-- the class publishes a rotation scenario step and the swing engine is live (the
+-- rotation is timed off the swing). Shared by the session start, the Practice
+-- page's default label and the dashboard's mode cycle, so all three agree.
+function ui.practice_rotation_default_available(self)
+    local dead = practice_swing_engine_dead()
+    local ok_engine = true
+    if dead then
+        ok_engine = false
+    end
+    local module = practice_class_module()
+    local ok_step = type(module) == "table" and type(module.practice_scenario_step) == "function"
+    return ok_engine and ok_step
+end
+
 -- The practice mode the Practice page selects. An unknown or missing value means
 -- the shipped class session (the default - no default-visible change).
 local function practice_mode(self)
@@ -5083,6 +5163,18 @@ local function practice_mode(self)
     local mode = type(db) == "table" and db.practice_mode or nil
     if mode == PRACTICE_MODE_SCENARIO or mode == PRACTICE_MODE_DRILLS then
         return mode
+    end
+    -- v2.3.0 (operator, 2026-12-16): practice opens on the MAIN ROTATION, not a
+    -- drill. The rotation scenario is the main-rotation trainer, so it is the
+    -- default wherever it can actually run (the class publishes a scenario step
+    -- and the swing engine is live); on the inert client it would refuse loudly,
+    -- so the shipped class session stays the default there. An explicit "class"
+    -- pick still runs the class session.
+    if mode == PRACTICE_MODE_CLASS then
+        return PRACTICE_MODE_CLASS
+    end
+    if ui.practice_rotation_default_available(self) then
+        return PRACTICE_MODE_SCENARIO
     end
     return PRACTICE_MODE_CLASS
 end
@@ -5909,7 +6001,7 @@ local function scenario_start_session(self, now)
     ui.update_button(self)
     ui.update_hint(self)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     self:Print("Practice scenario started. Type /st practice to stop.")
     do return true end
@@ -6172,7 +6264,7 @@ local function drill_list_start_session(self, now)
     ui.update_button(self)
     ui.update_hint(self)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     self:Print("Practice drills started. Type /st practice to stop.")
     return true
@@ -6384,7 +6476,7 @@ function ui.start(self)
     -- button (default off). The sim session opens STOPPED (Start Fight starts it).
     ui.playhead_session_open(self, now, false)
     ui.apply_settings(self)
-    ui.panel:Show()
+    ui.panel:Show(); ui.raise_window(ui.panel)
     ui.driver:Show()
     ui.sync_to_addon(self)
 

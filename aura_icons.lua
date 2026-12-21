@@ -37,7 +37,7 @@
 --   anchor = topmost of the visible swing bar, hunter cast bar, Rapid Fire bar and target warning
 --
 -- Cosmetic consequence (documented, not a bug): with the debuff row hidden the buff row
--- sits one band lower than it strictly needs to; with it visible the 16 px clearance
+-- sits one band lower than it strictly needs to; with it visible the 18 px clearance
 -- leaves room for the client's duration text above the debuff icons.
 --
 -- PLACEMENT. The top bar is chosen from PLAIN GEOMETRY of the addon's own swing bars:
@@ -148,23 +148,50 @@ A.BUFF_MAX_DURATION = 181
 -- expiration sort on the 181 s row (the rejected raise-the-main-cap shape,
 -- audit §3(i)).
 A.LONG_BUFF_MAX_DURATION = 7200
--- Space from the top bar's top edge to the debuff icons' bottom edge. It also has to
--- clear the 3 px duration bar + 2 px gap that hang below a debuff icon (5 px total).
-A.BAR_GAP = 6
+-- Space from the top bar's top edge to the debuff icons' bottom edge. The
+-- duration bar now sits INSIDE the icon (2026-12-17), so nothing hangs below
+-- the icon; 4 px of visual separation under the icon edge is enough (was 6 =
+-- 5 px below-icon bar/gap + 1). The hunter reserve base tracks this value.
+A.BAR_GAP = 4
 -- Extra clearance when the anchor is a hunter widget (cast bar / Rapid Fire / target
 -- warning). The 2026-11-09 screenshot showed the aura icon only ~2 px above the Auto Shot
 -- bar: the row was correctly above the cast bar but visually touching it. This is added
 -- only for the hunter-widget anchor; the swing-bar gap stays A.BAR_GAP.
 A.HUNTER_GAP = 6
--- Fallback when the hunter cast bar is not visible: 37 px above the ranged bar
--- (2 px CAST_BAR_GAP + 6 px Auto Shot strip + 2 px stack gap + 15 px cast bar
--- + 6 px BAR_GAP + 6 px HUNTER_GAP, operator sizing 2026-12-10) so the debuff
--- duration bar clears the whole cast stack and never overlaps or jumps when a
--- cast or the Auto Shot window starts/stops.
-A.HUNTER_RANGED_GAP = 37
+-- Fallback when the hunter cast bar is not visible: computed from the SAME
+-- stack the cast-visible anchor sits above (2 px CAST_BAR_GAP + 8 px Auto Shot
+-- strip + 2 px stack gap + cast height + 4 px BAR_GAP + 6 px HUNTER_GAP =
+-- 22 + cast_height). The old fixed 37 assumed a 6 px strip and a 15 px cast
+-- bar, so the row jumped 2 px on every cast at the default height and was
+-- covered by a 28 px cast bar. Reading the configured height makes the idle
+-- reserve identical to the cast-visible anchor (no jump, no overlap).
+A.HUNTER_RESERVE_BASE = 22
+A.HUNTER_CAST_HEIGHT_MIN = 6
+A.HUNTER_CAST_HEIGHT_MAX = 40
+A.HUNTER_CAST_HEIGHT_DEFAULT = 15
+function A.hunter_idle_reserve(db)
+	local height = A.HUNTER_CAST_HEIGHT_DEFAULT
+	local raw = type(db) == "table" and db.hunter_cast_bar_height or nil
+	if raw ~= nil then
+		local parsed = tonumber(raw)
+		if type(parsed) == "number" and parsed == parsed then
+			height = parsed
+		end
+	end
+	if height < A.HUNTER_CAST_HEIGHT_MIN then
+		height = A.HUNTER_CAST_HEIGHT_MIN
+	elseif height > A.HUNTER_CAST_HEIGHT_MAX then
+		height = A.HUNTER_CAST_HEIGHT_MAX
+	end
+	return A.HUNTER_RESERVE_BASE + height
+end
 -- Clearance above the debuff row for the client's duration text (the reference's
 -- DEBUFF_TEXT_CLEARANCE; the buff row is anchored above this fixed band, never above a
--- measured container).
+-- measured container). 16 px clears the debuff row's above-icon duration text
+-- (~12 px font + 2 px anchor gap + slack). v2.3.0 raised this to 18 because the
+-- buff row's duration bar hung 5 px below its icons; 2026-12-17 moved the bar
+-- inside the icon, so the second term is gone and the band returns to 16. The
+-- long-buff row inherits the same saving by stacking on this constant.
 A.TEXT_CLEARANCE = 16
 A.DURATION_BAR_HEIGHT = 3
 A.DURATION_BAR_GAP = 2
@@ -318,7 +345,9 @@ A.BUFFS = {
 		2687, 29131, -- Bloodrage cast + buff aura
 		12317, 12880, 14201, 14202, 14203, 14204, -- Enrage talent + r1-r5 buff auras
 		23881, 23892, 23893, 23894, -- Bloodthirst r1-r4 (Forever: new 10 s self buff)
-		6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436, -- Battle Shout r1-r7 + TBC/WotLK r8 (Forever APL casts/ranks 11551, alt 25289; class ladder classes/warrior.lua WARRIOR_BATTLE_SHOUT_IDS + sim ladder there)
+		-- Battle Shout deliberately absent (2026-12-17): a long maintain, owned by
+		-- the Class Tools row on every family so its countdown stays readable.
+		-- (was: 6673, 5242, 6192, 11549, 11550, 11551, 25289, 2048, 47436)
 		1329555, -- Reckless Swings (Forever: new, 8 s)
 		1289681, 1289682, -- Bloodthrill (Forever)
 		1282733, 1323969, 16488, 12976, 402974, 402975, 1310318, 1323966, -- Bloodthrill/Offensive State triggered, Gore Drinker, Blood Craze, Last Stand buff, Victory Rush proc, Shield Spec, Lingering Rage
@@ -572,12 +601,15 @@ A.SHARED_LONG = {
 -- where the client's strict `duration > maxDuration` filter could never
 -- paint them; moved (never copied - one container only, no double-paint)
 -- into the long row's per-class assembly below. Durations: Righteous Fury
--- 1800 s (DurIdx 30), Feign Death 360 s (DurIdx 41), Oath of Light 300 s
--- (DurIdx 5). The warrior Oath entry is long-only by design (no short-list
--- occurrence ever existed for warrior; the paladin dump-line occurrence
--- moved here). Merged with A.SHARED_LONG at build time only, like the
+-- 1800 s (DurIdx 30), Feign Death 360 s (DurIdx 41). Oath of Light (300 s,
+-- DurIdx 5) is deliberately NOT here: the Class Tools row owns it (operator
+-- call 2026-12-14) so its countdown stays readable. Merged with
+-- A.SHARED_LONG at build time only, like the
 -- class/shared merge on the short row; class arrays stay pure.
 A.LONG_BUFFS = {
+	SHAMAN = {
+		408510, -- Water Shield (Forever; 600 s duration face; stance icon owns identity/count only; moved here from BUFFS: the 181 s short-row cap can never paint a 600 s aura)
+	},
 	PALADIN = {
 		25780, -- Righteous Fury (1800 s; Forever prot prepull; class has_rf scan classes/paladin.lua; moved from BUFFS.PALADIN)
 	},
@@ -593,7 +625,7 @@ A.LONG_BUFFS = {
 -- Includes Classic 1.15 and Forever racial spell IDs (e.g. Troll Berserking melee 20554
 -- and ranged bow/gun/crossbow 26635).
 A.RACIAL = {
-	Orc = { 20572, 33697, 33702, 23234 },
+	Orc = { 20572, 33697, 33702, 23234, 1299026 }, -- + Shatter Curse (Forever 8 s immunity aura; DB2-verified 2026-12-17)
 	-- Berserking: THE canonical ladder lives in utility_hud.lua
 	-- (UH.BERSERKING_IDS, loaded before this file via the TOC) - one
 	-- definition site for UH slot + aura racial list (audit G9). The literal
@@ -1273,15 +1305,20 @@ local function style_button(button, with_bar, with_cooldown)
 		if type(count.SetShadowOffset) == "function" then
 			pcall(count.SetShadowOffset, count, 1, -1)
 		end
-		count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
+		-- Lifted by the duration-bar height (2026-12-17): the bar now overlays
+		-- the icon's bottom 3 px, so the count sits above it instead of on it.
+		count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1 + A.DURATION_BAR_HEIGHT)
 		count:SetJustifyH("RIGHT")
 		button:SetApplicationCount(count)
 	end)
 	if with_bar then
 		pcall(function()
 			local bar = CreateFrame("StatusBar", nil, button)
-			bar:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -A.DURATION_BAR_GAP)
-			bar:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", 0, -A.DURATION_BAR_GAP)
+			-- Inside the icon's bottom edge (2026-12-17): the bar overlays the
+			-- texture's lower 3 px instead of hanging 2 px below it, reclaiming
+			-- 5 px of vertical band under every row (operator screenshot).
+			bar:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+			bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
 			bar:SetHeight(A.DURATION_BAR_HEIGHT)
 			bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
 			if type(bar.SetStatusBarColor) == "function" then
@@ -1621,16 +1658,33 @@ end
 --=========================================================================================
 -- The row must clear the hunter Auto Shot cast bar while it is SHOWN. When the visible
 -- cast/Rapid Fire/target-warning top is above the topmost swing bar, anchor above that
--- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use the explicit
--- HUNTER_RANGED_GAP (37 px) above the ranged bar. Reading GetTop/IsShown is plain frame
--- geometry (not aura-container geometry), so it is secret-safe and does not depend on a
--- hard-coded cast-bar height.
+-- widget (BAR_GAP + HUNTER_GAP). When no cast widget is visible, use
+-- A.hunter_idle_reserve(db) (22 + configured cast height) above the ranged bar so the
+-- idle and cast-visible anchors match exactly. Reading GetTop/IsShown is plain frame
+-- geometry (not aura-container geometry), so it is secret-safe; the cast height is a
+-- plain profile number.
 -- Hot-path tables are module constants, not per-poll allocations: A.anchor() runs on
 -- every 0.15 s maintenance pass, and these key/order lists were rebuilt each pass
 -- (string literals + a table header). They are read-only; never mutate them.
 local HUNTER_WIDGET_KEYS = { "cast_frame", "rapid_fire_bar", "target_warning" }
 local HUNTER_ANCHOR_ORDER = { "ranged", "mainhand", "offhand" }
 local STANDARD_ANCHOR_ORDER = { "mainhand", "offhand", "ranged" }
+
+-- The bar frame a hand's rows sit above: the bar when it is built, else the hand's
+-- always-shown anchor frame (same geometry band). It does NOT read IsShown: the
+-- activity gate shows/hides the bar every cycle, and a row that followed it would
+-- hop between hands each time (operator report 2026-12-16: auras jumping).
+local function hand_stable_frame(ST, hand)
+	local ok_bar, bar = pcall(ST.get_bar_frame, ST, hand)
+	if ok_bar and bar ~= nil then
+		return bar
+	end
+	local ok_anchor, anchor = pcall(ST.get_anchor_frame, ST, hand)
+	if ok_anchor and anchor ~= nil then
+		return anchor
+	end
+	return nil
+end
 local function topmost_hunter_widget(ST)
 	local ui = (type(ST) == "table" and ST.hunter_ui) or st.hunter_ui
 	if type(ui) ~= "table" then
@@ -1639,6 +1693,12 @@ local function topmost_hunter_widget(ST)
 	local best, best_top
 	for index = 1, #HUNTER_WIDGET_KEYS do
 		local frame = ui[HUNTER_WIDGET_KEYS[index]]
+		-- The Auto Shot window strip face must never anchor the rows
+		-- (2026-12-17): the idle reserve already covers the strip's space, so
+		-- anchoring to its top dropped the rows ~17 px on every shot window.
+		if HUNTER_WIDGET_KEYS[index] == "cast_frame" and ui.cast_is_window_face == true then
+			frame = nil
+		end
 		if frame ~= nil and frame_is_shown(frame) then
 			local top = frame_top(frame)
 			if top ~= nil and (best_top == nil or top > best_top) then
@@ -1664,8 +1724,10 @@ function A.topmost_visible_bar(ST)
 		if not ok_hand or hand == nil then
 			break
 		end
-		local ok_frame, frame = pcall(ST.get_bar_frame, ST, hand)
-		if ok_frame and frame ~= nil and frame_is_shown(frame) then
+		-- Stable frames only (never the activity-gated IsShown): a hidden bar
+		-- keeps its band, so the rows stay put through the show/hide cycle.
+		local frame = hand_stable_frame(ST, hand)
+		if frame ~= nil then
 			local top = frame_top(frame)
 			if top ~= nil and (best_top == nil or top > best_top) then
 				best, best_top = frame, top
@@ -1728,8 +1790,9 @@ function A.anchor(ST, force)
 		-- Visible Auto Shot cast bar / Rapid Fire / target warning: sit above it.
 		base_gap = A.BAR_GAP + A.HUNTER_GAP
 	elseif is_hunter then
-		-- No visible cast widget: at least 15 px above the ranged bar.
-		base_gap = A.HUNTER_RANGED_GAP
+		-- No visible cast widget: reserve exactly the space the cast-visible
+		-- anchor would occupy at the configured cast-bar height (no jump/overlap).
+		base_gap = A.hunter_idle_reserve(db)
 	else
 		base_gap = A.BAR_GAP
 	end
@@ -1820,7 +1883,7 @@ function A.anchor(ST, force)
 end
 
 --=========================================================================================
--- Hunter Summon Hawk badge: synthetic count badge in the buff-row band (2.2.9).
+-- Hunter Summon Hawk badge: synthetic count badge in the buff-row band (2.3.0).
 -- DB2 wowf 1.60.1.71091 (bench/forever_census_2026-12-14.md sec 1.1) proves no
 -- player aura can paint a hawk count: the cast ranks apply no self aura and
 -- 1293248 is an 18 s creature summon, so the count comes from the CTH cast
@@ -1917,15 +1980,28 @@ local function ensure_hawk_badge(ST)
 		end
 		local count_text = badge:CreateFontString(nil, "OVERLAY")
 		count_text:SetPoint("BOTTOMLEFT", badge, "BOTTOMLEFT", 2, 1)
-		if type(count_text.SetFont) == "function" then
-			pcall(count_text.SetFont, count_text, font_path(), A.COUNT_FONT_SIZE, nil)
-		end
 		local expiry_text = badge:CreateFontString(nil, "OVERLAY")
 		expiry_text:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -2, 1)
 		expiry_text:SetJustifyH("RIGHT")
-		if type(expiry_text.SetFont) == "function" then
-			pcall(expiry_text.SetFont, expiry_text, font_path(), A.COUNT_FONT_SIZE, nil)
+		-- v2.3.0 text pass: sibling aura texts are OUTLINE + 1px shadow + white;
+		-- the badge text shipped flags=nil with no shadow/colour, so it washed
+		-- out over bright icons/glow. Guarded like every sibling setter.
+		local function style_badge_text(text)
+			if type(text.SetFont) == "function" then
+				pcall(text.SetFont, text, font_path(), A.COUNT_FONT_SIZE, "OUTLINE")
+			end
+			if type(text.SetTextColor) == "function" then
+				pcall(text.SetTextColor, text, 1, 1, 1, 1)
+			end
+			if type(text.SetShadowColor) == "function" then
+				pcall(text.SetShadowColor, text, 0, 0, 0, 1)
+			end
+			if type(text.SetShadowOffset) == "function" then
+				pcall(text.SetShadowOffset, text, 1, -1)
+			end
 		end
+		style_badge_text(count_text)
+		style_badge_text(expiry_text)
 		badge._hawk_icon, badge._hawk_borders = icon, borders
 		badge._hawk_count_text, badge._hawk_expiry_text = count_text, expiry_text
 		return badge

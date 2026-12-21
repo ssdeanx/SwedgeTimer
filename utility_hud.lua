@@ -19,6 +19,7 @@
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local api = st.api
+local hud_shared = st.hud_shared
 
 st.utility_hud = st.utility_hud or {}
 local UH = st.utility_hud
@@ -70,7 +71,8 @@ UH.DEFAULTS = {
 --=========================================================================================
 UH.SLOTS = {
     HUNTER = {
-        { key = "summon_hawk",    title = "Summon Hawk",         spell = 1293241, ids = { 1293241, 1293525, 1293526, 1293527 },      spell_name = "Summon Hawk" },
+        -- Summon Hawk guardians live on the MAIN HUD (summon_hawk_1/2,
+        -- forever_guide.lua) since 2.3.2 - the Utility pair was moved there.
         { key = "rapid_fire",     title = "Rapid Fire",          spell = 3045,    ids = { 3045 },                                    spell_name = "Rapid Fire" },
         { key = "feign_death",    title = "Feign Death",         spell = 5384,    ids = { 5384 },                                    spell_name = "Feign Death" },
         { key = "deterrence",     title = "Deterrence",          spell = 19263,   ids = { 19263 },                                   spell_name = "Deterrence" },
@@ -87,6 +89,7 @@ UH.SLOTS = {
         { key = "shield_wall",       title = "Shield Wall",       spell = 871,   ids = { 871 },   spell_name = "Shield Wall" },
         { key = "last_stand",        title = "Last Stand",        spell = 12975, ids = { 12975 }, spell_name = "Last Stand" },
         { key = "recklessness",      title = "Recklessness",      spell = 1719,  ids = { 1719 },  spell_name = "Recklessness" },
+        { key = "reckless_swings",   title = "Reckless Swings",   spell = 1329555, ids = { 1329555 }, spell_name = "Reckless Swings" },
         { key = "death_wish",        title = "Death Wish",        spell = 12292, ids = { 12292 }, spell_name = "Death Wish" },
         { key = "pummel",            title = "Pummel",            spell = 6552,  ids = { 6552 },  spell_name = "Pummel" },
         { key = "bloodrage",         title = "Bloodrage",         spell = 2687,  ids = { 2687 },  spell_name = "Bloodrage" },
@@ -150,7 +153,10 @@ UH.SLOTS = {
         { key = "cold_blood",       title = "Cold Blood",       spell = 14177,   ids = { 14177 },                  spell_name = "Cold Blood" },
         { key = "cloak_of_shadows", title = "Cloak of Shadows", spell = 31209,   ids = { 31209 },                  spell_name = "Cloak of Shadows" },
         { key = "shadowstep",       title = "Shadowstep",       spell = 36554,   ids = { 36554 },                  spell_name = "Shadowstep" },
-        { key = "death_mark",       title = "Death Mark",       spell = 1325756, ids = { 1325756, 1325757 },       spell_name = "Death Mark" },
+        -- Death Mark is deliberately NOT a Utility slot: it is a Forever
+        -- rotation finisher (CP>=4 in the APL) owned by the Main HUD cooldown
+        -- face, and its on-target duration is owned by the aura debuff row.
+        -- A Utility copy rendered the same GetSpellCooldown swipe twice.
         { key = "kidney_shot",      title = "Kidney Shot",      spell = 408,     ids = { 408, 8643 },              spell_name = "Kidney Shot" },
         { key = "gouge",            title = "Gouge",            spell = 1776,    ids = { 1776, 1777, 8629, 11285, 11286 }, spell_name = "Gouge" },
     },
@@ -188,6 +194,14 @@ UH.BERSERKING_IDS = { 20554, 26297, 26635, 20555, 20557, 20558 }
 UH.RACIAL_SLOTS = {
     { key = "racial_blood_fury",        title = "Blood Fury",           spell_name = "Blood Fury",           races = { "Orc" },
         ids_by_family = { FOREVER = { 20572, 33697, 33702, 23234 }, CLASSIC = { 20572, 33697, 33702, 23234 } } },
+    -- Shatter Curse: the Forever Orc defensive racial. DB2-verified wowf
+    -- 1.60.1.71309 (wago.tools SpellName/SpellMisc/SpellCooldowns/SpellEffect):
+    -- name Shatter Curse, SpellIconFileDataID 136082, RecoveryTime 180 s,
+    -- applies an 8 s immunity aura (EffectAura 87). No SpellClassOptions row
+    -- (no class restriction). Forever bucket only; CLASSIC skeleton-hides.
+    -- bench/swing_plus_shatter_2026-12-17.md carries the full citation.
+    { key = "racial_shatter_curse",     title = "Shatter Curse",        spell_name = "Shatter Curse",        races = { "Orc" },
+        ids_by_family = { FOREVER = { 1299026 }, CLASSIC = {} } },
     { key = "racial_berserking",        title = "Berserking",           spell_name = "Berserking",           races = { "Troll" },
         ids_by_family = { FOREVER = UH.BERSERKING_IDS, CLASSIC = UH.BERSERKING_IDS } },
     { key = "racial_war_stomp",         title = "War Stomp",            spell_name = "War Stomp",            races = { "Tauren" },
@@ -500,6 +514,10 @@ end
 UH.frame = UH.frame or nil
 UH.driver = UH.driver or nil
 UH.icons = UH.icons or {}
+-- Retired-icon pool for race rebuilds: frames are hidden + reparented off
+-- screen and reused by create_icon instead of being created fresh each
+-- rebuild (D5). Bounded by the slot count; never grows past the max set.
+UH.icon_pool = UH.icon_pool or {}
 UH.ready = UH.ready or false
 UH.inert = UH.inert or false
 UH.pending_create = UH.pending_create or false
@@ -820,86 +838,6 @@ local function forever_native_enabled()
     return st.family == "FOREVER" and type(api.get_spell_cooldown_duration) == "function"
 end
 
-local function prepare_text_binding(icon)
-    if icon.text_binding ~= nil then
-        return icon.text_binding
-    end
-    if icon.text_binding_failed then
-        return nil
-    end
-    if type(api.create_duration_text_binding) ~= "function"
-        or type(api.create_duration_number_formatter) ~= "function" then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local ok_b, binding = pcall(api.create_duration_text_binding)
-    local ok_f, formatter = pcall(api.create_duration_number_formatter)
-    if not ok_b or binding == nil or not ok_f or formatter == nil then
-        icon.text_binding_failed = true
-        return nil
-    end
-    local applied = pcall(function()
-        binding:SetFontString(icon.native_text or icon.text)
-        binding:SetFormatter(formatter)
-        binding:SetUpdateInterval(TICK)
-        binding:SetZeroDurationText("")
-        binding:SetExpiredText("")
-    end)
-    if not applied then
-        icon.text_binding_failed = true
-        return nil
-    end
-    icon.text_binding = binding
-    return binding
-end
-
-local function update_text_color_curve(binding, icon)
-    if type(api.create_duration_text_color_curve) ~= "function" then
-        return
-    end
-    if icon.text_curve_set then
-        return
-    end
-    local ok, curve, property = pcall(api.create_duration_text_color_curve, WARN_SECONDS,
-        { r = COLOR_WARN_TEXT[1], g = COLOR_WARN_TEXT[2], b = COLOR_WARN_TEXT[3], a = 1 },
-        { r = COLOR_TEXT[1], g = COLOR_TEXT[2], b = COLOR_TEXT[3], a = 1 })
-    if not ok or curve == nil then
-        return
-    end
-    local applied = pcall(function()
-        binding:SetTextColorCurve(curve, property)
-    end)
-    if applied then
-        icon.text_curve_set = true
-    end
-end
-
-local function release_text_binding(icon)
-    if icon.text_binding ~= nil and icon.text_binding_owned then
-        pcall(icon.text_binding.Disable, icon.text_binding)
-        icon.text_binding_owned = false
-        icon.text_value = nil
-    end
-    if icon.native_text ~= nil then
-        icon.native_text:Hide()
-    end
-end
-
-local function suppress_external_cd_text(icon)
-    if icon.cooldown.SetHideCountdownNumbers then
-        icon.cooldown:SetHideCountdownNumbers(true)
-    end
-    icon.cooldown.noCooldownCount = true
-    icon.cooldown.noOCC = true
-    icon.cooldown.hideText = true
-    icon.noCooldownCount = true
-    icon.noOCC = true
-    icon.hideText = true
-end
-
---=========================================================================================
--- Frame & Icon Construction
---=========================================================================================
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "utility_hud_font")
     local size = tonumber(cfg_val(db, "utility_hud_text_size")) or 13
@@ -911,11 +849,47 @@ local function apply_icon_font(icon, db)
         if icon.native_text then
             st.utils.apply_font(icon.native_text, path, size, outline)
         end
+        -- v2.3.0 parity with Class Tools: restyle the stack count too (it used
+        -- to stay at the creation font) and give all three strings the house
+        -- 1px shadow fallback for outline=none users.
+        if icon.count_text then
+            st.utils.apply_font(icon.count_text, path, max(10, size - 2), outline)
+        end
     end
+    hud_shared.apply_text_shadow(icon.text)
+    hud_shared.apply_text_shadow(icon.native_text)
+    hud_shared.apply_text_shadow(icon.count_text)
+end
+
+-- Retire an icon for reuse: hide everything, detach from its parent frame,
+-- and park it so create_icon can rebind a new slot without a fresh frame.
+-- The frame NAME stays the same (WoW frame lookup is by name; reusing the
+-- pooled frame keeps _G[name] stable instead of orphaning the old frame).
+local function retire_icon(icon)
+    if type(icon) ~= "table" then return end
+    icon:Hide()
+    if icon.cooldown then icon.cooldown:Hide() end
+    if icon.text then icon.text:Hide() end
+    if icon.native_text then icon.native_text:Hide() end
+    if icon.count_text then icon.count_text:Hide() end
+    icon.cd_start, icon.cd_dur = nil, nil
+    icon.text_value = nil
+    if type(icon.SetParent) == "function" then
+        icon:SetParent(nil)
+    end
+    UH.icon_pool[#UH.icon_pool + 1] = icon
 end
 
 local function create_icon(parent, slot, index, db)
-    local f = CreateFrame("Frame", addon_name .. "UtilityHudIcon" .. index, parent)
+    local f = UH.icon_pool[#UH.icon_pool]
+    if f ~= nil then
+        UH.icon_pool[#UH.icon_pool] = nil
+        if type(f.SetParent) == "function" then
+            f:SetParent(parent)
+        end
+    else
+        f = CreateFrame("Frame", addon_name .. "UtilityHudIcon" .. index, parent)
+    end
     f.slot = slot
 
     f.bg = f:CreateTexture(nil, "BACKGROUND")
@@ -973,43 +947,6 @@ local function create_icon(parent, slot, index, db)
     return f
 end
 
-local function layout_icon_borders(icon, border_size)
-    local b = max(0, floor(border_size or 1))
-    local borders = icon.borders
-    if not borders then
-        return
-    end
-    for _, tex in pairs(borders) do
-        if b == 0 then
-            tex:Hide()
-        else
-            tex:Show()
-        end
-    end
-    if b == 0 then
-        return
-    end
-    borders.TOP:ClearAllPoints()
-    borders.TOP:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, b)
-    borders.TOP:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, b)
-    borders.TOP:SetHeight(b)
-
-    borders.BOTTOM:ClearAllPoints()
-    borders.BOTTOM:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, -b)
-    borders.BOTTOM:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, -b)
-    borders.BOTTOM:SetHeight(b)
-
-    borders.LEFT:ClearAllPoints()
-    borders.LEFT:SetPoint("TOPLEFT", icon, "TOPLEFT", -b, 0)
-    borders.LEFT:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", -b, 0)
-    borders.LEFT:SetWidth(b)
-
-    borders.RIGHT:ClearAllPoints()
-    borders.RIGHT:SetPoint("TOPRIGHT", icon, "TOPRIGHT", b, 0)
-    borders.RIGHT:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", b, 0)
-    borders.RIGHT:SetWidth(b)
-end
-
 --=========================================================================================
 -- Layout & Settings
 --=========================================================================================
@@ -1046,7 +983,7 @@ function UH.layout(self)
             if icon.cooldown then
                 icon.cooldown:Hide()
             end
-            release_text_binding(icon)
+            hud_shared.release_text_binding(icon)
         end
     end
 
@@ -1086,34 +1023,19 @@ function UH.layout(self)
         icon:SetSize(size, size)
         icon:ClearAllPoints()
         icon:SetPoint("TOPLEFT", frame, "TOPLEFT", col * (size + spacing), -row * (size + spacing))
-        layout_icon_borders(icon, border)
+        hud_shared.layout_icon_borders(icon, border)
         icon:Show()
     end
 end
 
 function UH.save_position(self)
-    local frame = UH.frame
-    if not frame or type(frame.GetCenter) ~= "function" then
+    local x, y = hud_shared.hud_save_position(UH.frame, api)
+    if x == nil then
         return
     end
-    local cx, cy = frame:GetCenter()
-    local ux, uy
-    if type(UIParent.GetCenter) == "function" then
-        ux, uy = UIParent:GetCenter()
-    end
-    if type(cx) ~= "number" or type(cy) ~= "number" or type(ux) ~= "number" or type(uy) ~= "number" then
-        return
-    end
-    if type(api.is_secret) == "function"
-        and (api.is_secret(cx) or api.is_secret(cy) or api.is_secret(ux) or api.is_secret(uy)) then
-        return
-    end
-    local fs = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
-    local us = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
-    local s = (type(fs) == "number" and type(us) == "number" and us > 0) and (fs / us) or 1
     local db = class_db(self)
-    db.utility_hud_x = floor((cx * s - ux) + 0.5)
-    db.utility_hud_y = floor((cy * s - uy) + 0.5)
+    db.utility_hud_x = x
+    db.utility_hud_y = y
     UH.apply_settings(self)
 end
 
@@ -1160,7 +1082,7 @@ local function paint_preview(icon, index, now, db)
             icon.texture:SetTexture(tex)
         end
     end
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     icon.texture:SetDesaturated(false)
     local cycle = 12
     local phase = (now + index * 2) % cycle
@@ -1185,21 +1107,9 @@ local function paint_preview(icon, index, now, db)
     end
 end
 
-local COLOR_HAWK_1 = { 0.25, 0.85, 0.35, 0.95 }
-local COLOR_HAWK_2 = { 1.00, 0.82, 0.18, 0.95 }
 
 local function set_border_color(icon, color)
-    local c = color or COLOR_BORDER
-    local prev = icon._border_color
-    if prev and prev[1] == c[1] and prev[2] == c[2] and prev[3] == c[3] and prev[4] == c[4] then
-        return
-    end
-    icon._border_color = c
-    if type(icon.borders) == "table" then
-        for _, b in pairs(icon.borders) do
-            b:SetColorTexture(c[1], c[2], c[3], c[4])
-        end
-    end
+    return hud_shared.set_border_color(icon, color, COLOR_BORDER)
 end
 
 -- Consumable (kind = "item") paint: the numeric/grey faces of the spell path,
@@ -1213,7 +1123,7 @@ local function paint_item_slot(icon, now, db)
     local ids = (type(slot.items) == "table") and slot.items or {}
 
     local function paint_unknown()
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         icon.cooldown:Hide()
         icon.text:Hide()
         if icon.count_text then
@@ -1266,7 +1176,7 @@ local function paint_item_slot(icon, now, db)
         return
     end
 
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     local rem = 0
     if type(use_start) == "number" and type(use_dur) == "number"
         and use_start > 0 and use_dur > GCD_MAX then
@@ -1281,7 +1191,7 @@ local function paint_item_slot(icon, now, db)
             icon.cd_start, icon.cd_dur = use_start, use_dur
             icon.cooldown:SetCooldown(use_start, use_dur)
         end
-        suppress_external_cd_text(icon)
+        hud_shared.suppress_external_cd_text(icon)
         icon.cooldown:Show()
         icon.texture:SetDesaturated(cfg_val(db, "utility_hud_desaturate") ~= false)
         if cfg_val(db, "utility_hud_show_text") ~= false then
@@ -1330,55 +1240,14 @@ local function paint_live_slot(icon, now, db)
         end
     end
 
-    if slot.key == "summon_hawk" and st.class_tools_hud
-        and type(st.class_tools_hud.get_active_hawks) == "function" then
-        local count, rem, start_t, dur = st.class_tools_hud.get_active_hawks(now)
-        if type(count) == "number" and count > 0 then
-            release_text_binding(icon)
-            icon.texture:SetDesaturated(false)
-            layout_icon_borders(icon, 3)
-            set_border_color(icon, count >= 2 and COLOR_HAWK_2 or COLOR_HAWK_1)
-            if type(rem) == "number" and rem > 0 and type(start_t) == "number" and type(dur) == "number" and dur > 0 then
-                if icon.cd_start ~= start_t or icon.cd_dur ~= dur then
-                    icon.cd_start, icon.cd_dur = start_t, dur
-                    icon.cooldown:SetCooldown(start_t, dur)
-                end
-                suppress_external_cd_text(icon)
-                icon.cooldown:Show()
-            else
-                icon.cooldown:Hide()
-            end
-            if cfg_val(db, "utility_hud_show_text") ~= false and type(rem) == "number" and rem > 0 then
-                local label = format_cd_text(rem)
-                if icon.text_value ~= label then
-                    icon.text_value = label
-                    icon.text:SetText(label)
-                end
-                if rem < WARN_SECONDS then
-                    icon.text:SetTextColor(COLOR_WARN_TEXT[1], COLOR_WARN_TEXT[2], COLOR_WARN_TEXT[3], 1)
-                else
-                    icon.text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
-                end
-                icon.text:Show()
-            else
-                icon.text:Hide()
-            end
-            if icon.count_text then
-                icon.count_text:SetText(tostring(count))
-                if count >= 2 then
-                    icon.count_text:SetTextColor(1.0, 0.90, 0.30, 1)
-                else
-                    icon.count_text:SetTextColor(COLOR_TEXT[1], COLOR_TEXT[2], COLOR_TEXT[3], 1)
-                end
-                icon.count_text:Show()
-            end
-            return
-        end
-    end
+    -- Summon Hawk guardians moved to the Main HUD (summon_hawk_1/2,
+    -- forever_guide.lua, 2.3.2): the per-entry recorder paint that lived
+    -- here is gone with the slots; no Utility face reads hawk_index anymore.
+
     if icon.count_text then
         icon.count_text:Hide()
     end
-    layout_icon_borders(icon, max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1)))
+    hud_shared.layout_icon_borders(icon, max(0, floor(tonumber(cfg_val(db, "utility_hud_border_size")) or 1)))
     set_border_color(icon, COLOR_BORDER)
 
     if slot.kind == "item" then
@@ -1389,7 +1258,7 @@ local function paint_live_slot(icon, now, db)
     -- Fail-closed skeleton (unresolved racial): the desaturated unknown
     -- face if ever forced visible - never a fabricated ready/cooldown.
     if slot.skeleton == true then
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         icon.cooldown:Hide()
         icon.text:Hide()
         if icon.count_text then
@@ -1405,7 +1274,11 @@ local function paint_live_slot(icon, now, db)
         local _
         start, duration, _, _, restricted = api.GetSpellCooldown(query)
         local fb = slot.spell
-        if canaccessvalue and canaccessvalue(duration) and (not start or duration == 0) and fb ~= nil and fb ~= query then
+        -- `start` is only touched after it is proven readable (canaccessallvalues),
+        -- like compat's own cooldown read - `not start` on a secret raises.
+        if canaccessvalue and canaccessvalue(duration) and duration == 0
+            and hud_shared.start_readable(api, canaccessallvalues, start)
+            and fb ~= nil and fb ~= query then
             local fb_restricted
             start, duration, _, _, fb_restricted = api.GetSpellCooldown(fb)
             if restricted then
@@ -1434,13 +1307,13 @@ local function paint_live_slot(icon, now, db)
         if obj ~= nil and type(icon.cooldown.SetCooldownFromDurationObject) == "function" then
             local sink_ok = pcall(icon.cooldown.SetCooldownFromDurationObject, icon.cooldown, obj, true)
             if sink_ok then
-                suppress_external_cd_text(icon)
+                hud_shared.suppress_external_cd_text(icon)
                 icon.cooldown:Show()
                 icon.text:Hide()
                 if cfg_val(db, "utility_hud_show_text") ~= false then
-                    local binding = prepare_text_binding(icon)
+                    local binding = hud_shared.prepare_text_binding(icon, api, TICK)
                     if binding ~= nil then
-                        update_text_color_curve(binding, icon)
+                        hud_shared.update_text_color_curve(binding, icon, api, WARN_SECONDS, COLOR_WARN_TEXT, COLOR_TEXT)
                         local dur_ok = pcall(binding.SetDuration, binding, obj)
                         if dur_ok then
                             pcall(binding.Enable, binding)
@@ -1449,7 +1322,7 @@ local function paint_live_slot(icon, now, db)
                         end
                     end
                 else
-                    release_text_binding(icon)
+                    hud_shared.release_text_binding(icon)
                 end
                 local is_active = false
                 if type(api.get_spell_cooldown_state) == "function" and cd_target ~= nil then
@@ -1463,7 +1336,7 @@ local function paint_live_slot(icon, now, db)
             end
         end
         -- Restricted without duration object -> unknown grey face, never fabricate numbers.
-        release_text_binding(icon)
+        hud_shared.release_text_binding(icon)
         icon.cooldown:Hide()
         icon.text:Hide()
         icon.texture:SetDesaturated(true)
@@ -1471,7 +1344,7 @@ local function paint_live_slot(icon, now, db)
     end
 
     -- Numeric path (Classic / TBC / Wrath / readable Forever out-of-combat).
-    release_text_binding(icon)
+    hud_shared.release_text_binding(icon)
     local start_n, dur_n
     if canaccessallvalues and canaccessallvalues(start, duration) then
         start_n = type(start) == "number" and start or nil
@@ -1490,7 +1363,7 @@ local function paint_live_slot(icon, now, db)
             icon.cd_start, icon.cd_dur = start_n, dur_n
             icon.cooldown:SetCooldown(start_n, dur_n)
         end
-        suppress_external_cd_text(icon)
+        hud_shared.suppress_external_cd_text(icon)
         icon.cooldown:Show()
         icon.texture:SetDesaturated(cfg_val(db, "utility_hud_desaturate") ~= false)
         if cfg_val(db, "utility_hud_show_text") ~= false then
@@ -1640,11 +1513,8 @@ local function maybe_rebuild_for_race(self)
     for i = 1, #UH.icons do
         local icon = UH.icons[i]
         if icon then
-            icon:Hide()
-            if icon.cooldown then
-                icon.cooldown:Hide()
-            end
-            release_text_binding(icon)
+            hud_shared.release_text_binding(icon)
+            retire_icon(icon)
         end
     end
     UH.icons = {}
@@ -1748,8 +1618,33 @@ function UH.init(self)
     end
     driver:SetScript("OnEvent", function(_, event)
         if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+            -- Layout only when the known-set actually changes (D4): snapshot the
+            -- wanted set before invalidating, re-evaluate after, and skip the
+            -- full layout pass when nothing flipped. maybe_rebuild_for_race
+            -- (race token transition) always rebuilds its icons + layouts.
+            local before = {}
+            for i = 1, #UH.icons do
+                local icon = UH.icons[i]
+                if icon and icon.slot and is_slot_known(icon.slot) then
+                    before[icon.slot.key] = true
+                end
+            end
             UH.invalidate_known_cache()
-            if maybe_rebuild_for_race(self) then
+            local changed = maybe_rebuild_for_race(self)
+            if not changed then
+                for i = 1, #UH.icons do
+                    local icon = UH.icons[i]
+                    if icon and icon.slot then
+                        local now_known = is_slot_known(icon.slot)
+                        if (now_known and not before[icon.slot.key])
+                            or (not now_known and before[icon.slot.key]) then
+                            changed = true
+                            break
+                        end
+                    end
+                end
+            end
+            if changed then
                 UH.layout(self)
             end
         elseif event == "PLAYER_REGEN_ENABLED" then

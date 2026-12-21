@@ -370,10 +370,10 @@ local CLASSES = {
         slices = {
             { id = "ERA", family = "ERA",
                 neutral = { "demoralizing_shout", "flask", "food", "healthstone", "sprint" },
-                mispick = {} },
+                mispick = { "gladiator_stance" } },
             { id = "SOD", family = "ERA",
                 neutral = { "demoralizing_shout", "flask", "food", "healthstone", "sprint" },
-                mispick = {} },
+                mispick = { "gladiator_stance" } },
             { id = "TBC", family = "TBC",
                 neutral = { "demoralizing_shout", "flask", "food", "healthstone", "sprint" },
                 mispick = {} },
@@ -401,21 +401,32 @@ local CLASSES = {
     ROGUE = {
         module = "classes/rogue.lua",
         slices = {
+            -- The iconified slot-less actions (2026-12-17) joined the panel;
+            -- the practice rotation tables do not grade them yet, so they
+            -- classify as intentional mis-picks until rotation rows land.
             { id = "ERA", family = "ERA",
                 neutral = { "coldblood", "evasion", "food", "healthstone", "kick", "sprint" },
-                mispick = { "rupture" } },
+                mispick = { "ambush", "blood_fury", "elunes_light", "garrote", "gnome_eureka",
+                    "hfb", "killing_spree", "poisoned_knife", "premeditation", "preparation",
+                    "riposte", "rupture", "tricks_of_the_trade", "vanish", "venom" } },
             { id = "SOD", family = "ERA",
                 neutral = { "coldblood", "evasion", "food", "healthstone", "kick", "sprint" },
-                mispick = { "rupture" } },
+                mispick = { "ambush", "blood_fury", "elunes_light", "garrote", "gnome_eureka",
+                    "hfb", "killing_spree", "premeditation", "preparation", "riposte",
+                    "rupture", "tricks_of_the_trade", "venom" } },
             { id = "TBC", family = "TBC",
                 neutral = { "evasion", "food", "healthstone", "kick", "sprint" },
-                mispick = {} },
+                mispick = { "ambush", "blood_fury", "elunes_light", "garrote", "gnome_eureka",
+                    "hfb", "killing_spree", "poisoned_knife", "premeditation", "preparation",
+                    "riposte", "tricks_of_the_trade", "vanish", "venom" } },
             { id = "WRATH", family = "WRATH",
                 neutral = { "coldblood", "evasion", "food", "healthstone", "kick", "shiv", "sprint" },
-                mispick = {} },
+                mispick = { "ambush", "blood_fury", "elunes_light", "garrote", "gnome_eureka",
+                    "poisoned_knife", "premeditation", "preparation", "riposte", "venom" } },
             { id = "FOREVER", family = "FOREVER",
                 neutral = { "evasion", "food", "healthstone", "kick", "shiv", "sprint" },
-                mispick = {} },
+                mispick = { "hfb", "killing_spree", "poisoned_knife", "riposte",
+                    "tricks_of_the_trade" } },
             -- THE CATA AND MISTS CLIENTS (the 4.4.3 and the 5.5.0 clients): the
             -- class publishes NO rotation for them and therefore no neutral bucket
             -- either (a bucket is the class's statement about a client it plays) -
@@ -423,12 +434,18 @@ local CLASSES = {
             -- the class's own (flat) guide vocabulary is an intentional mis-pick.
             { id = "CATA", family = "CATA", live = true,
                 neutral = {},
-                mispick = { "ar", "bf", "builder", "coldblood", "envenom", "eviscerate",
-                    "expose", "rupture", "shiv", "snd", "tea" } },
+                mispick = { "ambush", "ar", "bf", "blood_fury", "builder", "coldblood",
+                    "elunes_light", "envenom", "eviscerate", "expose", "garrote", "gnome_eureka",
+                    "hfb", "killing_spree", "poisoned_knife", "premeditation", "preparation",
+                    "riposte", "rupture", "shiv", "snd", "tea", "tricks_of_the_trade",
+                    "vanish", "venom" } },
             { id = "MISTS", family = "MISTS", live = true,
                 neutral = {},
-                mispick = { "ar", "bf", "builder", "coldblood", "envenom", "eviscerate",
-                    "expose", "rupture", "shiv", "snd", "tea" } },
+                mispick = { "ambush", "ar", "bf", "blood_fury", "builder", "coldblood",
+                    "elunes_light", "envenom", "eviscerate", "expose", "garrote", "gnome_eureka",
+                    "hfb", "killing_spree", "poisoned_knife", "premeditation", "preparation",
+                    "riposte", "rupture", "shiv", "snd", "tea", "tricks_of_the_trade",
+                    "vanish", "venom" } },
         },
     },
     SHAMAN = {
@@ -484,24 +501,24 @@ local CLASSES = {
             -- Shot is the drill's own cast - an intentional mis-pick).
             { id = "ERA", family = "ERA",
                 neutral = { "concussive_shot", "food", "healthstone", "healing_potion",
-                    "raptor", "sprint" },
+                    "raptor_strike", "sprint" },
                 mispick = { "steady" } },
             -- The SoD build (the ERA token, the SoD game): the rotation DOES ask
-            -- for the Raptor Strike (under the key `raptor_strike`), so the
-            -- `raptor` key is not published as neutral there - a rotation action
-            -- can never be neutral. The SoD rotation carries no Bestial Wrath
-            -- row, so that slot is an intentional mis-pick.
+            -- for the Raptor Strike (under the key `raptor_strike`), so it is
+            -- graded there - a rotation action can never be neutral or a
+            -- mis-pick. The SoD rotation carries no Bestial Wrath row, so that
+            -- slot is an intentional mis-pick.
             { id = "SOD", family = "ERA", sod = true,
                 neutral = { "concussive_shot", "food", "healthstone", "healing_potion",
                     "sprint" },
-                mispick = { "bestial_wrath", "raptor", "steady" } },
+                mispick = { "bestial_wrath", "steady" } },
             -- The TBC client: the rotation asks for neither the Raptor Strike nor
             -- the Aimed Shot, so the Raptor Strike is neutral and the Aimed Shot
             -- (the drill's own cast) is an intentional mis-pick.
             { id = "TBC", family = "TBC",
                 neutral = { "concussive_shot", "food", "healthstone", "healing_potion",
-                    "raptor", "sprint" },
-                mispick = { "aimed" } },
+                    "raptor_strike", "sprint" },
+                mispick = { "aimed", "serpent" } },
             -- The WotLK client: the guide slots and the rotation rows are the same
             -- keys there (the Raptor Strike is not a WotLK guide slot at all), so
             -- the panel carries no mis-pick.
@@ -510,13 +527,13 @@ local CLASSES = {
                     "sprint" },
                 mispick = {} },
             -- The Forever client: the rotation asks for the Raptor Strike (under
-            -- the key `raptor_strike`), so the `raptor` guide slot is an
-            -- intentional mis-pick, and so are the drill's own Steady Shot and
-            -- Aimed Shot (the client has neither spell).
+            -- the key `raptor_strike`), graded there; the drill's own Steady
+            -- Shot and Aimed Shot are intentional mis-picks (the client has
+            -- neither spell).
             { id = "FOREVER", family = "FOREVER",
                 neutral = { "concussive_shot", "food", "healthstone", "healing_potion",
                     "sprint" },
-                mispick = { "aimed", "raptor", "steady" } },
+                mispick = { "aimed", "steady" } },
             -- THE CATA AND MISTS CLIENTS (the 4.4.3 and the 5.5.0 clients): the
             -- class publishes NO rotation for them and therefore no neutral bucket
             -- either (a bucket is the class's statement about a client it plays) -
@@ -526,7 +543,7 @@ local CLASSES = {
             -- so the Cata slice has one more mis-pick than the Mists slice.
             { id = "CATA", family = "CATA", live = true,
                 neutral = {},
-                mispick = { "aimed", "bestial_wrath", "kill_command", "multi", "raptor",
+                mispick = { "aimed", "bestial_wrath", "kill_command", "multi", "raptor_strike",
                     "rapid_fire", "steady" } },
             { id = "MISTS", family = "MISTS", live = true,
                 neutral = {},
@@ -556,34 +573,40 @@ local CLASSES = {
             { id = "ERA", family = "ERA",
                 neutral = { "cheetah", "food", "healthstone", "healing_potion",
                     "healing_touch", "rake", "regrowth", "rejuvenation" },
-                mispick = { "bite", "maul", "mangle", "shift" } },
+                mispick = { "berserk", "bite", "elunes_light", "mangle", "maul", "savage_roar",
+                    "shift", "shifting_power", "tigers_fury" } },
             -- The SoD build (the ERA token, the SoD game): the rotation DOES ask
             -- for the Rake (its upkeep S7), so the `rake` key is not published as
             -- neutral there - a rotation action can never be neutral.
             { id = "SOD", family = "ERA", sod = true,
                 neutral = { "cheetah", "food", "healthstone", "healing_potion",
                     "healing_touch", "regrowth", "rejuvenation" },
-                mispick = { "bite", "claw", "maul", "shift" } },
+                mispick = { "bite", "claw", "elunes_light", "faerie_fire", "leader_of_the_pack",
+                    "maul", "shift", "shifting_power" } },
             -- The TBC client: the cat rotation asks for neither the Rake nor the
             -- Bite, so the Rake is neutral; the Bite IS a rotation row there
             -- (T3), and the Claw is a guide slot the TBC rotation never asks for.
             { id = "TBC", family = "TBC",
                 neutral = { "cheetah", "food", "healthstone", "healing_potion",
                     "healing_touch", "rake", "regrowth", "rejuvenation" },
-                mispick = { "claw", "maul", "shift" } },
+                mispick = { "berserk", "claw", "elunes_light", "innervate",
+                    "leader_of_the_pack", "maul", "savage_roar", "shift", "shifting_power",
+                    "tigers_fury" } },
             -- The WotLK client: the Rake IS a rotation row there (the upkeep W7),
             -- so it is deliberately not published.
             { id = "WRATH", family = "WRATH",
                 neutral = { "cheetah", "food", "healthstone", "healing_potion",
                     "healing_touch", "regrowth", "rejuvenation" },
-                mispick = { "claw", "maul", "shift" } },
+                mispick = { "cat_form", "claw", "elunes_light", "innervate",
+                    "leader_of_the_pack", "maul", "shift", "shifting_power" } },
             -- The Forever client: the Rake IS a rotation row there (the upkeep
             -- F4) and the Mangle is no spell at all on that client, so neither is
             -- published.
             { id = "FOREVER", family = "FOREVER",
                 neutral = { "cheetah", "food", "healthstone", "healing_potion",
                     "healing_touch", "regrowth", "rejuvenation" },
-                mispick = { "maul", "mangle", "shift" } },
+                mispick = { "leader_of_the_pack", "mangle", "maul", "savage_roar",
+                    "shift", "tigers_fury" } },
             -- THE CATA AND MISTS CLIENTS (the 4.4.3 and the 5.5.0 clients): the
             -- class publishes NO rotation for them and therefore no neutral bucket
             -- either (a bucket is the class's statement about a client it plays) -
@@ -592,12 +615,16 @@ local CLASSES = {
             -- intentional mis-pick.
             { id = "CATA", family = "CATA", live = true,
                 neutral = {},
-                mispick = { "bite", "claw", "maul", "mangle", "rake", "rip", "shift",
-                    "shred" } },
+                mispick = { "berserk", "bite", "cat_form", "claw", "elunes_light",
+                    "faerie_fire", "innervate", "leader_of_the_pack", "mangle", "maul",
+                    "rake", "rip", "savage_roar", "shift", "shifting_power", "shred",
+                    "tigers_fury" } },
             { id = "MISTS", family = "MISTS", live = true,
                 neutral = {},
-                mispick = { "bite", "claw", "maul", "mangle", "rake", "rip", "shift",
-                    "shred" } },
+                mispick = { "berserk", "bite", "cat_form", "claw", "elunes_light",
+                    "faerie_fire", "innervate", "leader_of_the_pack", "mangle", "maul",
+                    "rake", "rip", "savage_roar", "shift", "shifting_power", "shred",
+                    "tigers_fury" } },
         },
     },
 }

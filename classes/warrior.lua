@@ -929,6 +929,7 @@ st.class_loaders["WARRIOR"] = function()
         slots = {
             battle_stance = { key = "battle_stance", spell_id = 2457, swipe_duration = 1.5 },
             berserker_stance = { key = "berserker_stance", spell_id = 2458, swipe_duration = 1.5 },
+            gladiator_stance = { key = "gladiator_stance", spell_id = 412513, swipe_duration = 1.5 },
             defensive_stance = { key = "defensive_stance", spell_id = 71, swipe_duration = 1.5 },
             bloodrage = {
                 key = "bloodrage",
@@ -3953,19 +3954,20 @@ st.class_loaders["WARRIOR"] = function()
         guide_slot_hs, guide_slot_bt, guide_slot_ww, guide_slot_hamstring,
         WARRIOR_UTILITY.slots.death_wish_era, WARRIOR_UTILITY.slots.blood_fury, WARRIOR_UTILITY.slots.bloodrage,
         WARRIOR_UTILITY.slots.berserker_rage, WARRIOR_UTILITY.slots.battle_shout_era, WARRIOR_UTILITY.slots
-        .berserker_stance }
+        .berserker_stance, WARRIOR_UTILITY.slots.gladiator_stance }
     local guide_slots_wrath_fury = { guide_slot_op, guide_slot_execute, guide_slot_slam,
         guide_slot_hs, guide_slot_bt, guide_slot_ww,
         WARRIOR_UTILITY.slots.bloodrage, WARRIOR_UTILITY.slots.shattering_throw, WARRIOR_UTILITY.slots.heroic_throw,
-        WARRIOR_UTILITY.slots.berserker_stance }
+        WARRIOR_UTILITY.slots.berserker_stance, WARRIOR_UTILITY.slots.battle_stance }
     local guide_slots_wrath_arms = { guide_slot_op, guide_slot_execute, guide_slot_rend,
         guide_slot_ms, guide_slot_bladestorm, guide_slot_hs,
-        WARRIOR_UTILITY.slots.bloodrage, WARRIOR_UTILITY.slots.thunder_clap }
+        WARRIOR_UTILITY.slots.bloodrage, WARRIOR_UTILITY.slots.thunder_clap,
+        WARRIOR_UTILITY.slots.battle_stance, WARRIOR_UTILITY.slots.berserker_stance }
     local guide_slots_sod = { guide_slot_execute, guide_slot_slam,
         guide_slot_hs, guide_slot_bt, guide_slot_ww, guide_slot_raging,
         guide_slot_rend, guide_slot_op,
         WARRIOR_UTILITY.slots.berserker_stance, WARRIOR_UTILITY.slots.death_wish_era, WARRIOR_UTILITY.slots.recklessness,
-        WARRIOR_UTILITY.slots.battle_stance }
+        WARRIOR_UTILITY.slots.battle_stance, WARRIOR_UTILITY.slots.gladiator_stance }
     local guide_slots_forever = { guide_slot_op, guide_slot_execute, guide_slot_slam,
         guide_slot_hs, guide_slot_cleave, guide_slot_hamstring, guide_slot_sunder,
         WARRIOR_UTILITY.slots.death_wish_era, WARRIOR_UTILITY.slots.recklessness, WARRIOR_UTILITY.slots.sweeping_strikes,
@@ -4865,7 +4867,6 @@ st.class_loaders["WARRIOR"] = function()
             out.hold_text = "RIDE"
             out.filler_slot = nil
             out.judge_slot = nil
-            out.rotation_key = "prot"
             out.waiting_judgement = false
             return out
         end
@@ -4874,14 +4875,10 @@ st.class_loaders["WARRIOR"] = function()
         if type(inputs.player_health_pct) == "number" then
             if inputs.player_health_pct <= 35 and inputs.shield_wall_known == true
                 and is_off_cooldown(inputs.shield_wall_remaining) then
-                action = "shield_wall"
-                hold = true
-                hold_text = "SHIELD WALL"
+                action = "shield_wall" -- icon carries the cue (no name overlay)
             elseif inputs.player_health_pct <= 40 and inputs.last_stand_known == true
                 and is_off_cooldown(inputs.last_stand_remaining) then
-                action = "last_stand"
-                hold = true
-                hold_text = "LAST STAND"
+                action = "last_stand" -- icon carries the cue (no name overlay)
             end
         end
 
@@ -5008,7 +5005,7 @@ st.class_loaders["WARRIOR"] = function()
         end,
 
         -- Static captions (defaults; the RIDE/HOLD text rides out.hold_text).
-        labels = { next_action = "Next action:", hold = "HOLD", ride = "RIDE" },
+        labels = { hold = "HOLD", ride = "RIDE" },
     }
 
     -- The utility spine's family gate and order (shared by the live gather and the
@@ -5487,12 +5484,14 @@ st.class_loaders["WARRIOR"] = function()
         end
 
         local db = self:get_class_table()
-        -- PROPER: the tints are opt-in feedback; without a profile there is no opt-in
-        -- to honor, so the slot draws untinted rather than guessing.
-        if type(db) == "table" and db.hud_mana_tint and hud_no_mana(slot) then
+        -- Tints ship ON (config_presets hud_mana_tint/hud_range_tint = true), so a
+        -- nil value reads as ON (~= false); only an explicit false hides the tint.
+        -- Without a profile table there is nothing to read, and the slot draws
+        -- untinted rather than guessing (the nil-profile test shape).
+        if type(db) == "table" and db.hud_mana_tint ~= false and hud_no_mana(slot) then
             s.usable = false
         end
-        if type(db) == "table" and db.hud_range_tint and hud_out_of_range(slot) then
+        if type(db) == "table" and db.hud_range_tint ~= false and hud_out_of_range(slot) then
             s.in_range = false
         end
 
@@ -5536,35 +5535,6 @@ st.class_loaders["WARRIOR"] = function()
     -- One reused output table: no per-tick allocation on the label tick.
     ST.WARRIOR.rotation_out = {}
 
-    -- The guide slot's localized spell name for an action key (the slot's current-rank
-    -- spell id, so a re-pointed icon re-points the label with it). Falls back to the
-    -- raw action key when the client's spell data has not answered yet.
-    local rotation_name_cache = {}
-
-    local function rotation_ability_name(action)
-        local spell_id
-        local slots = ST.WARRIOR.guide.slots
-        for i = 1, #slots do
-            if slots[i].key == action then
-                spell_id = slots[i].spell_id
-                break
-            end
-        end
-        if spell_id then
-            local name = rotation_name_cache[spell_id]
-            if not name then
-                name = api.GetSpellInfo(spell_id)
-                if name then
-                    rotation_name_cache[spell_id] = name
-                end
-            end
-            if name then
-                return name
-            end
-        end
-        return action
-    end
-
     function ST.WARRIOR.get_rotation_key(self)
         local guide = ST.WARRIOR.guide
         local engine = st.warrior_guide
@@ -5573,8 +5543,10 @@ st.class_loaders["WARRIOR"] = function()
         end
         local out = guide.evaluate(guide.gather(self, ST.WARRIOR.guide_inputs),
             ST.WARRIOR.rotation_out)
+        -- 2026-12-17: spell names left the label (the lit icon names the
+        -- action); the label carries only press-nothing advice (RIDE/HOLD).
         if out.action ~= nil then
-            return rotation_ability_name(out.action)
+            return nil
         end
         if out.hold then
             return out.hold_text

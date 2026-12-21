@@ -1051,6 +1051,17 @@ function pb.init(ST)
     frame.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
     frame.text:SetJustifyH("CENTER")
     frame.text:SetTextColor(pb.TEXT_COLOR[1], pb.TEXT_COLOR[2], pb.TEXT_COLOR[3], pb.TEXT_COLOR[4])
+    -- v2.3.0 fine-tuning (operator order): white value text over the bright
+    -- energy/focus fills washed out with no shadow (the aura-row and HUD
+    -- duration texts already carry one: aura_icons.lua style_button).
+    -- Black 1px offset shadow, guarded/pcall'd like every sibling text so a
+    -- client or stub without the setters simply paints shadowless.
+    if type(frame.text.SetShadowColor) == "function" then
+        pcall(frame.text.SetShadowColor, frame.text, 0, 0, 0, 1)
+    end
+    if type(frame.text.SetShadowOffset) == "function" then
+        pcall(frame.text.SetShadowOffset, frame.text, 1, -1)
+    end
     frame:Hide()
     pb.frame = frame
 
