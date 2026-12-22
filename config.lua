@@ -549,6 +549,9 @@ function ST.migrate_sizing_defaults_226(profile)
 	if type(ST.migrate_forever_cth_ownership_240) == "function" then
 		changed = changed + ST.migrate_forever_cth_ownership_240(profile)
 	end
+	if type(ST.migrate_forever_rf_ownership_233) == "function" then
+		changed = changed + ST.migrate_forever_rf_ownership_233(profile)
+	end
 	if type(ST.migrate_ranged_strip_240) == "function" then
 		changed = changed + ST.migrate_ranged_strip_240(profile)
 	end
@@ -748,6 +751,39 @@ function ST.migrate_forever_cth_ownership_240(profile)
 		end
 	end
 	rawset(profile, ST.FOREVER_CTH_OWNERSHIP_240_FLAG, true)
+	return changed
+end
+
+--=========================================================================================
+-- One-time Righteous Fury ownership restore (2.3.3, operator ruling)
+--=========================================================================================
+-- The removed long-buff aura row was the only default-visible RF duration face
+-- on Forever (1800 s > the 181 s short-row cap), and Class Tools ships rf OFF
+-- there from the earlier dedupe. RF is class utility, so Class Tools owns it on
+-- every family now (config_presets ships true); this pass removes a saved
+-- Forever false - the old shipped default - so existing profiles match.
+-- A saved true is the same as the new default and is left alone; the key is
+-- removed rather than written true so a later hand-saved false survives.
+ST.FOREVER_RF_OWNERSHIP_233_FLAG = "forever_rf_ownership_233"
+
+function ST.migrate_forever_rf_ownership_233(profile)
+	if type(profile) ~= "table" then
+		return 0
+	end
+	if not st or st.family ~= "FOREVER" then
+		return 0
+	end
+	if rawget(profile, ST.FOREVER_RF_OWNERSHIP_233_FLAG) == true then
+		return 0
+	end
+	local changed = 0
+	local paladin_db = rawget(profile, "PALADIN")
+	if type(paladin_db) == "table"
+		and rawget(paladin_db, "class_tools_hud_show_rf") == false then
+		paladin_db.class_tools_hud_show_rf = nil
+		changed = changed + 1
+	end
+	rawset(profile, ST.FOREVER_RF_OWNERSHIP_233_FLAG, true)
 	return changed
 end
 

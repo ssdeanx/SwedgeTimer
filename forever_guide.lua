@@ -528,7 +528,7 @@ FG.MAIN_HUD_EXCLUDE = {
     },
     PALADIN = {
         divine_favor = true, -- long burst cooldown -> Utility HUD
-        rf = true,           -- long duration buff -> Class Tools / long-buff aura row
+        rf = true,           -- long duration buff -> Class Tools (owned there on every family since 2.3.3)
     },
     ROGUE = {
         vanish = true, -- long class cooldown -> Utility HUD
