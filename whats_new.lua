@@ -30,6 +30,18 @@ st.whats_new = WN
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
     {
+        version = "2.3.3",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.3 — hawk timers survive combat, flask/elixir aura row removed",
+        summary = "Two operator fixes plus a cleanup ruling. The Summon Hawk guardian timers on the Main HUD no longer get repainted by the shared ability cooldown when WoW Forever hides cooldowns in combat: the hawk faces are addon-tracked, so the client secrecy probe is skipped for them and both guardians keep their own countdowns while active. The separate flask/elixir long-buff aura row is removed: auras are for important short buffs/debuffs/procs, and long maintains belong on the class HUDs - Water Shield's duration moved to the shaman Class Tools row, while Righteous Fury and Feign Death already had HUD faces.",
+        items = {
+            { tag = "FIX", title = "Hawk timers in combat", desc = "The two Summon Hawk icons keep their guardian countdowns in combat instead of flipping to the shared ability cooldown; each icon shows its own hawk while active." },
+            { tag = "FIX", title = "Flask/elixir aura row removed", desc = "The third aura row (flasks and elixirs) is gone - it stacked high above the bars and overlapped the character. Auras now carry only important short buffs, debuffs and procs." },
+            { tag = "UI-UX", title = "Water Shield duration on Class Tools", desc = "Water Shield's countdown moved from the removed aura row to the shaman Class Tools HUD, beside Lightning Shield; the stance icon keeps identity and charges." },
+        },
+    },
+    {
         version = "2.3.2",
         date = "2026-12",
         pending = false,
@@ -106,20 +118,6 @@ WN.releases = {
             { tag = "NEW", title = "Flasks & long buffs tracked", desc = "Flask/elixir buffs (2 hours!) track on their own row, and shield charge counts show on the stance icon." },
             { tag = "FIX", title = "Expiry glow in class colour", desc = "Fixed a silently inert low-time colouring: duration text now takes your class colour in the final 4 seconds, with a class-tinted border in each aura's refresh window." },
             { tag = "FIX", title = "Family probe hardening", desc = "WoW Forever detection tightened to the 1.60.x interface bucket so newer Retail builds can never be misread as Forever." },
-        },
-    },
-    {
-        version = "2.2.7",
-        date = "2026-12",
-        headline = "2.2.7 — LibAnimate, HUD icon switches and Forever polish",
-        summary = "LibAnimate lands with the dashboard fade-in, per-ability HUD icon switches, Lato fonts, and a batch of Forever fixes (white Auto Shot bar corrected, strike-land flash, fresh range answers).",
-        items = {
-            { tag = "NEW", title = "LibAnimate integrated", desc = "Vendored keyframe animation library behind one guarded door (ST:animate_frame); first live use is the /st dashboard fade-in." },
-            { tag = "NEW", title = "HUD per-ability icon switches", desc = "The HUD & Auras tab lists every Main/Utility/Class Tools slot of your class as an icon toggle; the Forever namespace bug that wrote dead keys is fixed." },
-            { tag = "NEW", title = "Lato fonts bundled", desc = "Lato and Lato Bold ship in Media/Fonts and register through LibSharedMedia, appearing in every font dropdown." },
-            { tag = "FIX", title = "Hunter white fill on the cast bar", desc = "The white fill moved to the Auto Shot (cast) bar where it belongs; the ranged swing bar keeps the hunter class colour. One-time exact-match migration." },
-            { tag = "FIX", title = "Range answers fresh at the event instant", desc = "Target-change and swing-range payloads refresh range state immediately (no 50 ms stale-target pairing) and unknown is never dimmed as out-of-range." },
-            { tag = "NEW", title = "RGX optional aura seam + diag tokens", desc = "RGX-Framework declared as an optional dependency; aura identity reads try a ready RGX first and fall back locally. /st diag shows rgx=, lrc3=, rngcache= and gcd counters." },
         },
     },
 }

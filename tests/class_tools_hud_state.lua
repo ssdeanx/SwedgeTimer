@@ -313,7 +313,7 @@ do
     })
     b.CTH.init(b.ST)
     local fire, earth, water, air = b.CTH.icons[1], b.CTH.icons[2], b.CTH.icons[3], b.CTH.icons[4]
-    eq(#b.CTH.icons, 7, "SHAMAN: 7 slots created (4 totems + Lightning Shield + MH/OH imbues)")
+    eq(#b.CTH.icons, 8, "SHAMAN: 8 slots created (4 totems + Lightning/Water Shield + MH/OH imbues)")
     eq(fire.texture.texture, "searing_tex", "SHAMAN fire: shows active totem texture")
     eq(fire:GetAlpha(), 1, "SHAMAN fire: active alpha is 1")
     eq(fire.texture.desaturated, false, "SHAMAN fire: active not desaturated")
@@ -585,6 +585,12 @@ do
     local ls_decl = decl_pin("SHAMAN", "lightning_shield", "buff", { 324, 10432 }, "SHAMAN Lightning Shield (class-utility long buff)")
     if ls_decl then
         eq(ls_decl.show_stacks, nil, "SHAMAN Lightning Shield slot: no stack paint (stance icon owns the count)")
+    end
+    -- Water Shield duration moved here from the removed long-buff aura row (2.3.3):
+    -- Forever id 408510 plus the classic ladder; the stance icon keeps identity/count.
+    local ws_decl = decl_pin("SHAMAN", "water_shield", "buff", { 408510, 52127, 24398, 57960 }, "SHAMAN Water Shield (class-utility long buff)")
+    if ws_decl then
+        eq(ws_decl.show_stacks, nil, "SHAMAN Water Shield slot: no stack paint (stance icon owns the count)")
     end
 
     -- Known-gate bypass: the warrior never learns Expose Armor, so with every EA id

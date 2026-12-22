@@ -546,7 +546,7 @@ FG.MAIN_HUD_EXCLUDE = {
         windfury_totem = true,    -- air totem maintenance -> Class Tools totem clock
         strength_of_earth = true, -- earth totem maintenance -> Class Tools totem clock
         mana_spring_totem = true, -- water totem maintenance -> Class Tools totem clock
-        watershield = true,       -- shield identity/count -> stance icon; duration -> aura buff row (408510)
+        watershield = true,       -- shield identity/count -> stance icon; duration -> Class Tools (408510, 2.3.3)
         lightningshield = true,   -- shield identity/count -> stance icon; duration -> Class Tools
     },
 }
@@ -844,6 +844,11 @@ function FG.get_hud_state(class, self, slot, now)
             remaining = nil, duration = nil, start = nil, reverse = nil,
             text_remaining = nil, desaturate = nil, usable = nil, in_range = nil,
             glow = nil, count = nil, texture = nil, hidden = nil,
+            -- Addon-tracked timing: the HUD must not run the client cooldown-secrecy
+            -- probe on these faces (hud.lua HUD.paint). In combat Forever shrouds
+            -- cooldowns, and that probe would replace the guardian timers with the
+            -- shared ability cooldown even though the numbers came from the recorder.
+            recorder = true,
         }
         if type(entry) == "table" and type(entry.remaining) == "number" and entry.remaining > 0 then
             hawk_state.remaining = entry.remaining

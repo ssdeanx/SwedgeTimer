@@ -63,6 +63,11 @@
 --     count           reserved stack count (accepted, not painted yet)
 --     texture         per-tick icon override (trinkets swap their texture with the item)
 --     hidden          true = draw nothing for this slot this tick
+--     recorder        true = the timing is tracked by the addon itself (e.g. the Summon
+--                     Hawk guardian clock), not read from the client cooldown: the paint
+--                     skips the client cooldown-secrecy probe, which would otherwise
+--                     replace the tracked face with the shared ability cooldown while
+--                     Forever shrouds cooldowns in combat
 --   The class modules also call st.hud.init(self) from post_init and may call
 --   st.hud.on_bar_update(self, hand) from their per-frame class hook (it retries a
 --   creation deferred by combat lockdown; the row itself ticks on its own driver).
@@ -1564,7 +1569,11 @@ function HUD.paint(self, icon, s, now)
     -- cooldown is secret right now, a provider's numeric face cannot be trusted even when it
     -- looks readable. The answer is a plain boolean (never a secret) and the helper only
     -- exists on Forever - every other client answers nil here.
-    if not restricted and type(api.get_spell_cooldown_secrecy) == "function" then
+    -- Skipped for addon-tracked faces (recorder = true, e.g. the Summon Hawk guardian clock):
+    -- their numbers never came from the client cooldown, so the secrecy verdict for the
+    -- shared ability cooldown does not apply and must not repaint them in combat.
+    local recorder_state = (not (has_probe and probe(s.recorder))) and s.recorder == true
+    if not restricted and not recorder_state and type(api.get_spell_cooldown_secrecy) == "function" then
         local secrecy_spell = HUD.cooldown_spell(icon)
         if secrecy_spell ~= nil then
             local secrecy_ok, secrecy = pcall(api.get_spell_cooldown_secrecy, secrecy_spell)
@@ -1878,7 +1887,7 @@ end
 -- the only path every client without secret values ever takes.
 local STATE_NUMBER_FIELDS = { "remaining", "duration", "start", "text_remaining" }
 local STATE_CUE_FIELDS = { "reverse", "desaturate", "restricted", "usable", "in_range",
-    "glow", "count", "texture" }
+    "glow", "count", "texture", "recorder" }
 local SAFE_STATE = {}
 
 local function scrub_secret_state(s)
@@ -1910,6 +1919,7 @@ local function scrub_secret_state(s)
     out.remaining, out.duration, out.start, out.text_remaining = nil, nil, nil, nil
     out.reverse, out.desaturate, out.restricted, out.usable = nil, nil, nil, nil
     out.in_range, out.glow, out.count, out.texture, out.hidden = nil, nil, nil, nil, nil
+    out.recorder = nil
     local poisoned_timing = false
     for i = 1, #STATE_NUMBER_FIELDS do
         local field = STATE_NUMBER_FIELDS[i]

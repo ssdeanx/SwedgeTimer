@@ -3624,6 +3624,20 @@ do
     eq(duration_object_reads, 1,
         "forever secrecy: the client predicate forces the duration-object path")
     eq(cooldown_sink_calls, 1, "forever secrecy: the native swipe wins over the numeric face")
+
+    -- (d3) A recorder face (2.3.3, Summon Hawk guardian clock) is addon-tracked timing:
+    -- the client's secrecy predicate for the shared ability cooldown must NOT repaint it.
+    -- Same true secrecy answer as (d2), but the state carries recorder = true.
+    duration_object_reads, cooldown_sink_calls = 0, 0
+    local recorder_state = { remaining = 8, duration = 18, start = 92, text_remaining = 8, recorder = true }
+    BH.paint(BST, icon, recorder_state, clock + 0.26)
+    eq(duration_object_reads, 0, "recorder face: the secrecy predicate is not consulted")
+    eq(cooldown_sink_calls, 0, "recorder face: the native object sink is not used")
+    eq(icon.cooldown.cooldown_duration, 18, "recorder face: the guardian swipe paints numerically")
+    -- Control: the same state without the marker still takes the object path.
+    duration_object_reads, cooldown_sink_calls = 0, 0
+    BH.paint(BST, icon, { remaining = 8, duration = 18, start = 92, text_remaining = 8 }, clock + 0.27)
+    eq(duration_object_reads, 1, "recorder control: without the marker the predicate still forces the object path")
     cooldown_secrecy_answer = nil
 
     -- (e) A poison-tripwire: a provider state carrying a SECRET numeric field must take the
