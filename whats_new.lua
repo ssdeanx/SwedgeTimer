@@ -34,11 +34,12 @@ WN.releases = {
         date = "2026-12",
         pending = false,
         headline = "2.3.3 — hawk timers survive combat, flask/elixir aura row removed",
-        summary = "Two operator fixes plus a cleanup ruling. The Summon Hawk guardian timers on the Main HUD no longer get repainted by the shared ability cooldown when WoW Forever hides cooldowns in combat: the hawk faces are addon-tracked, so the client secrecy probe is skipped for them and both guardians keep their own countdowns while active. The separate flask/elixir long-buff aura row is removed: auras are for important short buffs/debuffs/procs, and long maintains belong on the class HUDs - Water Shield's duration moved to the shaman Class Tools row, while Righteous Fury and Feign Death already had HUD faces.",
+        summary = "Two operator fixes plus a cleanup ruling. The Summon Hawk guardian timers on the Main HUD no longer get repainted by the shared ability cooldown when WoW Forever hides cooldowns in combat: the hawk faces are addon-tracked, so the client secrecy probe is skipped for them and both guardians keep their own countdowns while active. The separate flask/elixir long-buff aura row is removed: auras are for important short buffs/debuffs/procs, and long maintains belong on the class HUDs - Water Shield's duration moved to the shaman Class Tools row, while Righteous Fury now ships ON in Class Tools on every family and Feign Death stays on the Utility HUD.",
         items = {
             { tag = "FIX", title = "Hawk timers in combat", desc = "The two Summon Hawk icons keep their guardian countdowns in combat instead of flipping to the shared ability cooldown; each icon shows its own hawk while active." },
             { tag = "FIX", title = "Flask/elixir aura row removed", desc = "The third aura row (flasks and elixirs) is gone - it stacked high above the bars and overlapped the character. Auras now carry only important short buffs, debuffs and procs." },
             { tag = "UI-UX", title = "Water Shield duration on Class Tools", desc = "Water Shield's countdown moved from the removed aura row to the shaman Class Tools HUD, beside Lightning Shield; the stance icon keeps identity and charges." },
+            { tag = "FIX", title = "Righteous Fury duration back on Class Tools", desc = "Removing the flask/elixir row also hid Righteous Fury's 1800 s countdown on Forever. Class Tools now shows it on every family, and existing Forever profiles are migrated once." },
         },
     },
     {

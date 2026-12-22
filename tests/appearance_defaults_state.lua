@@ -1417,6 +1417,57 @@ do
 end
 
 --=========================================================================================
+-- 2.3.3 Righteous Fury ownership restore (operator ruling): the removed
+-- long-buff aura row was the only default-visible RF duration on Forever, so
+-- Class Tools owns rf on every family (preset true) and a saved Forever false
+-- (the old shipped default) is removed once. Pins: the preset default, the
+-- exact-match flip, the latch, picks surviving, classic untouched.
+--=========================================================================================
+do
+    check(type(ST.migrate_forever_rf_ownership_233) == "function",
+        "rf233 migration: config.lua defines ST.migrate_forever_rf_ownership_233")
+    eq(ST.FOREVER_RF_OWNERSHIP_233_FLAG, "forever_rf_ownership_233",
+        "rf233 migration: the flag is the versioned profile key")
+    eq(ST.PALADIN.defaults.class_tools_hud_show_rf, true,
+        "rf233 default: Class Tools shows Righteous Fury on every family")
+    local RF_FLAG = ST.FOREVER_RF_OWNERSHIP_233_FLAG
+
+    st.family = "FOREVER"
+    local prof = { PALADIN = { class_tools_hud_show_rf = false } }
+    eq(ST.migrate_forever_rf_ownership_233(prof), 1,
+        "rf233 migration: the old Forever false is flipped")
+    eq(rawget(prof.PALADIN, "class_tools_hud_show_rf"), nil,
+        "rf233 migration: the key is removed so the true default applies")
+    eq(rawget(prof, RF_FLAG), true, "rf233 migration: the flag latches")
+    eq(ST.migrate_forever_rf_ownership_233(prof), 0, "rf233 migration: a second run changes nothing")
+
+    local picks = { PALADIN = { class_tools_hud_show_rf = true } }
+    eq(ST.migrate_forever_rf_ownership_233(picks), 0,
+        "rf233 migration: a saved true matches the new default and is left alone")
+    eq(picks.PALADIN.class_tools_hud_show_rf, true, "rf233 migration: the saved true survives")
+
+    local no_rows = {}
+    eq(ST.migrate_forever_rf_ownership_233(no_rows), 0, "rf233 migration: absent class rows migrate nothing")
+    eq(rawget(no_rows, "PALADIN"), nil, "rf233 migration: an absent PALADIN row is NOT created")
+    check(pcall(ST.migrate_forever_rf_ownership_233, false), "rf233 migration: a non-table profile does not throw")
+
+    st.family = "ERA"
+    local classic = { PALADIN = { class_tools_hud_show_rf = false } }
+    eq(ST.migrate_forever_rf_ownership_233(classic), 0, "rf233 migration: a classic profile changes nothing")
+    eq(classic.PALADIN.class_tools_hud_show_rf, false, "rf233 migration: classic false stays false")
+    eq(rawget(classic, RF_FLAG), nil, "rf233 migration: classic runs do not latch the flag")
+
+    -- The chain: the sizing pass carries the pass on Forever.
+    st.family = "FOREVER"
+    local chained = { PALADIN = { class_tools_hud_show_rf = false } }
+    ST.migrate_sizing_defaults_226(chained)
+    eq(rawget(chained.PALADIN, "class_tools_hud_show_rf"), nil,
+        "rf233 chain: the rf key is removed through the sizing pass")
+    eq(rawget(chained, RF_FLAG), true, "rf233 chain: the rf flag latched through the chain")
+    st.family = nil
+end
+
+--=========================================================================================
 -- 2.3.1 warrior/rogue ranged strip (operator order 2026-12-17): the ranged
 -- hand ships ON at 5 px. Existing profiles flip ONLY the exact old shipped
 -- pair (enabled=false AND bar_height=15); hand-set values survive. All

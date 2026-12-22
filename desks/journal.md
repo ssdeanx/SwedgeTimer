@@ -2961,3 +2961,10 @@ shows all steps PASS.
 - Tests: aura_icons_state long-buff section replaced by removal pins (no container, no id in any include set); class_tools_hud_state pins the Water Shield slot (shaman slot count 7 -> 8); forever_guide_state pins the hawk recorder faces (marker, per-guardian entries, slot 2 hard-empty, never restricted); hud_state pins that a recorder face ignores a true secrecy answer while the unmarked control still takes the object path.
 - Verification: `bash tests/run.sh` 67 steps / 0 failed; mutation proofs on isolated copies for all three areas (each reverted fix fails its pin).
 - In-client remains UNCONFIRMED: hawk timers through a real Forever fight, no third aura row on a flask, Water Shield countdown in Class Tools.
+
+## 2026-12-22 (follow-up) - Righteous Fury duration face restored
+- Operator correction to the 2.3.3 review: removing the long-buff row also removed the only default-visible RF duration on Forever (1800 s > the 181 s short-row cap; the Class Tools rf slot shipped OFF there from the 2.3.1 dedupe; Main excludes rf; the guide only prompts when RF is missing). RF is class utility - same bucket as Lightning Shield / Battle Shout.
+- Fix: `class_tools_hud_show_rf = true` on every family (config_presets.lua), and a one-time Forever pass `migrate_forever_rf_ownership_233` (config.lua, flag `forever_rf_ownership_233`) removes a saved false - the old shipped default - while a saved true is left alone. The 2.3.1 ownership pass is already latched on existing profiles, so a separate flag was required.
+- Also filed an in-client check on the Water Shield slot (class_tools_hud.lua comment): `spell = 408510` resolves only on Forever; on SoD/TBC/Wrath the icon may paint blank while active - make 52127 primary and keep 408510 in ids if confirmed.
+- Tests: forever_hud_templates_state re-pins rf as class utility (out of the dedupe set, no dedupe gate); appearance_defaults_state pins the migration (flip, latch, picks survive, classic untouched, chain). Mutation-proved both ways.
+- Verification: `bash tests/run.sh` 67 steps / 0 failed.

@@ -233,7 +233,6 @@ end
 do
     local DEDUPED = {
         DRUID = { "faerie_fire", "demo_roar", "tigers_fury", "omen_of_clarity" },
-        PALADIN = { "rf" },
         ROGUE = { "snd", "expose" },
         WARRIOR = { "demo_shout", "thunder_clap", "sunder" },
     }
@@ -273,6 +272,12 @@ do
         "WARRIOR: no Forever dedupe gate on battle_shout")
     check(src:find("class_tools_hud_show_lightning_shield = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
         "SHAMAN: no Forever dedupe gate on lightning_shield")
+    -- 2.3.3 (operator ruling): rf is class utility too - the removed long-buff
+    -- aura row was its only other Forever face, so Class Tools owns it everywhere.
+    eq(pal_defaults.class_tools_hud_show_rf, true,
+        "PALADIN: rf ships ON everywhere (Class Tools owns the RF duration)")
+    check(src:find("class_tools_hud_show_rf = not FOREVER_DEDUPED_BARS_OFF", 1, true) == nil,
+        "PALADIN: no Forever dedupe gate on rf")
 end
 
 -- Exact SHOWN-set equality: a preset lists every Forever key with an explicit boolean,
