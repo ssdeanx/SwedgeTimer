@@ -1439,7 +1439,14 @@ do
     eq(rawget(prof.PALADIN, "class_tools_hud_show_rf"), nil,
         "rf233 migration: the key is removed so the true default applies")
     eq(rawget(prof, RF_FLAG), true, "rf233 migration: the flag latches")
-    eq(ST.migrate_forever_rf_ownership_233(prof), 0, "rf233 migration: a second run changes nothing")
+    -- A post-migration opt-out must survive: re-save false, rerun, and the
+    -- latched flag (not the missing key) is what keeps it. An implementation
+    -- that ignored the flag would clear it again here.
+    prof.PALADIN.class_tools_hud_show_rf = false
+    eq(ST.migrate_forever_rf_ownership_233(prof), 0,
+        "rf233 migration: a later opt-out is not migrated again")
+    eq(prof.PALADIN.class_tools_hud_show_rf, false,
+        "rf233 migration: the player's later false survives")
 
     local picks = { PALADIN = { class_tools_hud_show_rf = true } }
     eq(ST.migrate_forever_rf_ownership_233(picks), 0,
