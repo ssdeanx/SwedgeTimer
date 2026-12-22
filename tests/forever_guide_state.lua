@@ -1470,6 +1470,42 @@ do
         st.api = nil
     end
 
+    -- Per-guardian Summon Hawk faces (2.3.3): the recorder's entries paint and the
+    -- state is marked `recorder` so the HUD never runs the client secrecy probe on
+    -- it (hud.lua), which in combat repainted the shared ability cooldown instead.
+    do
+        local hawk_entries = {}
+        st.api = { get_time = function() return 100 end }
+        st.class_tools_hud = {
+            get_hawk_entries = function() return hawk_entries end,
+        }
+        local hawk1 = { key = "summon_hawk_1", spell = 1293241, spell_name = "Summon Hawk 1" }
+        local hawk2 = { key = "summon_hawk_2", spell = 1293241, spell_name = "Summon Hawk 2" }
+        hawk_entries = {}
+        local empty1 = FG.get_hud_state("HUNTER", {}, hawk1, 100)
+        eq(empty1.hidden, true, "hawk face: no active guardian hides slot 1")
+        eq(empty1.restricted, nil, "hawk face: an empty recorder is never a restricted cooldown read")
+        hawk_entries = {
+            { start = 90, duration = 18, expires = 108, remaining = 8 },
+        }
+        local one1 = FG.get_hud_state("HUNTER", {}, hawk1, 100)
+        eq(one1.remaining, 8, "hawk face: slot 1 reads the first guardian's remaining time")
+        eq(one1.duration, 18, "hawk face: slot 1 carries the 18 s guardian duration")
+        eq(one1.recorder, true, "hawk face: slot 1 is marked recorder (no client secrecy probe)")
+        eq(one1.restricted, nil, "hawk face: slot 1 never reports restricted from the recorder")
+        local one2 = FG.get_hud_state("HUNTER", {}, hawk2, 100)
+        eq(one2.hidden, true, "hawk face: slot 2 hard-empties while only one guardian is up")
+        hawk_entries = {
+            { start = 90, duration = 18, expires = 108, remaining = 8 },
+            { start = 95, duration = 18, expires = 113, remaining = 13 },
+        }
+        local two2 = FG.get_hud_state("HUNTER", {}, hawk2, 100)
+        eq(two2.remaining, 13, "hawk face: slot 2 reads the second guardian's own timer")
+        eq(two2.recorder, true, "hawk face: slot 2 is marked recorder too")
+        st.class_tools_hud = nil
+        st.api = nil
+    end
+
     -- Serpent has no mana gate (Dec single-target row); Aimed is var-gated off.
     out = FG.evaluate("HUNTER", "ranged", { hunters_mark_active = true, ["Serpent Sting"] = true,
         serpent_active = false, mana_fraction = 0.05 })

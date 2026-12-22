@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.3.3]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **67 steps / 0 failed**; gate-internal luacheck **3 warnings / 0 errors in 121 files**. The three changed areas each carry a mutation proof (the fix reverted on an isolated copy makes its pin fail). **In-client behaviour remains UNCONFIRMED.**
+
+### Fixed
+
+- **Summon Hawk timers in combat (`hud.lua`, `forever_guide.lua`):** the per-guardian Main HUD faces (`summon_hawk_1`/`summon_hawk_2`) are addon-tracked from the CTH cast recorder, but the HUD's paint still ran the client cooldown-secrecy probe on the shared Summon Hawk ability. While WoW Forever shrouds cooldowns in combat, that probe replaced the guardian countdowns with the ability cooldown and emptied the second icon. The provider now marks these faces `recorder`, and the paint skips the secrecy probe for marked states, so both guardian timers keep counting in and out of combat. Pinned in `hud_state` (recorder face ignores a true secrecy answer; the unmarked control still takes the object path) and `forever_guide_state` (per-guardian entries, slot 2 hard-empty at one hawk, never `restricted`).
+
+### Changed
+
+- **Flask/elixir long-buff aura row removed (`aura_icons.lua`):** the separate third row (A.LONG_BUFFS / A.SHARED_LONG, 7200 s cap) stacked above the buff row and overlapped the character. Operator ruling: auras are for important SHORT buffs/debuffs/procs; long maintains live on the class HUDs, and the only consumables in auras are short ones (< ~2 min). The row, its descriptor, cap, id lists, builder, state, anchor band and diagnostics fields are gone; a 7200 s flask id is now in no aura include set (pinned in `aura_icons_state`).
+- **Water Shield duration re-homed (`class_tools_hud.lua`):** its countdown moved from the removed aura row to the shaman Class Tools HUD (`water_shield` slot: Forever `408510` plus the classic ladder), beside Lightning Shield. The stance icon keeps identity and charges. Righteous Fury and Feign Death already had Class Tools / Utility faces, so nothing was lost for them. Pinned in `class_tools_hud_state`.
+
 ## [2.3.2]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **67 steps / 0 failed**; gate-internal luacheck **3 warnings / 0 errors in 120 files**. Every new pin carries a mutation proof (the fix reverted on an isolated copy makes the pin fail) and every lane finding was re-verified against the code before it was fixed; several lane claims were disproven and dropped (see `desks/journal.md`). **In-client behaviour remains UNCONFIRMED.**

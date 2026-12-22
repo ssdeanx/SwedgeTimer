@@ -105,6 +105,19 @@ CTH.SLOTS = {
         -- No show_stacks: the stance icon owns shield identity AND charge count
         -- (AGENTS.md one owner per signal); this row owns the duration face only.
         { key = "lightning_shield", title = "Lightning Shield", kind = "buff", spell = 324, ids = { 324, 325, 905, 945, 8134, 10431, 10432 }, spell_name = "Lightning Shield" },
+        -- Water Shield duration, moved here from the removed long-buff aura row (2.3.3):
+        -- the stance icon keeps identity/count (stance_icon COUNT_KEYS), this row owns
+        -- the countdown. The id is family-split: Forever answers 408510, the classic
+        -- line the WEAVE_WATER_SHIELD_IDS ladder (classes/shaman.lua).
+        -- FUTURE CHECK (in-client, filed 2.3.3): `spell = 408510` is the default icon
+        -- source (create_icon -> spell_icon(slot.spell)) and resolves only on Forever.
+        -- Classic Era has no Water Shield at all (TBC-era spell; the slot stays
+        -- known-gated off there), but on SoD (the rune is renamed Mana Shield) / TBC /
+        -- Wrath the icon may paint blank while active because paint_aura_slot never
+        -- reads the aura's own icon. If it does, make the primary id classic-resolvable
+        -- (52127, rank 1) and keep 408510 in `ids` - slot_query is name-first on those
+        -- families, so the cooldown read is unchanged.
+        { key = "water_shield", title = "Water Shield", kind = "buff", spell = 408510, ids = { 408510, 52127, 52129, 52131, 24398, 33736, 33737, 34827, 57960 }, spell_name = "Water Shield" },
         -- Weapon imbues (kind="enchant"): MH/OH temp-enchant presence+expiry via
         -- api.GetWeaponEnchantDetails; the stance icon owns shield identity/count,
         -- this row owns the shield's duration face (see config_presets dedupe flip).

@@ -135,19 +135,12 @@ A.MAX_FRAMES = 16
 -- for ANY non-nil cap and an aura at exactly the cap still paints. 181 (was the reference's
 -- 180) keeps Forever Battle Shout - listed at 180 s (classes/warrior.lua
 -- WARRIOR_BATTLE_SHOUT_FOREVER_FALLBACK) - painting with margin instead of on the edge.
+-- Ownership rule (operator ruling 2.3.3): auras are for important SHORT
+-- buffs/debuffs/procs. Long maintains (Battle Shout, Righteous Fury, Water
+-- Shield, ...) live on the Class Tools / Utility HUD rows, and the only
+-- consumables admitted here are short ones (< ~2 min: potions, procs) - the
+-- old flask/elixir long row was removed for this reason.
 A.BUFF_MAX_DURATION = 181
--- Long-buff cap for the separate flask/elixir row (bench/audit228_reminders §3/§8,
--- bench/buildout228_flasks_2026-12-13.md): the client filter is the same strict
--- `duration > maxDuration or duration == 0` at any cap (origin/forever
--- Blizzard_AuraContainerUtil.lua:159, verified), so permanent auras stay hidden
--- here too and an aura at exactly 7200 s (every flask) still paints. 7200 admits
--- the 1800-3600 s elixirs and 3600 s blessings/MotW-class durations; the row's
--- includeSpellIDs are the flask/elixir auras (A.SHARED_LONG) plus the active
--- class's own long buffs (A.LONG_BUFFS, follow-up), so nothing else can paint
--- there - short buffs never compete with a flask for the 16-icon cap or the
--- expiration sort on the 181 s row (the rejected raise-the-main-cap shape,
--- audit §3(i)).
-A.LONG_BUFF_MAX_DURATION = 7200
 -- Space from the top bar's top edge to the debuff icons' bottom edge. The
 -- duration bar now sits INSIDE the icon (2026-12-17), so nothing hangs below
 -- the icon; 4 px of visual separation under the icon edge is enough (was 6 =
@@ -249,16 +242,6 @@ A.ROWS = {
 		with_cooldown = true,
 		max_duration = A.BUFF_MAX_DURATION,
 	},
-	longbuffs = {
-		key = "longbuffs",
-		group = "longbuffs",
-		unit = "player",
-		filter = "HELPFUL",
-		container = addon_name .. "AuraIconsLongBuffs",
-		with_bar = true,
-		with_cooldown = true,
-		max_duration = A.LONG_BUFF_MAX_DURATION,
-	},
 	debuffs = {
 		key = "debuffs",
 		group = "debuffs",
@@ -270,7 +253,7 @@ A.ROWS = {
 	},
 }
 
-local ROW_KEYS = { "buffs", "longbuffs", "debuffs" }
+local ROW_KEYS = { "buffs", "debuffs" }
 
 -- Runtime state (one table; no file-scope mutable locals, so a reload of the file cannot
 -- leave a half-initialised closure behind - and the offline suite can inspect it).
@@ -279,7 +262,6 @@ A.state = {
 	driver = nil,
 	rows = {
 		buffs = { container = nil, built = false, enabled = false },
-		longbuffs = { container = nil, built = false, enabled = false },
 		debuffs = { container = nil, built = false, enabled = false },
 	},
 	hawk_badge = nil,
@@ -289,9 +271,9 @@ A.state = {
 	race_tokens = nil, -- { file=, localized= } snapshot the lists were built with (rebuild seam below)
 	race_rebuilds = 0, -- session count of successful race-token rebuilds (diag receipt; initial build not counted)
 	class = nil,
-	shown = { buffs = false, longbuffs = false, debuffs = false },
+	shown = { buffs = false, debuffs = false },
 	layout = nil,
-	last = { bar = nil, bar_top = nil, buff_offset = nil, longbuff_offset = nil, debuff_offset = nil },
+	last = { bar = nil, bar_top = nil, buff_offset = nil, debuff_offset = nil },
 	ready = false,
 	inert = false,
 	no_class_list = false,
@@ -558,66 +540,6 @@ A.SHARED = {
 	24364, -- Living Action Potion
 	1251919, 1251922, 1251923, 1251924, 1251931, 1251932, -- Spellblasting Potion auras, Minor..Major (30 s; DB2 item->aura chain, see bench/buildout228_forever_ids)
 	1251933, 1251935, 1251936, 1251937, 1251938, 1251940, -- Frenzy Potion auras, Minor..Major (30 s)
-}
-
--- Long-buff row ids (flask/elixir consumable auras ONLY; bench/audit228_reminders
--- §3 chain-proven table, re-verified this lane against wago wowf DB2
--- 1.60.1.71091: ItemXItemEffect (item) -> ItemEffect.SpellID is the APPLY_AURA
--- (Effect 6) self spell named below, SpellMisc.DurationIndex -> SpellDuration
--- gives the duration; these item-granted auras have no SkillLineAbility row,
--- which is expected - the item chain is the proof). Disjoint from A.SHARED by
--- construction: a flask paints on the long row (cap 7200) and never on the
--- 181 s short row. Shared by every class (consumables are not class-gated) and
--- never merged with racial ids. Note 28093 above is the Mongoose WEAPON proc,
--- not Elixir of the Mongoose (17538).
-A.SHARED_LONG = {
-	17628, -- Supreme Power (Flask of Supreme Power 13512; 7200 s)
-	17626, -- Flask of the Titans (item 13510; 7200 s)
-	17627, -- Distilled Wisdom (Flask of Distilled Wisdom 13511; 7200 s)
-	1293741, -- Flask of Natural Aggression (item 274274; 7200 s)
-	17538, -- Elixir of the Mongoose (item 13452; 1800 s)
-	1250931, -- Elixir of Greater Fortitude (item 250335; 1800 s)
-	11405, -- Greater Strength (Elixir of Greater Strength 9206; 3600 s)
-	1250920, -- Elixir of the Phalanx (item 250329; 1800 s)
-	11348, -- Greater Armor (Elixir of Greater Defense 13445; 3600 s)
-	7844, -- Fire Power (Elixir of Fire Power 6373; 1800 s)
-	1250972, -- Elixir of Nature Power (item 250343; 1800 s)
-	11474, -- Shadow Power (Elixir of Shadow Power 9264; 1800 s)
-	1310077, -- Holy Power (Elixir of Holy Power 21546; 1800 s)
-	1250985, -- Elixir of Ferocity (item 250350; 1800 s)
-	17539, -- Greater Arcane Elixir (item 13454; 3600 s)
-	1250948, -- Greater Mageblood Elixir (item 250341; 1800 s)
-	1250940, -- Elixir of the Owl (item 250337; 1800 s)
-	1250941, -- Elixir of Sages (item 250338; 1800 s)
-	11371, -- Gift of Arthas (item 9088; 1800 s; trigger 11374 is not the aura)
-	3223, -- Troll's Blood Elixir (item 3826; 3600 s)
-	1245249, -- Elixir of Minor Force (item 247755; 1800 s)
-}
-
--- Per-class long buffs (follow-up 2026-12-13, bench/buildout228_flasks
--- FOLLOW-UP): class self-buff auras whose DB2 duration exceeds the short
--- row's 181 s cap (wowf 1.60.1.71091 SpellMisc.DurationIndex ->
--- SpellDuration, census in the bench report). They formerly sat in A.BUFFS
--- where the client's strict `duration > maxDuration` filter could never
--- paint them; moved (never copied - one container only, no double-paint)
--- into the long row's per-class assembly below. Durations: Righteous Fury
--- 1800 s (DurIdx 30), Feign Death 360 s (DurIdx 41). Oath of Light (300 s,
--- DurIdx 5) is deliberately NOT here: the Class Tools row owns it (operator
--- call 2026-12-14) so its countdown stays readable. Merged with
--- A.SHARED_LONG at build time only, like the
--- class/shared merge on the short row; class arrays stay pure.
-A.LONG_BUFFS = {
-	SHAMAN = {
-		408510, -- Water Shield (Forever; 600 s duration face; stance icon owns identity/count only; moved here from BUFFS: the 181 s short-row cap can never paint a 600 s aura)
-	},
-	PALADIN = {
-		25780, -- Righteous Fury (1800 s; Forever prot prepull; class has_rf scan classes/paladin.lua; moved from BUFFS.PALADIN)
-	},
-	HUNTER = {
-		5384, -- Feign Death (360 s; moved from BUFFS.HUNTER)
-	},
-	WARRIOR = {
-	},
 }
 
 -- The player's OWN race only; `UnitRace`'s file token is probed first, then the
@@ -904,20 +826,6 @@ function A.build_debuff_list(class_token)
 	local class = plain_upper(class_token)
 	local base = class and A.DEBUFFS[class] or nil
 	return copy_list(base)
-end
-
--- Build the long-buff row's includeSpellIDs list: the shared flask/elixir auras
--- plus the active class's own long buffs (A.LONG_BUFFS; classes without an
--- entry get the shared set only). No racial merge - consumables and these
--- class buffs are not race-gated. Returns a NEW list; A.SHARED_LONG and
--- A.LONG_BUFFS are never mutated.
-function A.build_longbuff_list(class_token)
-	local class = plain_upper(class_token)
-	local list = copy_list(A.SHARED_LONG)
-	if class ~= nil then
-		append_unique(list, A.LONG_BUFFS[class])
-	end
-	return list
 end
 
 -- UnitRace returns (localizedName, raceFile). Read both, never index a secret token.
@@ -1798,21 +1706,17 @@ function A.anchor(ST, force)
 	end
 
 	local want_buffs = enabled and A.state.rows.buffs.container ~= nil and bar ~= nil
-	local want_longbuffs = enabled and A.state.rows.longbuffs.container ~= nil and bar ~= nil
 	local want_debuffs = enabled and debuffs_on and A.state.rows.debuffs.container ~= nil and bar ~= nil
 	local ok = true
-	if not bar or (not want_buffs and not want_longbuffs and not want_debuffs) then
+	if not bar or (not want_buffs and not want_debuffs) then
 		if A.state.shown.buffs ~= want_buffs then
 			ok = set_shown("buffs", want_buffs) and ok
-		end
-		if A.state.shown.longbuffs ~= want_longbuffs then
-			ok = set_shown("longbuffs", want_longbuffs) and ok
 		end
 		if A.state.shown.debuffs ~= want_debuffs then
 			ok = set_shown("debuffs", want_debuffs) and ok
 		end
 		A.state.last.bar, A.state.last.bar_top = nil, nil
-		A.state.last.buff_offset, A.state.last.longbuff_offset, A.state.last.debuff_offset = nil, nil, nil
+		A.state.last.buff_offset, A.state.last.debuff_offset = nil, nil
 		A.update_hawk_badge(ST)
 		return ok
 	end
@@ -1821,21 +1725,14 @@ function A.anchor(ST, force)
 	-- row sits above a fixed band computed from the configured icon height.
 	local debuff_offset = base_gap
 	local buff_offset = base_gap + (want_debuffs and (height + A.TEXT_CLEARANCE) or 0)
-	-- The long-buff row stacks above the short buff row with the same reserved
-	-- band (icon height + duration-text clearance), so a buff row's duration
-	-- text never collides with a flask icon above it.
-	local longbuff_offset = buff_offset + (want_buffs and (height + A.TEXT_CLEARANCE) or 0)
 	local buffs_shown_changed = A.state.shown.buffs ~= want_buffs
-	local longbuffs_shown_changed = A.state.shown.longbuffs ~= want_longbuffs
 	local debuffs_shown_changed = A.state.shown.debuffs ~= want_debuffs
 	local changed = force == true
 		or A.state.last.bar ~= bar
 		or A.state.last.bar_top ~= bar_top
 		or A.state.last.buff_offset ~= buff_offset
-		or A.state.last.longbuff_offset ~= longbuff_offset
 		or A.state.last.debuff_offset ~= debuff_offset
 		or A.state.last.buffs_container ~= A.state.rows.buffs.container
-		or A.state.last.longbuffs_container ~= A.state.rows.longbuffs.container
 		or A.state.last.debuffs_container ~= A.state.rows.debuffs.container
 	local anchor_ok = true
 	if changed then
@@ -1845,14 +1742,10 @@ function A.anchor(ST, force)
 		if want_buffs then
 			anchor_ok = set_row_point(A.state.rows.buffs.container, bar, buff_offset) and anchor_ok
 		end
-		if want_longbuffs then
-			anchor_ok = set_row_point(A.state.rows.longbuffs.container, bar, longbuff_offset) and anchor_ok
-		end
 		if anchor_ok then
 			A.state.last.bar, A.state.last.bar_top = bar, bar_top
-			A.state.last.buff_offset, A.state.last.longbuff_offset, A.state.last.debuff_offset = buff_offset, longbuff_offset, debuff_offset
+			A.state.last.buff_offset, A.state.last.debuff_offset = buff_offset, debuff_offset
 			A.state.last.buffs_container = A.state.rows.buffs.container
-			A.state.last.longbuffs_container = A.state.rows.longbuffs.container
 			A.state.last.debuffs_container = A.state.rows.debuffs.container
 			A.state.anchor_error = nil
 		else
@@ -1863,17 +1756,11 @@ function A.anchor(ST, force)
 	if buffs_shown_changed then
 		ok = set_shown("buffs", want_buffs) and ok
 	end
-	if longbuffs_shown_changed then
-		ok = set_shown("longbuffs", want_longbuffs) and ok
-	end
 	if debuffs_shown_changed then
 		ok = set_shown("debuffs", want_debuffs) and ok
 	end
 	if force == true or (buffs_shown_changed and want_buffs) then
 		refresh_container_auras(A.state.rows.buffs.container)
-	end
-	if force == true or (longbuffs_shown_changed and want_longbuffs) then
-		refresh_container_auras(A.state.rows.longbuffs.container)
 	end
 	if force == true or (debuffs_shown_changed and want_debuffs) then
 		refresh_container_auras(A.state.rows.debuffs.container)
@@ -2264,7 +2151,6 @@ function A.init(ST)
 		A.state.class = class
 		A.state.lists = {
 			buffs = A.build_buff_list(class, race_token, race_localized),
-			longbuffs = A.build_longbuff_list(class),
 			debuffs = A.build_debuff_list(class),
 		}
 		A.state.race_tokens = { file = race_token, localized = race_localized }
@@ -2293,15 +2179,11 @@ function A.init(ST)
 	if buff_fatal then
 		return false
 	end
-	local longbuff_ok, longbuff_created, longbuff_fatal = build_row(ST, "longbuffs")
-	if longbuff_fatal then
-		return false
-	end
 	local debuff_ok, debuff_created, debuff_fatal = build_row(ST, "debuffs")
 	if debuff_fatal then
 		return false
 	end
-	if not buff_ok and not longbuff_ok and not debuff_ok then
+	if not buff_ok and not debuff_ok then
 		A.state.error = A.state.error or "row"
 		return false
 	end
@@ -2309,7 +2191,7 @@ function A.init(ST)
 	-- A row created in this attempt already received the current layout through
 	-- AddAuraGroup; forcing one explicit push afterwards keeps a container that survived
 	-- an earlier failed attempt in sync with the current settings.
-	if buff_created or longbuff_created or debuff_created then
+	if buff_created or debuff_created then
 		A.state.layout = nil
 	end
 	A.state.ready = true
@@ -2412,13 +2294,10 @@ function A.diagnostics()
 		available = A.available == true,
 		ready = A.state.ready == true,
 		buff = A.state.rows.buffs.container ~= nil,
-		longbuff = A.state.rows.longbuffs.container ~= nil,
 		debuff = A.state.rows.debuffs.container ~= nil,
 		buff_built = A.state.rows.buffs.built == true,
-		longbuff_built = A.state.rows.longbuffs.built == true,
 		debuff_built = A.state.rows.debuffs.built == true,
 		buff_shown = A.state.shown.buffs == true,
-		longbuff_shown = A.state.shown.longbuffs == true,
 		debuff_shown = A.state.shown.debuffs == true,
 		bar = A.state.last.bar ~= nil,
 		attempts = A.state.attempts or 0,

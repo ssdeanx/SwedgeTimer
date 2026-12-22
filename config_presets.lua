@@ -1269,7 +1269,8 @@ ST.PALADIN.defaults = {
     hud_forever_show_trinket1 = false,
     hud_forever_show_trinket2 = false,
     -- Forever aura-row dedupe (2026-12-15): only Righteous Fury is covered
-    -- elsewhere on Forever (long-buff row + guide). The seal countdowns stay
+    -- elsewhere on Forever (the Class Tools rf slot + guide; the long-buff aura
+    -- row that used to carry it was removed in 2.3.3). The seal countdowns stay
     -- ON everywhere: the stance icon is identity-only, and the standalone
     -- paladin seal icons track SoC + Seal of Blood on non-Era families (their
     -- Forever mapping is unverified), so Class Tools is the only readable
