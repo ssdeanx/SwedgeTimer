@@ -1393,6 +1393,102 @@ do
         "position fallback: a non-Forever client never calls UnitPosition")
 end
 
+--=========================================================================================
+-- 9) Forever spell range edges: the C_Spell.EnableSpellRangeCheck wrapper
+--    (build_ui hardcodes the Wrath project id, so the Forever family is loaded
+--    directly here, exactly like build_ui loads compat).
+--=========================================================================================
+do
+    local function forever_compat(globals)
+        local env = setmetatable({}, { __index = _G })
+        env.WOW_PROJECT_ID = 18
+        env.WOW_PROJECT_CLASSIC = 2
+        env.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5
+        env.WOW_PROJECT_WRATH_CLASSIC = 11
+        env.WOW_PROJECT_CATACLYSM_CLASSIC = 14
+        env.WOW_PROJECT_MISTS_CLASSIC = 19
+        env.WOW_PROJECT_MAINLINE = 1
+        env.WOW_PROJECT_CAMELOT = 18
+        for name, value in pairs(globals or {}) do env[name] = value end
+        -- compat reads its legacy globals through _G: point the sandbox's _G at itself.
+        env._G = env
+        local st = {}
+        local compat = assert(loadfile(ROOT .. "compat.lua"))
+        setfenv(compat, env)
+        compat("SwedgeTimer", st)
+        return st
+    end
+
+    -- 9a) Non-Forever: the Wrath profile has no C_Spell.EnableSpellRangeCheck here, so
+    --     the wrapper answers false and never calls anything.
+    do
+        local st = forever_compat()
+        eq(st.family, "FOREVER", "compat: the Forever profile is detected")
+        eq(st.api.enable_spell_range_check(75, true), false,
+            "arm: no client function means false is returned")
+    end
+
+    -- 9b) Forever with the function: the identifier and enable flag pass through,
+    --     enable is normalised to a boolean, and a throwing client call is contained.
+    do
+        local calls = {}
+        local st = forever_compat({
+            C_Spell = {
+                EnableSpellRangeCheck = function(identifier, enable)
+                    calls[#calls + 1] = { identifier = identifier, enable = enable }
+                end,
+            },
+        })
+        eq(st.api.enable_spell_range_check(75, true), true, "arm: an answered call returns true")
+        eq(#calls, 1, "arm: exactly one client call")
+        eq(calls[1].identifier, 75, "arm: the spell identifier passes through")
+        eq(calls[1].enable, true, "arm: enable true passes through")
+        st.api.enable_spell_range_check("Auto Shot", true)
+        eq(calls[2].enable, true, "arm: a boolean enable passes through")
+        st.api.enable_spell_range_check(75, 1)
+        eq(calls[3].enable, false, "arm: a truthy non-boolean enable is not true (enable == true)")
+        st.api.enable_spell_range_check(75, 0)
+        eq(calls[4].enable, false, "arm: enable 0 is not true (enable == true)")
+        st.api.enable_spell_range_check(75)
+        eq(calls[5].enable, false, "arm: a missing enable is false")
+        local secret_enable = setmetatable({}, { __tostring = function() return "secret" end })
+        st.api.enable_spell_range_check(75, secret_enable)
+        eq(calls[6].enable, false, "arm: a secret enable is never passed as true")
+        local throwing = forever_compat({
+            C_Spell = { EnableSpellRangeCheck = function() error("client refused") end },
+        })
+        eq(throwing.api.enable_spell_range_check(75, true), false,
+            "arm: a throwing client call is pcall'd, never escapes")
+    end
+
+    -- 9c) The arming list is family-gated and idempotent: off Forever it arms nothing,
+    --     and on Forever every distinct probed identifier is armed exactly once.
+    do
+        local sb = build_ui({ has_target = true, in_range = { [75] = 0 } })
+        sb.ST.HUNTER.post_init(sb.ST)
+        local hunter_ui = sb.st.hunter_ui
+        sb.st.family = "TBC"
+        sb.st.api.enable_spell_range_check = function() error("must not be reached off Forever") end
+        eq(hunter_ui.arm_spell_range_checks(), 0,
+            "arm: a non-Forever family never arms a spell range check")
+        sb.st.family = "FOREVER"
+        local armed, duplicate = {}, false
+        sb.st.api.enable_spell_range_check = function(identifier, enable)
+            local key = tostring(identifier) .. ":" .. tostring(enable)
+            if armed[key] then duplicate = true end
+            armed[key] = true
+            return true
+        end
+        local n = hunter_ui.arm_spell_range_checks()
+        eq(duplicate, false, "arm: no identifier is armed twice")
+        -- 5 named tokens on this fixture (Auto Shot, Raptor, Wing Clip resolve; Sniper
+        -- and Scatter have no token and pass their ids) + the 4 raw ids = 9 distinct.
+        eq(n, 9, "arm: nine distinct identifiers armed (5 tokens + 4 raw ids)")
+        check(armed["Auto Shot:true"] ~= nil or armed["75:true"] ~= nil,
+            "arm: Auto Shot armed with enable = true")
+    end
+end
+
 if failures == 0 then
     print("PASS  range_source_state.lua (" .. tostring(checks) .. " checks)")
 else

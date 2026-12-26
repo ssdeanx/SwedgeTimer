@@ -102,6 +102,12 @@ Record: every diag line per client, verbatim (including the secrets line).
 - [ ] Druid: Maul queue tint; form colours in cat/bear/travel; energy tick column in cat form.
 - [ ] Hunter: auto-shot cycle syncs the ranged bar; queue Raptor Strike → yellow tint; the hunter
       cast bar shows the "Auto Shot" window label in the last ~0.5 s + latency.
+- [ ] Hunter spell range edges (Forever only): with a target selected, the range strip should follow
+      `SPELL_RANGE_CHECK_UPDATE` instead of polling every frame. Watch the strip across a target's
+      range boundary (walk in/out) and confirm it flips with the boundary; with a target that never
+      crosses, the strip must still update from the poll (the event is a cache, not the only source).
+      If you have `/eventtrace` or a debug log, record whether `SPELL_RANGE_CHECK_UPDATE` fires for
+      Auto Shot. On a non-Forever client nothing changes (the event is never registered).
 - [ ] Hunter shot guard (in-client): at range, auto-shooting must **not** move the mainhand/offhand
       bars; a real melee swing must still start mainhand. `/st diag` prints the wire counters as
       `swing_mainhand=<start>/<update>/<stop>` (same for offhand/ranged) plus `swing_last=<kind>:<hand>:<age>s`;

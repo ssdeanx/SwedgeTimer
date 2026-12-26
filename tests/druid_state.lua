@@ -3959,7 +3959,7 @@ do
     eq(ST.DRUID.PRACTICE_HOLD_KEYS, nil, "ride: the text->key hold table is deleted (actions grade directly)")
     eq(nothing["RIDE"], true, "ride: RIDE is the press-nothing hold")
     local nothing_count = 0
-    for text in pairs(nothing) do
+    for _ in pairs(nothing) do
         nothing_count = nothing_count + 1
     end
     eq(nothing_count, 1, "ride: the guide has exactly one press-nothing hold")

@@ -179,6 +179,9 @@ end
 -- on it. It is never used to branch on a secret VALUE - only to choose the documented
 -- unknown face. Exact no-op on the classic clients (issecretvalue is absent there and
 -- no value is ever secret).
+---@secret-guard value is-secret
+---@param value any
+---@return boolean
 function api.is_secret(value)
 	-- Throw-aware (2026-12-12): issecretvalue itself is SecretArguments=
 	-- AllowedWhenUntainted on Forever (FrameScriptDocumentation), so under a
@@ -2068,6 +2071,23 @@ function api.enable_swing_range_check(hand, enable)
 		swing_type = 2
 	end
 	pcall(swing_timer_api.EnableRangeCheck, swing_type, enable == true)
+end
+
+-- Spell range check dispatch (C_Spell.EnableSpellRangeCheck on WoW Forever) ----------------
+-- The spell twin of C_SwingTimer.EnableRangeCheck: arming a spell makes the client dispatch
+-- SPELL_RANGE_CHECK_UPDATE(spellIdentifier, isInRange, checksRange) whenever the current
+-- target crosses that spell's range, so a consumer learns the edge from an event instead of
+-- polling IsSpellInRange every frame. Returns true when the call was made (the client
+-- answered), false when the namespace is absent here - the caller keeps its poll.
+-- SpellDocumentation.lua: "Used in conjunction with SpellRangeCheckUpdate to inform the UI
+-- when a spell goes in or out of range with the current target."
+function api.enable_spell_range_check(spell_identifier, enable)
+	local c_spell_api = rawget(_G, "C_Spell")
+	if not c_spell_api or type(c_spell_api.EnableSpellRangeCheck) ~= "function" then
+		return false
+	end
+	local ok = pcall(c_spell_api.EnableSpellRangeCheck, spell_identifier, enable == true)
+	return ok
 end
 
 -- Movement speed and motion (hunter melee-weave prog) ------------------------------------

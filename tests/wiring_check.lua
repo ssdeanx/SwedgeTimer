@@ -1189,6 +1189,38 @@ for _, path in ipairs(CLASS_LUA) do
 	end
 end
 
+-- Intl.* outside compat.lua: on WoW Forever 1.60.2 (origin/forever_ptr) the Intl
+-- argument secrecy tightened from AllowedWhenTainted to AllowedWhenUntainted
+-- (25 -> 7 entries in IntlDocumentation.lua, pinned at the forever/forever_ptr
+-- merge-base). Tainted addon code passing a secret string into Intl.FormatDate /
+-- FormatTime / CompareStrings / ... now errors, so any future Intl call must live
+-- behind compat.lua, where it can be pcall-guarded - the same rule as every other
+-- cross-client API. compat.lua itself is exempt (its own pcall is the guard).
+--
+-- NON-VACUITY: the tree has ZERO Intl references today, so there is no count to
+-- floor on - the proof for this ban scan is an injected mutation (add `Intl.` to a
+-- file on a /tmp copy and the FAIL fires), recorded in the session journal, not a
+-- happy "0 found" line.
+local intl_outside = 0
+local function intl_scan(paths)
+	for _, path in ipairs(paths) do
+		if path ~= "compat.lua" then
+			for ln, line in ipairs(code_of(path)) do
+				if line:find("Intl%.") then
+					intl_outside = intl_outside + 1
+					report("4", path, ln, "intl-outside-compat",
+						"Intl.* outside compat.lua - Intl arguments tightened to "
+							.. "AllowedWhenUntainted on WoW Forever 1.60.2; call it through compat",
+						false)
+				end
+			end
+		end
+	end
+end
+intl_scan(ROOT_LUA)
+intl_scan(CLASS_LUA)
+ok(string.format("%d Intl.* reference(s) outside compat.lua (mutation-proven ban)", intl_outside))
+
 --=========================================================================================
 -- 5. CLOCK RULE
 --=========================================================================================

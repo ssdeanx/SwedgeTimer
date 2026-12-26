@@ -1706,7 +1706,7 @@ function ST:generate_top_level_options_table()
                     -- Mirrors practice_ui's default: the main rotation opens
                     -- practice wherever it can run (live swing engine + class
                     -- scenario), the class session stays the default otherwise.
-                    local pui = ST.practice_ui
+                    local pui = rawget(ST, "practice_ui")
                     if type(pui) == "table"
                         and type(pui.practice_rotation_default_available) == "function"
                         and pui.practice_rotation_default_available(ST) then

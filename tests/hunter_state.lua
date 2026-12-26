@@ -8530,6 +8530,48 @@ do
     eq(ui.aspect_icon.tex.texture, "icon_20043", "Z5: Aspect of the Wild rank 20043 texture set")
 end
 
+do
+    -- Z6: the SPELL_RANGE_CHECK_UPDATE cache (main.lua's spell_range_cache) is
+    -- preferred over the per-frame IsSpellInRange poll, and only while fresh.
+    -- Forever keys the probes by spell NAME (the classic globals are absent),
+    -- so the cache keys are names here. The poll is counted on the api table:
+    -- compat captures the client global at load, so re-assigning the env global
+    -- later would prove nothing.
+    local sb = build_ui({ project = 18, has_target = true })
+    local T, ui = sb.ST, sb.st.hunter_ui
+    T.HUNTER.post_init(T)
+    sb.now = 100
+    sb.st.api.get_time = function() return sb.now end
+    local polled = 0
+    local polled_auto_shot = 0
+    local real_poll = sb.st.api.IsSpellInRange
+    sb.st.api.IsSpellInRange = function(spell, ...)
+        polled = polled + 1
+        if spell == ui.auto_shot_token or spell == 75 then
+            polled_auto_shot = polled_auto_shot + 1
+        end
+        return real_poll(spell, ...)
+    end
+    ui.auto_shot_token = ui.auto_shot_token or "Auto Shot"
+    T.spell_range_cache = { [ui.auto_shot_token] = { in_range = true, at = sb.now } }
+    local band = ui.spell_range_band()
+    eq(band, "ranged", "Z6: a fresh Auto Shot in-range answer paints the ranged band")
+    eq(polled_auto_shot, 0, "Z6: the fresh cache answer means Auto Shot is never polled")
+    T.spell_range_cache = { [ui.auto_shot_token] = { in_range = 1, at = sb.now } }
+    polled = 0
+    ui.spell_range_band()
+    check(polled > 0, "Z6: a non-boolean cached answer is ignored (only plain booleans store)")
+    T.spell_range_cache = { [ui.auto_shot_token] = { in_range = true, at = sb.now } }
+    polled = 0
+    sb.now = sb.now + 5
+    ui.spell_range_band()
+    check(polled > 0, "Z6: past the freshness window the poll resumes")
+    T.spell_range_cache = { [ui.auto_shot_token] = { in_range = true, at = sb.now - 5 } }
+    polled = 0
+    ui.spell_range_band()
+    check(polled > 0, "Z6: a stale entry is ignored (same window as the swing cache)")
+end
+
 --=========================================================================================
 -- Proc-alert group feed (2026-12-13): Counterattack usable probe (gather ->
 -- guide input arm + alert state + HUD glow key) and the three-state pet entry

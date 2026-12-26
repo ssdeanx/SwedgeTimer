@@ -2,7 +2,7 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.3.3"
+local version = "2.3.4"
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
 -- header in every toc.
@@ -1036,6 +1036,13 @@ function ST:OnInitialize()
 	end
 	if probe_event_valid("PLAYER_SWING_RANGE_UPDATE") == true then
 		self:RegisterEvent("PLAYER_SWING_RANGE_UPDATE")
+	end
+	-- Spell range edges (C_Spell.EnableSpellRangeCheck, Forever): the event-driven twin
+	-- of the swing range check above. Registered only where the client says the event
+	-- exists - registering an unknown event throws, and other families never arm a
+	-- spell range check, so they never receive it.
+	if probe_event_valid("SPELL_RANGE_CHECK_UPDATE") == true then
+		self:RegisterEvent("SPELL_RANGE_CHECK_UPDATE")
 	end
 	-- Immediate range refresh on target swap (same probe gate; the event exists on
 	-- every supported client, and registering an unknown event throws). Only a
@@ -2918,7 +2925,10 @@ local function restart_swing_for_reset(self, hand, now)
 			speed = mh_speed
 		end
 	end
-	if type(speed) ~= "number" or (speed or 0) <= 0 then
+	if type(speed) ~= "number" or (api and api.is_secret and api.is_secret(speed)) then
+		return
+	end
+	if speed <= 0 then
 		return
 	end
 	if bar.is_full_timer ~= nil then
@@ -3012,6 +3022,9 @@ local AUTO_SHOT_SPELL_ID = 75
 local FOREVER_SWING_DEDUPE_SECONDS = 0.25
 local FOREVER_STOP_GRACE_SECONDS = 0.1
 
+---@secret-guard v accessible
+---@param v any
+---@return boolean
 local function is_readable_positive_number(v)
 	if type(v) ~= "number" then
 		return false
@@ -3146,6 +3159,9 @@ function ST:maybe_drive_ranged_fallback(spell_id)
 		return
 	end
 	local speed = api.UnitRangedDamage("player")
+	-- The wrapper is the ONE secret boundary for this read (like every other
+	-- api.UnitRangedDamage call site in this file): a restricted speed comes back
+	-- from compat as nil, so no extra guard is needed here.
 	if type(speed) ~= "number" or (speed or 0) <= 0 then
 		speed = ranged.synced_duration
 	end
@@ -3733,6 +3749,13 @@ function ST:refresh_range_dependent_ui()
 			st.guard.run(self, "hunter_ui:range_helper", st.hunter_ui.update_range_helper, self, db)
 		end
 	end
+	-- Arm the client's spell range edges for the hunter's probed spells (Forever only;
+	-- compat returns false elsewhere). Idempotent, so re-arming on every range-affecting
+	-- event is cheap and keeps the armed set live after a target swap.
+	if self.player_class == "HUNTER" and st.hunter_ui
+		and type(st.hunter_ui.arm_spell_range_checks) == "function" then
+		st.guard.run(self, "hunter_ui:spell_range_arm", st.hunter_ui.arm_spell_range_checks)
+	end
 end
 
 function ST:PLAYER_SWING_RANGE_UPDATE(event, swing_type, in_range, checks_range)
@@ -3740,6 +3763,49 @@ function ST:PLAYER_SWING_RANGE_UPDATE(event, swing_type, in_range, checks_range)
 		return
 	end
 	self:note_swing_range_payload(swing_type, in_range, checks_range)
+	self:refresh_range_dependent_ui()
+end
+
+-- Spell range edges (C_Spell.EnableSpellRangeCheck). Payload per
+-- SpellDocumentation.lua: spellIdentifier, isInRange, checksRange. Same discipline as
+-- note_swing_range_payload: every operand is secret-checked BEFORE any comparison or
+-- table key (secret comparisons and secret keys raise on Forever), a secret payload
+-- stores nothing and the consumer falls back to its own poll. The spell id is the cache
+-- key, so it must be a clean plain number/string; the answer is stored only as a plain
+-- boolean with a timestamp, and checksRange == false voids the entry.
+function ST:note_spell_range_payload(spell_identifier, in_range, checks_range)
+	local is_secret = api and api.is_secret
+	if type(spell_identifier) ~= "number" and type(spell_identifier) ~= "string" then
+		return
+	end
+	if is_secret and is_secret(spell_identifier) then
+		return
+	end
+	if type(self.spell_range_cache) ~= "table" then
+		self.spell_range_cache = {}
+	end
+	if type(checks_range) == "boolean" and not (is_secret and is_secret(checks_range))
+		and checks_range == false then
+		self.spell_range_cache[spell_identifier] = nil
+		return
+	end
+	if type(in_range) ~= "boolean" or (is_secret and is_secret(in_range)) then
+		return
+	end
+	if not (api and type(api.get_time) == "function") then
+		return
+	end
+	local now_ok, now = pcall(api.get_time)
+	if now_ok and type(now) == "number" then
+		self.spell_range_cache[spell_identifier] = { in_range = in_range, at = now }
+	end
+end
+
+function ST:SPELL_RANGE_CHECK_UPDATE(event, spell_identifier, in_range, checks_range)
+	if not self.interfaces_are_initialised then
+		return
+	end
+	self:note_spell_range_payload(spell_identifier, in_range, checks_range)
 	self:refresh_range_dependent_ui()
 end
 
@@ -3771,6 +3837,8 @@ function ST:init_range_finders()
 	self.target_min_range = nil
 	self.target_max_range = nil
 	self.swing_range_cache = {}
+	-- SPELL_RANGE_CHECK_UPDATE answers, keyed by spell id (see note_spell_range_payload).
+	self.spell_range_cache = {}
 	self:ensure_swing_range_checks()
 	self:rf_update()
 end

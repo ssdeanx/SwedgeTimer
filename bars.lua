@@ -2436,7 +2436,10 @@ function ST:new_combo_points(parent, opts)
     frame:SetSize(total_w, height)
     -- v2.3.0: one canonical anchor setter (design reset + live power-bar
     -- re-point reuse it so the natural anchor always stays the source of truth).
-    function frame:set_anchor(point_name, relative, anchor_rel_point, xx, yy)
+    -- Dot form with an explicit receiver name: every call site passes this same
+    -- frame (colon-call convention), and `anchored` avoids shadowing the outer
+    -- method's `self` (the ST addon object).
+    function frame.set_anchor(anchored, point_name, relative, anchor_rel_point, xx, yy)
         point_name = point_name or "BOTTOMLEFT"
         relative = relative or parent
         anchor_rel_point = anchor_rel_point or point_name
@@ -2447,10 +2450,10 @@ function ST:new_combo_points(parent, opts)
         frame.combo_anchor_relative_point = anchor_rel_point
         frame.combo_anchor_x = xx
         frame.combo_anchor_y = yy
-        if type(self.ClearAllPoints) == "function" then
-            self:ClearAllPoints()
+        if type(anchored.ClearAllPoints) == "function" then
+            anchored:ClearAllPoints()
         end
-        self:SetPoint(point_name, relative, anchor_rel_point, xx, yy)
+        anchored:SetPoint(point_name, relative, anchor_rel_point, xx, yy)
     end
     frame:set_anchor(point, relative_to, relative_point, x, y)
     if type(frame.EnableMouse) == "function" then
