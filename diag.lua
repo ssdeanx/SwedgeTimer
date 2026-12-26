@@ -239,6 +239,7 @@ diag._print_fallback_announced = diag._print_fallback_announced or false
 -- is wrong. The fallback is the addon's own printer (st.utils.print_msg, which writes
 -- to the chat frame), and the switch is announced once, so a report that changed
 -- channel is never mistaken for a report that never ran.
+---@param text string
 local function print_line(text)
     local sink = diag.sink
     if type(sink) == "function" then
@@ -246,6 +247,7 @@ local function print_line(text)
             return
         end
     end
+    ---@type function?
     local printer = rawget(_G, "print")
     if type(printer) == "function" then
         if pcall(printer, text) then
@@ -253,7 +255,9 @@ local function print_line(text)
         end
     end
     -- The global print is absent or broken: fall back to the addon's chat printer.
+    ---@type table?
     local utils = rawget(st, "utils")
+    ---@type function?
     local print_msg = utils and rawget(utils, "print_msg")
     if type(print_msg) ~= "function" then
         -- No fallback available either: degrade to silence (never to an error).
@@ -274,11 +278,19 @@ end
 -- every frame read (bar frames, anchors, the combo widget) degrade to nil on the real
 -- client while table-shaped sandbox fixtures kept passing - a silent lie of exactly the
 -- kind this module exists to prevent.
+---@param root table|string|number|boolean|nil
+---@param key table|string|number|boolean|nil
+---@return table|string|number|boolean|nil
 local function read(root, key)
     local root_type = type(root)
     if root_type ~= "table" and root_type ~= "userdata" then
         return nil
     end
+    ---@cast root table
+    if key == nil then
+        return nil
+    end
+    ---@cast key string
     local ok, value = pcall(function() return root[key] end)
     if ok then
         return value
@@ -294,6 +306,8 @@ end
 -- a plain-boolean, never-throwing probe on every family (false where the global is absent,
 -- i.e. all classic-line clients), so this is an exact no-op outside the secret regime.
 -- The whole probe is pcall-wrapped: a hostile/broken probe still cannot make diag throw.
+---@param value table|string|number|boolean|nil
+---@return boolean
 local function is_secret_value(value)
     if value == nil then
         return false
@@ -312,6 +326,8 @@ end
 
 -- Scalar rendering: strings/numbers/booleans print, anything else is "unknown".
 -- A secret is unreadable: render "?" before tostring can raise on it.
+---@param value table|string|number|boolean|nil
+---@return string
 local function show(value)
     if is_secret_value(value) then
         return "?"
@@ -325,6 +341,8 @@ end
 
 -- Readiness flags: true/false where set, "?" where the field does not exist yet.
 -- A secret boolean cannot be branched on (AllowedWhenUntainted): render "?" instead.
+---@param value table|string|number|boolean|nil
+---@return string
 local function flag(value)
     if is_secret_value(value) then
         return "?"
@@ -342,6 +360,8 @@ end
 -- truthful zero (the writer has not run yet), junk or a secret is "?" - the same
 -- contract as the gcd line's gcd_count_text, duplicated here because that helper
 -- is defined below this point in the chunk.
+---@param value table|string|number|boolean|nil
+---@return string
 local function counter_text(value)
     if value == nil then
         return "0"
@@ -380,6 +400,7 @@ local function lrc3_event_state()
     return "n/a"
 end
 
+---@param self table
 local function lrc_state(self)
     local base
     if read(self, "lrc_unavailable") == true then
@@ -426,7 +447,10 @@ end
 
 -- The frozen guide provider contract (nextaction_ui.get_provider): a table with gather
 -- and evaluate functions. Read, never called.
+---@param self table
+---@param class string?
 local function has_guide_provider(self, class)
+    ---@cast class string
     local class_module = read(self, class)
     local guide = read(class_module, "guide")
     return type(guide) == "table"
@@ -437,6 +461,8 @@ end
 -- "on"/"off" when a provider exists (nextaction_enabled gates the guide frame; nil counts
 -- as on, the same rule nextaction_ui.should_show applies), "none" when the class module
 -- has no provider loaded, "?" when the profile cannot be read.
+---@param self table
+---@param class string?
 local function guide_state(self, class)
     if not has_guide_provider(self, class) then
         return "none"
@@ -446,6 +472,7 @@ local function guide_state(self, class)
     -- defaults-filled class row for a missing key, so the plain read this used to do
     -- wrote through the report (a phantom row that then persisted). rawget keeps the
     -- report print-only: an absent row is "?", never a created row.
+    ---@type table?
     local db_class = type(profile) == "table" and rawget(profile, class) or nil
     if type(db_class) ~= "table" then
         return "?"
@@ -456,6 +483,7 @@ local function guide_state(self, class)
     return "on"
 end
 
+---@param self table
 local function provider_count(self)
     local n = 0
     for i = 1, #PROVIDER_CLASSES do
@@ -482,6 +510,9 @@ end
 diag.tick_sites = diag.tick_sites or {} -- hand -> { ticks = <n>, seconds = <t> }
 local TICK_HANDS = { "mainhand", "offhand", "ranged" }
 
+---@param self table
+---@param hand string
+---@param original function?
 function diag.wrap_onupdate(self, hand, original)
     if type(original) ~= "function" then
         return original
@@ -520,6 +551,7 @@ end
 --=========================================================================================
 -- Line construction
 --=========================================================================================
+---@param self table
 local function guides_text(self)
     local parts = {}
     for i = 1, #PROVIDER_CLASSES do
@@ -530,6 +562,7 @@ end
 
 -- The login line: family, interface, version, engine, LibRangeCheck, LibClassicDurations,
 -- LibDataBroker and every guide's state. One line, always printed.
+---@param self table
 local function config_line(self)
     return string.format(
         "%s family=%s iface=%s version=%s engine=%s lrc=%s lcd=%s ldb=%s %s",
@@ -555,6 +588,8 @@ end
 -- table only exists once ST:note_swing_wire has run at least once, so an absent row is a
 -- truthful zero (never "?", which would read as unreadable). A secret counter renders
 -- "?" instead (string.format would raise on the client and cost the whole flags line).
+---@param value table|string|number|boolean|nil
+---@return string
 local function swing_count(value)
     if is_secret_value(value) or type(value) ~= "number" then
         if value == nil then
@@ -589,6 +624,7 @@ local function rgx_state_text()
 end
 
 -- Verbose line: the init readiness flags and the deadline/init state.
+---@param self table
 local function flags_line(self)
     return string.format(
         "%s flags stl_ready=%s llm_ready=%s lrc_ready=%s lrc_unavailable=%s deadline=%s init=%s wire=%s rngcache=%s tgtchg=%s rgx=%s",
@@ -606,6 +642,8 @@ local function flags_line(self)
 end
 
 -- Verbose line: the UI modules this TOC set loaded and the guide-provider count.
+---@param module table|string|number|boolean|nil
+---@return string
 local function loaded_text(module)
     if module ~= nil then
         return "yes"
@@ -613,6 +651,7 @@ local function loaded_text(module)
     return "no"
 end
 
+---@param self table
 local function modules_line(self)
     return string.format(
         "%s modules practice=%s hud=%s rotation=%s design=%s providers=%d/%d",
@@ -628,6 +667,8 @@ end
 -- Per-site tick count render: the number, or "?" wherever the counting wrapper was not
 -- installed for that hand (a default OFF session) or the count is unreadable. The labels
 -- are stable over every state so /st diag output stays greppable session over session.
+---@param hand string
+---@return string
 local function ticks_site_value(hand)
     local site = read(diag.tick_sites, hand)
     -- tostring on a secret number raises on the client: degrade to "?" first.
@@ -717,6 +758,7 @@ local BAR_HANDS = { "mainhand", "offhand", "ranged" }
 -- The hand tokens this class owns. Falls back to the three generic hands when the addon's
 -- table is unreadable (a sandbox, a pre-init self): a hand the class does not own then
 -- renders as unbuilt, which is the informative answer, never an error.
+---@param self table
 local function class_hand_tokens(self)
     local class = read(self, "player_class")
     local hands = read(read(self, "class_hands"), class)
@@ -751,6 +793,8 @@ end
 
 -- Seconds / pixel widths / alpha: two decimals, or "?" (unknown is never rendered as 0).
 -- A secret still reports type "number" and string.format would raise on it: degrade first.
+---@param value table|string|number|boolean|nil
+---@return string
 local function number_text(value)
     if is_secret_value(value) or type(value) ~= "number" then
         return "?"
@@ -759,6 +803,8 @@ local function number_text(value)
 end
 
 -- Bar progress fraction: three decimals so a near-stalled tick is visible.
+---@param value table|string|number|boolean|nil
+---@return string
 local function progress_text(value)
     if is_secret_value(value) or type(value) ~= "number" then
         return "?"
@@ -767,6 +813,8 @@ local function progress_text(value)
 end
 
 -- State flag: only real booleans answer yes/no; unset and secrets are "?".
+---@param value table|string|number|boolean|nil
+---@return string
 local function yes_no(value)
     if is_secret_value(value) then
         return "?"
@@ -782,6 +830,8 @@ end
 
 -- One frame method call under pcall; nil when the method is absent or throws. Extra
 -- arguments are forwarded (GetScript needs the event name).
+---@param frame table|string|number|boolean|nil
+---@param name string
 local function frame_read(frame, name, ...)
     local method = read(frame, name)
     if type(method) ~= "function" then
@@ -798,6 +848,8 @@ end
 -- deliberate: AceDB gives the profile root and every class row a '**' metatable whose
 -- __index CREATES a defaults-filled sub-table for a missing key
 -- (Libs/AceDB-3.0/AceDB-3.0.lua:88-107) - a diagnostic must never write through a read.
+---@param self table
+---@param hand string
 local function profile_hand(self, hand)
     local profile = read(read(self, "db"), "profile")
     if type(profile) ~= "table" then
@@ -807,6 +859,7 @@ local function profile_hand(self, hand)
     if class == nil then
         return nil
     end
+    ---@type table?
     local class_row = rawget(profile, class)
     if type(class_row) ~= "table" then
         return nil
@@ -816,6 +869,8 @@ end
 
 -- The hunter Raptor/Steady queue-tint flags: class-level state that recolours the mainhand
 -- fill, so it renders on the mainhand line only, and only when the class exposes it.
+---@param self table
+---@param hand string
 local function queue_text(self, hand)
     if hand ~= "mainhand" then
         return ""
@@ -833,6 +888,8 @@ end
 -- the function is absent, a sandbox stubbed it out or it throws - the same "unknown"
 -- contract as every other field. This is not class logic: the three helpers read state
 -- and the aligned clock only.
+---@param self table
+---@param name string
 local function call_self(self, name, ...)
     local fn = read(self, name)
     if type(fn) ~= "function" then
@@ -854,6 +911,8 @@ end
 --            the window is unknown - a receipt with no clock is never rendered as 0)
 --   src    - the receipt source token ("cleu" | "forever" | "shot"), "auto-repeat" when
 --            only the Auto Shot armed reading keeps the hand in use, "none", or "?"
+---@param self table
+---@param hand string
 local function gate_text(self, hand)
     if call_self(self, "hand_visibility_needs_activity", hand) ~= true then
         return "n/a"
@@ -868,6 +927,8 @@ local function gate_text(self, hand)
     return "?"
 end
 
+---@param self table
+---@param hand string
 local function window_text(self, hand)
     local window = call_self(self, "hand_activity_window", hand)
     if type(window) ~= "number" or is_secret_value(window) then
@@ -876,6 +937,9 @@ local function window_text(self, hand)
     return string.format("%.2f", window)
 end
 
+---@param state table|string|number|boolean|nil
+---@param window number?
+---@param now number?
 local function window_left_text(state, window, now)
     if read(state, "has_activity") ~= true then
         return "none"
@@ -892,6 +956,8 @@ local function window_left_text(state, window, now)
     return string.format("%.2f", left)
 end
 
+---@param state table|string|number|boolean|nil
+---@param hand string
 local function receipt_source_text(state, hand)
     if read(state, "has_activity") == true then
         local source = read(state, "activity_source")
@@ -911,6 +977,9 @@ end
 -- unreadable). The tokens are main.lua's own hide reasons, recorded where the visibility
 -- decision hides the bar (see main.lua: note_hand_hide_reason); an unbuilt hand is
 -- answered here because it never reaches that decision.
+---@param state table|string|number|boolean|nil
+---@param built boolean?
+---@param shown boolean?
 local function hide_reason_text(state, built, shown)
     if not built then
         return "unbuilt"
@@ -929,6 +998,8 @@ end
 
 -- One hand's BAR STATE line. The caller pcall's this too, so an unreadable field can only
 -- cost its own line.
+---@param self table
+---@param hand string
 local function bar_line(self, hand)
     local state = read(self, hand)
     local anchor = read(state, "anchor_frame")
@@ -1020,6 +1091,7 @@ local function bar_line(self, hand)
 end
 
 -- The BAR STATE section: one line per owned hand, in the class's own hand order.
+---@param self table
 local function bar_lines(self)
     local hands = class_hand_tokens(self)
     local out = {}
@@ -1048,6 +1120,9 @@ local SECRET_PROBES = {
     { "cast",         "ShouldUnitSpellCastingBeSecret", { "player" } },
 }
 
+---@param c_secrets table?
+---@param name string
+---@param args table?
 local function secret_probe_flag(c_secrets, name, args)
     local probe = read(c_secrets, name)
     if type(probe) ~= "function" then
@@ -1061,6 +1136,7 @@ local function secret_probe_flag(c_secrets, name, args)
 end
 
 local function secrets_line()
+    ---@type table?
     local c_secrets = rawget(_G, "C_Secrets")
     if type(c_secrets) ~= "table" then
         return PREFIX .. " secrets api=no"
@@ -1102,6 +1178,7 @@ local POWER_WHY = {
     ["no-fraction"] = true,
 }
 
+---@param pb table?
 local function power_live_text(pb)
     local api_table = read(st, "api")
     if type(api_table) ~= "table" then
@@ -1187,6 +1264,7 @@ local function power_live_text(pb)
     return type_text, token_text, tostring(value) .. "/" .. tostring(max_value), fraction_text
 end
 
+---@param self table
 local function power_line(self)
     local pb = read(st, "power_bar")
     if type(pb) ~= "table" then
@@ -1308,6 +1386,7 @@ local QUARANTINE_SITES_MAX = 8
 -- P1 helper defined below; the assignment there fills this local at load.
 local sanitize_diag_error
 
+---@param self table
 local function quarantine_line(self)
     local errors = read(self, "bar_hook_errors")
     if type(errors) ~= "table" then
@@ -1387,6 +1466,7 @@ local function quarantine_line(self)
     -- store itself is unreadable.
     local qerr_text
     local top_site = sites[1].site
+    ---@cast top_site string
     local last_err_map = read(errors, "last_err")
     if type(last_err_map) ~= "table" then
         qerr_text = top_site .. ":?"
@@ -1412,6 +1492,9 @@ end
 -- on_gcd_true/stored/object_nil/cleared/replaced); this line only reads. An absent counter table
 -- is a truthful zero (the writer has not run yet); a present-but-junk field is "?"
 -- (unknown, never a fake clean zero). object/latched/underlay are live reads.
+---@param counters table|string|number|boolean|nil
+---@param key string
+---@return string
 local function gcd_count_text(counters, key)
     if type(counters) ~= "table" then
         return "0"
@@ -1423,6 +1506,7 @@ local function gcd_count_text(counters, key)
     return string.format("%d", value)
 end
 
+---@param self table
 local function gcd_line(self)
     local counters = read(self, "gcd_diag")
     local gcd_state = read(self, "gcd")
@@ -1498,6 +1582,10 @@ end
 
 -- A display token from a possibly-secret string: the value itself (non-empty), else the
 -- fallback. Concatenating a secret string would raise on the client.
+---@generic T
+---@param value table|string|number|boolean|nil
+---@param fallback T
+---@return string|T
 local function safe_token(value, fallback)
     if type(value) == "string" and value ~= "" and not is_secret_value(value) then
         return value
@@ -1507,6 +1595,8 @@ end
 
 -- A whole-number count that is "?" when unreadable/secret (never a fake zero), for the
 -- fields where an absent module field is NOT a truthful zero (unlike counter_text).
+---@param value table|string|number|boolean|nil
+---@return string
 local function strict_count_text(value)
     if is_secret_value(value) or type(value) ~= "number" then
         return "?"
@@ -1515,6 +1605,7 @@ local function strict_count_text(value)
 end
 
 -- The active class's profile row, rawget only (the AceDB phantom-row rule above).
+---@param self table
 local function profile_class_row(self)
     local profile = read(read(self, "db"), "profile")
     if type(profile) ~= "table" then
@@ -1577,12 +1668,15 @@ end
 -- mode from the token snapshot the lists were built with; and the session race-rebuild
 -- count (state.race_rebuilds, incremented only on a successful token-transition
 -- rebuild - the initial list build does not count; "?" when the field is absent).
+---@param self table
 local function auras_line(self)
     local aura_module = read(st, "aura_icons")
     if type(aura_module) ~= "table" then
         return PREFIX .. " auras module=no"
     end
     local class = safe_token(read(self, "player_class"), "?")
+    ---@param list table|string|number|boolean|nil
+    ---@return string
     local function list_count(list)
         return type(list) == "table" and tostring(#list) or "?"
     end
@@ -1627,6 +1721,7 @@ end
 -- is distinguishable from a readable paint here.
 local COMBO_CLASSES = { ROGUE = true, DRUID = true }
 
+---@param self table
 local function combo_line(self)
     local class = read(self, "player_class")
     if type(class) ~= "string" then
@@ -1649,6 +1744,7 @@ local function combo_line(self)
                 enabled_text = "no"
             end
         else
+            ---@type boolean?
             local new_key = rawget(db, "combo_points_enabled")
             if new_key ~= nil then
                 enabled_text = new_key ~= false and "yes" or "no"
@@ -1696,6 +1792,7 @@ end
 -- maybe_rebuild_for_race icon rebuild - the initial build does not count). The merged-list call
 -- is section-level by design: if get_slots throws, the caller renders utility=error
 -- instead of a half-counted line.
+---@param self table
 local function utility_line(self)
     local utility_hud = read(st, "utility_hud")
     if type(utility_hud) ~= "table" then
@@ -1783,6 +1880,8 @@ end
 -- the secret probe BEFORE any arithmetic/format/concat touches it; a secret or
 -- junk stamp is nil here and renders "?" at the token.
 --=========================================================================================
+---@param value table|string|number|boolean|nil
+---@return number?
 local function diag_number(value)
     if type(value) == "number" and not is_secret_value(value) and value == value then
         return value
@@ -1808,6 +1907,9 @@ end
 
 -- Whole seconds from earlier to later (clamped at 0, so a clock-domain mix can
 -- never render negative), or nil when either stamp is unreadable.
+---@param later table|string|number|boolean|nil
+---@param earlier table|string|number|boolean|nil
+---@return number?
 local function plain_seconds(later, earlier)
     local late = diag_number(later)
     local early = diag_number(earlier)
@@ -1821,6 +1923,9 @@ local function plain_seconds(later, earlier)
     return seconds
 end
 
+---@param stamp table|string|number|boolean|nil
+---@param now number?
+---@return string
 local function age_text(stamp, now)
     local seconds = plain_seconds(now, stamp)
     if seconds == nil then
@@ -1834,6 +1939,10 @@ end
 -- error STRINGS from pcall of our own code (pb.last_error, the migration
 -- recorder) - never a possibly-secret return value; a secret/non-string input
 -- renders the fallback instead of reaching a format/concat.
+---@param value table|string|number|boolean|nil
+---@param fallback string
+---@param cap number?
+---@return string
 sanitize_diag_error = function(value, fallback, cap)
     if type(value) ~= "string" or is_secret_value(value) then
         return fallback
@@ -1852,6 +1961,9 @@ end
 -- One profile latch: yes (true) / no (absent) / ? (any other stored shape).
 -- rawget only, like every profile read in this module: a plain index on the
 -- AceDB profile root would CREATE the absent key.
+---@param profile table?
+---@param flag_name string
+---@return string
 local function latch_text(profile, flag_name)
     if type(profile) ~= "table" then
         return "?"
@@ -1881,12 +1993,16 @@ local MIGRATION_REC_ORDER = {
     "sizing", "bars_polish", "outline", "profile_read",
 }
 
+---@param self table
 local function migration_line(self)
     local profile = read(read(self, "db"), "profile")
     if type(profile) ~= "table" then
         return PREFIX .. " migration debuffbars228=? app=? cc=? ccr=? alpha=? hs=? hsc=?"
             .. " siz=? hrh=? uc=? bp=? outline=? rp=? weaveret=? wn=? rec=?"
     end
+    ---@param const_name string
+    ---@param fallback string
+    ---@return string
     local function flag_of(const_name, fallback)
         return safe_token(read(self, const_name), fallback)
     end
@@ -1911,6 +2027,7 @@ local function migration_line(self)
     -- WhatsNew: seen is stamped with the version that was shown (whats_new.lua);
     -- a different stored version is an older release - "old", not a failure.
     local wn_text = "no"
+    ---@type string?
     local wn_seen = rawget(profile, "whats_new_seen_version")
     if wn_seen ~= nil then
         local version = read(self, "addon_version")
@@ -1928,7 +2045,9 @@ local function migration_line(self)
     local rec_text = "rec=?"
     local outline_text = "?"
     if type(outcomes) == "table" then
-        local ok_count, fail_names = 0, {}
+        local ok_count = 0
+        ---@type string[]
+        local fail_names = {}
         for name, outcome in pairs(outcomes) do
             -- The ":err" detail keys are read per failure below, never counted.
             if type(name) == "string" and string.sub(name, -4) ~= ":err" then
@@ -2008,6 +2127,8 @@ end
 -- generic last_tick_at read picks it up with no diag change). Ages are computed
 -- only at report build; nothing here ticks or wakes a driver.
 --=========================================================================================
+---@param module_table table|string|number|boolean|nil
+---@return string
 local function driver_state_text(module_table)
     if module_table == nil then
         return "absent"
@@ -2024,10 +2145,16 @@ local function driver_state_text(module_table)
     return "no"
 end
 
+---@param name string
+---@param module_table table|string|number|boolean|nil
+---@param stamp table|string|number|boolean|nil
+---@param now number?
+---@return string
 local function drv_entry(name, module_table, stamp, now)
     return name .. "=" .. driver_state_text(module_table) .. ":" .. age_text(stamp, now)
 end
 
+---@param self table
 local function drv_line(self)
     local now = diag_now()
     local stance = read(st, "stance_icon")
@@ -2127,6 +2254,8 @@ local LIB_CENSUS = {
     { "animate", "LibAnimate" },
 }
 
+---@param major string
+---@return string
 local function lib_probe_state(major)
     if type(LibStub) ~= "function" then
         return "?"
@@ -2144,6 +2273,7 @@ local function lib_probe_state(major)
     return "present"
 end
 
+---@param self table
 local function libs_line(self)
     local parts = {}
     for i = 1, #LIB_CENSUS do
@@ -2170,6 +2300,7 @@ end
 -- (ST.hunter_trap {key,phase,placed_at,duration}). Age/remaining here make
 -- any stale tail visible in one paste. Read-only: diag never clears/paints.
 --=========================================================================================
+---@param self table
 local function trap_line(self)
     local now = diag_now()
     local cth_text, cage_text, cleft_text = "none", "?", "?"
@@ -2214,6 +2345,10 @@ end
 
 -- A single-token enum string: non-empty, secret-free, and made only of
 -- token-safe characters (no spaces/pipes/commas to break the line shape).
+---@generic T
+---@param value table|string|number|boolean|nil
+---@param fallback T
+---@return string|T
 local function enum_token(value, fallback)
     if type(value) ~= "string" or value == "" or is_secret_value(value) then
         return fallback
@@ -2227,6 +2362,8 @@ end
 -- Tri-state text for landed true/false/nil fields (present/absent/unknown).
 -- The secret probe runs BEFORE any branch on the value: branching on a
 -- secret boolean raises on the real client.
+---@param value table|string|number|boolean|nil
+---@return string
 local function tri_text(value)
     if is_secret_value(value) then
         return "unknown"
@@ -2242,6 +2379,9 @@ end
 
 -- Remaining seconds to an expiry stamp, clamped like age_text's mirror:
 -- "Ns", or "?" when either stamp is unreadable/secret.
+---@param expires table|string|number|boolean|nil
+---@param now number?
+---@return string
 local function remaining_text(expires, now)
     local seconds = plain_seconds(expires, now)
     if seconds == nil then
@@ -2257,6 +2397,7 @@ local GUIDE_REASON_ORDER = { "cd", "power", "hp", "aura", "swing", "engine", "un
 -- action/hold (st.nextaction_ui.out, the reused output table - read, never
 -- evaluated). unknown=? when the class never published a latch (no gather
 -- ran yet, or a class without the P2 latch).
+---@param self table
 local function guide2_line(self)
     local class = safe_token(read(self, "player_class"), "?")
     local unknown_text, reason_text, counts_text = "?", "-", "?"
@@ -2303,6 +2444,7 @@ end
 -- fields are the ones each class tick already publishes on ST (cites in the
 -- P2 bench producer table). A class with no line (or no player class)
 -- renders the honest na face instead of guessing a section.
+---@param self table
 local function class_section_line(self)
     local class = read(self, "player_class")
     local now = diag_now()
@@ -2323,6 +2465,7 @@ local function class_section_line(self)
         local persist_text = "?"
         local row = profile_class_row(self)
         if type(row) == "table" then
+            ---@type boolean?
             local persist = rawget(row, "twist_score_persist")
             if not is_secret_value(persist) then
                 persist_text = persist == true and "yes" or "no"
@@ -2386,6 +2529,8 @@ local function class_section_line(self)
     if class == "HUNTER" then
         local ui = read(st, "hunter_ui")
         local ui_table = type(ui) == "table" and ui or nil
+        ---@param key string
+        ---@return table|string|number|boolean|nil
         local function ui_read(key)
             return ui_table ~= nil and read(ui_table, key) or nil
         end
@@ -2436,6 +2581,8 @@ local function cth2_line()
     local slots_text = type(icons) == "table" and tostring(#icons) or "?"
     local fc = read(cth, "face_counts")
     local fc_table = type(fc) == "table" and fc or nil
+    ---@param key string
+    ---@return string
     local function fc_text(key)
         return strict_count_text(fc_table ~= nil and read(fc_table, key) or nil)
     end
@@ -2517,6 +2664,8 @@ end
 -- accessor (diag-build live reads, the ids/power precedent). The accessor
 -- already collapses secret/unreadable slots to nil (unknown); the present
 -- boolean is secret-checked before any branch.
+---@param api_table table|string|number|boolean|nil
+---@param slot_name string
 local function ench_one(api_table, slot_name)
     local accessor = type(api_table) == "table" and read(api_table, "GetWeaponEnchantDetails") or nil
     if type(accessor) ~= "function" then
@@ -2542,6 +2691,7 @@ end
 -- stray keys), sorted, secret/non-string keys counted but never printed.
 local PROFILE_CLASSES = { "PALADIN", "WARRIOR", "DRUID", "SHAMAN", "HUNTER", "ROGUE" }
 
+---@param self table
 local function profile_line(self)
     local profile = read(read(self, "db"), "profile")
     if type(profile) ~= "table" then
@@ -2607,6 +2757,9 @@ end
 -- known comes from st.api.is_spell_known where present, "?" where the probe is
 -- absent or throws. Every read is pcall-guarded; a missing api degrades every id to
 -- UNRESOLVED instead of erroring.
+---@param id number|string?
+---@param get_info table|string|number|boolean|nil|function
+---@param is_known_fn table|string|number|boolean|nil|function
 local function ids_one(id, get_info, is_known_fn)
     if type(id) ~= "number" then
         return PREFIX .. " ids ?=UNRESOLVED"
@@ -2667,6 +2820,7 @@ end
 -- handler records into diag.error_ring (bounded by diag.ERROR_MAX, oldest evicted,
 -- newest last) and never throws. Uninstall restores the previous handler. The report
 -- reads the ring; only the handler writes it.
+---@param msg string
 function diag.record_error(msg)
     pcall(function()
         if type(diag.error_ring) ~= "table" then
@@ -2716,7 +2870,9 @@ function diag.install_error_handler()
     -- remain inherently unobservable and are not claimed here.
     diag._install_attempted = true
     local ok, installed = pcall(function()
+        ---@type function?
         local set_h = rawget(_G, "seterrorhandler")
+        ---@type function?
         local get_h = rawget(_G, "geterrorhandler")
         if type(set_h) ~= "function" then
             return false
@@ -2732,6 +2888,7 @@ function diag.install_error_handler()
             end
         end
         diag._prev_error_handler = prev
+        ---@param msg string
         local function chained(msg)
             pcall(function()
                 diag.record_error(msg)
@@ -2760,6 +2917,7 @@ function diag.uninstall_error_handler()
         if diag._error_handler_installed ~= true then
             return false
         end
+        ---@type function?
         local set_h = rawget(_G, "seterrorhandler")
         if type(set_h) ~= "function" then
             diag._error_handler_installed = false
@@ -2837,6 +2995,10 @@ end
 
 -- Append a section inside the outer cap: fits whole, otherwise fits what remains
 -- and closes with an explicit +N count line (never a silent cut).
+---@param out table
+---@param section_lines table
+---@param cap number
+---@param label string
 local function append_section(out, section_lines, cap, label)
     if type(out) ~= "table" or type(section_lines) ~= "table" or #section_lines == 0 then
         return
@@ -2886,6 +3048,8 @@ end
 -- throw), the ids section (wanted-id resolution) and the error ring (summary line plus
 -- newest last); every capped section respects MAX_LINES with an explicit +N count line
 -- when the cap binds. Login (non-verbose) stays one line.
+---@param self table
+---@param verbose? boolean
 function diag.collect_lines(self, verbose)
     local ok, lines = pcall(function()
         local out = {}
@@ -3021,6 +3185,8 @@ end
 -- st.diag.report(self, verbose): print collect_lines' output verbatim (capped). The chat
 -- path (/st diag, login) and the dashboard pane both end here or at collect_lines - the
 -- printed lines ARE the builder output, never a re-format of it.
+---@param self table
+---@param verbose? boolean
 function diag.report(self, verbose)
     local ok, lines = pcall(diag.collect_lines, self, verbose)
     if not ok or type(lines) ~= "table" then

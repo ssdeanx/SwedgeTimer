@@ -20,7 +20,7 @@
 --=========================================================================================
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
-local api = st.api
+local api = st.api ---@type STApi
 local hud_shared = st.hud_shared
 
 st.class_tools_hud = st.class_tools_hud or {}
@@ -247,6 +247,8 @@ end
 --=========================================================================================
 -- Config & Helpers
 --=========================================================================================
+---@param self table
+---@return table
 local function class_db(self)
     self = self or ST
     if type(self) == "table" and type(self.get_class_table) == "function" then
@@ -258,6 +260,9 @@ local function class_db(self)
     return {}
 end
 
+---@param db table?
+---@param key string
+---@return boolean|number|string|table|nil
 local function cfg_val(db, key)
     if type(db) == "table" and db[key] ~= nil then
         return db[key]
@@ -265,6 +270,7 @@ local function cfg_val(db, key)
     return CTH.DEFAULTS[key]
 end
 
+---@param spell_id number|string|nil
 local function spell_icon(spell_id)
     if not spell_id or type(api.GetSpellInfo) ~= "function" then
         return nil
@@ -279,6 +285,7 @@ local function spell_icon(spell_id)
     return icon
 end
 
+---@param remaining number
 local function format_cd_text(remaining)
     if type(remaining) ~= "number" or remaining <= 0 then
         return ""
@@ -289,6 +296,8 @@ local function format_cd_text(remaining)
     return string.format("%d", ceil(remaining))
 end
 
+---@param slot table
+---@return number|string?
 local function slot_query(slot)
     local name = slot.spell_name or slot.title
     local id = slot.spell
@@ -298,6 +307,7 @@ local function slot_query(slot)
     return id or name
 end
 
+---@param slot table
 local function compute_spell_known(slot)
     if type(slot) ~= "table" or slot.kind == "totem" then
         return true
@@ -346,6 +356,7 @@ local function compute_spell_known(slot)
     return true
 end
 
+---@param slot table?
 local function is_slot_known(slot)
     local key = slot and slot.key
     if not key then
@@ -366,6 +377,7 @@ function CTH.invalidate_known_cache()
     end
 end
 
+---@param class string
 function CTH.get_slots(class)
     if type(class) ~= "string" then
         return nil
@@ -373,6 +385,7 @@ function CTH.get_slots(class)
     return CTH.SLOTS[class]
 end
 
+---@param self table
 function CTH.options_visible(self)
     local target = self or ST
     local cls = type(target) == "table" and target.player_class or nil
@@ -382,6 +395,8 @@ function CTH.options_visible(self)
     return CTH.SLOTS[cls] ~= nil
 end
 
+---@param self table
+---@return boolean
 function CTH.should_show(self)
     self = self or ST
     if self.db and self.db.profile and self.db.profile.enabled == false then
@@ -408,7 +423,9 @@ function CTH.should_show(self)
         if self.in_combat == true then
             return true
         end
+        ---@type function?
         local u_exists = rawget(_G, "UnitExists")
+        ---@type function?
         local u_attack = rawget(_G, "UnitCanAttack")
         if type(u_exists) == "function" and type(u_attack) == "function" then
             return (u_exists("target") and u_attack("player", "target")) and true or false
@@ -421,6 +438,7 @@ end
 --=========================================================================================
 -- Trap & Summon Hawk Cast Tracking
 --=========================================================================================
+---@param now number
 local function prune_hawks(now)
     local hawks = CTH.active_hawks
     if type(hawks) ~= "table" then
@@ -445,6 +463,9 @@ function CTH.reset_hawks()
     CTH.active_hawks = {}
 end
 
+---@param now? number
+---@param duration? number
+---@return number
 function CTH.record_hawk_cast(now, duration)
     now = now or (api.get_time and api.get_time() or 0)
     local dur = (type(duration) == "number" and duration > 0) and duration or HAWK_DURATION
@@ -460,6 +481,8 @@ function CTH.record_hawk_cast(now, duration)
     return #hawks
 end
 
+---@param now? number
+---@return number, number?, number?, number?, number?
 function CTH.get_active_hawks(now)
     now = now or (api.get_time and api.get_time() or 0)
     local hawks = prune_hawks(now)
@@ -484,6 +507,7 @@ end
 -- positional, oldest first (index 1 = soonest to expire). Entries shift on
 -- FIFO eviction, so paint by index, not identity. The aggregate API above
 -- stays for the guide lanes and the aura badge.
+---@param now? number
 function CTH.get_hawk_entries(now)
     now = now or (api.get_time and api.get_time() or 0)
     local hawks = prune_hawks(now)
@@ -504,8 +528,9 @@ function CTH.get_hawk_entries(now)
     return entries
 end
 
+---@param spell_id number|string|nil
 local function is_summon_hawk_spell(spell_id)
-    if HAWK_SPELL_IDS[spell_id] == true then
+    if spell_id ~= nil and HAWK_SPELL_IDS[spell_id] == true then
         return true
     end
     if type(api.GetSpellInfo) ~= "function" then
@@ -521,6 +546,8 @@ local function is_summon_hawk_spell(spell_id)
     return name == "Summon Hawk"
 end
 
+---@param unit string
+---@param spell_id? number
 function CTH.on_spellcast_succeeded(unit, spell_id)
     if unit ~= "player" or type(spell_id) ~= "number" then
         return
@@ -552,6 +579,7 @@ end
 -- Placed-trap lifetime (diag expansion P2, trap-lane R2): the single clear seam
 -- for CTH.placed_trap. Expiry and trigger both clear through here; the trap
 -- painter's own expiry clear stays as the paint-time backstop.
+---@param key string
 function CTH.clear_placed_trap(key)
     local placed = CTH.placed_trap
     if type(placed) ~= "table" then
@@ -617,6 +645,8 @@ local function forever_totem_dur_enabled()
     return st.family == "FOREVER" and type(api.GetTotemDuration) == "function"
 end
 
+---@param icon table
+---@param db table?
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "class_tools_hud_font")
     local size = tonumber(cfg_val(db, "class_tools_hud_text_size")) or 13
@@ -639,6 +669,10 @@ local function apply_icon_font(icon, db)
     hud_shared.apply_text_shadow(icon.count_text)
 end
 
+---@param parent table?
+---@param slot table
+---@param index number
+---@param db table?
 local function create_icon(parent, slot, index, db)
     local f = CreateFrame("Frame", addon_name .. "ClassToolsIcon" .. index, parent)
     f.slot = slot
@@ -707,6 +741,7 @@ end
 -- (fail-closed, never fabricated). No per-frame allocation: the bar and its
 -- track texture are created once per icon and reused.
 --=========================================================================================
+---@param size number
 local function vertical_bar_width(size)
     local s = type(size) == "number" and size or CTH.DEFAULTS.class_tools_hud_icon_size
     if type(api.is_secret) == "function" and api.is_secret(s) then
@@ -719,6 +754,8 @@ local function vertical_bar_width(size)
     return w
 end
 
+---@param icon table
+---@param size number
 local function layout_vertical_bar(icon, size)
     local bar = icon.vbar
     if bar == nil then
@@ -739,6 +776,8 @@ local function layout_vertical_bar(icon, size)
     end
 end
 
+---@param icon table
+---@return table?
 local function ensure_vertical_bar(icon)
     if icon.vbar ~= nil then
         return icon.vbar
@@ -784,6 +823,7 @@ local function ensure_vertical_bar(icon)
     return bar
 end
 
+---@param icon table
 local function hide_vertical_bar(icon)
     if icon == nil then
         return
@@ -796,6 +836,9 @@ local function hide_vertical_bar(icon)
     end
 end
 
+---@param icon table
+---@param fraction number
+---@param color table
 local function set_vertical_bar(icon, fraction, color)
     if type(fraction) ~= "number" then
         hide_vertical_bar(icon)
@@ -833,6 +876,7 @@ end
 --=========================================================================================
 -- Layout & Settings
 --=========================================================================================
+---@param self table
 function CTH.layout(self)
     local frame = CTH.frame
     if not frame then
@@ -909,6 +953,7 @@ function CTH.layout(self)
     end
 end
 
+---@param self table
 function CTH.save_position(self)
     local x, y = hud_shared.hud_save_position(CTH.frame, api)
     if x == nil then
@@ -920,6 +965,7 @@ function CTH.save_position(self)
     CTH.apply_settings(self)
 end
 
+---@param self table
 function CTH.apply_settings(self)
     self = self or ST
     local frame = CTH.frame
@@ -952,6 +998,8 @@ end
 --=========================================================================================
 -- Aura, Spell Cooldown & Totem Painters
 --=========================================================================================
+---@param icon table
+---@param explicit_tex number|string|nil
 local function ensure_icon_texture(icon, explicit_tex)
     local tex = explicit_tex
     if not tex then
@@ -966,6 +1014,9 @@ local function ensure_icon_texture(icon, explicit_tex)
     end
 end
 
+---@param icon table
+---@param rem number
+---@param show_text boolean
 local function set_countdown_text(icon, rem, show_text)
     if not show_text or type(rem) ~= "number" or rem <= 0 then
         icon.text:Hide()
@@ -984,6 +1035,10 @@ local function set_countdown_text(icon, rem, show_text)
     icon.text:Show()
 end
 
+---@param unit string
+---@param slot table
+---@param filter string
+---@param now number
 local function scan_slot_aura(unit, slot, filter, now)
     if type(api.UnitAura) ~= "function" then
         return false, nil, nil, nil
@@ -1068,6 +1123,9 @@ local function scan_slot_aura(unit, slot, filter, now)
     return false, nil, nil, nil
 end
 
+---@param slot table
+---@param now number
+---@return boolean, number?, number?, number, number|string?
 local function read_spell_cd(slot, now)
     local query = slot_query(slot)
     local start, duration, restricted
@@ -1117,6 +1175,9 @@ local function read_spell_cd(slot, now)
     return false, start_n, dur_n, rem, query
 end
 
+---@param icon table
+---@param now number
+---@param show_text boolean
 local function paint_totem_slot(icon, now, show_text)
     local slot = icon.slot
     local t_slot = slot.totem_slot
@@ -1196,6 +1257,9 @@ local function paint_totem_slot(icon, now, show_text)
     hide_vertical_bar(icon)
 end
 
+---@param icon table
+---@param now number
+---@param show_text boolean
 local function paint_trap_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1254,6 +1318,9 @@ local function paint_trap_slot(icon, now, show_text)
     end
 end
 
+---@param icon table
+---@param now number
+---@param show_text boolean
 local function paint_aura_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1325,6 +1392,9 @@ end
 -- definite-absent on an EQUIPPED weapon paints the warn face; unknown
 -- (nil detail / unequipped / throwing read) never claims missing - it dims to
 -- the inactive face, matching paint_aura_slot's absent rendering.
+---@param icon table
+---@param now number
+---@param show_text boolean
 local function paint_enchant_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1404,6 +1474,9 @@ local function paint_enchant_slot(icon, now, show_text)
     icon.text:Hide()
 end
 
+---@param icon table
+---@param now number
+---@param show_text boolean
 local function paint_spell_slot(icon, now, show_text)
     local slot = icon.slot
     ensure_icon_texture(icon, nil)
@@ -1436,6 +1509,10 @@ local function paint_spell_slot(icon, now, show_text)
     end
 end
 
+---@param icon table
+---@param index number
+---@param now number
+---@param show_text boolean
 local function paint_preview(icon, index, now, show_text)
     local slot = icon.slot
     hide_vertical_bar(icon)
@@ -1458,6 +1535,8 @@ local function paint_preview(icon, index, now, show_text)
     set_countdown_text(icon, rem, show_text)
 end
 
+---@param self table
+---@param now? number
 function CTH.update(self, now)
     self = self or ST
     local frame = CTH.frame
@@ -1565,6 +1644,8 @@ local function register_design_element()
         available = function()
             return CTH.ready == true and CTH.options_visible(ST)
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local db = class_db(ST)
             db.class_tools_hud_x = floor(x + 0.5)
@@ -1581,6 +1662,7 @@ local function register_design_element()
             get = function()
                 return class_db(ST).class_tools_hud_locked ~= false
             end,
+            ---@param locked boolean
             set = function(locked)
                 class_db(ST).class_tools_hud_locked = locked
                 CTH.apply_settings(ST)
@@ -1590,6 +1672,7 @@ local function register_design_element()
     CTH.design_registered = true
 end
 
+---@param self table
 function CTH.init(self)
     self = self or ST
     if CTH.ready or CTH.inert then

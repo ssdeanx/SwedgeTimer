@@ -80,6 +80,105 @@
 --=========================================================================================
 local addon_name, st = ...
 
+---@class STPracticeSim
+---@field active_seals table<string, boolean>
+---@field n_active_seals number
+---@field seal_1_label string?
+---@field seal_2_label string?
+---@field fading_seal_label string?
+---@field fading_seal_expires number
+---@field effective_speed number
+---@field effective_gcd number
+---@field has_bloodlust boolean
+---@field has_haste_pot boolean
+---@field has_abacus boolean
+---@field has_dst boolean
+---@field bl_buff_expires number
+---@field haste_pot_buff_expires number
+---@field abacus_buff_expires number
+---@field abacus_cooldown_expires number
+---@field dst_buff_expires number
+---@field dst_icd_expires number
+---@field cs_cooldown_expires number
+---@field judge_cooldown_expires number
+---@field consec_cooldown_expires number
+---@field aw_cooldown_expires number
+---@field aw_buff_expires number
+---@field fight_active boolean
+---@field fight_start_time number
+---@field fight_bl_delay number
+---@field fight_bl_fired boolean
+---@field attack_paused boolean
+---@field attack_pause_pending boolean
+---@field swing_held boolean
+---@field twist_attempted boolean
+---@field queued_ability string?
+---@field queue_timestamp number
+---@field swing_active boolean
+---@field swing_ends_at number
+---@field gcd_active boolean
+---@field gcd_expires number
+---@field queue_window number
+---@field locked_rotation string?
+
+---@class STPracticeOut
+---@field gcd_started boolean?
+---@field gcd_blocked boolean?
+---@field queued boolean?
+---@field seal_changed boolean?
+---@field twist_armed boolean?
+---@field buff_changed boolean?
+---@field cooldown_set boolean?
+---@field resumed_attack boolean?
+---@field ignored boolean?
+---@field judged_seal string?
+---@field held_swing boolean?
+---@field seal_faded boolean?
+---@field buffs_changed boolean?
+---@field bl_fired boolean?
+---@field swing_ready boolean?
+---@field attack_paused boolean?
+---@field attack_resumed boolean?
+---@field fight_elapsed boolean?
+---@field queue_ready boolean?
+---@field twist_attempted boolean?
+---@field seal_consumed string?
+---@field combo_opened boolean?
+---@field combo_recorded boolean?
+---@field timeline_event table?
+---@field move_started boolean?
+---@field move_ended boolean?
+---@field energy number?
+---@field execute_phase_entered boolean?
+---@field execute_phase_exited boolean?
+---@field fight_time number?
+---@field grade string?
+---@field lead_ms number?
+---@field result string?
+---@field key string?
+---@field feedback string?
+---@field computed_grade string?
+---@field attack_pause_pending boolean?
+
+---@class STPracticeScore
+---@field attempts number
+---@field hits number
+---@field total_points number
+---@field error_sum_ms number
+---@field error_count number
+---@field best_grade string?
+---@field last_grade string?
+---@field recent_points number[]
+---@field recent_hits number
+
+---@class STPracticeTimelineEvent
+---@field time number
+---@field lane string?
+---@field texture number|string?
+---@field result string?
+---@field seal_active string?
+
+
 st.practice = st.practice or {}
 
 -- Seconds the older seal keeps twisting after a new seal is cast (archive sim_cast_seal).
@@ -162,6 +261,8 @@ st.practice.SWING_ACTION_LABELS = {
 
 -- Abbreviate a keybind string to max 3 characters for icon labels (archive
 -- shorten_keybind 183-225, verbatim logic). Pure: no WoW API.
+---@param key string?
+---@return string
 function st.practice.shorten_keybind(key)
     if not key or key == "" then return "" end
 
@@ -227,6 +328,8 @@ end
 
 -- Fight clock label for the panel (archive sim_update 3393: "Fight: m:ss").
 -- Negative inputs clamp to 0.
+---@param elapsed number
+---@return string
 function st.practice.format_fight_time(elapsed)
     if type(elapsed) ~= "number" or elapsed < 0 then
         elapsed = 0
@@ -239,6 +342,8 @@ end
 -- Timeline lane for a cast ability (archive sim_cast_seal 3087-3093 +
 -- sim_cast_ability 3165-3168): seals log on their seal lane, cs/judge/consec on
 -- their own lane, everything else (aw/hpot/abacus/stop/sotc) logs nothing.
+---@param ability_key string
+---@return string?
 function st.practice.cast_timeline_lane(ability_key)
     if ability_key == "cs" or ability_key == "judge" or ability_key == "consec" then
         return ability_key
@@ -256,6 +361,7 @@ end
 
 -- Fresh simulation state (archive 72-117 field-for-field, plus the phase-1 additions
 -- documented in the header). All times are in the caller's clock domain.
+---@return STPracticeSim
 function st.practice.new_sim()
     return {
         active_seals = {},       -- [seal_label] = true
@@ -315,6 +421,7 @@ end
 --     state; the caller re-runs apply_haste() / begin_fight()).
 --   * has_abacus/abacus_* and has_dst/dst_* are NOT reset either (the archive clears them
 --     through stop_fight -> deactivate_* instead; end_fight() mirrors that here).
+---@param sim STPracticeSim
 function st.practice.reset(sim)
     sim.active_seals = {}
     sim.n_active_seals = 0
@@ -365,6 +472,9 @@ end
 --   * A swing already in flight is capped to the new speed (remaining time may only
 --     shrink), mirroring the archive's "swing_timer > speed -> swing_timer = speed".
 -- base_speed nil or <= 0 falls back to 3.5 (the archive's UnitAttackSpeed fallback).
+---@param sim STPracticeSim
+---@param base_speed number?
+---@param now number
 function st.practice.apply_haste(sim, base_speed, now)
     if sim.locked_rotation then
         local preset = st.practice.PRESETS[sim.locked_rotation]
@@ -378,6 +488,7 @@ function st.practice.apply_haste(sim, base_speed, now)
         end
     end
 
+    ---@cast base_speed number
     if type(base_speed) ~= "number" or base_speed <= 0 then
         base_speed = 3.5
     end
@@ -416,6 +527,9 @@ end
 -- (st.nextaction.calculate_rotation, the archived rotation.lua:140-172) so they are not
 -- duplicated here. TOCs load nextaction.lua before practice.lua; the guard returns nil
 -- only if the module is loaded without it.
+---@param sim STPracticeSim
+---@param locked_rotation string?
+---@return string?
 function st.practice.determine_rotation(sim, locked_rotation)
     local locked = locked_rotation or sim.locked_rotation
     if locked then
@@ -432,6 +546,10 @@ end
 -- 2592-2690, minus UI/sound). Unlike cast("hpot") these start no GCD, matching the
 -- archive's button paths. Guarded against redundant activation (the original expiry
 -- is kept); clearing is unconditional. The caller re-runs apply_haste() afterwards.
+---@param sim STPracticeSim
+---@param now number
+---@param on boolean?
+---@return boolean
 function st.practice.set_bloodlust(sim, now, on)
     if on then
         if sim.has_bloodlust then return false end
@@ -445,6 +563,10 @@ function st.practice.set_bloodlust(sim, now, on)
     return true
 end
 
+---@param sim STPracticeSim
+---@param now number
+---@param on boolean?
+---@return boolean
 function st.practice.set_haste_pot(sim, now, on)
     if on then
         if sim.has_haste_pot then return false end
@@ -464,6 +586,15 @@ end
 
 -- Append a timeline event (archive log_timeline_event 1881-1898): no-op while no
 -- fight runs. `time` is fight-relative. Returns the new count.
+---@param events table
+---@param count number
+---@param sim STPracticeSim
+---@param now number
+---@param lane string?
+---@param texture number|string?
+---@param result string?
+---@param seal_active string?
+---@return number
 function st.practice.push_timeline_event(events, count, sim, now, lane, texture, result, seal_active)
     if not sim.fight_active then
         return count
@@ -480,6 +611,9 @@ function st.practice.push_timeline_event(events, count, sim, now, lane, texture,
 end
 
 -- Latest event time (archive timeline_max_time, computed on demand).
+---@param events table
+---@param count number
+---@return number
 function st.practice.timeline_max_time(events, count)
     local max_time = 0
     for i = 1, (count or 0) do
@@ -513,6 +647,8 @@ st.practice.TL_CADENCE_GCD = 1.5
 st.practice.TL_CADENCE_CYCLE = 3.5
 
 -- A fraction clamped to [0, 1]; a non-number reads the shipped default.
+---@param value number
+---@return number
 local function tl_fraction(value)
     value = tonumber(value) or st.practice.TL_PLAYHEAD_FRACTION
     if value < 0 then
@@ -525,6 +661,9 @@ end
 
 -- The playhead's x inside the strip: `fraction` of the VISIBLE width. A zero/absent
 -- width answers 0 (nothing to place against), never a guess.
+---@param width number
+---@param fraction number
+---@return number
 function st.practice.timeline_playhead_x(width, fraction)
     width = tonumber(width) or 0
     if width < 0 then
@@ -535,6 +674,10 @@ end
 
 -- Pixels per second for a strip that shows `horizon` seconds to the RIGHT of the
 -- playhead: the playhead is fixed, so the right part of the strip IS the horizon.
+---@param width number
+---@param fraction number
+---@param horizon number
+---@return number
 function st.practice.timeline_pps(width, fraction, horizon)
     width = tonumber(width) or 0
     horizon = tonumber(horizon) or st.practice.TL_HORIZON_SECONDS
@@ -550,6 +693,11 @@ end
 
 -- x of an event at the absolute clock `at`, seen at `now`: ahead of now sits to the
 -- RIGHT of the playhead, a past event to the LEFT. Nil when either clock is unknown.
+---@param playhead_x number
+---@param at number
+---@param now number
+---@param pps number
+---@return number?
 function st.practice.timeline_event_x(playhead_x, at, now, pps)
     at = tonumber(at)
     now = tonumber(now)
@@ -562,6 +710,11 @@ end
 -- The absolute-clock window on screen, left edge .. right edge: `fraction` of the
 -- width behind the playhead, the rest of the horizon ahead. A dead clock (pps <= 0)
 -- collapses the window onto `now` (nothing can be placed).
+---@param now number
+---@param width number
+---@param pps number
+---@param fraction number
+---@return number, number
 function st.practice.timeline_window(now, width, pps, fraction)
     now = tonumber(now) or 0
     width = tonumber(width) or 0
@@ -575,6 +728,11 @@ end
 
 -- Index range of the ascending `events` that fall inside [from_at, to_at]; nil when
 -- the window is empty. A pure read: no allocation, no re-order.
+---@param events table
+---@param count number
+---@param from_at number
+---@param to_at number
+---@return number?, number?
 function st.practice.timeline_slice(events, count, from_at, to_at)
     if type(events) ~= "table" or type(from_at) ~= "number" or type(to_at) ~= "number" then
         return nil
@@ -594,6 +752,8 @@ end
 -- Is this rotation row a cue the preview may show? The class's OWN published fact:
 -- a row the tree cannot read today (`live == false`) or the engine cannot ask for
 -- (`engine == false`) is not a cue.
+---@param row table
+---@return boolean
 function st.practice.timeline_row_is_cue(row)
     return type(row) == "table" and row.live == true and row.engine == true
 end
@@ -608,12 +768,22 @@ end
 -- instead of being re-based on `now` every rebuild. `out` is reused slot-for-slot
 -- (no per-tick allocation); the returned count is the truth, slots past it are
 -- stale and must be ignored.
+---@param out table?
+---@param rotation table?
+---@param anchor number?
+---@param now number
+---@param horizon number
+---@param gcd number
+---@param cycle number
+---@return table, number
 function st.practice.timeline_cadence(out, rotation, anchor, now, horizon, gcd, cycle)
     out = type(out) == "table" and out or {}
+    ---@cast out table
     local rows = type(rotation) == "table" and #rotation or 0
     if rows == 0 then
         return out, 0
     end
+    ---@cast rotation table
     now = tonumber(now) or 0
     horizon = tonumber(horizon) or st.practice.TL_HORIZON_SECONDS
     if horizon < 0 then
@@ -705,6 +875,8 @@ end
 
 -- Opening rotation band for a fight (archive start_fight 2866-2876): one band at
 -- time 0 when the rotation resolves, none when it does not.
+---@param rotation string?
+---@return table, number
 function st.practice.bands_for_fight(rotation)
     if not rotation then
         return {}, 0
@@ -715,6 +887,11 @@ end
 -- Record a rotation change as a timeline band (archive update_rotation_tracking
 -- 1557-1579, minus the display/HUD half which lives in practice_ui.lua). Appends
 -- only when the rotation differs from the last band. Returns the new band count.
+---@param bands table
+---@param band_count number
+---@param rotation string?
+---@param fight_time number
+---@return number
 function st.practice.track_rotation_band(bands, band_count, rotation, fight_time)
     if not rotation then
         return band_count
@@ -735,6 +912,8 @@ end
 
 -- Start a fresh swing: it completes after the current effective_speed (the archive's
 -- st.player.reset_swing_timer is called by start_fight and sim_startattack).
+---@param sim STPracticeSim
+---@param now number
 function st.practice.start_swing(sim, now)
     sim.swing_active = true
     sim.swing_ends_at = now + sim.effective_speed
@@ -744,6 +923,9 @@ end
 -- the swing, and fires Bloodlust immediately when bl_delay is 0 and the rotation is not
 -- locked. The caller should apply_haste() afterwards (Bloodlust changes the speed), and
 -- must call end_fight() before starting another fight.
+---@param sim STPracticeSim
+---@param now number
+---@param opts table
 function st.practice.begin_fight(sim, now, opts)
     if sim.fight_active then return end
     opts = opts or {}
@@ -791,6 +973,7 @@ end
 -- End the fight (archive stop_fight 2891-2953): clears the queue, attack/pause state,
 -- timed buffs (Bloodlust/pot/Abacus/DST) and all cooldowns. locked_rotation persists.
 -- The caller must apply_haste() afterwards to re-derive speed/GCD.
+---@param sim STPracticeSim
 function st.practice.end_fight(sim)
     if not sim.fight_active then return end
 
@@ -833,6 +1016,11 @@ local RESUME_ABILITIES = { cs = true, judge = true, sob = true, aw = true }
 
 -- Cast a simulated ability (archive sim_cast 2958-3024 + the per-type bodies below).
 -- See the header for the full out-flag contract. "stop" routes to pause_attack().
+---@param sim STPracticeSim
+---@param ability_key string
+---@param now number
+---@param out STPracticeOut
+---@return STPracticeOut
 function st.practice.cast(sim, ability_key, now, out)
     out.gcd_started = false
     out.gcd_blocked = false
@@ -1038,6 +1226,8 @@ end
 
 -- Stop attacking (archive sim_stopattack 4201-4213): clears the queue; pauses immediately
 -- when no swing is in flight, otherwise lets the current swing finish and holds it.
+---@param sim STPracticeSim
+---@param now number
 function st.practice.pause_attack(sim, now)
     if not sim.fight_active or sim.attack_paused or sim.attack_pause_pending then return end
     sim.queued_ability = nil
@@ -1053,6 +1243,9 @@ end
 -- Shared resume body (archive sim_startattack 4215-4227): clears the pause flags; a held
 -- swing becomes immediately due (tick reports swing_ready for it), otherwise a fresh
 -- swing starts at the current effective_speed.
+---@param sim STPracticeSim
+---@param now number
+---@param out STPracticeOut
 local function resume_attack_internal(sim, now, out)
     local held = sim.swing_held
     sim.attack_paused = false
@@ -1070,6 +1263,10 @@ end
 -- Resume the attack (always resumes + starts/releases a swing, like sim_startattack).
 -- out.resumed_attack is always true; out.held_swing is true when a held swing was
 -- released (immediately due) and false otherwise.
+---@param sim STPracticeSim
+---@param now number
+---@param out STPracticeOut
+---@return STPracticeOut
 function st.practice.resume_attack(sim, now, out)
     resume_attack_internal(sim, now, out)
     out.resumed_attack = true
@@ -1083,6 +1280,11 @@ end
 -- Advance the simulation (archive sim_update 3284-3425 + process_spell_queue 3252-3279).
 -- `elapsed` is accepted for call-site parity with the archive's frame delta but the
 -- simulation is driven by absolute `now` values. See the header for the out contract.
+---@param sim STPracticeSim
+---@param now number
+---@param elapsed number
+---@param out STPracticeOut
+---@return STPracticeOut
 function st.practice.tick(sim, now, elapsed, out)
     -- `elapsed` is the frame delta; the simulation is driven by absolute `now`, so the
     -- parameter is accepted for call-site parity with the archive and deliberately not
@@ -1242,6 +1444,10 @@ end
 --   out.timeline_event { lane="melee", texture, result, seal, seal_active } - `seal` is
 --     the seal active at swing time (blood wins), captured before the consume.
 -- The DST proc is not run here (call maybe_dst_proc() after this, if enabled).
+---@param sim STPracticeSim
+---@param now number
+---@param out STPracticeOut
+---@return STPracticeOut
 function st.practice.on_swing(sim, now, out)
     local result = (sim.n_active_seals >= 2) and "twist" or "miss"
 
@@ -1345,6 +1551,10 @@ end
 -- proc the buff runs 10 s and the ICD 20 s. Chance = PPM 4.0 * effective_speed / 60.
 -- The archive gates the whole check on the enable setting and the rotation lock at the
 -- call site; this function deliberately does not (gate it in phase 2).
+---@param sim STPracticeSim
+---@param now number
+---@param roll number
+---@return boolean
 function st.practice.maybe_dst_proc(sim, now, roll)
     if sim.has_dst then return false end
     if type(roll) ~= "number" then return false end
@@ -1364,6 +1574,8 @@ end
 --=========================================================================================
 
 -- Classify one timeline event for grading (archive classify_swing_event 1669-1679).
+---@param event table
+---@return string
 function st.practice.CLASSIFY(event)
     if event.result == "twist" then
         return "twist"
@@ -1407,6 +1619,11 @@ st.practice.IMPLICIT_AUTO = {
 
 -- Evaluate one CS-delimited segment (archive evaluate_segment 1721-1808, verbatim).
 -- Returns results_fragment (event_index -> result) and the next 2/2/5 sub-pattern index.
+---@param segment_swings table
+---@param rotation table
+---@param is_opener boolean?
+---@param sub_pattern_idx number?
+---@return table, number?
 local function evaluate_segment(segment_swings, rotation, is_opener, sub_pattern_idx)
     local results_fragment = {}
     local patterns = st.practice.CS_SEGMENT_PATTERNS[rotation]
@@ -1497,6 +1714,11 @@ end
 --   count   - number of events to process (events[1..count])
 --   bands   - array of { start_time, rotation } rotation bands
 --   returns results[event_index] = { expected, actual, correct } or { skipped = true }
+---@param events table
+---@param count number
+---@param bands table
+---@param band_count number
+---@return table
 local function analyze_events(events, count, bands, band_count)
     local results = {}
     if not band_count or band_count == 0 then return results end
@@ -1561,6 +1783,11 @@ local function analyze_events(events, count, bands, band_count)
 end
 
 -- Grading entry point used by the tests and phase 2 (see the input contract above).
+---@param events table
+---@param count number
+---@param bands table
+---@param band_count number
+---@return table
 function st.practice.analyze(events, count, bands, band_count)
     return analyze_events(events, count, bands, band_count)
 end
@@ -1599,6 +1826,8 @@ st.practice.SCORE_WINDOW = 20
 -- Grade one successful twist by its swap lead time (ms). A nil/non-number lead means
 -- the success has no measurable swap (dual seals with no fade window); it grades C,
 -- the neutral middle, rather than rewarding or punishing an unmeasured attempt.
+---@param lead_ms number?
+---@return string
 function st.practice.grade_twist(lead_ms)
     if type(lead_ms) ~= "number" then
         return "C"
@@ -1617,6 +1846,7 @@ end
 
 -- Fresh session score accumulator (pure data; the caller owns it, typically one per
 -- practice session on the UI side).
+---@return STPracticeScore
 function st.practice.new_score()
     return {
         attempts = 0,       -- twist attempts recorded (swings with no attempt are not attempts)
@@ -1633,6 +1863,10 @@ end
 
 -- Record one graded attempt. A nil grade means "no attempt" and records nothing.
 -- Deterministic: no clock, no randomness; repeated sequences give identical states.
+---@param score STPracticeScore
+---@param grade string?
+---@param lead_ms number?
+---@return STPracticeScore
 function st.practice.record_attempt(score, grade, lead_ms)
     if not score or not grade then
         return score
@@ -1672,6 +1906,8 @@ end
 -- The rolling hit-rate / rolling points (last SCORE_WINDOW attempts) and the mean
 -- timing error ride alongside it as the accuracy + consistency readouts. An empty
 -- accumulator scores 0 with zero rates and a nil mean error.
+---@param score STPracticeScore
+---@return table
 function st.practice.score_summary(score)
     local s = score or st.practice.new_score()
     local attempts = s.attempts or 0
@@ -1772,6 +2008,8 @@ H.SCENARIO_ORDER = H.SCENARIO_ORDER or {}
 
 -- Register a scenario spec (see the contract above). Returns the spec, or nil plus an
 -- error string. The first registration wins; duplicates are rejected loudly.
+---@param spec table
+---@return table?, string?
 function H.register_scenario(spec)
     if type(spec) ~= "table" then
         return nil, "scenario spec must be a table"
@@ -1793,6 +2031,8 @@ function H.register_scenario(spec)
     return spec
 end
 
+---@param key string?
+---@return table?
 function H.get_scenario(key)
     if type(key) ~= "string" then
         return nil
@@ -1802,6 +2042,8 @@ end
 
 -- Every registered scenario, in registration order; a class filter keeps specs whose
 -- class matches or is unset (nil = all classes).
+---@param class string?
+---@return table
 function H.scenarios_for_class(class)
     local list = {}
     for i = 1, #H.SCENARIO_ORDER do
@@ -1816,6 +2058,10 @@ end
 --=========================================================================================
 -- Harness: sessions
 --=========================================================================================
+---@param key string
+---@param now number
+---@param opts table?
+---@return table?, string?
 function H.new_session(key, now, opts)
     local spec = H.SCENARIOS[key]
     if not spec then
@@ -1836,6 +2082,10 @@ function H.new_session(key, now, opts)
     }
 end
 
+---@param session table
+---@param now number?
+---@param opts table?
+---@return boolean
 function H.begin_session(session, now, opts)
     if not session or not session.spec or session.active then
         return false
@@ -1870,6 +2120,11 @@ function H.begin_session(session, now, opts)
     return true
 end
 
+---@param session table
+---@param now number
+---@param elapsed number
+---@param out STPracticeOut
+---@return STPracticeOut
 function H.tick_session(session, now, elapsed, out)
     out = out or {}
     if not session or not session.spec or not session.active then
@@ -1883,6 +2138,9 @@ function H.tick_session(session, now, elapsed, out)
     return out
 end
 
+---@param session table
+---@param now number
+---@return boolean
 function H.end_session(session, now)
     if not session or not session.spec or not session.active then
         return false
@@ -1900,6 +2158,10 @@ end
 -- Exact-time action hook: the caller reports one action (a cast, a shift, a movement
 -- decision) with its true timestamp, so scenarios grade the action time, not the next
 -- tick that observes its effect.
+---@param session table
+---@param key string|number|table
+---@param now number
+---@return string?
 function H.scenario_event(session, key, now)
     if not session or not session.spec or not session.active then
         return nil
@@ -1917,6 +2179,10 @@ function H.scenario_event(session, key, now)
 end
 
 -- Scenario timing query; nil plus an error string for an unknown query name.
+---@param session table
+---@param name string
+---@param now number
+---@return table|number|string|boolean|nil, string?
 function H.query(session, name, now)
     if not session or not session.spec then
         return nil, "no session"
@@ -1938,6 +2204,10 @@ H.new_score = st.practice.new_score
 H.record_attempt = st.practice.record_attempt
 H.score_summary = st.practice.score_summary
 
+---@param session table
+---@param grade string?
+---@param lead_ms number?
+---@return table?
 function H.record_session_attempt(session, grade, lead_ms)
     if not session then
         return nil
@@ -1946,6 +2216,8 @@ function H.record_session_attempt(session, grade, lead_ms)
     return session.score
 end
 
+---@param session table
+---@return table?
 function H.session_summary(session)
     if not session then
         return nil
@@ -1957,6 +2229,9 @@ end
 -- { max = <number>, grade = <string> }; the first band whose max covers the value wins
 -- and a final band without a max is the fallback for everything larger. A non-number
 -- value returns the fallback grade when one exists, else nil (never a grade on a guess).
+---@param value number
+---@param bands table
+---@return string?
 function H.grade_band(value, bands)
     if type(bands) ~= "table" then
         return nil
@@ -1983,6 +2258,8 @@ end
 -- Build a deterministic window list: window i runs
 -- [first_start + (i-1) * (duration + gap), + duration]. `first_start` is absolute in the
 -- caller's clock domain; the same opts always produce the same windows (no randomness).
+---@param opts table
+---@return table
 function H.build_windows(opts)
     opts = opts or {}
     local count = opts.count or 0
@@ -2004,6 +2281,9 @@ function H.build_windows(opts)
 end
 
 -- The window containing t (start inclusive, end exclusive), or nil.
+---@param windows table
+---@param t number
+---@return table?
 function H.window_at(windows, t)
     if type(t) ~= "number" then
         return nil
@@ -2019,6 +2299,9 @@ function H.window_at(windows, t)
 end
 
 -- The first window that has not ended at t (the active one included), or nil.
+---@param windows table
+---@param t number
+---@return table?
 function H.next_window(windows, t)
     if type(t) ~= "number" then
         return nil
@@ -2034,6 +2317,9 @@ function H.next_window(windows, t)
 end
 
 -- Seconds until the next window starts: 0 while inside a window, nil when none is left.
+---@param windows table
+---@param t number
+---@return number?
 function H.time_to_next_window(windows, t)
     local w = H.next_window(windows, t)
     if not w then
@@ -2046,6 +2332,9 @@ function H.time_to_next_window(windows, t)
 end
 
 -- Seconds left in the window containing t (nil between windows).
+---@param windows table
+---@param t number
+---@return number?
 function H.window_remaining(windows, t)
     local w = H.window_at(windows, t)
     if not w then
@@ -2057,10 +2346,10 @@ end
 -- Total seconds of [from, to] covered by windows. Windows are expected sorted by
 -- start_time; overlapping entries are merged so the span is counted once.
 --- Total seconds of [from, to] covered by windows.
---- @param windows table|nil
---- @param from number
---- @param to number
---- @return number
+---@param windows table|nil
+---@param from number
+---@param to number
+---@return number
 function H.overlap_seconds(windows, from, to)
     if type(windows) ~= "table" or type(from) ~= "number" or type(to) ~= "number" or to <= from then
         return 0
@@ -2096,19 +2385,34 @@ H.register_scenario({
     class = "PALADIN",
     kind = "paladin_twist",
     description = "Seal-twist timing drill on the paladin swing sim (the shipped practice session).",
+    ---@param now number
+    ---@param opts table
+    ---@return STPracticeSim
     new_state = function(now, opts)
         return st.practice.new_sim()
     end,
+    ---@param session table
+    ---@param now number
+    ---@param opts table
     begin = function(session, now, opts)
         st.practice.begin_fight(session.state, now, opts)
     end,
+    ---@param session table
+    ---@param now number
+    ---@param elapsed number
+    ---@param out table
     tick = function(session, now, elapsed, out)
         st.practice.tick(session.state, now, elapsed, out)
     end,
+    ---@param session table
+    ---@param now number
     finish = function(session, now)
         st.practice.end_fight(session.state)
     end,
     queries = {
+        ---@param session table
+        ---@param now number
+        ---@return number?
         time_to_swing = function(session, now)
             local sim = session.state
             if not sim or not sim.swing_active then
@@ -2116,6 +2420,9 @@ H.register_scenario({
             end
             return sim.swing_ends_at - (now or 0)
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         twist_window_remaining = function(session, now)
             local sim = session.state
             if not sim or not sim.fading_seal_label or not sim.fading_seal_expires then
@@ -2127,6 +2434,8 @@ H.register_scenario({
             end
             return remaining
         end,
+        ---@param session table
+        ---@return string?
         rotation = function(session)
             return st.practice.determine_rotation(session.state)
         end,
@@ -2150,6 +2459,8 @@ H.COMBO_LAG_BANDS = {
     { grade = "D" },
 }
 
+---@param opts table
+---@return table
 function H.new_combo(opts)
     opts = opts or {}
     local given = opts.pieces or H.COMBO_DEFAULTS.pieces
@@ -2171,6 +2482,10 @@ end
 -- The opener key opens the window. A window already running is not restarted (the first
 -- opener wins); an opener arriving after the previous window expired starts a fresh
 -- cycle (the piece log resets).
+---@param combo table
+---@param now number
+---@param key string?
+---@return boolean
 function H.combo_open(combo, now, key)
     if not combo or key ~= combo.opener then
         return false
@@ -2188,6 +2503,10 @@ end
 
 -- Record a required piece landing inside the window; first record per piece wins, and a
 -- piece arriving after the window closed is rejected (the caller can see false).
+---@param combo table
+---@param now number
+---@param key string
+---@return boolean
 function H.combo_record(combo, now, key)
     if not combo or not combo.open or type(now) ~= "number" then
         return false
@@ -2210,6 +2529,8 @@ function H.combo_record(combo, now, key)
     return true
 end
 
+---@param combo table
+---@return table
 function H.combo_missing(combo)
     local missing = {}
     if not combo then
@@ -2227,6 +2548,8 @@ end
 -- Evaluate the open window: { grade, lag, complete, missing }. A window with pieces
 -- still missing grades F (the combo did not land); otherwise the grade bands on the
 -- slowest piece's lag. Returns nil when no window is open.
+---@param combo table
+---@return table?
 function H.combo_evaluate(combo)
     if not combo or not combo.open then
         return nil
@@ -2250,6 +2573,9 @@ function H.combo_evaluate(combo)
     return detail
 end
 
+---@param combo table
+---@param now number
+---@return number?
 function H.combo_window_remaining(combo, now)
     if not combo or not combo.open or type(now) ~= "number" then
         return nil
@@ -2267,6 +2593,9 @@ H.register_scenario({
     class = "PALADIN",
     kind = "combo_windows",
     description = "AW combo drill: Avenging Wrath opens the window, the haste pieces must land inside it.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         return {
             sim = st.practice.new_sim(),
@@ -2275,6 +2604,9 @@ H.register_scenario({
             piece_seen = {},
         }
     end,
+    ---@param session table
+    ---@param now number
+    ---@param opts table
     begin = function(session, now, opts)
         local state = session.state
         st.practice.begin_fight(state.sim, now, opts)
@@ -2283,6 +2615,10 @@ H.register_scenario({
         state.piece_seen = {}
     end,
     -- Exact-time path: the caller reports each cast as it happens (best precision).
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?
     event = function(session, now, key)
         local combo = session.state.combo
         if H.combo_open(combo, now, key) then
@@ -2293,6 +2629,10 @@ H.register_scenario({
         end
         return nil
     end,
+    ---@param session table
+    ---@param now number
+    ---@param elapsed number
+    ---@param out table
     tick = function(session, now, elapsed, out)
         local state = session.state
         st.practice.tick(state.sim, now, elapsed, out)
@@ -2333,19 +2673,31 @@ H.register_scenario({
             end
         end
     end,
+    ---@param session table
+    ---@param now number
     finish = function(session, now)
         st.practice.end_fight(session.state.sim)
     end,
     queries = {
+        ---@param session table
+        ---@return table?
         combo_grade = function(session)
             return H.combo_evaluate(session.state.combo)
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         combo_window_remaining = function(session, now)
             return H.combo_window_remaining(session.state.combo, now)
         end,
+        ---@param session table
+        ---@return table
         combo_missing = function(session)
             return H.combo_missing(session.state.combo)
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         time_to_swing = function(session, now)
             local sim = session.state.sim
             if not sim or not sim.swing_active then
@@ -2363,6 +2715,10 @@ H.register_scenario({
 -- shell grades the cast legality the sim can see.)
 H.H5_DEFAULTS = { first_delay = 5, count = 5, duration = 2.5, gap = 5.5 }
 
+---@param windows table
+---@param cast_start number
+---@param cast_time number
+---@return string?
 function H.grade_move_cast(windows, cast_start, cast_time)
     if type(cast_start) ~= "number" then
         return nil
@@ -2391,9 +2747,15 @@ H.register_scenario({
     class = "HUNTER",
     kind = "forced_move",
     description = "Forced-move windows: stay mobile inside them, keep casts clear of the next window.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         return { in_window = false, current_index = nil }
     end,
+    ---@param now number
+    ---@param opts table
+    ---@return table
     windows = function(now, opts)
         opts = opts or {}
         local defaults = H.H5_DEFAULTS
@@ -2405,6 +2767,9 @@ H.register_scenario({
             label = opts.label or "move",
         })
     end,
+    ---@param session table
+    ---@param now number
+    ---@param opts table
     begin = function(session, now, opts)
         local state = session.state
         state.in_window = false
@@ -2414,6 +2779,10 @@ H.register_scenario({
     -- shell grades the cast legality against the windows (movement itself stays
     -- in-client). A number key is a cast start with no cast time; a table key carries
     -- { start = <time>, cast_time = <seconds> }. Anything else grades nothing.
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?
     event = function(session, now, key)
         local start_time, cast_time
         if type(key) == "number" then
@@ -2425,6 +2794,10 @@ H.register_scenario({
         end
         return H.grade_move_cast(session.windows, start_time, cast_time)
     end,
+    ---@param session table
+    ---@param now number
+    ---@param elapsed number
+    ---@param out table
     tick = function(session, now, elapsed, out)
         local state = session.state
         local w = H.window_at(session.windows, now)
@@ -2441,12 +2814,21 @@ H.register_scenario({
         end
     end,
     queries = {
+        ---@param session table
+        ---@param now number
+        ---@return boolean
         in_move_window = function(session, now)
             return H.window_at(session.windows, now) ~= nil
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         time_to_move = function(session, now)
             return H.time_to_next_window(session.windows, now)
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         window_remaining = function(session, now)
             return H.window_remaining(session.windows, now)
         end,
@@ -2469,6 +2851,10 @@ H.EXECUTE_ENTRY_BANDS = {
 
 -- Advance the phase tracker with a fresh HP fraction; returns "entered"/"exited" on a
 -- crossing and nil otherwise. A non-number fraction is an unknown reading: no change.
+---@param state table
+---@param now number
+---@param hp_fraction number
+---@return string?
 function H.execute_phase_update(state, now, hp_fraction)
     if not state or type(hp_fraction) ~= "number" then
         return nil
@@ -2491,6 +2877,10 @@ end
 
 -- Grade the rage pooled at the phase entry: S at the full entry target, F at empty,
 -- with the quarter bands between.
+---@param state table
+---@param rage number?
+---@param opts table?
+---@return string?
 function H.grade_execute_entry(state, rage, opts)
     local target = (opts and opts.entry_rage) or state.entry_rage or H.EXECUTE_DEFAULTS.entry_rage
     if type(rage) ~= "number" or type(target) ~= "number" or target <= 0 then
@@ -2523,6 +2913,9 @@ H.register_scenario({
     class = "WARRIOR",
     kind = "execute_phase",
     description = "Execute-phase entry: hold the BANK, cross 20% with rage pooled.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         opts = opts or {}
         return {
@@ -2534,6 +2927,9 @@ H.register_scenario({
             hp_fraction = nil,
         }
     end,
+    ---@param session table
+    ---@param now number
+    ---@param opts table
     begin = function(session, now, opts)
         local state = session.state
         state.phase_active = false
@@ -2546,6 +2942,10 @@ H.register_scenario({
     -- its true time rather than the next tick. The tick keeps reporting the latched
     -- flags for callers that poke state.hp_fraction directly; entry rage is graded
     -- through H.grade_execute_entry by the caller (the rage reading rides no query).
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?
     event = function(session, now, key)
         if type(key) ~= "number" then
             return nil
@@ -2553,15 +2953,24 @@ H.register_scenario({
         session.state.hp_fraction = key
         return H.execute_phase_update(session.state, now, key)
     end,
+    ---@param session table
+    ---@param now number
+    ---@param elapsed number
+    ---@param out table
     tick = function(session, now, elapsed, out)
         local transition = H.execute_phase_update(session.state, now, session.state.hp_fraction)
         out.execute_phase_entered = (transition == "entered")
         out.execute_phase_exited = (transition == "exited")
     end,
     queries = {
+        ---@param session table
+        ---@return boolean
         in_execute_phase = function(session)
             return session.state.phase_active == true
         end,
+        ---@param session table
+        ---@param now number
+        ---@return number?
         phase_time = function(session, now)
             if not session.state.phase_active or not session.state.phase_started_at then
                 return nil
@@ -2595,6 +3004,8 @@ H.POWERSHIFT_BANDS = {
     { grade = "F" },
 }
 
+---@param opts table
+---@return table
 function H.new_energy_state(opts)
     opts = opts or {}
     local defaults = H.POWERSHIFT_DEFAULTS
@@ -2610,6 +3021,9 @@ end
 
 -- Advance the energy pool to `now` (continuous regen, capped at the pool size). The
 -- first call only establishes the clock baseline.
+---@param state table
+---@param now number
+---@return number?
 function H.energy_update(state, now)
     if not state then
         return nil
@@ -2636,6 +3050,10 @@ function H.energy_update(state, now)
     return energy
 end
 
+---@param state table
+---@param now number
+---@param amount number
+---@return number?
 function H.energy_spend(state, now, amount)
     if not state then
         return nil
@@ -2651,6 +3069,8 @@ end
 
 -- Grade the energy at the moment of a shift (lower is better; the rule boundary is
 -- POWERSHIFT_DEFAULTS.rule_energy).
+---@param state table
+---@return string?
 function H.grade_powershift(state)
     if not state then
         return nil
@@ -2660,6 +3080,9 @@ end
 
 -- Apply one shift cycle: grade the energy, then grant the fixed refund (capped at the
 -- pool) and count the shift. Returns grade, energy.
+---@param state table
+---@param now number
+---@return string?, number?
 function H.powershift_cycle(state, now)
     if not state then
         return nil
@@ -2694,9 +3117,15 @@ H.register_scenario({
     class = "DRUID",
     kind = "energy_loop",
     description = "Powershift cadence: the shift rule as the sims read it (the class's own drill).",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         return H.new_energy_state(opts)
     end,
+    ---@param session table
+    ---@param now number
+    ---@param opts table
     begin = function(session, now, opts)
         -- Re-baseline the regen clock without draining the pool: a re-begin after the
         -- session ended must not grant phantom regen across the gap.
@@ -2706,6 +3135,10 @@ H.register_scenario({
     -- The grade comes from the CLASS's own drill (the class list is the single
     -- source of the shift rule); the shell's own model is the last-resort fallback
     -- for a flavour that ships no class drill at all.
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?
     event = function(session, now, key)
         if key ~= "shift" then
             return nil
@@ -2717,13 +3150,22 @@ H.register_scenario({
         local grade = H.powershift_cycle(session.state, now)
         return grade
     end,
+    ---@param session table
+    ---@param now number
+    ---@param elapsed number
+    ---@param out table
     tick = function(session, now, elapsed, out)
         out.energy = H.energy_update(session.state, now)
     end,
     queries = {
+        ---@param session table
+        ---@param now number
+        ---@return number?
         energy = function(session, now)
             return H.energy_update(session.state, now)
         end,
+        ---@param session table
+        ---@return string?
         grade_next_shift = function(session)
             return H.grade_powershift(session.state)
         end,
@@ -2744,6 +3186,10 @@ H.WEAVE_MARGIN_BANDS = {
     { grade = "D" },
 }
 
+---@param swing_duration number
+---@param effective_cast number
+---@param latency number
+---@return number?
 function H.weave_marker_fraction(swing_duration, effective_cast, latency)
     local weave = st.weave
     if not weave or not weave.get_marker_fraction then
@@ -2753,6 +3199,10 @@ function H.weave_marker_fraction(swing_duration, effective_cast, latency)
 end
 
 -- Seconds until the latest safe cast start, through weave.lua's model; nil without it.
+---@param state table
+---@param now number
+---@param next_swing_expiration number?
+---@return number?
 function H.weave_safe_start_in(state, now, next_swing_expiration)
     local weave = st.weave
     if not weave or not weave.get_safe_start_in or not state then
@@ -2763,6 +3213,10 @@ end
 
 -- Grade a cast start (swing fraction) plus its measured clip amount. Returns grade,
 -- marker; grade nil when the inputs cannot be scored.
+---@param state table
+---@param cast_start_fraction number?
+---@param clip_amount number?
+---@return string?, number?
 function H.grade_weave_cast(state, cast_start_fraction, clip_amount)
     if not state then
         return nil
@@ -2799,6 +3253,9 @@ H.register_scenario({
     class = "SHAMAN",
     kind = "weave_timing",
     description = "Spell-weave timing: start the cast before the swing marker, never clip.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         opts = opts or {}
         local defaults = H.WEAVE_DEFAULTS
@@ -2814,6 +3271,10 @@ H.register_scenario({
     -- The grade comes from the CLASS's own drill (the class list is the single
     -- source of the weave rule); the shell's own model is the last-resort fallback
     -- for a flavour that ships no class drill at all.
+    ---@param session table
+    ---@param now number
+    ---@param key string|number|table
+    ---@return string?
     event = function(session, now, key)
         local state = session.state
         local start_fraction, clip_amount
@@ -2833,6 +3294,8 @@ H.register_scenario({
         return grade
     end,
     queries = {
+        ---@param session table
+        ---@return number?
         marker_fraction = function(session)
             local state = session.state
             return H.weave_marker_fraction(state.swing_duration, state.effective_cast, state.latency)
@@ -2852,6 +3315,8 @@ H.register_scenario({
 -- missing reads, the H4 rule) grades nil, never a guessed tick.
 H.ROGUE_ENERGY_DEFAULTS = { tick_interval = 2, latency = 0.1 }
 
+---@param state table
+---@return number?
 function H.energy_tick_marker(state)
     if type(state) ~= "table" or state.tick_known == false then
         return nil
@@ -2880,6 +3345,10 @@ end
 -- Grade one spend start as a fraction of the tick cycle. A measured clip or a start
 -- past the marker is F; otherwise the margin to the marker bands through the shared
 -- weave bands. A nil marker or a non-number start grades nil (unscored).
+---@param state table
+---@param start_fraction table
+---@param clip_amount table
+---@return string?, number?
 function H.grade_energy_spend(state, start_fraction, clip_amount)
     local marker = H.energy_tick_marker(state)
     if marker == nil then
@@ -2907,6 +3376,9 @@ H.register_scenario({
     class = "ROGUE",
     kind = "energy_loop",
     description = "Spend late in the 2 s energy-tick cycle: start before the tick marker, never cap the pool.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         opts = opts or {}
         local defaults = H.ROGUE_ENERGY_DEFAULTS
@@ -2918,6 +3390,10 @@ H.register_scenario({
     end,
     -- Exact-time path: a number key is the spend-start fraction of the tick cycle; a
     -- table key is { start = <fraction>, clip = <measured tick clip> }.
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?, number?
     event = function(session, now, key)
         local start_fraction, clip_amount
         if type(key) == "number" then
@@ -2930,6 +3406,8 @@ H.register_scenario({
         return H.grade_energy_spend(session.state, start_fraction, clip_amount)
     end,
     queries = {
+        ---@param session table
+        ---@return number?
         tick_marker = function(session)
             return H.energy_tick_marker(session.state)
         end,
@@ -2955,6 +3433,9 @@ H.ROGUE_SS_MARGIN_BANDS = {
     { grade = "F" },
 }
 
+---@param state table
+---@param offset number
+---@return string?
 function H.grade_ss_after_swing(state, offset)
     if type(state) ~= "table" or state.swing_known == false then
         return nil
@@ -2988,6 +3469,9 @@ H.register_scenario({
     class = "ROGUE",
     kind = "swing_window",
     description = "Classic Era sword timing: Sinister Strike 0.1-0.2 s after the mainhand swing lands.",
+    ---@param now number
+    ---@param opts table
+    ---@return table
     new_state = function(now, opts)
         opts = opts or {}
         local defaults = H.ROGUE_SS_DEFAULTS
@@ -3000,6 +3484,10 @@ H.register_scenario({
     end,
     -- Exact-time path: a number key is the offset in seconds between the mainhand swing
     -- landing and the Sinister Strike start.
+    ---@param session table
+    ---@param now number
+    ---@param key string
+    ---@return string?
     event = function(session, now, key)
         if type(key) ~= "number" then
             return nil
@@ -3007,6 +3495,8 @@ H.register_scenario({
         return H.grade_ss_after_swing(session.state, key)
     end,
     queries = {
+        ---@param session table
+        ---@return table
         window = function(session)
             local state = session.state
             return {
@@ -3037,6 +3527,9 @@ st.practice.SHOT_CLIP_WARN_RATE = 0.2
 -- the samples read (nil or invalid = the whole array). A non-table log summarizes
 -- empty; non-table entries are skipped; samples without a numeric latency simply do
 -- not feed the mean. An empty summary scores zeros with a nil mean, never a guess.
+---@param samples table?
+---@param count number?
+---@return table
 function st.practice.summarize_shots(samples, count)
     local summary = { total = 0, clipped = 0, clip_rate = 0, mean_latency = nil }
     if type(samples) ~= "table" then
@@ -3072,6 +3565,9 @@ end
 -- Fraction of a cast window eaten by latency (the "how much latency buffer you are
 -- using" readout): mean_latency / cast_window. Nil unless the mean is a non-negative
 -- number and the window is a positive number.
+---@param mean_latency number
+---@param cast_window number
+---@return number?
 function st.practice.shot_buffer_fraction(mean_latency, cast_window)
     if type(mean_latency) ~= "number" or type(cast_window) ~= "number"
         or cast_window <= 0 or mean_latency < 0 then
@@ -3084,6 +3580,9 @@ end
 -- fight"). Pure and total: every branch is pinned in tests/practice_state.lua.
 -- cast_window is the seconds width of the live cast window (the hunter_window
 -- cast_window of the observed latency); nil omits the buffer clause, never guesses it.
+---@param summary table
+---@param cast_window number
+---@return string
 function st.practice.shot_hint(summary, cast_window)
     if type(summary) ~= "table" or (summary.total or 0) <= 0 then
         return "No shots logged yet."
@@ -3137,6 +3636,8 @@ st.practice.HUNTER_PREPULL_STEPS = {
 -- Missing steps for a `have` map (key -> true when done), in checklist order.
 -- A non-table `have` misses everything; a nil/false entry is missing (unknown
 -- never counts as done). Returns an array of step labels (empty = ready).
+---@param have table
+---@return table
 function st.practice.hunter_prepull_missing(have)
     local missing = {}
     for i = 1, #st.practice.HUNTER_PREPULL_STEPS do
@@ -3150,6 +3651,8 @@ end
 
 -- One-line readiness readout for a missing list: "Ready." when nothing is
 -- missing, else the missing labels joined. Pure and total.
+---@param missing table
+---@return string
 function st.practice.hunter_prepull_hint(missing)
     if type(missing) ~= "table" or #missing == 0 then
         return "Ready."
@@ -3179,6 +3682,8 @@ st.practice.HUNTER_WEAVE_STEPS = {
 -- Missing steps for a `have` map (key -> true when done), in checklist order.
 -- A non-table `have` misses everything; a nil/false entry is missing (unknown
 -- never counts as done). Returns an array of step labels (empty = set).
+---@param have table
+---@return table
 function st.practice.hunter_weave_missing(have)
     local missing = {}
     for i = 1, #st.practice.HUNTER_WEAVE_STEPS do
@@ -3192,6 +3697,8 @@ end
 
 -- One-line readiness readout for a missing list: "Weave set." when nothing is
 -- missing, else the missing labels joined. Pure and total.
+---@param missing table
+---@return string
 function st.practice.hunter_weave_hint(missing)
     if type(missing) ~= "table" or #missing == 0 then
         return "Weave set."
@@ -3255,7 +3762,10 @@ st.practice.WARRIOR_RAGE_COSTS = { bt = 30, ww = 25, slam = 15, op = 5 }
 
 -- Rage conversion value for an attacker level (sim GetRageConversion). Nil on a
 -- non-positive or unreadable level (never a conversion on a guess).
+---@param level number?
+---@return number?
 function st.practice.rage_conversion(level)
+    ---@cast level number
     if type(level) ~= "number" or level ~= level or level <= 0 then
         return nil
     end
@@ -3275,23 +3785,35 @@ end
 -- conversion. The caller passes the pre-outcome damage for dodges/parries and
 -- nil for a miss (misses generate nothing - unknown-hides, never zero-filled
 -- by the pool). mult defaults to RAGE_DEALT_MULT.
+---@param damage number
+---@param conversion number
+---@param mult number?
+---@return number?
 function st.practice.rage_white_gain(damage, conversion, mult)
     if type(damage) ~= "number" or damage ~= damage or damage <= 0 then
         return nil
     end
+    ---@cast conversion number
     if type(conversion) ~= "number" or conversion ~= conversion or conversion <= 0 then
         return nil
     end
     local m = mult
+    ---@cast m number
     if type(m) ~= "number" or m ~= m or m <= 0 then
         m = st.practice.RAGE_DEALT_MULT
     end
+    ---@cast m number
     return damage * m / conversion
 end
 
 -- Rage from damage taken (sim OnSpellHitTaken): damage * mult / conversion
 -- with the TAKEN default. Same nil discipline as the white path.
+---@param damage number
+---@param conversion number
+---@param mult number?
+---@return number?
 function st.practice.rage_taken_gain(damage, conversion, mult)
+    ---@cast conversion number
     if type(damage) ~= "number" or damage ~= damage or damage <= 0 then
         return nil
     end
@@ -3299,14 +3821,18 @@ function st.practice.rage_taken_gain(damage, conversion, mult)
         return nil
     end
     local m = mult
+    ---@cast m number
     if type(m) ~= "number" or m ~= m or m <= 0 then
         m = st.practice.RAGE_TAKEN_MULT
     end
+    ---@cast m number
     return damage * m / conversion
 end
 
 -- Fresh rage pool (sim rageBar currentRage/MaxRage). max defaults to RAGE_MAX;
 -- a starting value clamps into [0, max]. Unknown options read as empty.
+---@param opts table?
+---@return table
 function st.practice.new_rage_state(opts)
     opts = opts or {}
     local max = opts.max
@@ -3328,6 +3854,9 @@ end
 
 -- Bank a rage gain, capped at the pool max (sim AddRage). Non-positive or
 -- unreadable amounts bank nothing and read nil (never a guess).
+---@param state table
+---@param amount number
+---@return number?
 function st.practice.rage_gain(state, amount)
     if type(state) ~= "table" then
         return nil
@@ -3349,6 +3878,9 @@ end
 -- NaN or negative costs never spend (never a guess); a zero cost is a free
 -- no-op. Unlike the live rotation gate (which degrades to ALLOW on unknown
 -- reads so prompting continues), the pool must not spend what it cannot see.
+---@param state table
+---@param cost number
+---@return boolean
 function st.practice.rage_spend(state, cost)
     if type(state) ~= "table" then
         return false
@@ -3369,6 +3901,8 @@ end
 
 -- Execute: drain the whole pool (sim execute.go drains ALL rage). Returns the
 -- rage consumed (0 on an empty or unreadable pool), never nil on a table.
+---@param state table
+---@return number?
 function st.practice.rage_drain_all(state)
     if type(state) ~= "table" then
         return nil
@@ -3385,6 +3919,10 @@ end
 -- in classes/warrior.lua): true when the pool covers cost + reserve. The live
 -- gate degrades to ALLOW on unknown reads; the pool fails closed instead (an
 -- unreadable pool or cost is not spendable). A nil/NaN reserve counts as 0.
+---@param state table
+---@param cost number
+---@param reserve number
+---@return boolean
 function st.practice.rage_can_spend(state, cost, reserve)
     local rage = type(state) == "table" and state.rage or nil
     if type(rage) ~= "number" or rage ~= rage then
@@ -3403,6 +3941,10 @@ end
 -- Drill-spend grade for the shared score pipeline: S when the pool covers
 -- cost + reserve (the spend leaves the core intact), F when it would starve
 -- it. Nil when the inputs cannot be judged (never a grade on a guess).
+---@param state table
+---@param cost number
+---@param reserve number
+---@return string?
 function st.practice.rage_spend_grade(state, cost, reserve)
     if type(state) ~= "table" then
         return nil
@@ -3421,6 +3963,8 @@ end
 
 -- Fresh mana pool. max is caller-fed (level/gear/buff-dependent, no offline
 -- source): nil means an uncapped pool that still spends fail-closed.
+---@param opts table?
+---@return table
 function st.practice.new_mana_state(opts)
     opts = opts or {}
     local max = opts.max
@@ -3441,6 +3985,9 @@ function st.practice.new_mana_state(opts)
 end
 
 -- Bank mana, capped only when the max is known. Same nil discipline as rage.
+---@param state table
+---@param amount number
+---@return number?
 function st.practice.mana_gain(state, amount)
     if type(state) ~= "table" then
         return nil
@@ -3458,6 +4005,9 @@ end
 
 -- Spend mana, fail-closed (mirrors rage_spend; the live cost feed is owed -
 -- see the header).
+---@param state table?
+---@param cost number
+---@return boolean
 function st.practice.mana_spend(state, cost)
     if type(state) ~= "table" then
         return false
@@ -3477,6 +4027,9 @@ function st.practice.mana_spend(state, cost)
 end
 
 -- Mana affordability (same gate shape as rage_can_spend; unknown fails closed).
+---@param state table?
+---@param cost number
+---@return boolean
 function st.practice.mana_can_spend(state, cost)
     local mana = type(state) == "table" and state.mana or nil
     if type(mana) ~= "number" or mana ~= mana then
@@ -3490,6 +4043,8 @@ end
 
 -- Fresh focus pool (hunter, Cata+ only). max is caller-fed like mana: the
 -- client cap with no offline source in tree. Costs/regen are filed (header).
+---@param opts table?
+---@return table
 function st.practice.new_focus_state(opts)
     opts = opts or {}
     local max = opts.max
@@ -3510,6 +4065,9 @@ function st.practice.new_focus_state(opts)
 end
 
 -- Bank focus, capped only when the max is known.
+---@param state table
+---@param amount number
+---@return number?
 function st.practice.focus_gain(state, amount)
     if type(state) ~= "table" then
         return nil
@@ -3526,6 +4084,9 @@ function st.practice.focus_gain(state, amount)
 end
 
 -- Spend focus, fail-closed (mirrors rage_spend).
+---@param state table
+---@param cost number
+---@return boolean
 function st.practice.focus_spend(state, cost)
     if type(state) ~= "table" then
         return false
@@ -3545,6 +4106,9 @@ function st.practice.focus_spend(state, cost)
 end
 
 -- Focus affordability (same gate shape as mana_can_spend).
+---@param state table
+---@param cost number
+---@return boolean
 function st.practice.focus_can_spend(state, cost)
     local focus = type(state) == "table" and state.focus or nil
     if type(focus) ~= "number" or focus ~= focus then
@@ -3614,6 +4178,7 @@ end
 -- lookup is guarded on purpose: the offline sandbox (and any flavour without
 -- the addon object) has no LibStub, and the namespace table is the fallback -
 -- never the first place looked at.
+---@return table?
 local function addon_object()
     if type(LibStub) ~= "function" then
         return nil
@@ -3650,6 +4215,11 @@ H.SUPERSEDED_DRILLS = {
 -- The context a delegated built-in drill hands its class's drill: the shell's own
 -- state (flat - the class graders read the flat names first), the clock and the
 -- action, with the numeric state fields also published as the resources view.
+---@param state table
+---@param now number
+---@param last_action string|number|table?
+---@param extra number|table?
+---@return table
 function H.drill_context(state, now, last_action, extra)
     local ctx = { now = now, last_action = last_action }
     local resources = {}
@@ -3677,6 +4247,12 @@ end
 -- Grade through the class's own drill when a built-in drill is superseded by it.
 -- Returns nil when there is no such class drill (the caller keeps its own
 -- model), and nil when the class's grader cannot judge (never a guessed grade).
+---@param scenario_key string
+---@param state table
+---@param now number
+---@param last_action string|number|table?
+---@param extra number|table?
+---@return string?
 function H.delegate_drill_grade(scenario_key, state, now, last_action, extra)
     local drill_key = H.SUPERSEDED_DRILLS[scenario_key]
     if type(drill_key) ~= "string" or drill_key == "" then
@@ -3705,6 +4281,8 @@ end
 -- namespace table (this module's own table) is the fallback only, and the
 -- lookup is nil-safe per class: an unknown class answers nil, never a throw and
 -- never another class's module.
+---@param class_or_module string|table?
+---@return table?
 function H.practice_class_module(class_or_module)
     if type(class_or_module) == "table" then
         return class_or_module
@@ -3727,6 +4305,8 @@ function H.practice_class_module(class_or_module)
 end
 
 -- Does the class provide a rotation scenario? (the class lane owns the answer)
+---@param class_key string|table?
+---@return boolean
 function H.practice_scenario_available(class_key)
     local module = H.practice_class_module(class_key)
     if not module then
@@ -3746,6 +4326,10 @@ end
 -- The hold statement (HU-8) is the one answer that is NOT "cannot decide": a
 -- class that holds has DECIDED, so the step is a hold - the player casting
 -- during it is wrong and the player doing nothing is right.
+---@param class_key string|table?
+---@param self table
+---@param ctx table
+---@return table?
 function H.practice_scenario_step(class_key, self, ctx)
     local module = H.practice_class_module(class_key)
     if not module or type(module.practice_scenario_step) ~= "function" then
@@ -3774,6 +4358,8 @@ end
 -- The class's drill list: the entries that carry a key and a grade function. A
 -- malformed entry (no key, no grader) is dropped - unknown-hides: the panel never
 -- offers a button that cannot be graded.
+---@param class_key string|table?
+---@return table?
 function H.practice_drills(class_key)
     local module = H.practice_class_module(class_key)
     if not module then
@@ -3802,6 +4388,9 @@ function H.practice_drills(class_key)
 end
 
 -- One drill of a class by its registry key, or nil.
+---@param class_key string|table?
+---@param drill_key string?
+---@return table?
 function H.practice_drill_by_key(class_key, drill_key)
     if type(drill_key) ~= "string" or drill_key == "" then
         return nil
@@ -3820,6 +4409,11 @@ end
 
 -- Grade one drill attempt. A nil grade means "not judgeable" (the engine shows
 -- UNKNOWN); a throwing grader is the same - it never invents a grade.
+---@param class_key string|table?
+---@param drill_key string?
+---@param self table
+---@param ctx table
+---@return string?
 function H.practice_drill_grade(class_key, drill_key, self, ctx)
     local drill = H.practice_drill_by_key(class_key, drill_key)
     if not drill then
@@ -3853,6 +4447,8 @@ end
 --
 -- The argument is a class key OR the class module itself (the same shape
 -- H.practice_class_module accepts).
+---@param class_key string|table?
+---@return table<string, boolean>?
 function H.practice_neutral_actions(class_key)
     local module = H.practice_class_module(class_key)
     if not module then
@@ -3910,6 +4506,9 @@ end
 -- H.practice_class_module accepts). A key that is not a string, a class that
 -- publishes no normaliser and a normaliser that answers nothing all answer the
 -- key UNCHANGED - the identity is the one safe fallback.
+---@param class_key string|table?
+---@param key string?
+---@return string?
 function H.practice_canonical_key(class_key, key)
     if type(key) ~= "string" or key == "" then
         return key
@@ -3975,6 +4574,8 @@ H.ROTATION_OUTCOME_GRADES = {
 }
 
 -- A fresh rotation run.
+---@param opts table?
+---@return table
 function H.new_rotation_run(opts)
     opts = opts or {}
     local max_steps = opts.max_steps
@@ -4005,13 +4606,22 @@ end
 --              an action in that set is legitimate but was not asked for, so the
 --              step is NEUTRAL - no attempt, no points, no mis-pick.
 -- Returns the decision record, or nil when the run is already finished.
+---@param run table?
+---@param expected string?
+---@param actual string?
+---@param hold boolean?
+---@param neutral table?
+---@return table?
 function H.rotation_run_decide(run, expected, actual, hold, neutral)
+    ---@cast run table
     if type(run) ~= "table" or run.finished == true then
         return nil
     end
     local has_expected = type(expected) == "string" and expected ~= ""
     local has_actual = type(actual) == "string" and actual ~= ""
     local is_hold = hold == true
+    ---@cast actual string
+    ---@cast neutral table
     local is_neutral = has_actual and type(neutral) == "table" and neutral[actual] == true
     local outcome
     if is_hold then
@@ -4084,6 +4694,8 @@ end
 
 -- The run's summary. `grade` is nil when nothing in the run was gradeable (every
 -- step unknown): the run reads UNKNOWN, never a perfect S.
+---@param run table?
+---@return table?
 function H.rotation_run_summary(run)
     if type(run) ~= "table" then
         return nil

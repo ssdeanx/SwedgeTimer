@@ -31,61 +31,9 @@
 -- cross-client API is called outside compat.
 --=========================================================================================
 local addon_name, st = ...
----@class SwedgeTimer
----@field get_class_table fun(self: SwedgeTimer): table
----@field set_bar_visibilities fun(self: SwedgeTimer)
----@field db table
----@field interfaces_are_initialised boolean
----@field options_table_name string
--- Cross-module surface of the ONE addon object every module reaches through
--- LibStub:GetAddon. Each module declares the precise subset it uses next to that use (the
--- per-file analysis never shares doc classes); this list is the whole-project view the
--- repo-wide `wowlua_ls check .` resolves the object to, so it names every field the other
--- modules define. Values stay `any` on purpose: a loose declaration here must not
--- override the exact signature the owning module declares.
----@field DRUID any
----@field HUNTER any
----@field PALADIN any
----@field ROGUE any
----@field SHAMAN any
----@field WARRIOR any
----@field bar_hook_errors any
----@field bar_is_built any
----@field convert_color any
----@field defaults any
----@field ensure_bar any
----@field get_bar_frame any
----@field get_hiding_anchor_frame any
----@field get_visuals_frame any
----@field handle_bar_visibility any
----@field init_visuals_template any
----@field iter_hands any
----@field lock_frames any
----@field mainhand any
----@field migrate_ranged_placement any
----@field new_pips any
----@field on_attack_speed_change any
----@field on_bar_active any
----@field on_bar_inactive any
----@field on_gcd_length_change any
----@field on_latency_update any
----@field opts_table any
----@field pull_in_seconds any
----@field rogue_is_sod any
----@field set_bar_color any
----@field set_bar_texts any
----@field set_gcd_marker_positions any
----@field set_gcd_times_before_swing_seconds any
----@field set_opts any
----@field show_bar any
----@field swing_engine any
----@field unlock_frames any
----@field weave_catalog any
----@field weave_mw_observed any
----@field weave_mw_stacks any
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 
 st.ldb = st.ldb or {}
 local ldb = st.ldb
@@ -116,6 +64,7 @@ ldb.last_combat = nil
 
 -- Formats a number for publication. string.format raises on values the client protects
 -- (secret values), so it is wrapped: a protected reading simply is not published.
+---@param value number?
 local function format_number(value)
     local ok, text = pcall(string.format, "%.2f", value)
     if ok and type(text) == "string" then
@@ -126,6 +75,7 @@ end
 
 -- Live read of the tracked (mainhand) swing state. Returns remaining, speed, or nil
 -- when there is no swing state to describe at all.
+---@return number?, number?
 local function swing_state(owner)
     local d = owner and owner.mainhand
     if type(d) ~= "table" then return nil end
@@ -140,6 +90,7 @@ end
 
 -- Hover path: read live rather than the throttled publish, since a tooltip is a
 -- user-initiated event where freshness is worth one extra format.
+---@param tooltip table
 local function tooltip_show(tooltip)
     local remaining, speed = swing_state(ldb.owner or ST)
     tooltip:SetText("SwedgeTimer")
@@ -172,6 +123,8 @@ end
 --
 -- Displays disagree on the callback shape - LibDBIcon passes (frame, buttonName) while
 -- Titan Panel passes (buttonName) - so the first string argument is treated as the button.
+---@param first string|table|nil
+---@param second string|table|nil
 local function toggle_bars(first, second)
     local button = first
     if type(button) ~= "string" then button = second end
@@ -195,6 +148,7 @@ end
 --=========================================================================================
 -- Idempotent, and safe to call before the addon is initialised: self is the addon object
 -- (bars.lua passes it), with ST - the same object, looked up once here - as the fallback.
+---@param self table?
 function ldb.init(self)
     if ldb.obj then
         return ldb.obj
@@ -251,6 +205,8 @@ end
 --=========================================================================================
 -- Per-frame feed (called from bars.lua)
 --=========================================================================================
+---@param self table?
+---@param hand string
 function ldb.update(self, hand)
     -- Mainhand only: the offhand and ranged bars never feed the broker.
     if hand ~= "mainhand" then return end
@@ -298,6 +254,7 @@ function ldb.update(self, hand)
         obj.firstValue = speed
         ldb.last_speed = speed
     end
+    ---@cast self table
     local combat = self.in_combat and IN_COMBAT or OUT_OF_COMBAT
     if combat ~= ldb.last_combat then
         obj.secondValue = combat

@@ -30,6 +30,33 @@ st.whats_new = WN
 -- (NEW/UI-UX/FIX/PERF); keep every tag inside that set.
 WN.releases = {
     {
+        version = "2.3.5",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.5 — typing and quality pass across the addon",
+        summary = "A typing and tooling quality release with no intentional gameplay changes. One canonical ST addon class with typed compat API wrappers (including secret-safe shapes verified against wow-ui-source), annotated engines, guides, class modules, HUD/dashboard/options/main/diag layers and inline callbacks. wowlua_ls type coverage is 90.0% (up from 68.7%), with 0 addon errors and 0 addon warnings; hint count fell from 12,885 to 5,474 and the offline gate stays green on the final tree.",
+        items = {
+            { tag = "NEW", title = "Canonical type model", desc = "ST, STNamespace and STApi are now declared once and shared across modules; api.* wrappers carry real param/return and secret<T> shapes." },
+            { tag = "FIX", title = "Wrong-type annotations corrected", desc = "Guide preconditions, class hook contracts and UI options now agree with runtime truth, while narrow behaviour-preserving guards cover nil/type edges." },
+            { tag = "UI-UX", title = "HUD/dashboard/options typing", desc = "Dashboard cards and callbacks, HUD slot descriptors, Aura/Class Tools/Utility rows, practice UI and main/diag are annotated and warning-free." },
+            { tag = "PERF", title = "No runtime change", desc = "Annotations, comments and narrow type guards only; gameplay behaviour is unchanged and in-client verification remains separate." },
+        },
+    },
+    {
+        version = "2.3.4",
+        date = "2026-12",
+        pending = false,
+        headline = "2.3.4 — event-driven spell range, a working GCD probe, and a 1.60.2 pre-check",
+        summary = "SwedgeTimer v2.3.4 adopts WoW Forever's C_Spell.EnableSpellRangeCheck + SPELL_RANGE_CHECK_UPDATE so the hunter range strip follows the client's own range edges instead of polling every frame, and the GCD probe self-heals: when the fixed dummy probe answers nothing, the addon adopts a real GCD-bearing hunter spell (Summon Hawk, Arcane Shot, Serpent Sting, Hunter's Mark, Multi-Shot - Auto Shot has no GCD), so the ranged bar's GCD swipe can actually arm and warn you before you clip. The Int guard now fails the build on any Intl call outside compat (Forever 1.60.2 tightened Intl argument secrecy), and the task was audited against origin/forever vs origin/forever_ptr: the SwingTimer API is unchanged.",
+        items = {
+            { tag = "NEW", title = "Event-driven spell range (Forever)", desc = "The hunter range helper now consumes C_Spell.EnableSpellRangeCheck + SPELL_RANGE_CHECK_UPDATE: a fresh event answer beats the per-frame IsSpellInRange poll, with a secret-safe payload cache." },
+            { tag = "FIX", title = "GCD probe self-heals (Forever)", desc = "When the fixed probe answers nothing, the addon adopts a real GCD-bearing hunter spell and drops back to the default when it goes silent, so the ranged-bar GCD swipe can arm." },
+            { tag = "FIX", title = "Intl guard", desc = "The build now fails on any Intl call outside compat, ahead of WoW Forever 1.60.2's tightened Intl argument secrecy." },
+            { tag = "FIX", title = "Lint floor back to zero", desc = "The hunter cadence call discards its unused count, a combo-point receiver stops shadowing self, and the addon is back to 0 luacheck warnings." },
+            { tag = "FIX", title = "Forever 1.60.2 pre-check", desc = "origin/forever 1.60.1 vs origin/forever_ptr 1.60.2: the SwingTimer API is byte-identical; only Intl tightened among APIs the addon uses." },
+        },
+    },
+    {
         version = "2.3.3",
         date = "2026-12",
         pending = false,
@@ -75,52 +102,6 @@ WN.releases = {
             { tag = "FIX", title = "Swing pipeline hardening", desc = "Post-loading-screen clock seeding, Forever engine readiness re-reported every world entry, bars open on the swing itself, quarantined hooks forgiven after loading screens." },
         },
     },
-    {
-        version = "2.3.0",
-        date = "2026-12",
-        pending = false,
-        headline = "2.3.0 — WoW MCP audit fixes, rotation-only Main HUD, dashboard icons",
-        summary = "A focused audit-fix release. Stance, cast-bar and proc-alert icons now paint on WoW Forever/Retail (numeric icon ids accepted); Hide Blizzard Swing Timer really sets the showSwingTimer CVar via C_CVar; item cooldowns read on Mists/Classic via C_Container; plus compat hardening (ranged attack-speed return, pcall-wrapped probes) and the recognised ## OptionalDeps toc directive. The Forever deep-audit wave adds a talent-guarded Summon Hawk count badge for BM hunters, newly verified Forever buff/debuff tracking (Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack, Sunfire), and Forever execution polish (recoverable power-bar driver, latched combo repaints, probe hardening). The final polish makes the Main HUD rotation-only (class cooldowns on the right Utility HUD), dedupes Forever Class Tools duration faces onto the aura rows, and adds verified class + ability icons across the dashboard.",
-        items = {
-            { tag = "FIX", title = "Icons paint on Forever/Retail", desc = "The stance icon, cast-bar icons and proc-alert icons accepted only string texture paths, but modern clients return numeric icon ids — they stayed blank. All three resolvers now accept both." },
-            { tag = "FIX", title = "Hide Blizzard Swing Timer works", desc = "The toggle called a SetCVar global that no longer exists; it now goes through the compat wrapper (C_CVar.SetCVar), so Blizzard unregisters its swing timer too." },
-            { tag = "FIX", title = "Item cooldowns on Mists/Classic", desc = "Rogue Tea/bandage and Utility HUD item slots read cooldowns again via the documented C_Container probe." },
-            { tag = "FIX", title = "Compat hardening", desc = "UnitAttackSpeed exposes the ranged speed on Forever, three probes are pcall-wrapped like their siblings, and practice icons go through st.api only." },
-            { tag = "NEW", title = "Rotation-only Main HUD", desc = "Long class cooldowns (Rapid Fire, Vanish, Shield Wall, Last Stand, Reckless Swings, Divine Favor, Elemental Mastery) now live on the right Utility HUD; totems/shields on Class Tools/stance, durations on the aura rows. Death Mark stays Main-owned as a rotation finisher." },
-            { tag = "UI-UX", title = "Dashboard class + ability icons", desc = "Verified class icons on the header, Overview and Class page, and every ability toggle in Class & Guide now shows its own spell icon (rank/name/fallback resolution)." },
-            { tag = "NEW", title = "Summon Hawk badge (BM Hunter)", desc = "Talent-guarded count badge in the buff row: hawks active (0/1/2) plus soonest expiry, riding the cast recorder since no client aura exists for the guardian hawks." },
-            { tag = "NEW", title = "More Forever buffs tracked", desc = "Avenging Wrath, Survival Instincts, Enraged Regeneration, Horn of Lordaeron, Commanding Shout, Flanking Strike, landed Counterattack and Sunfire ranks join the aura rows." },
-            { tag = "NEW", title = "Long buffs in Class Tools", desc = "Blessings (+greater), Mark/Gift of the Wild, Thorns, Lightning Shield charges and Oath of Light track in the Class Tools row, where long countdowns stay readable." },
-            { tag = "FIX", title = "Forever polish", desc = "The power-bar driver recovers from error bursts instead of dying for the session, combo repaints are latched, and Forever probes/icon paths gained the same hardening as their siblings." },
-        },
-    },
-    {
-        version = "2.2.8",
-        date = "2026-12",
-        pending = false,
-        headline = "2.2.8 — combo points, cost segment, verified ids and a fresher dashboard",
-        summary = "The 2.2.8 wave covers combo points for Rogue/Druid, a power-bar spell-cost segment, center-screen proc alerts, cast bars for Shaman/Druid, DB2-verified consumable/racial/flask ids with potion-buff tracking, top-end aura/completeness fixes, pet reminders (Mend/Feed/ammo), trap/totem duration bars, aura + bar entry animations with class-colour expiry glow, spec-resolved Forever HUD defaults, the dashboard completeness pass with live Diagnostics, dead-setting cleanup, family-probe hardening — plus this styling update and the popup you are reading.",
-        items = {
-            { tag = "NEW", title = "Combo points (Rogue & Druid)", desc = "On by default with three styles (pips, segments, bar) in Class & Guide. The segments default stays accurate in combat on WoW Forever even when the client hides the raw count." },
-            { tag = "NEW", title = "Power-bar spell cost segment", desc = "While you cast, the power bar shows how much resource the cast will consume as a segment of the fill (queued Heroic Strike/Cleave/Maul preview too). Toggle in Bars & Power." },
-            { tag = "NEW", title = "Consumables tracked + potion buffs", desc = "Healing/DPS potions and healthstone in the Utility HUD, and the potion buff itself (Spellblasting/Frenzy) tracked with duration in the Buff/Proc row." },
-            { tag = "NEW", title = "Forever racials complete (incl. Skyborne)", desc = "Racial cooldowns are race-gated (only your race's show), primaries corrected from client data (Stoneform, Eureka!, Will to Survive), and the new Skyborne racials are covered." },
-            { tag = "FIX", title = "Forever debuff bars deduped", desc = "On WoW Forever the duplicate class debuff bars now ship off; the native aura rows own duration display (one-time migration for saved profiles)." },
-            { tag = "FIX", title = "Top-end aura corrections", desc = "Water Shield (correct Forever id), missing Forever Lacerate rank, Hunter serpent Forever ranks, Cutthroat added, Expose Prey to the right row — and a dead Shaman AoE guide leg is wired up again." },
-            { tag = "NEW", title = "Hunter pet-low reminder", desc = "A MEND badge appears when your pet's health drops to the threshold (50% default, slider in the dashboard). Healthy, unknown or no pet: nothing shown." },
-            { tag = "NEW", title = "Trap & totem duration bars", desc = "Placed traps and dropped totems get a vertical bar that starts full and drains as they expire (Class Tools group)." },
-            { tag = "UI-UX", title = "Smoother entries everywhere", desc = "Buff/debuff icons and swing bars fade in instead of popping; spark is now 4px and the power bar 15px by default (saved profiles on the old defaults migrate once)." },
-            { tag = "NEW", title = "Forever HUD matches your spec", desc = "Core presets now contain exactly what the rotation guide can emit (Venom removed from Rogue core), fresh profiles default to Core, and rows resolve per spec." },
-            { tag = "UI-UX", title = "Dashboard complete + live Diagnostics", desc = "Every shipped setting reachable and functional in /st (19 broken controls fixed, ~120 added). Diagnostics is a live, copyable pane (select all, Ctrl+C) with receipts for the new systems." },
-            { tag = "UI-UX", title = "Dashboard styling & animation", desc = "Section headers with descriptions, progress-bar sliders with numeric entry, wheel stepping and right-click reset, exit fade, tab crossfade, and a reduced-motion toggle (Animate UI, Overview)." },
-            { tag = "NEW", title = "What's New popup", desc = "This popup: release notes on the first login after an update. Toggle it in Overview (Show What's New) or reopen any time with /st whatsnew." },
-            { tag = "NEW", title = "Center-screen proc alerts", desc = "Overpower, Riposte and Counterattack now alert big above your character (latest proc wins), with persistent warnings below for Mend Pet and missing weapon enchants — only when action is needed." },
-            { tag = "NEW", title = "Cast bars for Shaman & Druid", desc = "A proper cast bar (icon, name, progress, channels too) for Lightning Bolt/Chain Lightning and Wrath/Starfire — Paladin opt-in, Hunter keeps its own." },
-            { tag = "NEW", title = "Flasks & long buffs tracked", desc = "Flask/elixir buffs (2 hours!) track on their own row, and shield charge counts show on the stance icon." },
-            { tag = "FIX", title = "Expiry glow in class colour", desc = "Fixed a silently inert low-time colouring: duration text now takes your class colour in the final 4 seconds, with a class-tinted border in each aura's refresh window." },
-            { tag = "FIX", title = "Family probe hardening", desc = "WoW Forever detection tightened to the 1.60.x interface bucket so newer Retail builds can never be misread as Forever." },
-        },
-    },
 }
 
 -- Handy commands shown under the release items (factual slash surface from
@@ -143,6 +124,8 @@ WN.useful_lines = {
 --   whats_new_seen_version  absent = unseen; stamped with ST.addon_version
 --                           when the popup shows.
 --=========================================================================================
+---@param profile table?
+---@param version string?
 function WN.should_show(profile, version)
     if type(profile) ~= "table" or version == nil then
         return false
@@ -156,6 +139,8 @@ function WN.should_show(profile, version)
     return true
 end
 
+---@param profile table?
+---@param version string?
 function WN.mark_seen(profile, version)
     if type(profile) ~= "table" or version == nil then
         return false
@@ -167,6 +152,7 @@ end
 -- The release entry to render for a version string: exact match wins (so a
 -- 2.2.7 build shows the shipped 2.2.7 notes);
 -- anything else falls back to the newest entry.
+---@param version string?
 function WN.resolve_release(version)
     local releases = WN.releases
     for i = 1, #releases do
@@ -177,6 +163,8 @@ function WN.resolve_release(version)
     return releases[1]
 end
 
+---@param ST table
+---@return table?
 local function profile_of(ST)
     if type(ST) ~= "table" or type(ST.db) ~= "table" or type(ST.db.profile) ~= "table" then
         return nil
@@ -194,6 +182,8 @@ end
 --     show that throws still counts as seen for this release).
 -- Force (manual reopen) bypasses the gate and the combat deferral, matching
 -- TacoTip's ShowWhatsNewPopup(force); it still stamps the seen version.
+---@param ST table
+---@param deps table
 function WN.try_show(ST, deps)
     deps = deps or {}
     local force = deps.force == true
@@ -223,6 +213,8 @@ end
 
 -- Combat-end flush: only a queued (deferred) popup fires; try_show re-queues
 -- itself if combat somehow still holds.
+---@param ST table
+---@param deps table
 function WN.flush_pending(ST, deps)
     if type(ST) ~= "table" or not ST._whats_new_pending then
         return "skipped"
@@ -237,6 +229,8 @@ end
 -- is the timer seam (C_Timer.After in production). Returns "scheduled" or
 -- "skipped"; a missing timer leaves the latch unset so the next world-enter
 -- retries instead of losing the popup for the session.
+---@param ST table
+---@param deps table
 function WN.schedule_login(ST, deps)
     if type(ST) ~= "table" or ST._whats_new_login_scheduled then
         return "skipped"

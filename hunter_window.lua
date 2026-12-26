@@ -78,6 +78,8 @@ hunter_window.HIT_CAP_BOTH = 79
 -- 3.0 / 1.38, under a bare quiver 3.0 / 1.15, and a 2.9 weapon under the full
 -- stacked 4.64 mult reads ~0.625 (the ~0.62 s figure). A nil/non-positive base
 -- or multiplier reports nil rather than guessing.
+---@param base_speed number
+---@param haste_mult number
 function hunter_window.effective_weapon_speed(base_speed, haste_mult)
     if type(base_speed) ~= "number" or base_speed <= 0 then
         return nil
@@ -91,6 +93,7 @@ end
 -- Which Steady-shot ratio the current effective weapon speed selects (bands
 -- above): "one_to_one", "french" or "one_to_two". A non-number eWS reports nil
 -- (unknown cycle, no ratio) rather than guessing.
+---@param effective_speed number
 function hunter_window.steady_ratio_band(effective_speed)
     if type(effective_speed) ~= "number" then
         return nil
@@ -107,6 +110,8 @@ end
 -- The applicable hit-rating cap for the two raid buffs that move it. Only an
 -- explicit true/1 reads as present (the range_state probe discipline: a 0 is
 -- "absent", never truthy); both absent (nil included) reads as the 142 base.
+---@param has_draenei boolean
+---@param has_iff boolean
 function hunter_window.hit_cap_rating(has_draenei, has_iff)
     local draenei = has_draenei == true or has_draenei == 1
     local iff = has_iff == true or has_iff == 1
@@ -136,6 +141,7 @@ hunter_window.RANGED_START_DEDUPE_WINDOW = 0.25
 -- why a Steady Shot cast may land INSIDE that window without clipping, so it affects
 -- the cast-safety verdict (is_cast_safe), never the zone geometry. The `latency`
 -- argument is kept for call-site compatibility and ignored.
+---@param _? number
 function hunter_window.cast_window(_)
     return hunter_window.BASE_CAST_WINDOW
 end
@@ -149,6 +155,9 @@ end
 -- (`math.max(GetRangedCastWindow() or 0.5, 0.01)`); callers normally pass
 -- cast_window(latency). An invalid timer (no anchor, no positive duration) reports
 -- nil, nil, the reference's "not swinging / no duration" early return (UI.lua:394-397).
+---@param last_swing number
+---@param duration number
+---@param cast_window number
 function hunter_window.hidden_window(last_swing, duration, cast_window)
     if type(last_swing) ~= "number" or type(duration) ~= "number" or duration <= 0 then
         return nil, nil
@@ -176,7 +185,14 @@ end
 --              `now < windowStart or now > windowEnd` outside test)
 --   "hidden" - neither. A missing/zero/negative window or an unknown `now` all land
 --              here rather than guessing; only an explicit true counts as a live cast.
+---@param has_live_cast boolean
+---@param window_start number?
+---@param window_duration number?
+---@param now number?
 function hunter_window.cast_bar_display(has_live_cast, window_start, window_duration, now)
+    ---@cast window_start number
+    ---@cast window_duration number
+    ---@cast now number
     if has_live_cast == true then
         return "cast"
     end
@@ -195,7 +211,13 @@ end
 -- as does a missing/zero/negative duration or a non-number argument - the shot clock
 -- derives from the same bounds the HOLD ride keys on, never from a clock read (this is
 -- a display kernel for the SwedgeTimer face label, not a verbatim SuperSwingTimer port).
+---@param window_start number?
+---@param window_duration number?
+---@param now number?
 function hunter_window.hold_seconds(window_start, window_duration, now)
+    ---@cast window_start number
+    ---@cast window_duration number
+    ---@cast now number
     if type(window_start) ~= "number" or type(window_duration) ~= "number"
         or window_duration <= 0 or type(now) ~= "number" then
         return nil
@@ -212,7 +234,11 @@ end
 -- by the bar width and clamps the result to it, SuperSwingTimer_UI.lua:890-941). A
 -- non-number or non-positive latency or duration reports 0 (no slice), and a slice wider
 -- than the whole bar reports 1.
+---@param latency_window number?
+---@param duration number?
 function hunter_window.latency_slice_fraction(latency_window, duration)
+    ---@cast latency_window number
+    ---@cast duration number
     if type(latency_window) ~= "number" or latency_window <= 0 then
         return 0
     end
@@ -231,6 +257,7 @@ end
 -- otherwise (reference Constants.lua:975-976; the tint is only ever applied to real
 -- casts, never to the Auto Shot window label). Only an explicit true is safe: an
 -- unknown/absent verdict tints red, mirroring the reference's non-nil clipSafe path.
+---@param safe boolean?
 function hunter_window.clip_tint(safe)
     if safe == true then
         return "clipSafe"
@@ -251,6 +278,10 @@ end
 -- (SuperSwingTimer_UI.lua:872-876). A nil/non-number grace reads as the steady-shot
 -- grace, matching the reference's `ns.STEADY_SHOT_GRACE or 0.5`. Latency is floored at
 -- 0.03 s so even a zero-latency reading leaves a buffer.
+---@param remaining_cast number
+---@param time_until_next_shot number
+---@param grace number
+---@param latency number
 function hunter_window.is_cast_safe(remaining_cast, time_until_next_shot, grace, latency)
     if type(remaining_cast) ~= "number" or type(time_until_next_shot) ~= "number" then
         return false
@@ -274,6 +305,11 @@ end
 -- nil (or non-number) last_stopped_at means "never stopped this session" and is safe
 -- while not moving; still moving is never safe. An invalid timer or window reports
 -- false (same guards).
+---@param is_moving boolean
+---@param last_stopped_at number
+---@param last_swing number
+---@param duration number
+---@param cast_window number
 function hunter_window.is_stopped_position_safe(is_moving, last_stopped_at, last_swing, duration, cast_window)
     if type(last_swing) ~= "number" or type(duration) ~= "number" or duration <= 0 then
         return false
@@ -298,6 +334,7 @@ end
 -- Whether a raw range probe reads as in-band: the classic clients answer 1/0 and the
 -- modern ones true/false, so both spellings count. Everything else - false, 0, nil,
 -- non-numbers - is out of band.
+---@param value boolean|number|string|table|nil
 local function probe_is_true(value)
     return value == true or value == 1
 end
@@ -308,6 +345,11 @@ end
 -- the 5-8 yd deadzone never paints Gold. An unknown probe (nil) reads as out of band,
 -- so all-unknown reports "out_of_range"; the caller decides whether every probe was
 -- unknown and the strip should stay hidden.
+---@param melee boolean|number|string|table|nil
+---@param sweet boolean|number|string|table|nil
+---@param ranged boolean|number|string|table|nil
+---@param deadzone boolean|number|string|table|nil
+---@param sniper boolean|number|string|table|nil
 function hunter_window.range_state(melee, sweet, ranged, deadzone, sniper)
     if probe_is_true(melee) then
         return "melee"
@@ -344,6 +386,9 @@ hunter_window.RANGE_SNIPER_MAX_DEFAULT = 45
 hunter_window.RANGE_SWEET_MIN = 8
 hunter_window.RANGE_SWEET_MAX = 10
 
+---@param value number|string|boolean|table|nil
+---@param lo number
+---@param hi number
 local function valid_edge(value, lo, hi)
     if type(value) ~= "number" or value ~= value then
         return nil
@@ -357,6 +402,10 @@ end
 -- The validated band edges from learned spell ranges (any argument may be
 -- nil/unreadable; the DB2 defaults above fill those holes). A learned
 -- Sniper edge below the Auto edge is not a band, so it falls back too.
+---@param auto_min number|string|boolean|table|nil
+---@param auto_max number|string|boolean|table|nil
+---@param sniper_min number|string|boolean|table|nil
+---@param sniper_max number|string|boolean|table|nil
 function hunter_window.range_edges(auto_min, auto_max, sniper_min, sniper_max)
     local shot_min = valid_edge(auto_min, 6, 20) or valid_edge(sniper_min, 6, 20)
         or hunter_window.RANGE_SHOT_MIN_DEFAULT
@@ -381,11 +430,15 @@ end
 -- sweet_max] sweet spot (the strip's existing paint definition), ranged up
 -- to the Auto edge, sniper_only up to the Sniper edge, then out_of_range.
 -- nil when the reading is not a finite number (unknown, never out).
+---@param yards number|string|boolean|table|nil
+---@param edges table?
 function hunter_window.zone_from_yards(yards, edges)
     if type(yards) ~= "number" or yards ~= yards then
         return nil
     end
     local e = type(edges) == "table" and edges or hunter_window.range_edges()
+    ---@param value number|string|boolean|table|nil
+    ---@param fallback number
     local function edge_num(value, fallback)
         if type(value) == "number" and value == value then
             return value
@@ -420,6 +473,7 @@ end
 -- the reading answers (zone_from_yards); otherwise the probe conjunctions
 -- of range_state. An all-nil input is unknown (nil), never out_of_range -
 -- the caller decides whether unknown hides its surface.
+---@param input table
 function hunter_window.range_zones(input)
     if type(input) ~= "table" then
         return nil
@@ -447,6 +501,10 @@ end
 -- duration) is the fallback, clamped the same way (State.lua:464-469). nil when neither
 -- source reports a cycle (State.lua:471); a non-number `now` reports nil instead of
 -- guessing.
+---@param now number
+---@param last_swing number
+---@param duration number
+---@param cooldown_end number?
 function hunter_window.time_until_next_shot(now, last_swing, duration, cooldown_end)
     if type(now) ~= "number" then
         return nil
@@ -476,16 +534,22 @@ end
 -- (the source's `t.lastSwing or autoShotStart`), i.e. no drift. A missing/zero cooldown
 -- start cannot anchor anything (reanchor = false); a missing/non-positive cooldown
 -- duration reads as "no cooldown" and returns nil so the caller can skip.
+---@param previous_last_swing number?
+---@param auto_shot_start number?
+---@param auto_shot_duration number?
 function hunter_window.sync_duration(previous_last_swing, auto_shot_start, auto_shot_duration)
+    ---@cast auto_shot_duration number
     if type(auto_shot_duration) ~= "number" or auto_shot_duration <= 0 then
         return nil
     end
     local reanchor = false
     if type(auto_shot_start) == "number" and auto_shot_start > 0 then
+        ---@cast auto_shot_start number
         local anchor = previous_last_swing
         if type(anchor) ~= "number" then
             anchor = auto_shot_start
         end
+        ---@cast anchor number
         reanchor = math.abs(anchor - auto_shot_start) > 0.01
     end
     return auto_shot_duration, auto_shot_duration, reanchor
@@ -503,6 +567,9 @@ end
 -- last_restart_at means "no start yet" and allows it too (the source guards with
 -- `t.lastRangedStartTime and t.lastRangedStartTime > 0`). A non-number `now` reports
 -- false rather than guessing.
+---@param now number
+---@param last_restart_at number
+---@param latency number
 function hunter_window.should_restart(now, last_restart_at, latency)
     if type(now) ~= "number" then
         return false

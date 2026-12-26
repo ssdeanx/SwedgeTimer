@@ -159,6 +159,7 @@ end
 -- Pure helpers (frameless; exercised by tests/cast_bar_state.lua without a client)
 --=========================================================================================
 local function api_table()
+    ---@type STApi?
     local api = rawget(st, "api")
     if type(api) == "table" then
         return api
@@ -170,6 +171,8 @@ end
 -- a missing probe (classic clients, sandboxes) is the documented no-secret
 -- no-op. type() itself is safe on a secret; this only ever feeds a boolean
 -- branch, never a value test on the probed value.
+---@param api table?
+---@param value table|string|number|boolean|nil
 local function is_secret_value(api, value)
     if type(api) == "table" and type(api.is_secret) == "function" then
         local ok, answer = pcall(api.is_secret, value)
@@ -193,6 +196,7 @@ local function now_time()
     return nil
 end
 
+---@param ST table
 function CB.class_of(ST)
     if type(ST) ~= "table" then
         return nil
@@ -207,6 +211,7 @@ function CB.class_of(ST)
     return class
 end
 
+---@param ST table
 function CB.supported_class(ST)
     local class = CB.class_of(ST)
     if class == nil then
@@ -219,6 +224,8 @@ end
 -- explicit false (or a master switch) turns it off; nil reads on, which is
 -- what the shaman/druid shipped true and the paladin shipped false presets
 -- resolve to on a fresh or upgraded profile.
+---@param class_db table?
+---@param profile_db table?
 function CB.enabled_for(class_db, profile_db)
     if type(class_db) ~= "table" then
         return false
@@ -234,6 +241,8 @@ end
 
 -- Configured height clamped to the shipped range; nil/garbage/NaN reads the
 -- shipped default (CB.DEFAULT_HEIGHT, pinned equal to the preset value).
+---@param class_db table?
+---@return number
 function CB.height_for(class_db)
     local height = type(class_db) == "table" and tonumber(class_db.cast_bar_height) or nil
     if height == nil or height ~= height then
@@ -252,6 +261,8 @@ end
 -- contract; a {r,g,b,a} named table reads identically). Any unreadable
 -- channel falls the whole colour back to the shipped white - never a guess
 -- per channel.
+---@param class_db table?
+---@return number[]
 function CB.color_for(class_db)
     local color = type(class_db) == "table" and class_db.cast_bar_color or nil
     if type(color) == "table" then
@@ -270,6 +281,8 @@ end
 
 -- Cast progress fraction in [0, 1] from our own clock anchor; nil when the
 -- window is not a usable positive span (unknown is not "empty").
+---@param elapsed number
+---@param duration number
 function CB.progress_fraction(elapsed, duration)
     if type(elapsed) ~= "number" or type(duration) ~= "number" then
         return nil
@@ -292,6 +305,8 @@ end
 -- retry (a cold spell cache must never become a per-tick call storm). A secret
 -- icon is "no answer yet", never a texture (the alert/stance discipline).
 --=========================================================================================
+---@param spell_id number?
+---@param now? number
 function CB.resolve_icon(spell_id, now)
     if type(spell_id) ~= "number" then
         return nil
@@ -379,6 +394,7 @@ function CB.read_live_cast()
     return name, spell_id, cast_start, cast_end
 end
 
+---@return DurationObject?, boolean?, string?
 function CB.read_secret_cast()
     if st.family ~= "FOREVER" then
         return nil
@@ -409,6 +425,7 @@ end
 --=========================================================================================
 -- Frame helpers
 --=========================================================================================
+---@param ST table
 local function class_db_of(ST)
     if type(ST) ~= "table" then
         return nil
@@ -423,6 +440,7 @@ local function class_db_of(ST)
     return nil
 end
 
+---@param ST table
 local function profile_db_of(ST)
     if type(ST) ~= "table" then
         return nil
@@ -459,6 +477,7 @@ end
 -- Point/strata: CENTER on UIParent at the profile offset (alert_group place()
 -- shape). The point is re-made only when the offset changes and never under
 -- combat lockdown; strata are set once at init and never here.
+---@param ST table
 function CB.place(ST)
     local frame = CB.frame
     if frame == nil then
@@ -491,6 +510,7 @@ end
 
 -- Height-driven geometry, applied only on a real change: frame height, the
 -- square icon, and the fill track (full width minus the icon slot + gap).
+---@param db table
 local function layout(db)
     local frame = CB.frame
     if frame == nil then
@@ -522,6 +542,8 @@ end
 -- The lazy secret StatusBar (hunter ensure_secret_cast_bar shape): created
 -- only on the first secret cast, so supported sessions that never go secret
 -- never pay for it and the build-time frame census stays at two frames.
+---@param frame table
+---@return table
 local function ensure_secret_bar(frame)
     if frame.secret_bar ~= nil then
         return frame.secret_bar
@@ -556,6 +578,7 @@ local function ensure_secret_bar(frame)
     return sb
 end
 
+---@param db table
 local function apply_color(db)
     local color = CB.color_for(db)
     local key = color[1] .. "|" .. color[2] .. "|" .. color[3] .. "|" .. color[4]
@@ -578,6 +601,14 @@ end
 --=========================================================================================
 -- Paints
 --=========================================================================================
+---@param ST table
+---@param db table
+---@param now number
+---@param name string
+---@param spell_id number?
+---@param cast_start number
+---@param cast_end number
+---@return boolean?
 local function paint_numeric(ST, db, now, name, spell_id, cast_start, cast_end)
     if type(now) ~= "number" or type(cast_start) ~= "number" or type(cast_end) ~= "number" then
         return
@@ -615,6 +646,7 @@ local function paint_numeric(ST, db, now, name, spell_id, cast_start, cast_end)
         CB._fill_duration = duration
         frame.fill:SetMinMaxValues(0, duration)
     end
+    ---@type table?
     local enum = rawget(_G, "Enum")
     local sb_interpolation = enum and enum.StatusBarInterpolation
     local immediate = nil
@@ -661,6 +693,11 @@ local function paint_numeric(ST, db, now, name, spell_id, cast_start, cast_end)
     return true
 end
 
+---@param ST table
+---@param db table
+---@param dur_obj table
+---@param raw_name string?
+---@return boolean?
 local function paint_secret(ST, db, dur_obj, raw_name)
     local frame = CB.frame
     layout(db)
@@ -730,6 +767,7 @@ end
 --=========================================================================================
 -- The tick
 --=========================================================================================
+---@param ST table
 function CB.update(ST)
     if CB.frame == nil or type(ST) ~= "table" then
         return nil
@@ -747,6 +785,7 @@ function CB.update(ST)
         CB.last_state = { why = "off", class = class }
         return nil
     end
+    ---@cast db table
     local now = now_time()
     if now == nil then
         hide()
@@ -771,6 +810,7 @@ function CB.update(ST)
     return nil
 end
 
+---@param ST table
 function CB.guarded_update(ST)
     if type(ST) ~= "table" then
         return nil
@@ -795,6 +835,7 @@ end
 
 -- Options call this after an appearance change so height/colour repaint now
 -- rather than at the next driver tick.
+---@param ST table
 function CB.refresh(ST)
     if CB.frame == nil then
         return false
@@ -823,7 +864,11 @@ local CHANNEL_EVENTS = {
     "UNIT_SPELLCAST_CHANNEL_STOP",
 }
 
+---@param frame table
+---@param ST table
 function CB.register_events(frame, ST)
+    ---@param event string
+    ---@param optional boolean
     local function register_one(event, optional)
         if optional and type(C_EventUtils) == "table"
             and type(C_EventUtils.IsEventValid) == "function" then
@@ -875,6 +920,7 @@ end
 -- shape): drag writes cast_bar_x/_y through place(); reset restores the
 -- shipped offset. Registration is guarded: a client without the seam simply
 -- keeps the shipped offset.
+---@param ST table
 local function register_design_element(ST)
     if type(st.designmode) ~= "table"
         or type(st.designmode.register_element) ~= "function" then
@@ -886,6 +932,8 @@ local function register_design_element(ST)
         get_frame = function()
             return CB.frame
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local db = class_db_of(ST)
             if type(db) == "table" then
@@ -911,6 +959,7 @@ end
 -- Build the bar and its never-hidden driver once. Refuses (creating NOTHING)
 -- for an unsupported class - hunter/warrior/rogue in particular - and without
 -- CreateFrame/UIParent. Idempotent: a second call is a true no-op.
+---@param ST table
 function CB.init(ST)
     if CB.ready == true then
         return true

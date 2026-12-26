@@ -3,6 +3,7 @@ st.debug_counter = 0
 st.utils = {}
 
 -- Sends the given message to the chat frame with the addon name in front.
+---@param msg string|number|boolean|table|nil
 st.utils.print_msg = function(msg)
     -- print(type(msg))
     st.debug_counter = st.debug_counter + 1
@@ -51,6 +52,9 @@ end
 
 
 -- Detect if two numbers are within a given tolerance of each other
+---@param n1 number
+---@param n2 number
+---@param tolerance number
 st.utils.test_tolerance = function(n1, n2, tolerance)
     local diff = math.abs(n1 - n2)
     if diff < tolerance then
@@ -87,6 +91,7 @@ local FONT_FALLBACK_PATH = "Fonts\\FRIZQT__.TTF"
 -- be resolved (the caller then walks the fallback chain). The key may live in
 -- another addon's LSM registration - the resolved path is that addon's file, and
 -- the FontString still has to receive it.
+---@param key string|number|boolean|table|nil
 st.utils.fetch_font_path = function(key)
     if type(key) ~= "string" or key == "" then
         return nil
@@ -106,6 +111,10 @@ end
 -- STANDARD_TEXT_FONT, then the classic client font; the first candidate the
 -- FontString accepts wins. Returns true when a font was applied (a FontString
 -- without GetFont cannot be checked, so an applied font is taken at face value).
+---@param text table
+---@param path string?
+---@param size number?
+---@param outline string?
 st.utils.apply_font = function(text, path, size, outline)
     if type(text) ~= "table" or type(text.SetFont) ~= "function" then
         return false

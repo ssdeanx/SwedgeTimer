@@ -47,6 +47,8 @@ st.twist.SOD_WINDOW_SECONDS = 0.2
 -- Pure: SoD-narrow a caller-computed window (padding already applied).
 -- Non-SoD (nil/false) passes through untouched; a nil/non-number window
 -- passes through for the caller to handle, never a guessed number.
+---@param window_seconds number?
+---@param sod_active boolean?
 function st.twist.narrow_window_for_sod(window_seconds, sod_active)
     if sod_active ~= true then
         return window_seconds
@@ -72,6 +74,8 @@ end
 st.twist.SOC_PROC_ICD_SECONDS = 1
 
 -- Pure: may a swing landing now produce a Command proc?
+---@param now_seconds number?
+---@param last_proc_at_seconds number?
 function st.twist.is_proc_icd_clear(now_seconds, last_proc_at_seconds)
     if type(now_seconds) ~= "number" or now_seconds ~= now_seconds then
         return true
@@ -86,6 +90,8 @@ end
 -- Pure helper: is twisting even possible right now?
 -- twisting requires a Command-style seal or Righteousness-style seal up (the seal
 -- whose damage actually lands with the swing). See the archived is_twist_seal_active().
+---@param has_soc boolean
+---@param has_sor boolean
 function st.twist.is_twist_seal_active(has_soc, has_sor)
     return (has_soc or has_sor) and true or false
 end
@@ -93,6 +99,7 @@ end
 -- Pure: how many of the active seals count toward a twist attempt. We only count the
 -- seal family, not duplicated ranks. The implementation lives outside; this helper just
 -- normalises the input so the threshold test stays (count == 2).
+---@param n number?
 function st.twist.normalize_seal_count(n)
     if type(n) ~= "number" then return 0 end
     if n < 0 then return 0 end
@@ -102,6 +109,9 @@ end
 
 -- Pure: did a swing land produce a twist attempt?
 -- attempt = NOT an extra attack AND seal discipline present AND n_active_seals == 2
+---@param is_extra_attack boolean?
+---@param seal_discipline_active boolean?
+---@param n_active_seals number?
 function st.twist.detect_twist_attempt(is_extra_attack, seal_discipline_active, n_active_seals)
     if is_extra_attack then return false end
     if not seal_discipline_active then return false end
@@ -110,6 +120,8 @@ function st.twist.detect_twist_attempt(is_extra_attack, seal_discipline_active, 
 end
 
 -- Pure: did a spell proc equal the success for a pending attempt?
+---@param attempt_pending boolean?
+---@param spell_id number?
 function st.twist.detect_twist_success(attempt_pending, spell_id)
     if not attempt_pending then return false end
     if type(spell_id) ~= "number" then return false end
@@ -125,6 +137,9 @@ st.twist.SOC_PROC_NAME_FALLBACK = "Seal of Command"
 
 -- Pure: did a spell-NAME payload equal the success for a pending attempt?
 -- The numeric path above is untouched and stays byte-identical.
+---@param attempt_pending boolean?
+---@param name string?
+---@param localized_names table?
 function st.twist.detect_twist_success_name(attempt_pending, name, localized_names)
     if not attempt_pending then return false end
     if type(name) ~= "string" then return false end
@@ -136,6 +151,9 @@ end
 --   mode        : "None" | "Fixed" | "Dynamic"
 --   lag_ms      : calibrated world latency in milliseconds (Dynamic mode)
 --   fixed_ms    : user padding in milliseconds (Fixed mode)
+---@param mode string?
+---@param lag_ms number?
+---@param fixed_ms number?
 function st.twist.get_window_seconds(mode, lag_ms, fixed_ms)
     local window = st.twist.BASE_WINDOW_SECONDS
     local padding = 0
@@ -166,6 +184,9 @@ end
 -- (nothing to wait for), an unreadable/degenerate swing, or a GCD that clears
 -- outside this swing. The twist window itself stays on the band; this helper only
 -- times the GCD clear, so it takes no window input.
+---@param swing_duration number
+---@param swing_remaining number
+---@param gcd_remaining number
 function st.twist.get_reseal_marker_fraction(swing_duration, swing_remaining, gcd_remaining)
     if type(swing_duration) ~= "number" or swing_duration ~= swing_duration
         or swing_duration <= 0 then
@@ -191,6 +212,13 @@ end
 -- lands" AND "we are still before the twist window" => the player cannot twist this
 -- swing (unless they stopattack). Inside the twist window the warning clears, as in
 -- the archive, because it is already go-time. All inputs are plain numbers.
+---@param enabled boolean?
+---@param remaining_seconds number
+---@param gcd_seconds number
+---@param lag_ms number?
+---@param lag_multiplier number?
+---@param lag_offset_ms number?
+---@param window_seconds number?
 function st.twist.is_twist_impossible(enabled, remaining_seconds, gcd_seconds, lag_ms,
                                       lag_multiplier, lag_offset_ms, window_seconds)
     if not enabled then return false end

@@ -608,6 +608,7 @@ st.hunter_guide.DRAGONHAWK_MANA_FRAC = 0.30
 
 -- "Off cooldown": nothing left to wait for. gather filters the GCD echo before the inputs
 -- reach this module, so a positive value is a real ability cooldown.
+---@param remaining number
 local function is_off_cooldown(remaining)
     return not (type(remaining) == "number" and remaining > 0)
 end
@@ -620,6 +621,9 @@ end
 --     client and the buff is KNOWN DOWN. The aura read is three-state (true =
 --     up, false = known down, nil = unknown) and only the FALSE reads as due:
 --     an unreadable buff is never a "cast it now" (unknown hides).
+---@param inputs table
+---@param known_key string
+---@param cd_key string
 local function utility_ready(inputs, known_key, cd_key)
     if inputs[known_key] ~= true then
         return false
@@ -627,12 +631,17 @@ local function utility_ready(inputs, known_key, cd_key)
     return is_off_cooldown(inputs[cd_key])
 end
 
+---@param inputs table
+---@param known_key string
+---@param active_key string
 local function utility_due(inputs, known_key, active_key)
     return inputs[known_key] == true and inputs[active_key] == false
 end
 
 -- The mana gates: a fraction the client cannot answer is unknown and never
 -- prompts (the engine never guesses a swap).
+---@param inputs table
+---@param frac number
 local function mana_below(inputs, frac)
     local mana = inputs.mana_frac
     if type(mana) ~= "number" or mana ~= mana then
@@ -641,6 +650,8 @@ local function mana_below(inputs, frac)
     return mana <= frac
 end
 
+---@param inputs table
+---@param frac number
 local function mana_above(inputs, frac)
     local mana = inputs.mana_frac
     if type(mana) ~= "number" or mana ~= mana then
@@ -651,6 +662,9 @@ end
 
 -- The hidden Auto-Shot window containment, inclusive at both edges (the same outside test
 -- hunter_window.cast_bar_display applies: only now < start or now > end is outside).
+---@param window_start number
+---@param window_duration number
+---@param now number
 local function is_in_window(window_start, window_duration, now)
     return type(window_start) == "number" and type(window_duration) == "number"
         and window_duration > 0 and type(now) == "number"
@@ -660,6 +674,7 @@ end
 -- Rule 6c's clip-safety check through the pure hunter_window maths (the same kernels the
 -- cast bar tints with). False whenever the ranged cycle is unknown: no ttl, no prompt -
 -- the engine never guesses a cast it cannot prove clip-safe.
+---@param inputs table
 local function cast_is_clip_safe(inputs)
     local hunter_window = st.hunter_window
     if not (hunter_window and hunter_window.time_until_next_shot
@@ -698,6 +713,7 @@ end
 -- Multi-Shot is clip-safe too (shorter cast, no grace), so a due Multi-Shot always
 -- shadows Steady Shot and the steady-only behaviour is intact while Multi-Shot is on
 -- cooldown or unknown.
+---@param inputs table
 local function multi_is_clip_safe(inputs)
     local hunter_window = st.hunter_window
     if not (hunter_window and hunter_window.time_until_next_shot
@@ -736,6 +752,7 @@ end
 -- so both paths above stay byte-identical: whenever Aimed Shot is clip-safe,
 -- Multi-Shot is clip-safe too (shorter cast, no grace), so a due Aimed Shot always
 -- shadows Multi-Shot while both are due.
+---@param inputs table
 local function aimed_is_clip_safe(inputs)
     local hunter_window = st.hunter_window
     if not (hunter_window and hunter_window.time_until_next_shot
@@ -774,6 +791,7 @@ end
 -- function so every path above stays byte-identical: whenever Sniper Shot is
 -- clip-safe, Multi-Shot and Steady Shot are clip-safe too (shorter casts), so a
 -- due Sniper Shot always shadows the weave while it is due.
+---@param inputs table
 local function sniper_is_clip_safe(inputs)
     local hunter_window = st.hunter_window
     if not (hunter_window and hunter_window.time_until_next_shot
@@ -816,6 +834,10 @@ end
 --   deadline = cast + latency - grace + max(latency, 0.03)
 -- and the margin is (ttl - deadline). A nil input (an unknown cast time, an unknown
 -- time to the next shot) reports nil - never a guess.
+---@param cast_seconds number
+---@param latency number
+---@param time_until_next_shot number
+---@param grace number
 function st.hunter_guide.cast_margin(cast_seconds, latency, time_until_next_shot, grace)
     if type(cast_seconds) ~= "number" or cast_seconds ~= cast_seconds then
         return nil
@@ -836,6 +858,8 @@ end
 
 -- Pure: one engine tick. Reads `inputs`, writes the frozen display fields into the
 -- caller-owned `out` table and returns it. See the module header for the rule matrix.
+---@param inputs table
+---@param out table
 function st.hunter_guide.evaluate(inputs, out)
     inputs = inputs or {}
     if type(out) ~= "table" then

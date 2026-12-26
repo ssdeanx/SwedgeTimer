@@ -74,6 +74,9 @@ S.NO_DAY = -1
 --=========================================================================================
 
 -- A finite number, or the fallback. Rejects non-numbers, NaN and the infinities.
+---@param value number|string|boolean|table|nil
+---@param fallback number
+---@return number
 local function num(value, fallback)
     if type(value) ~= "number" then return fallback end
     if value ~= value then return fallback end -- NaN
@@ -84,8 +87,10 @@ end
 -- A finite, non-negative integer counter. Counts saturate at 2^53, the largest
 -- exactly representable integer in a double - past that a counter is a corrupt value,
 -- not a real count.
+---@param value number|string|boolean|table|nil
 local function count(value)
     local v = num(value, 0)
+    ---@cast v number
     if v < 0 then return 0 end
     if v > 2 ^ 53 then return 2 ^ 53 end
     return math.floor(v)
@@ -111,6 +116,7 @@ local function grade_set()
 end
 
 -- Points for one grade (0 for an unknown grade).
+---@param grade string
 local function grade_points(grade)
     local live = st.practice and st.practice.GRADE_POINTS
     local points
@@ -122,6 +128,7 @@ local function grade_points(grade)
 end
 
 -- Rank of one grade for best-grade comparison (0 for an unknown grade).
+---@param grade string
 local function grade_rank(grade)
     local live = st.practice and st.practice.GRADE_RANK
     local rank
@@ -134,6 +141,7 @@ end
 -- A hit is any grade but F - the same definition the scoring model uses
 -- (practice.lua:1393). An F still counts as an attempt (it costs nothing, it just
 -- does not earn).
+---@param grade string
 local function is_hit(grade)
     return grade ~= "F"
 end
@@ -146,6 +154,7 @@ end
 -- set - so a stray grade advanced the session score and vanished from the stats,
 -- and the two drifted apart. The caller can now ask the pure side before it
 -- records anything, and both pure modules answer the same way.
+---@param grade string
 function S.known_grade(grade)
     return grade_set()[grade] == true
 end
@@ -156,10 +165,13 @@ end
 
 local MONTH_LENGTHS = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
 
+---@param year number
 local function is_leap_year(year)
     return (year % 4 == 0 and year % 100 ~= 0) or (year % 400 == 0)
 end
 
+---@param year number
+---@param month number
 local function days_in_month(year, month)
     if month == 2 and is_leap_year(year) then return 29 end
     return MONTH_LENGTHS[month] or 0
@@ -167,6 +179,9 @@ end
 
 -- Days since 1970-01-01 from a proleptic Gregorian date (Howard Hinnant's civil
 -- calendar algorithm): pure integer maths, no library and no clock.
+---@param y number
+---@param m number
+---@param d number
 local function days_from_civil(y, m, d)
     y = y - (m <= 2 and 1 or 0)
     local era = math.floor((y >= 0 and y or y - 399) / 400)
@@ -188,6 +203,8 @@ end
 -- count of civil days since 1970-01-01, which is what the string form produces.
 -- A numeric counter in a DIFFERENT numbering (a UTC day count, for instance) can
 -- sit one day away from the string form; the two must never be mixed.
+---@param day number|string|boolean|table|nil
+---@return number?
 local function day_ordinal(day)
     if type(day) == "number" then
         if day ~= day or day == math.huge or day == -math.huge then return nil end
@@ -241,6 +258,8 @@ function S.new_state()
 end
 
 -- The class scope for a class key, created on demand. nil when the key is unusable.
+---@param state table
+---@param class_key string
 local function class_scope(state, class_key)
     if type(class_key) ~= "string" or class_key == "" then return nil end
     if type(state.classes) ~= "table" then state.classes = {} end
@@ -255,6 +274,8 @@ end
 -- Every scope a call writes to: the class scope (when the key is usable) and the
 -- account scope. A caller that passes an unusable class key still keeps the account
 -- totals correct.
+---@param state table
+---@param class_key string
 local function write_scopes(state, class_key)
     local targets = {}
     if type(state.global) ~= "table" then state.global = S.new_scope() end
@@ -272,6 +293,11 @@ end
 --
 -- A grade outside the scoring model's set is not an attempt and changes nothing.
 -- An F is an attempt: it counts as a miss and earns nothing.
+---@param state table
+---@param class_key string
+---@param grade string
+---@param drill_id string
+---@return table
 function S.record_attempt(state, class_key, grade, drill_id)
     if type(state) ~= "table" then return state end
     if type(state.classes) ~= "table" then state.classes = {} end
@@ -334,6 +360,12 @@ end
 -- summary is the scoring model's own session summary (practice.score_summary): it
 -- carries attempts, hits, score and best_grade. duration_seconds is the injected
 -- live-session duration; only live time counts (spec §3: not while the panel idles).
+---@param state table
+---@param class_key string
+---@param summary table?
+---@param duration_seconds number?
+---@param day number|string|boolean|table|nil
+---@return table
 function S.record_session(state, class_key, summary, duration_seconds, day)
     if type(state) ~= "table" then return state end
     if type(state.classes) ~= "table" then state.classes = {} end
@@ -348,8 +380,10 @@ function S.record_session(state, class_key, summary, duration_seconds, day)
     local hits = count(summary.hits)
     if hits > attempts then hits = attempts end
     local score = num(summary.score, 0)
+    ---@cast score number
     if score < 0 then score = 0 end
     local duration = num(duration_seconds, 0)
+    ---@cast duration number
     if duration < 0 then duration = 0 end
     duration = math.floor(duration)
     local ordinal = day_ordinal(day)
@@ -388,6 +422,7 @@ end
 --=========================================================================================
 
 -- The rolling-20 accuracy of a scope: hits over the last SCORE_WINDOW attempts.
+---@param scope table
 local function rolling_accuracy(scope)
     local recent = scope.recent
     if type(recent) ~= "table" then return 0 end
@@ -401,6 +436,7 @@ local function rolling_accuracy(scope)
 end
 
 -- The accuracy of the most recent session in the scope's history ring.
+---@param scope table
 local function last_session_accuracy(scope)
     local history = scope.history
     if type(history) ~= "table" then return 0 end
@@ -410,6 +446,7 @@ local function last_session_accuracy(scope)
 end
 
 -- The per-drill attempt table of a scope, as read-only rows.
+---@param scope table
 local function drill_rows(scope)
     local rows = {}
     local drills = scope.drills
@@ -430,6 +467,7 @@ local function drill_rows(scope)
 end
 
 -- The read model of one scope.
+---@param scope table
 local function scope_snapshot(scope)
     if type(scope) ~= "table" then scope = S.new_scope() end
     local attempts = count(scope.attempts)
@@ -457,6 +495,7 @@ end
 -- The full stats snapshot: every class scope plus the account scope, with the
 -- bounded history each scope keeps. A malformed state degrades to zeros instead of
 -- raising (spec §6 "Guards").
+---@param state table?
 function S.snapshot(state)
     local out = {
         schema_version = S.STATE_VERSION,
@@ -475,6 +514,7 @@ end
 
 -- h:mm:ss of an accumulated duration (spec §3 "Time active"). Negative or malformed
 -- durations read as 0:00:00.
+---@param seconds number
 function S.format_duration(seconds)
     local total = math.floor(num(seconds, 0))
     if total < 0 then total = 0 end
@@ -488,8 +528,8 @@ end
 -- and string-keyed objects survive; anything else (functions, NaN, the infinities,
 -- mixed tables) is dropped. The export payload rides the addon's settings
 -- export/import path (spec §6 "Export"), so it must survive a JSON encoder.
----@param value any
----@return any
+---@param value number|string|boolean|table|nil
+---@return number|string|boolean|table|nil
 function S.json_safe(value)
     local t = type(value)
     if t == "number" then
@@ -522,6 +562,7 @@ end
 
 -- The export payload of a stats state: a JSON-safe table with the account scope,
 -- every class scope, and the bounded session history.
+---@param state table
 function S.export_payload(state)
     local snapshot = S.snapshot(state)
     local payload = {
@@ -569,6 +610,7 @@ end
 --=========================================================================================
 
 -- Repair one scope: every field is re-derived from the saved value or the default.
+---@param scope table
 local function repair_scope(scope)
     local out = S.new_scope()
     if type(scope) ~= "table" then return out end
@@ -630,6 +672,7 @@ local function repair_scope(scope)
                 -- history row then rendered as 1970-01-01 instead of "-". The read
                 -- is signed here, so the sentinel survives to the UI.
                 local day = num(entry.day, S.NO_DAY)
+                ---@cast day number
                 day = math.floor(day)
                 if day < 0 then day = S.NO_DAY end
                 local duration = count(entry.duration)
@@ -652,6 +695,7 @@ end
 
 -- Repair a stats state: unknown keys are dropped, bad types reset to defaults, and
 -- a non-table state becomes a fresh one. Never raises.
+---@param state table
 function S.repair_state(state)
     if type(state) ~= "table" then return S.new_state() end
     local out = S.new_state()

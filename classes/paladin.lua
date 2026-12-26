@@ -17,7 +17,7 @@ st.class_loaders["PALADIN"] = function()
 local LCG = LibStub("LibCustomGlow-1.0")
 local LSM = LibStub("LibSharedMedia-3.0")
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 local get_tab = st.utils.convert_lookup_table
 
 -- See compat.lua: restricted (secret) reads must degrade, never error. Exact no-op
@@ -52,6 +52,9 @@ local SEAL_FALLBACK_DURATION = 30
 -- Length of a tracked aura in seconds, or nil when the library is absent, has not tracked
 -- the aura, or reports something unusable. Method cached at load; no per-call allocation
 -- and no string work (the aura name comes from the aura loop, not from a lookup).
+---@param unit string
+---@param spell_id number
+---@param spell_name string
 local function get_tracked_aura_duration(unit, spell_id, spell_name)
     if not lcd_aura_duration then
         return nil
@@ -182,6 +185,7 @@ local twist_seal_icon_id = is_era_family and ERA_TWIST_SEAL_ID or 31892
 -- depends on load order); a cold name degrades to the id query instead of nil.
 local tbc_spell_names = {}
 
+---@param spell_id number|string|nil
 local function resolve_spell_name(spell_id)
     if type(spell_id) ~= "number" then
         return nil
@@ -197,6 +201,7 @@ local function resolve_spell_name(spell_id)
     return name
 end
 
+---@param spell_id number|string|nil
 local function spell_query(spell_id)
     if st.family == "ERA" then
         return spell_id
@@ -216,6 +221,7 @@ end
 -- api.is_spell_known(rogue_query(...)) discipline): the name first on TBC and
 -- Wrath/Titanforge with the id fallback (operator-approved), the numeric id
 -- elsewhere; a cold name-family book probes the id instead of nil.
+---@param spell_id number|string|nil
 local function is_spell_known_query(spell_id)
     return api.is_spell_known(spell_query(spell_id), spell_id) == true
 end
@@ -248,6 +254,9 @@ local ECHO_COMMAND_NAME = "Echo of Command"
 local ECHO_TWIST_NAME = "Echo of Righteousness"
 local HOLY_STRIKE_NAME = "Holy Strike"
 
+---@param ids table
+---@param expected_name string
+---@return number?
 local function confirmed_forever_id(ids, expected_name)
     for id in pairs(ids) do
         if resolve_spell_name(id) == expected_name then
@@ -262,6 +271,10 @@ end
 -- localized name on the TBC family. `box` caches the id table's localized
 -- names (nil until the first answer; cold spell data retries on the next
 -- scan, so a cold book reads as id-only, never as a wrong match).
+---@param ids table
+---@param box table
+---@param spell_id number?
+---@param name string?
 local function aura_matches(ids, box, spell_id, name)
     if type(spell_id) == "number" and ids[spell_id] then
         return true
@@ -340,6 +353,7 @@ local exorcism_ids = get_tab({
 -- reads nil and retries next event (rare event-path calls, never per-frame).
 local EXORCISM_NAME = "Exorcism"
 local exorcism_cast_names
+---@param token number|string|nil
 local function is_exorcism_token(token)
     if token == nil then
         return false
@@ -369,6 +383,7 @@ local function is_exorcism_token(token)
     return exorcism_cast_names[token] == true
 end
 
+---@param self ST
 function ST.PALADIN.post_init(self)
     self.exo_on_cooldown = false
     local exo_base = api.GetSpellBaseCooldown(879) / 1000
@@ -496,6 +511,10 @@ function ST.PALADIN.post_init(self)
     end
 end
 
+---@param self ST
+---@param unit_target string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.PALADIN.on_spellcast_succeeded(self, unit_target, cast_guid, spell_id)
     -- Track exo casts (id primary, name secondary: a name-carrying Anniversary
     -- payload carries the name where the id is absent).
@@ -517,6 +536,7 @@ end
 --=========================================================================================
 -- Twist Practice: seal-state mirror for the simulation
 --=========================================================================================
+---@param self ST
 function ST.PALADIN.practice_sync(self)
     -- Replaces the aura-derived seal state with the practice simulation's state while a
     -- session runs (practice_ui's bridge calls this; parse_seals branches into it too).
@@ -543,6 +563,8 @@ function ST.PALADIN.practice_sync(self)
     return self.twist_active_seals_count
 end
 
+---@param self ST
+---@return number?
 function ST.PALADIN.parse_seals(self)
     -- Refresh seal and Art of War flags from the player's auras; returns the
     -- active-seal count. Shared by on_aura_change and the twist swing path
@@ -630,6 +652,7 @@ function ST.PALADIN.parse_seals(self)
     while i <= 40 do
         local name, _, aura_count, _, _, expiration_time, _, _, _, spell_id = api.UnitAura("player", i)
         if name ~= nil then
+            ---@cast spell_id number
             -- Seals
             if aura_matches(soc_ids, seal_name_boxes.soc, spell_id, name) then
                 self.has_soc = true
@@ -762,6 +785,7 @@ function ST.PALADIN.parse_seals(self)
     return count
 end
 
+---@param self ST
 function ST.PALADIN.on_aura_change(self)
     self.PALADIN.parse_seals(self)
     -- Finally set the bar color
@@ -793,6 +817,7 @@ ST.PALADIN.aow_pulse = {
 local TWIST_SCORE_TEXT_SIZE = 12
 local TWIST_SCORE_TEXT_OFFSET = -4
 
+---@param self ST
 function ST.PALADIN.aow_exo_pulse_start(self)
     -- Starts the overlap pulse on the mainhand bar (same LibCustomGlow call
     -- shape as the AoW and twist-success glows, with its own key). Nil-safe
@@ -814,6 +839,7 @@ function ST.PALADIN.aow_exo_pulse_start(self)
     )
 end
 
+---@param self ST
 function ST.PALADIN.aow_exo_pulse_stop(self)
     local frame = self.mainhand.anchor_frame and self:get_bar_frame("mainhand")
     if not frame then
@@ -822,6 +848,7 @@ function ST.PALADIN.aow_exo_pulse_stop(self)
     LCG.PixelGlow_Stop(frame, ST.PALADIN.aow_pulse.key)
 end
 
+---@param self ST
 function ST.PALADIN.glow_start(self)
     local db_class = self:get_class_table()
     if type(db_class) ~= "table" then
@@ -838,6 +865,7 @@ function ST.PALADIN.glow_start(self)
     local db_hand = self:get_hand_table("mainhand")
     -- PROPER: a missing hand table falls back to thickness 1, this file's own
     -- minimum (never a guessed colour, only the neutral width floor).
+    ---@type number?
     local border_width = (type(db_hand) == "table") and rawget(db_hand, "border_width") or nil
     local thickness = border_width or 1
     if thickness == 0 then
@@ -857,6 +885,7 @@ function ST.PALADIN.glow_start(self)
     )
 end
 
+---@param self ST
 function ST.PALADIN.glow_stop(self)
     local frame = self:get_bar_frame("mainhand")
     if frame == nil then
@@ -866,6 +895,7 @@ function ST.PALADIN.glow_stop(self)
     LCG.PixelGlow_Stop(frame)
 end
 
+---@param self ST
 function ST.PALADIN.process_aow(self)
     local db = self:get_class_table() or {}
     -- PROPER: {} preserves this function's own nil-option semantics exactly
@@ -901,6 +931,8 @@ function ST.PALADIN.process_aow(self)
     end
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.set_bar_color(self, hand)
     -- Returns true if any special setting was applied to let the parent func know
     -- to revert to default behaviour.
@@ -917,6 +949,8 @@ function ST.PALADIN.set_bar_color(self, hand)
         -- drawn by bars.lua, which owns unbuilt-hand visibility.
         return false
     end
+
+    ---@cast frame table
 
     -- Art of War glow
     self.PALADIN.process_aow(self)
@@ -992,6 +1026,7 @@ local SOC_PROC_NAMES_RETRY_S = 5
 -- the sustained-blind case gets one chat line and a readable counter.
 local TWIST_PAYLOAD_NOTICE_AT = 3
 
+---@param now number
 local function resolve_soc_proc_names(now)
     if soc_proc_localized_names == nil and now >= soc_proc_names_retry_at then
         local names = {}
@@ -1010,6 +1045,19 @@ local function resolve_soc_proc_names(now)
     return soc_proc_localized_names
 end
 
+---@param self ST
+---@param _ table
+---@param timestamp number
+---@param event table
+---@param hide_caster boolean
+---@param source_guid table
+---@param source_name table
+---@param source_flags table
+---@param source_raid_flags table
+---@param dest_guid table
+---@param dest_name table
+---@param dest_flags table
+---@param dest_raid_flags table
 function ST.PALADIN.on_combat_log_unfiltered(self, _, timestamp, event, hide_caster, source_guid, source_name, source_flags, source_raid_flags, dest_guid, dest_name, dest_flags, dest_raid_flags, ...)
     -- Twist Practice: the simulation owns the twist state while a session runs, so real
     -- combat-log events must not arm attempts or consume procs (they would also fight
@@ -1198,6 +1246,9 @@ ST.PALADIN.twist_sounds = twist_sounds
 -- Plays a twist feedback sound by option key (fallback_key covers a nil choice);
 -- no-op when the key has no entry (unknown/renamed key) or the client offers no
 -- PlaySoundFile, so a mismatched setting can never error.
+---@param db table
+---@param key string?
+---@param fallback_key string
 local function play_twist_sound(db, key, fallback_key)
     -- Sound key must be a real string: an absent key on a '**'-metatabulated
     -- class row materialises a defaults table, which must not reach twist_sounds
@@ -1206,6 +1257,7 @@ local function play_twist_sound(db, key, fallback_key)
     if type(chosen) ~= "string" then
         chosen = fallback_key
     end
+    ---@cast chosen string
     local path = twist_sounds[chosen]
     if path == nil or PlaySoundFile == nil then
         return
@@ -1217,6 +1269,7 @@ local function play_twist_sound(db, key, fallback_key)
     -- that still rejects the channel name.
     local channel = nil
     if type(db) == "table" then
+        ---@type string?
         channel = rawget(db, "sound_channel")
     end
     if type(channel) ~= "string" then
@@ -1240,6 +1293,9 @@ ST.PALADIN.twist_colors = {
 }
 
 -- Returns db[key] when it looks like a colour table, otherwise the fallback.
+---@param db table
+---@param key string
+---@param fallback table
 local function twist_color(db, key, fallback)
     local c = db[key]
     if type(c) == "table" and #c >= 4 then
@@ -1260,6 +1316,8 @@ local TWIST_STATE_LUST_UNKNOWN = "lust unknown"
 -- Writes one of the unknown-state strings through the (reused) success-text widget.
 -- The value latch keeps SetText off the per-frame path while the state persists; the
 -- tint is the neutral white, distinct from every success/twist colour.
+---@param text table
+---@param value string
 local function set_twist_state_text(text, value)
     if not text then
         return
@@ -1325,6 +1383,8 @@ ST.PALADIN.twist_glow = {
     thickness = 2,
 }
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.update_judgement_marker(self, hand)
     -- Judgement timing line (archive bar.lua:1750-1786): drawn at the swing
     -- position where Judgement comes off cooldown, i.e. remaining_cd into the
@@ -1357,6 +1417,7 @@ function ST.PALADIN.update_judgement_marker(self, hand)
                 if cd_remaining and cd_remaining > 0 and cd_remaining < swing_remaining then
                     local elapsed = d.speed - swing_remaining
                     local w = self:get_bar_visuals_width_and_height(hand)
+                    ---@cast w number
                     offset = ((cd_remaining + elapsed) / d.speed) * w
                 end
             end
@@ -1369,11 +1430,14 @@ function ST.PALADIN.update_judgement_marker(self, hand)
         return
     end
     local _, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast h number
     marker:SetStartPoint("TOPLEFT", offset, 0)
     marker:SetEndPoint("TOPLEFT", offset, h * -1)
     marker:Show()
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.update_reseal_marker(self, hand)
     -- Reseal marker (P1, SST 3.1.0 shape): drawn at the swing position where the
     -- running GCD clears (the pure GCD-clear fraction in twist.lua), so the
@@ -1411,6 +1475,8 @@ function ST.PALADIN.update_reseal_marker(self, hand)
         return
     end
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
     marker:SetWidth(RESEAL_MARKER_WIDTH)
     marker:SetHeight(h)
     marker:ClearAllPoints()
@@ -1434,6 +1500,7 @@ end
 -- offsets and re-anchors to UIParent. No option widget: the db keys are
 -- design-flow-only (drag writes, double-click reset clears), exactly like the
 -- practice panel offsets.
+---@param self ST
 function ST.PALADIN.apply_seal_icons_anchor(self)
     local vf = self:get_visuals_frame("mainhand")
     local set = vf and vf.seal_icons
@@ -1461,6 +1528,9 @@ function ST.PALADIN.apply_seal_icons_anchor(self)
     frame:SetPoint("LEFT", bar_frame, "RIGHT", SEAL_ICON_GAP, 0)
 end
 
+---@param self ST
+---@param x number
+---@param y number
 function ST.PALADIN.save_seal_icons_position(self, x, y)
     local vf = self:get_visuals_frame("mainhand")
     if not (vf and vf.seal_icons and vf.seal_icons.frame) then
@@ -1473,6 +1543,7 @@ function ST.PALADIN.save_seal_icons_position(self, x, y)
     self.PALADIN.apply_seal_icons_anchor(self)
 end
 
+---@param self ST
 function ST.PALADIN.reset_seal_icons_position(self)
     local vf = self:get_visuals_frame("mainhand")
     if not (vf and vf.seal_icons and vf.seal_icons.frame) then
@@ -1489,6 +1560,7 @@ end
 -- detach shape as the seal icons above (attached = centred above the bar,
 -- drag = UIParent offsets, reset = re-attach). The widget is a font string,
 -- which supports the same ClearAllPoints/SetPoint anchoring.
+---@param self ST
 function ST.PALADIN.apply_twist_text_anchor(self)
     local vf = self:get_visuals_frame("mainhand")
     local text = vf and vf.twist_text
@@ -1511,6 +1583,9 @@ function ST.PALADIN.apply_twist_text_anchor(self)
     text:SetPoint("BOTTOM", vf, "TOP", 0, 6)
 end
 
+---@param self ST
+---@param x number
+---@param y number
 function ST.PALADIN.save_twist_text_position(self, x, y)
     local vf = self:get_visuals_frame("mainhand")
     if not (vf and vf.twist_text) then
@@ -1523,6 +1598,7 @@ function ST.PALADIN.save_twist_text_position(self, x, y)
     self.PALADIN.apply_twist_text_anchor(self)
 end
 
+---@param self ST
 function ST.PALADIN.reset_twist_text_position(self)
     local vf = self:get_visuals_frame("mainhand")
     if not (vf and vf.twist_text) then
@@ -1535,6 +1611,8 @@ function ST.PALADIN.reset_twist_text_position(self)
     self.PALADIN.apply_twist_text_anchor(self)
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.update_seal_icons(self, hand)
     -- Standalone seal icons (archive bar.lua:919-1119, condensed): one slot per
     -- twist seal with a reversed cooldown swipe and a remaining-time text. The
@@ -1664,6 +1742,7 @@ function ST.PALADIN.update_seal_icons(self, hand)
     end
 end
 
+---@param self ST
 function ST.PALADIN.twist_glow_start(self)
     -- Starts the twist-success Pixel glow on the mainhand bar (archive
     -- bar.lua:573-584, via the HUD's LibCustomGlow call shape). Nil-safe
@@ -1688,6 +1767,7 @@ function ST.PALADIN.twist_glow_start(self)
     )
 end
 
+---@param self ST
 function ST.PALADIN.twist_glow_stop(self)
     local frame = self.mainhand.anchor_frame and self:get_bar_frame("mainhand")
     if not frame then
@@ -1707,6 +1787,8 @@ end
 -- the override skips that too.
 local LUST_RESCAN_INTERVAL = 0.5
 
+---@param self ST
+---@param now number
 local function get_twist_lust_remaining(self, now)
     if self.twist_lust_at and (now - self.twist_lust_at) < LUST_RESCAN_INTERVAL then
         return self.twist_lust_remaining
@@ -1754,6 +1836,8 @@ local resolve_ds_spell_id
 -- inside 200 ms. Shared by the window helper (bar band) and the guide gather
 -- (landmarks) so both narrow together. cs_known/ds_id are the caller's own
 -- reads; the Martyr probe is the third rune leg.
+---@param cs_known boolean?
+---@param ds_id number?
 local function is_sod_client(cs_known, ds_id)
     if not is_era_family then
         return false
@@ -1767,6 +1851,7 @@ local function is_sod_client(cs_known, ds_id)
     return is_spell_known_query(348700)
 end
 
+---@param self ST
 function ST.PALADIN.get_twist_window_time_before_swing(self)
     -- Twist window duration (seconds before the swing lands): the 400 ms baseline
     -- plus the configured padding, per the archived build's helper. The lag used
@@ -1780,11 +1865,17 @@ function ST.PALADIN.get_twist_window_time_before_swing(self)
     -- AceDB '**' trap: rawget so absent keys yield nil (then the shipped
     -- fallbacks) instead of a materialised defaults table, which would
     -- otherwise break the arithmetic / comparisons below.
+    ---@type number?
     local lag_multiplier = (type(db) == "table") and rawget(db, "lag_multiplier") or nil
     if type(lag_multiplier) ~= "number" then lag_multiplier = 1.4 end
+    ---@cast lag_multiplier number
+    ---@type number?
     local lag_offset = (type(db) == "table") and rawget(db, "lag_offset") or nil
     if type(lag_offset) ~= "number" then lag_offset = 15 end
+    ---@cast lag_offset number
+    ---@type string?
     local twist_padding_mode = (type(db) == "table") and rawget(db, "twist_padding_mode") or nil
+    ---@type number?
     local twist_window_padding_ms = (type(db) == "table") and rawget(db, "twist_window_padding_ms") or nil
     local lag_ms = raw_ms * lag_multiplier + lag_offset
     local window = st.twist.get_window_seconds(
@@ -1815,6 +1906,7 @@ function ST.PALADIN.get_twist_window_time_before_swing(self)
     return window
 end
 
+---@param self ST
 function ST.PALADIN.setup_twist_visuals(self)
     -- Creates the twist widgets on the mainhand visuals frame. Called once from
     -- post_init, when the frames exist.
@@ -1838,10 +1930,14 @@ function ST.PALADIN.setup_twist_visuals(self)
     text:SetJustifyH("CENTER")
     local db = self:get_class_table()
     local db_hand = self:get_hand_table("mainhand")
+    ---@type string?
     local text_font = (type(db_hand) == "table") and rawget(db_hand, "text_font") or nil
+    ---@cast text_font string
     local font_path = LSM:Fetch("font", text_font) or STANDARD_TEXT_FONT
+    ---@type number?
     local twist_text_size = (type(db) == "table") and rawget(db, "twist_success_text_size") or nil
     if type(twist_text_size) ~= "number" then twist_text_size = 24 end
+    ---@cast twist_text_size number
     text:SetFont(font_path, twist_text_size, "OUTLINE")
     text:Hide()
     vf.twist_text = text
@@ -1891,6 +1987,7 @@ function ST.PALADIN.setup_twist_visuals(self)
     self.PALADIN.setup_cd_icons(self)
 end
 
+---@param self ST
 function ST.PALADIN.setup_seal_icons(self)
     -- Builds the seal-icon container on the mainhand bar frame. Called once from
     -- setup_twist_visuals. Nil-safe pre-construction: without the bar frame there
@@ -1953,6 +2050,8 @@ function ST.PALADIN.setup_seal_icons(self)
     self.PALADIN.apply_seal_icons_anchor(self)
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.on_bar_update(self, hand)
     -- Per-frame twist visuals, called from ST:onupdate_common via the generic class
     -- hook. Deliberately cheap and nil-safe: gates on the mainhand bar, the twist
@@ -2171,6 +2270,8 @@ function ST.PALADIN.on_bar_update(self, hand)
         -- be drawn at a guessed fraction.
         self.twist_impossible = false
         local w, h = self:get_bar_visuals_width_and_height(hand)
+        ---@cast w number
+        ---@cast h number
         band:SetWidth(max(1, w))
         band:SetHeight(h)
         band:SetVertexColor(self:convert_color(ST.PALADIN.twist_colors.marker, TWIST_STATE_BAND_ALPHA))
@@ -2185,6 +2286,8 @@ function ST.PALADIN.on_bar_update(self, hand)
 
     -- Geometry: the band covers the swing's final twist-window fraction.
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
     local window = self.PALADIN.get_twist_window_time_before_swing(self)
     local frac = math.min(1, window / d.speed)
     band:SetWidth(max(1, w * frac))
@@ -2199,6 +2302,7 @@ function ST.PALADIN.on_bar_update(self, hand)
     -- swing-landing handler clears the latch for the next swing.
     -- The archive cued the sound 0.20 s BEFORE the window (audio lead-in), not at it.
     if db.twist_sound_enabled and remaining <= window + 0.20 and self.twist_sound_played ~= true then
+        ---@type string?
         local sound_choice = (type(db) == "table") and rawget(db, "twist_sound_choice") or nil
         play_twist_sound(db, sound_choice, "pop")
         self.twist_sound_played = true
@@ -2209,7 +2313,9 @@ function ST.PALADIN.on_bar_update(self, hand)
     -- helper (the archived build's lag_calibrated_ms), so the deadzone
     -- calibration is not applied twice.
     local lag_ms = (self.latency and self.latency.world_ms) or 0
+    ---@type number?
     local impossible_lm = (type(db) == "table") and rawget(db, "lag_multiplier") or nil
+    ---@type number?
     local impossible_lo = (type(db) == "table") and rawget(db, "lag_offset") or nil
     local impossible = st.twist.is_twist_impossible(
         db.lag_detection_enabled, remaining, gcd_remaining, lag_ms,
@@ -2242,6 +2348,7 @@ function ST.PALADIN.on_bar_update(self, hand)
     band:Show()
 end
 
+---@param self ST
 function ST.PALADIN.on_twist_attempt(self)
     -- Called when a twist attempt registers (two seals active on the swing).
     -- Twist hit-rate: attempts count first, ahead of every feedback gate, so
@@ -2262,6 +2369,7 @@ function ST.PALADIN.on_twist_attempt(self)
     -- gates below (archive parity: the archived build played it at the top of its
     -- attempt handler, ahead of the glow effect).
     if db.twist_success_sound_enabled then
+        ---@type string?
         local success_choice = (type(db) == "table") and rawget(db, "twist_success_sound_choice") or nil
         play_twist_sound(db, success_choice, "TadaFanfare")
     end
@@ -2278,6 +2386,7 @@ function ST.PALADIN.on_twist_attempt(self)
     self.twist_attempt_until = api.get_time() + 0.25
 end
 
+---@param self ST
 function ST.PALADIN.on_successful_twist(self)
     -- Called when a Command proc confirms a successful twist.
     -- Twist hit-rate: successes count like the attempts, ahead of the feedback
@@ -2314,6 +2423,7 @@ function ST.PALADIN.on_successful_twist(self)
     end
 end
 
+---@param self ST
 function ST.PALADIN.on_combat_exit(self)
     -- Combat-scoped twist state: orphaned extra attacks must not carry into the
     -- next fight (they would suppress its first twist attempts).
@@ -2454,6 +2564,8 @@ local JOTC_RESCAN_INTERVAL = 0.5
 -- entry degrades to absent and the walk continues past it (R2: no early break),
 -- so a restricted row above the debuff no longer truncates the scan. The 40-row
 -- cap is the TBC debuff-slot count and only bounds a misbehaving client.
+---@param self ST
+---@param now number
 local function get_guide_jotc_remaining(self, now)
     if self.guide_jotc_at and (now - self.guide_jotc_at) < JOTC_RESCAN_INTERVAL then
         return self.guide_jotc_value, self.guide_jotc_restricted == true
@@ -2531,6 +2643,10 @@ end
 -- here (rather than in the UI) keeps it paired with the expiry it belongs to, so both
 -- always describe the same cooldown. LibClassicDurations cannot help here: it is
 -- aura-based and knows nothing about spell cooldowns.
+---@param self ST
+---@param spell number|string|nil
+---@param latch_key string?
+---@param duration_key string?
 local function get_guide_cooldown_remaining(self, spell, latch_key, duration_key)
     local now = api.get_time()
     -- Name-vs-id rule: the query is the localized name on TBC, the numeric id
@@ -2633,6 +2749,7 @@ local how_spell_id = nil
 local how_retry_at = 0
 local HOW_RESOLVE_RETRY_S = 5
 
+---@param now number
 local function resolve_how_spell_id(now)
     if how_spell_id then
         return how_spell_id
@@ -2653,6 +2770,8 @@ end
 -- Hammer of Wrath cooldown remaining for the Era execute cue, or nil when the
 -- spell is unknown on this client. No latch: without one the GCD echo reads as
 -- ready (0), which is exactly the cue's question (HoW itself off cooldown?).
+---@param self ST
+---@param now number
 local function get_guide_how_remaining(self, now)
     local known_id = resolve_how_spell_id(now)
     if not known_id then
@@ -2672,6 +2791,7 @@ end
 -- latching unknown. No compat change was needed: the probe already exists.
 local how_cast_id, how_cast_seconds, how_cast_ready = nil, nil, false
 
+---@param now number
 local function get_guide_how_cast_seconds(now)
     local known_id = resolve_how_spell_id(now)
     if not known_id then
@@ -2701,6 +2821,7 @@ local ds_spell_id = nil
 local ds_retry_at = 0
 local DS_RESOLVE_RETRY_S = 5
 
+---@param now number
 resolve_ds_spell_id = function(now)
     if ds_spell_id then
         return ds_spell_id
@@ -2725,6 +2846,7 @@ local hw_ids = { 48817, 48816, 27139, 10318, 2812 }
 local hw_spell_id = nil
 local hw_retry_at = 0
 
+---@param now number
 local function resolve_hw_spell_id(now)
     if hw_spell_id then
         return hw_spell_id
@@ -2753,6 +2875,7 @@ local hs_ids = { 20930, 20929, 20473 }
 local hs_spell_id = nil
 local hs_retry_at = 0
 
+---@param now number
 local function resolve_hs_spell_id(now)
     if hs_spell_id then
         return hs_spell_id
@@ -2847,6 +2970,7 @@ local CD_RACIAL_CANDIDATES = {
 local cd_racial_spell_id = nil
 local cd_racial_retry_at = 0
 
+---@param now number
 local function resolve_cd_racial(now)
     if cd_racial_spell_id then
         return cd_racial_spell_id
@@ -2872,6 +2996,7 @@ end
 local jotc_icon_cache = { spell_id = nil, texture = nil }
 local cd_texture_cache = {}
 
+---@param spell_id number|string|nil
 local function jotc_texture(spell_id)
     if spell_id == nil then
         return nil
@@ -2887,6 +3012,7 @@ local function jotc_texture(spell_id)
     return texture
 end
 
+---@param spell_id number|string|nil
 local function cd_texture(spell_id)
     if spell_id == nil then
         return nil
@@ -2907,6 +3033,8 @@ end
 -- scan without a find untracks; the swing-refresh rule then can no longer
 -- extend a debuff that fell off. No early break (R2): a secret entry degrades
 -- to absent and the walk continues past it.
+---@param self ST
+---@param now number
 local function pulse_jotc_scan(self, now)
     if self.jotc_scan_at and (now - self.jotc_scan_at) < JOTC_RESCAN_INTERVAL then
         return
@@ -2936,6 +3064,7 @@ local function pulse_jotc_scan(self, now)
     self.jotc_tracked = false
 end
 
+---@param self ST
 function ST.PALADIN.note_swing_landed(self)
     -- Melee-refresh rule (see the section header): a plain weapon strike
     -- extends only a live, tracked max-rank debuff to its full length. Called
@@ -2957,6 +3086,7 @@ function ST.PALADIN.note_swing_landed(self)
     self.jotc_expires = now + (self.jotc_full or JOTC_DEFAULT_FULL)
 end
 
+---@param self ST
 function ST.PALADIN.setup_jotc_bar(self)
     -- Builds the JotC uptime mini-bar on the mainhand bar frame (seal-icon
     -- idiom: icon + inverse swipe + timer text). Called from
@@ -3012,6 +3142,8 @@ function ST.PALADIN.setup_jotc_bar(self)
     }
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.update_jotc_bar(self, hand)
     -- Per-frame JotC mini-bar update: the throttled scan is the authority and
     -- every drawn field latches its own change (the seal-icon idiom), so a
@@ -3094,6 +3226,7 @@ end
 -- Rebuilds the row geometry (icon frames left to right over the visible slots
 -- only; the container shrinks to match). Called on visible-count and size
 -- changes only, never every tick.
+---@param set table
 local function relayout_cd_row(set)
     local visible = set.visible_count or 0
     local width = 0
@@ -3120,6 +3253,10 @@ end
 -- One slot's cooldown read: throttled api.GetSpellCooldown -> absolute expiry
 -- on this slot, then the smooth per-frame remaining from the stamp. A GCD-echo
 -- read (duration <= 1.51) and an elapsed expiry both read as ready (nil).
+---@param slot table
+---@param spell_id number|string|nil
+---@param now number
+---@return number?, number?
 local function cd_slot_remaining(slot, spell_id, now)
     if slot.scan_at == nil or (now - slot.scan_at) >= CD_RESCAN_INTERVAL then
         slot.scan_at = now
@@ -3153,6 +3290,7 @@ local function cd_slot_remaining(slot, spell_id, now)
     return remaining, slot.cd_full
 end
 
+---@param self ST
 function ST.PALADIN.setup_cd_icons(self)
     -- Builds the CD icon row on the mainhand bar frame, one slot per entry in
     -- CD_CORE_SLOTS plus always one racial slot (hidden until the book probe
@@ -3220,6 +3358,8 @@ function ST.PALADIN.setup_cd_icons(self)
     vf.cd_icons = set
 end
 
+---@param self ST
+---@param hand string
 function ST.PALADIN.update_cd_icons(self, hand)
     -- Per-frame CD row update: visibility rides the option (nil = off) and the
     -- Retail gate; every state change is latched (texture, swipe, glow,
@@ -3389,6 +3529,7 @@ end
 -- whose book lacks both keep the shipped ids bit-identically. Runs once from
 -- post_init, before the guide frame builds its icons. Defined after the DS/HW
 -- resolvers above (lexical locals) and before the guide table below.
+---@param self ST
 function ST.PALADIN.resolve_guide_slots(self)
     if is_forever_family then
         return
@@ -3442,6 +3583,7 @@ end
 ST.PALADIN.practice_running_order = nil
 
 -- The order id of one FCFS mode (nil = the twist tree).
+---@param mode string
 function ST.PALADIN.practice_order_for_mode(mode)
     if type(mode) == "string" and mode ~= "" then
         return mode
@@ -3449,6 +3591,8 @@ function ST.PALADIN.practice_order_for_mode(mode)
     return "twist"
 end
 
+---@param self ST
+---@param out table
 function ST.PALADIN.gather_guide_inputs(self, out)
     local na = st.nextaction
     local now = api.get_time()
@@ -3485,8 +3629,10 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     end
     inputs.gcd_remaining = (gcd and gcd.expires and math.max(0, gcd.expires - now)) or 0
     inputs.twist_window = self.PALADIN.get_twist_window_time_before_swing(self)
+    ---@type number?
     local _reaction_ms = (type(db) == "table") and rawget(db, "nextaction_reaction_time_ms") or nil
     if type(_reaction_ms) ~= "number" then _reaction_ms = 100 end
+    ---@cast _reaction_ms number
     inputs.reaction = _reaction_ms / 1000
     -- Era family flag for the engine's Era branch (false everywhere else, so
     -- all other families keep the archived behaviour bit-identically).
@@ -3498,8 +3644,10 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     -- over-delays CS. CONFLICT: Wrath wants ~0 (no twist to protect) — one
     -- default cannot serve both; the option range is unchanged. See the same
     -- note on the engine fallback in nextaction.lua.
+    ---@type number?
     local _cs_delay_ms = (type(db) == "table") and rawget(db, "nextaction_cs_max_delay_ms") or nil
     if type(_cs_delay_ms) ~= "number" then _cs_delay_ms = 900 end
+    ---@cast _cs_delay_ms number
     inputs.cs_delay_max = _cs_delay_ms / 1000
 
     -- Active seal for the decision tree ("soc" | "sob" | "none"; Command's
@@ -3677,9 +3825,11 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     end
     inputs.jotc_remaining = jotc_remaining
     inputs.gcd_before_swing = self:get_gcd_time_before_swing_seconds("mainhand")
+    ---@type number?
     local _mana_cons = (type(db) == "table") and rawget(db, "nextaction_filler_mana_consecration") or nil
     if type(_mana_cons) ~= "number" then _mana_cons = 35 end
     inputs.mana_consecration_threshold = _mana_cons
+    ---@type number?
     local _mana_exo = (type(db) == "table") and rawget(db, "nextaction_filler_mana_exorcism") or nil
     if type(_mana_exo) ~= "number" then _mana_exo = 30 end
     inputs.mana_exorcism_threshold = _mana_exo
@@ -3790,6 +3940,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     inputs.holy_power_set_known = is_era_family and self.has_hp_set == true
     -- Sunlight (1239543) / Templar-stack (1240574, shock) / Templar-wrath
     -- (1226464, wrath-like) remaining seconds.
+    ---@param expires number?
     local function rem(expires)
         if type(expires) == "number" and expires > now then
             return expires - now
@@ -3883,6 +4034,7 @@ function ST.PALADIN.gather_guide_inputs(self, out)
     end
 
     -- Spec resolution: Protection vs Retribution
+    ---@type string
     local db_spec = (type(db) == "table") and rawget(db, "paladin_spec") or "auto"
     local is_prot = false
     if db_spec == "protection" then
@@ -4071,6 +4223,9 @@ ST.PALADIN.guide = {
     },
 
     -- Live inputs: the existing gather, verbatim, into the caller's reused table.
+    ---@param self ST
+    ---@param out table
+    ---@return table?
     gather = function(self, out)
         return ST.PALADIN.gather_guide_inputs(self, out)
     end,
@@ -4080,6 +4235,8 @@ ST.PALADIN.guide = {
     -- action) keeps the exact value it always had; the frozen display fields are then
     -- derived into the caller's table. riding shows the Blood slot with the RIDE
     -- overlay, the engine's judge/filler flags become slot keys.
+    ---@param inputs table
+    ---@param out table
     evaluate = function(inputs, out)
         if type(out) ~= "table" then
             out = {}
@@ -4172,6 +4329,7 @@ ST.PALADIN.guide = {
     -- Live rotation-pattern source for the guide's rotation text (identical to the
     -- shipped update_texts call; the engine owns the thresholds). Nil on Era
     -- and Forever (see evaluate above).
+    ---@param inputs table
     rotation_key = function(inputs)
         if inputs.era or inputs.forever or inputs.fcfs_mode ~= nil then
             return nil
@@ -4297,6 +4455,8 @@ ST.PALADIN.hud_band_spell_state = {}
 -- data not ready yet) is retried on the next call, like the guide's filler names.
 local hud_slot_names = {}
 
+---@param slot table
+---@return string?
 local function hud_slot_name(slot)
     local name = hud_slot_names[slot.key]
     if not name then
@@ -4314,6 +4474,8 @@ local function hud_practice_active()
     return st.practice_ui ~= nil and st.practice_ui.is_active() == true
 end
 
+---@param field string
+---@param now number
 local function hud_sim_remaining(field, now)
     local sim = st.practice_ui and st.practice_ui.sim
     local expires = sim and sim[field]
@@ -4328,6 +4490,8 @@ local function hud_sim_remaining(field, now)
 end
 
 -- The running GCD (archive hud.lua:101-107, re-pointed at the addon's own tracking).
+---@param self ST
+---@param now number
 local function hud_gcd_remaining(self, now)
     local g = self.gcd
     local expires = g and g.expires
@@ -4338,6 +4502,7 @@ local function hud_gcd_remaining(self, now)
     if remaining <= 0 then
         return 0, 0
     end
+    ---@cast g table
     return remaining, g.spell_length or g.duration or 1.5
 end
 
@@ -4345,6 +4510,9 @@ end
 -- the archive's ability_cooldown (hud.lua:74-99) re-expressed on the readers the guide
 -- already uses (get_guide_cooldown_remaining: client cooldown with latch and GCD-echo
 -- handling) plus the practice sim fields for a session.
+---@param self ST
+---@param slot table
+---@param now number
 local function hud_ability_cooldown(self, slot, now)
     local key = slot.key
     local practice = hud_practice_active()
@@ -4638,6 +4806,7 @@ end
 -- C_Spell / classic-global probes and their fallback live there. A client with no probe
 -- reports unknown, rendered as "no tint" exactly like the archive's
 -- `if not IsUsableSpell` guard; the pcall absorbs a probe that rejects the argument form.
+---@param slot table
 local function hud_no_mana(slot)
     local name = hud_slot_name(slot)
     local ok, _, insufficient = pcall(api.IsSpellUsable, name or slot.spell)
@@ -4646,6 +4815,7 @@ end
 
 -- WA "spellInRange == 0" (archive hud.lua:123-130): api.IsSpellInRange returns 0 out
 -- of range, 1/true in range, nil unknown (treated as "not out of range").
+---@param slot table
 local function hud_out_of_range(slot)
     if not (UnitExists and UnitExists("target")) then
         return false
@@ -4671,6 +4841,10 @@ end
 
 -- The class provider (frozen contract, hud.lua header): maps the archive's
 -- ability_state (hud.lua:418-453) onto the semantic state fields the HUD paints.
+---@param self ST
+---@param slot table
+---@param now number
+---@return table
 function ST.PALADIN.get_hud_state(self, slot, now)
     local s = ST.PALADIN.hud_state
     s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -5214,6 +5388,7 @@ ST.PALADIN.practice_neutral_actions = {
 -- Every one of those spells is present on both clients (cited per ability in the
 -- common list below).
 --=========================================================================================
+---@return table?
 function ST.PALADIN.practice_neutral_set()
     local published = ST.PALADIN.practice_neutral_actions
     if type(published) ~= "table" then
@@ -5358,6 +5533,7 @@ ST.PALADIN.practice_common_actions = {
 --
 -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
 -- answers nil, never an error.
+---@param action table
 function ST.PALADIN.resolve_practice_common_action(action)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return nil
@@ -5403,6 +5579,7 @@ end
 -- own published slice for the running client, read the way the panel reads it (the
 -- argument-free call - practice_ui.lua's scenario_action_order). An unknown order
 -- answers nil and the set stays empty.
+---@return table
 function ST.PALADIN.practice_rotation_action_set()
     local out = {}
     local ok, entries = pcall(function() return ST.PALADIN.practice_rotation_for() end)
@@ -5421,6 +5598,7 @@ end
 -- The class's own alias table (the spellings the engine or the sim may report, mapped
 -- onto the canonical key). The paladin publishes one; a class with a single key space
 -- has none, and the normaliser is then the identity.
+---@param key string
 function ST.PALADIN.practice_canonical_key(key)
     local aliases = ST.PALADIN.practice_action_aliases
     if type(aliases) == "table" and type(key) == "string" then
@@ -5441,6 +5619,9 @@ end
 --
 -- A family the class published no neutral bucket for offers NO common ability: the
 -- ability would be a mis-pick the moment it is pressed.
+---@param action table
+---@param neutral table
+---@param rotation table
 function ST.PALADIN.practice_common_offer_allowed(action, neutral, rotation)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return false
@@ -5915,6 +6096,7 @@ local function build_practice_rotation()
     local seen = {}
     -- The entry builder lives inside this function: the module sits at the
     -- Lua 5.1 local ceiling, so a helper of its own would not load.
+    ---@param key string
     local function new_entry(key)
         local meta = ST.PALADIN.practice_action_meta[key] or {}
         return {
@@ -5969,6 +6151,8 @@ end
 ST.PALADIN.practice_rotation = build_practice_rotation()
 
 -- The rotation entry of one action key (nil when the table does not name it).
+---@param action string
+---@return table?
 function ST.PALADIN.practice_rotation_entry(action)
     for n = 1, #ST.PALADIN.practice_rotation do
         local entry = ST.PALADIN.practice_rotation[n]
@@ -6006,6 +6190,7 @@ end
 -- (practice_ui.lua's designed fallback). No such client can run the scenario
 -- anyway: the rotation scenario needs a live swing engine, and those clients
 -- run the inert stand-in.
+---@param order_id table
 function ST.PALADIN.practice_rotation_for(order_id)
     local id = order_id
     if type(id) ~= "string" or id == "" then
@@ -6061,6 +6246,9 @@ local practice_inputs = {}
 local practice_out = {}
 
 -- The clock: the context first, then the session.
+---@param self table
+---@param ctx table
+---@return number?
 local function practice_now(self, ctx)
     if type(ctx) == "table" then
         local value = ctx.now
@@ -6079,6 +6267,8 @@ end
 
 -- The session state: the shared engine may hand over the session (whose sim
 -- lives under .state) or the sim itself.
+---@param self table
+---@return table?
 local function practice_state(self)
     if type(self) ~= "table" then
         return nil
@@ -6122,6 +6312,10 @@ local PRACTICE_SIM_EXPIRY = {
 -- Seconds remaining for one action key, or nil when the context cannot
 -- answer (unknown = withheld, never a wrong prompt). The engine's 999 sentinel
 -- is passed through unchanged (it means "unknown on this client" there too).
+---@param self ST
+---@param ctx table
+---@param key string
+---@return number?
 local function practice_remaining(self, ctx, key)
     local aliases = PRACTICE_COOLDOWN_ALIASES[key]
     if not aliases then
@@ -6152,6 +6346,8 @@ end
 
 -- The player's press, normalised onto the canonical key (nil when the context
 -- reports no press).
+---@param ctx table
+---@return string?
 local function practice_action(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -6173,6 +6369,8 @@ end
 
 -- The seal state in the ENGINE's vocabulary ("soc" | "sob" | "none"): the
 -- twist seals only. nil when the context cannot answer.
+---@param self ST
+---@param ctx table
 local function practice_seal(self, ctx)
     local na = st.nextaction
     if type(ctx) == "table" then
@@ -6221,6 +6419,8 @@ end
 -- The seal state in the PRACTICE key space ("soc" | "sob" | "sotc" | "none"):
 -- the prepull drill needs the Seal of the Crusader too, which the twist tree
 -- does not know. nil when the context cannot answer.
+---@param self ST
+---@param ctx table
 local function practice_seal_key(self, ctx)
     if type(ctx) == "table" then
         local seal = ctx.seal_key or ctx.seal
@@ -6268,6 +6468,9 @@ local function practice_seal_key(self, ctx)
 end
 
 -- Seconds to the next swing, or nil when the context cannot answer.
+---@param self ST
+---@param ctx table
+---@return number?
 local function practice_swing_remaining(self, ctx)
     if type(ctx) == "table" then
         local value = ctx.swing_remaining
@@ -6288,6 +6491,9 @@ local function practice_swing_remaining(self, ctx)
 end
 
 -- Seconds of GCD left, or nil when the context cannot answer.
+---@param self ST
+---@param ctx table
+---@return number?
 local function practice_gcd_remaining(self, ctx)
     if type(ctx) == "table" then
         local value = ctx.gcd_remaining
@@ -6308,6 +6514,9 @@ local function practice_gcd_remaining(self, ctx)
 end
 
 -- The weapon speed, seconds per swing (nil = the engine's own default).
+---@param self ST
+---@param ctx table
+---@return number?
 local function practice_speed(self, ctx)
     if type(ctx) == "table" then
         local value = ctx.speed
@@ -6326,6 +6535,9 @@ local function practice_speed(self, ctx)
 end
 
 -- The GCD length, seconds (nil = the engine's own default of 1.5).
+---@param self ST
+---@param ctx table
+---@return number?
 local function practice_gcd_duration(self, ctx)
     if type(ctx) == "table" then
         local value = ctx.gcd_duration
@@ -6344,6 +6556,7 @@ local function practice_gcd_duration(self, ctx)
 end
 
 -- A number out of the context, with the alias list the shared engine may use.
+---@param ctx table
 local function practice_number(ctx, ...)
     if type(ctx) ~= "table" then
         return nil
@@ -6358,6 +6571,8 @@ local function practice_number(ctx, ...)
 end
 
 -- A number out of the context's resources table.
+---@param ctx table
+---@return number?
 local function practice_resource(ctx, ...)
     if type(ctx) ~= "table" or type(ctx.resources) ~= "table" then
         return nil
@@ -6375,6 +6590,9 @@ end
 -- book (the same probe the live gather uses), then the family default (Era
 -- has no Crusader Strike at all - bench/class_features_drills_2026-10-19.md
 -- §2 P-14).
+---@param self ST
+---@param ctx table
+---@return boolean?
 local function practice_cs_known(self, ctx)
     if type(ctx) == "table" and type(ctx.cs_known) == "boolean" then
         return ctx.cs_known
@@ -6392,6 +6610,8 @@ end
 -- mode). The SoD variants (stack / shockadin / wrath-like) need the build's own
 -- live signals - only the live gather has them, and it names them in the
 -- context (see the ctx builder below).
+---@param self ST
+---@param ctx table
 function ST.PALADIN.practice_default_mode(self, ctx)
     if is_wrath_family then
         return "wrath"
@@ -6408,6 +6628,9 @@ end
 
 -- The FCFS mode (nil = the twist tree). The context wins, then the session,
 -- then the family default.
+---@param self ST
+---@param ctx table
+---@return string?
 local function practice_fcfs_mode(self, ctx)
     if type(ctx) == "table" then
         local mode = ctx.fcfs_mode
@@ -6426,6 +6649,7 @@ end
 -- family default: the Wrath FCFS table, the SoD Exodin table or the twist
 -- tree). The live gather's answer wins (practice_running_order): it is the only
 -- place that knows which SoD variant the client plays.
+---@return table
 function ST.PALADIN.practice_default_order()
     return ST.PALADIN.practice_order_for_mode(ST.PALADIN.practice_default_mode(ST, {}))
 end
@@ -6433,6 +6657,9 @@ end
 -- Build the engine inputs from the practice context. Returns false when the
 -- core timing or the seal cannot be read: the decision would be fiction, and
 -- a fiction is worse than an unknown.
+---@param self ST
+---@param ctx table
+---@param inputs table
 local function build_practice_inputs(self, ctx, inputs)
     local now = practice_now(self, ctx)
     local mode = practice_fcfs_mode(self, ctx)
@@ -6560,6 +6787,8 @@ end
 
 -- The filler press (the engine's filler channel), mapped onto the practice key
 -- space. nil when the engine named no filler.
+---@param filler table
+---@param mode string
 local function practice_filler_key(filler, mode)
     if filler == "consecration" then
         return "cons", "Consecration filler"
@@ -6580,6 +6809,8 @@ end
 
 -- The engine's answer, mapped onto the practice key space. Returns the key and
 -- a short reason (nil, reason when the rotation wants nothing pressed).
+---@param out table
+---@param mode string
 local function practice_key_from_engine(out, mode)
     if out.judge_call == true then
         return "judge", "Judgement cue"
@@ -6649,6 +6880,8 @@ end
 --   hold    true when the rotation wants nothing pressed
 --   judge   true when the Judgement cue is up
 --   mode    the FCFS mode in play (nil = the twist tree)
+---@param self ST
+---@param ctx table
 function ST.PALADIN.practice_decision(self, ctx)
     local na = st.nextaction
     if not (na and na.evaluate) then
@@ -6689,6 +6922,8 @@ end
 -- "nothing is ready" answer state the hold explicitly, so the engine can tell a
 -- hold (casting then is an illegal cast) from an unknown (no attempt at all).
 -- The reason is the engine's own line - never a second opinion.
+---@param self ST
+---@param ctx table
 function ST.PALADIN.practice_scenario_step(self, ctx)
     local decision = ST.PALADIN.practice_decision(self, ctx)
     if not decision then
@@ -6707,6 +6942,7 @@ end
 -- [DESIGN] grading policy): no mis-pick S, one A, two B, three C, four or
 -- five D, more than five F. Over the spec's ten-decision sample the bands land
 -- exactly on that table; between decisions the band is the running grade.
+---@param mistakes number
 local function practice_band(mistakes)
     if type(mistakes) ~= "number" then
         return nil
@@ -6737,6 +6973,9 @@ local practice_drill_sessions = 0
 local PRACTICE_DRILL_SESSION_CAP = 64
 
 -- The session identity the counters hang off (nil = no session to key on).
+---@param self ST
+---@param ctx table
+---@return table?
 local function practice_drill_session(self, ctx)
     if type(ctx) == "table" then
         if ctx.session ~= nil then
@@ -6754,6 +6993,10 @@ end
 
 -- The running counters for one drill: the mistakes, the decisions and the
 -- store entry (nil when the engine owns the counters).
+---@param self ST
+---@param ctx table
+---@param drill_key string
+---@return number?, number?, table?
 local function practice_drill_counters(self, ctx, drill_key)
     if type(ctx) == "table" then
         local mistakes = ctx.mistakes
@@ -6807,6 +7050,10 @@ end
 
 -- Record one decision and return the band. ok = the player pressed what the
 -- rotation wanted.
+---@param self ST
+---@param ctx table
+---@param drill_key string
+---@param ok boolean
 local function practice_grade_band(self, ctx, drill_key, ok)
     local mistakes, decisions, entry = practice_drill_counters(self, ctx, drill_key)
     if entry then
@@ -6825,6 +7072,9 @@ local function practice_grade_band(self, ctx, drill_key, ok)
 end
 
 -- The action the rotation wants right now (nil when it cannot be decided).
+---@param self ST
+---@param ctx table
+---@return string?
 local function practice_expected_action(self, ctx)
     local decision = ST.PALADIN.practice_decision(self, ctx)
     if not decision or not decision.action then
@@ -6836,6 +7086,8 @@ end
 -- The prepull the drill grades: the seal that must be up and the lead (how
 -- far before the pull it has to be cast). The rotation's own table is the
 -- default; the context may name the seal and the lead itself.
+---@param self ST
+---@param ctx table
 local function practice_prepull_spec(self, ctx)
     local spec = nil
     local mode = practice_fcfs_mode(self, ctx)
@@ -6868,6 +7120,9 @@ local function practice_prepull_spec(self, ctx)
 end
 
 -- The pull time (absolute), or nil when the context cannot answer.
+---@param self ST
+---@param ctx table
+---@return number?
 local function practice_pull_at(self, ctx)
     if type(ctx) == "table" then
         local at = ctx.pull_at or ctx.pull_time
@@ -6889,6 +7144,8 @@ end
 -- The Judgement verdict: true (judge now), false (do not judge) or nil (the
 -- context cannot answer - the Judgement cooldown is unknown, so the verdict
 -- would be fiction).
+---@param self ST
+---@param ctx table
 local function practice_judge_verdict(self, ctx)
     if practice_remaining(self, ctx, "judge") == nil then
         return nil
@@ -6910,6 +7167,8 @@ ST.PALADIN.practice_drills = {
         -- never-wait rule) - so the drill grades the order, not the timing.
         key = "paladin_fcfs_priority",
         label = "FCFS priority order",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local expected = practice_expected_action(self, ctx)
             if expected == nil then
@@ -6928,6 +7187,8 @@ ST.PALADIN.practice_drills = {
         -- inside the lead (the bands are the spec's [DESIGN] policy).
         key = "paladin_prepull",
         label = "Prepull seal",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local spec = practice_prepull_spec(self, ctx)
             if not spec then
@@ -6967,6 +7228,8 @@ ST.PALADIN.practice_drills = {
         -- state and the time to the next swing (the fit the sim gates hardest).
         key = "paladin_judge_fit",
         label = "Judgement fit",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local verdict = practice_judge_verdict(self, ctx)
             if verdict == nil then
@@ -7010,6 +7273,9 @@ ST.PALADIN.practice_drills = {
 -- Both stay nil when the pull is unknown (the clock is never a guess), and a ctx
 -- that already carries its own pull clock keeps it. The clock lives on the ADDON
 -- OBJECT (the AceAddon table main.lua publishes it on), not on the namespace.
+---@param ctx table
+---@param now number
+---@return table
 local function practice_apply_pull_clock(ctx, now)
     if type(ctx) ~= "table" then
         return ctx
@@ -7038,6 +7304,7 @@ end
 -- sits at the Lua 5.1 local ceiling: no file-local room).
 ST.PALADIN.practice_live_inputs = {}
 
+---@param self ST
 function ST.PALADIN.practice_live_gather(self)
     if type(ST.PALADIN.gather_guide_inputs) ~= "function" then
         return nil
@@ -7066,6 +7333,8 @@ ST.PALADIN.practice_gathered_flat = {
 }
 
 -- The gathered guide inputs into the ctx (the live path).
+---@param ctx table
+---@param gathered table
 function ST.PALADIN.practice_apply_gathered(ctx, gathered)
     for key, value in pairs(gathered) do
         if type(key) == "string" then
@@ -7117,6 +7386,9 @@ end
 --
 -- The fallback runs only when the sim shape did not answer the timing, so the
 -- twist sim keeps its own path bit-identically.
+---@param self ST
+---@param now number
+---@param last_action string
 function ST.PALADIN.practice_context(self, now, last_action)
     local state = practice_state(self)
     local ctx = {
@@ -7186,6 +7458,7 @@ end
 -- pair); on Era/Forever the standalone was the only painter and the pattern
 -- text retires there with the duplicate.
 -- >>> rotationtext provider >>>
+---@param self ST
 ST.PALADIN.get_rotation_key = function(self)
     local pui = st.practice_ui
     if pui and pui.is_active and pui.is_active() and st.practice
@@ -7208,6 +7481,7 @@ if st.designmode and type(st.designmode.register_element) == "function" then
     st.designmode.register_element({
         key = "seal_icons",
         title = "Seal icons",
+        ---@return table?
         get_frame = function()
             if not ST.get_visuals_frame then
                 return nil
@@ -7216,6 +7490,8 @@ if st.designmode and type(st.designmode.register_element) == "function" then
             local set = vf and vf.seal_icons
             return set and set.frame or nil
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             ST.PALADIN.save_seal_icons_position(ST, x, y)
         end,
@@ -7232,6 +7508,7 @@ if st.designmode and type(st.designmode.register_element) == "function" then
     st.designmode.register_element({
         key = "success_text",
         title = "Successful twist text",
+        ---@return table?
         get_frame = function()
             if not ST.get_visuals_frame then
                 return nil
@@ -7239,6 +7516,8 @@ if st.designmode and type(st.designmode.register_element) == "function" then
             local vf = ST:get_visuals_frame("mainhand")
             return vf and vf.twist_text or nil
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             ST.PALADIN.save_twist_text_position(ST, x, y)
         end,
@@ -7267,7 +7546,9 @@ ST.PALADIN.practice_panel = {
         drills = { "paladin_twist", "paladin_aw_combo" },
     },
     session = {
+        ---@param self ST
         sync_sim = function(self) ST.PALADIN.practice_sync(self) end,
+        ---@param self ST
         clear_sim = function(self) ST.PALADIN.on_aura_change(self) end,
     },
 }

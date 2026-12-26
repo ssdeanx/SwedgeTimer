@@ -116,6 +116,7 @@ if type(st.guard) == "table" and type(st.guard.label) == "function" then
 end
 
 local function api_table()
+    ---@type STApi?
     local api = rawget(st, "api")
     if type(api) == "table" then
         return api
@@ -137,8 +138,14 @@ local function now_time()
     return nil
 end
 
+---@param ST ST?
+---@return table?
 local function class_db(ST)
-    if type(ST) ~= "table" or type(ST.get_class_table) ~= "function" then
+    if type(ST) ~= "table" then
+        return nil
+    end
+    ---@cast ST ST
+    if type(ST.get_class_table) ~= "function" then
         return nil
     end
     local ok, db = pcall(ST.get_class_table, ST)
@@ -158,12 +165,14 @@ end
 -- AceDB '**' profile row materialises a defaults TABLE instead of nil, and a table
 -- must never reach PlaySoundFile as a channel. pcall contains a rejecting client.
 --=========================================================================================
+---@param db table?
 local function play_entry_sound(db)
     if type(PlaySoundFile) ~= "function" then
         return
     end
     local channel = nil
     if type(db) == "table" then
+        ---@type string?
         channel = rawget(db, "sound_channel")
     end
     if type(channel) ~= "string" then
@@ -188,6 +197,9 @@ end
 AG.icon_cache = {}
 AG.icon_retry_at = {}
 
+---@param entry table?
+---@param now number?
+---@return number|string?
 function AG.resolve_icon(entry, now)
     if type(entry) ~= "table" then
         return nil
@@ -236,8 +248,14 @@ end
 -- stale stamp for a tick, and the module's own clock retires it (audit 0B.1: shown
 -- only while the window is open). Arithmetic touches only our own Lua numbers.
 --=========================================================================================
+---@param entry table?
+---@param now number?
 function AG.normalize_entry(entry, now)
-    if type(entry) ~= "table" or type(entry.key) ~= "string" or entry.key == "" then
+    if type(entry) ~= "table" then
+        return nil
+    end
+    ---@cast entry table
+    if type(entry.key) ~= "string" or entry.key == "" then
         return nil
     end
     local label = entry.label
@@ -264,6 +282,7 @@ end
 -- anything else keeps producer order behind both. Overflow collapses from the END
 -- of this order (lowest persistent first); the transient slot is separate and is
 -- never overflowed.
+---@param entry table
 local function persistent_rank(entry)
     if entry.key == "mend" then
         return 1
@@ -274,6 +293,9 @@ local function persistent_rank(entry)
     return 3
 end
 
+---@param state table?
+---@param now number?
+---@return table?, table[]
 function AG.compose(state, now)
     local transient, persistent_list = nil, {}
     if type(state) == "table" then
@@ -316,6 +338,8 @@ end
 -- through compat's get_class_color_table (0-255 storage, the presets shape);
 -- a missing/foreign answer caches nothing and paints no colour - never a guess.
 AG._colour_cache = {}
+---@param ST table
+---@return number[]?
 function AG.class_colour(ST)
     local class = type(ST) == "table" and ST.active_class or nil
     if type(class) ~= "string" then
@@ -344,6 +368,7 @@ function AG.class_colour(ST)
     if a == nil then a = 255 end
     -- compat answers in the 0-255 storage range (presets convention); values
     -- already in 0-1 pass through untouched.
+    ---@param value number
     local function channel(value)
         if value > 1 then
             return value / 255
@@ -360,12 +385,16 @@ end
 -- only, churn-guarded, so a steady held entry costs no per-tick widget churn beyond
 -- the window bar value.
 --=========================================================================================
+---@param ST table
+---@param row table
 local function stop_row_animation(ST, row)
     if type(ST) == "table" and type(ST.animate_frame_stop) == "function" then
         pcall(ST.animate_frame_stop, ST, row.frame)
     end
 end
 
+---@param ST table
+---@param row table
 local function hide_row_instant(ST, row)
     stop_row_animation(ST, row)
     if row.frame:IsShown() then
@@ -376,6 +405,9 @@ end
 -- Entry edge: one door pulse (alpha-only preset) + the latched sound. The door owns
 -- the animate_ui gate, so reduced-motion profiles simply never animate (the row
 -- still appears). Sound fires on the same edge, only when the option is on.
+---@param ST table
+---@param row table
+---@param db table?
 local function entry_edge(ST, row, db)
     if type(ST) == "table" and type(ST.animate_frame) == "function" then
         pcall(ST.animate_frame, ST, row.frame, "pulse", { duration = AG.ENTRY_PULSE_SECONDS })
@@ -385,6 +417,11 @@ local function entry_edge(ST, row, db)
     end
 end
 
+---@param ST table
+---@param row table
+---@param entry table
+---@param now number?
+---@param db table?
 local function paint_row(ST, row, entry, now, db)
     local frame = row.frame
     -- A re-entry mid-fade cancels the exit animation (door Stop semantics) so the
@@ -457,6 +494,12 @@ end
 
 -- One row's tick: entry edge -> paint; same key -> repaint value only (paint_row is
 -- churn-guarded); resolve -> transient instant hide / persistent fadeOut->Hide.
+---@param ST table
+---@param row table
+---@param entry table?
+---@param now number?
+---@param db table?
+---@param persistent boolean
 local function tick_row(ST, row, entry, now, db, persistent)
     if entry == nil then
         if row.key ~= nil then
@@ -496,6 +539,7 @@ end
 -- when the offset changes and never under combat lockdown (stance place() shape);
 -- strata are set once at init and never here.
 --=========================================================================================
+---@param ST table
 function AG.place(ST)
     local frame = AG.frame
     if frame == nil then
@@ -537,6 +581,8 @@ end
 --=========================================================================================
 -- The tick
 --=========================================================================================
+---@param ST table
+---@return table?
 function AG.update(ST)
     if AG.frame == nil or type(ST) ~= "table" then
         return nil
@@ -603,6 +649,7 @@ function AG.update(ST)
     return state
 end
 
+---@param ST table
 function AG.guarded_update(ST)
     if type(ST) ~= "table" then
         return nil
@@ -626,6 +673,9 @@ end
 --=========================================================================================
 -- Build + init
 --=========================================================================================
+---@param group table
+---@param name string
+---@param y_offset number
 local function build_row(group, name, y_offset)
     local row = CreateFrame("Frame", addon_name .. name, group)
     row:SetSize(AG.GROUP_WIDTH, AG.ROW_HEIGHT)
@@ -688,6 +738,7 @@ end
 -- drag writes the profile offsets through place(); reset restores the shipped
 -- above-character offset. Registration is guarded: a client without the seam
 -- simply keeps the shipped offset.
+---@param ST table
 local function register_design_element(ST)
     if type(st.designmode) ~= "table"
         or type(st.designmode.register_element) ~= "function" then
@@ -699,6 +750,8 @@ local function register_design_element(ST)
         get_frame = function()
             return AG.frame
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local db = class_db(ST)
             if type(db) == "table" then
@@ -721,6 +774,7 @@ local function register_design_element(ST)
     })
 end
 
+---@param ST table
 function AG.init(ST)
     if AG.ready == true then
         return true

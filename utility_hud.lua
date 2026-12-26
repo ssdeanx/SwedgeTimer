@@ -18,7 +18,7 @@
 --=========================================================================================
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
-local api = st.api
+local api = st.api ---@type STApi
 local hud_shared = st.hud_shared
 
 st.utility_hud = st.utility_hud or {}
@@ -339,6 +339,7 @@ UH.CONSUMABLE_SLOTS = {
         } },
 }
 
+---@param family string
 local function consumable_bucket(family)
     if family == "FOREVER" then
         return "FOREVER"
@@ -353,6 +354,9 @@ end
 -- { key, title, kind = "item", items = {...} }. The template is never mutated
 -- (merged_slots_cache holds the resolved copy). family defaults to the running
 -- client's st.family; tests pass it explicitly.
+---@param template table
+---@param class string
+---@param family string?
 function UH.resolve_consumable_slot(template, class, family)
     local bucket = consumable_bucket(family or st.family)
     local src = nil
@@ -373,6 +377,9 @@ function UH.resolve_consumable_slot(template, class, family)
 end
 
 -- Resolved item ids for a consumable key (test/inspection seam; {} = skeleton).
+---@param key string
+---@param class string
+---@param family string
 function UH.consumable_items_for(key, class, family)
     for i = 1, #UH.CONSUMABLE_SLOTS do
         local t = UH.CONSUMABLE_SLOTS[i]
@@ -386,6 +393,7 @@ end
 --=========================================================================================
 -- Racial family resolution + race-token read (2026-12-13)
 --=========================================================================================
+---@param family string
 local function racial_bucket(family)
     if family == "FOREVER" then
         return "FOREVER"
@@ -404,6 +412,9 @@ end
 -- (or no class given) resolves skeleton - fail-closed, never another
 -- class's variant.
 -- family defaults to the running client's st.family; tests pass it explicitly.
+---@param template table
+---@param family string?
+---@param class string?
 function UH.resolve_racial_slot(template, family, class)
     local bucket = racial_bucket(family or st.family)
     local src = nil
@@ -445,6 +456,9 @@ end
 -- Resolved racial slot for a key (test/inspection seam; nil = unknown key).
 -- class matters only for ids_by_class_family templates (Eureka!); omit it
 -- there and the slot resolves skeleton for every class.
+---@param key string
+---@param family string?
+---@param class string?
 function UH.racial_slot_for(key, family, class)
     for i = 1, #UH.RACIAL_SLOTS do
         local t = UH.RACIAL_SLOTS[i]
@@ -461,7 +475,9 @@ end
 -- here), so UH mirrors the aura read exactly - rawget(_G,"UnitRace")
 -- pcall'd, secret values refused via api.is_secret before any use.
 -- Returns (file_token, localized) or (nil, nil) when unreadable/secret.
+---@return string?, string?
 function UH.player_race_tokens()
+    ---@type function?
     local read = rawget(_G, "UnitRace")
     if type(read) ~= "function" then
         return nil, nil
@@ -470,6 +486,7 @@ function UH.player_race_tokens()
     if not ok then
         return nil, nil
     end
+    ---@param v table|string|number|boolean|nil
     local function clean(v)
         if type(v) ~= "string" then
             return nil
@@ -495,6 +512,9 @@ function UH.race_signature()
     return (file_token or "") .. "|" .. (localized or "")
 end
 
+---@param template table?
+---@param file_token string?
+---@param localized string?
 local function slot_matches_race(template, file_token, localized)
     local races = type(template) == "table" and template.races or nil
     if type(races) ~= "table" then
@@ -541,6 +561,8 @@ end
 --=========================================================================================
 -- Config & Helpers
 --=========================================================================================
+---@param self table
+---@return table
 local function class_db(self)
     self = self or ST
     if type(self) == "table" and type(self.get_class_table) == "function" then
@@ -552,6 +574,9 @@ local function class_db(self)
     return {}
 end
 
+---@param db table?
+---@param key string
+---@return boolean|number|string|table|nil
 local function cfg_val(db, key)
     if type(db) == "table" and db[key] ~= nil then
         return db[key]
@@ -559,6 +584,7 @@ local function cfg_val(db, key)
     return UH.DEFAULTS[key]
 end
 
+---@param spell_id number|string|nil
 local function spell_icon(spell_id)
     if not spell_id or type(api.GetSpellInfo) ~= "function" then
         return nil
@@ -573,6 +599,7 @@ local function spell_icon(spell_id)
     return icon
 end
 
+---@param item_id number?
 local function item_icon(item_id)
     if not item_id or type(api.GetItemIcon) ~= "function" then
         return nil
@@ -590,6 +617,7 @@ end
 -- Read one item's (count, start, duration, restricted) through compat only.
 -- count nil = unknown (compat contract); restricted comes from compat's
 -- additive 4th return, so a secret read is never confused with "ready".
+---@param item_id number
 local function read_item(item_id)
     local count = nil
     if type(api.GetItemCount) == "function" then
@@ -609,6 +637,7 @@ local function read_item(item_id)
     return count, start_t, dur, restricted == true
 end
 
+---@param remaining number
 local function format_cd_text(remaining)
     if type(remaining) ~= "number" or remaining <= 0 then
         return ""
@@ -619,6 +648,8 @@ local function format_cd_text(remaining)
     return string.format("%d", ceil(remaining))
 end
 
+---@param slot table
+---@return number|string?
 local function slot_query(slot)
     local name = slot.spell_name or slot.title
     local id = slot.spell
@@ -637,6 +668,7 @@ end
 --     spell unknown rule)
 --   * otherwise a live cooldown on any tracked item keeps it visible
 --     (post-use: the last potion was just drunk, its CD still matters)
+---@param slot table
 local function compute_item_known(slot)
     local ids = slot.items
     if type(ids) ~= "table" or #ids == 0 then
@@ -666,6 +698,7 @@ local function compute_item_known(slot)
     return false
 end
 
+---@param slot table
 local function compute_spell_known(slot)
     if type(slot) ~= "table" then
         return true
@@ -716,6 +749,7 @@ local function compute_spell_known(slot)
     return true
 end
 
+---@param slot table?
 local function is_slot_known(slot)
     if type(slot) == "table" and slot.kind == "item" then
         -- Bag counts change without SPELLS_CHANGED; never cache item slots
@@ -751,6 +785,8 @@ local merged_slots_cache = {}
 -- ungated merge (fail-open-to-legacy) - never an empty racial section
 -- caused by secrecy alone; the known gate still hides unlearned spells.
 -- family defaults to st.family; tests pass it explicitly.
+---@param class string
+---@param family string?
 function UH.get_slots(class, family)
     if type(class) ~= "string" or not UH.SLOTS[class] then
         return nil
@@ -786,6 +822,7 @@ function UH.get_slots(class, family)
     return merged_slots_cache[cache_key]
 end
 
+---@param self table
 function UH.options_visible(self)
     local target = self or ST
     local cls = type(target) == "table" and target.player_class or nil
@@ -795,6 +832,8 @@ function UH.options_visible(self)
     return UH.SLOTS[cls] ~= nil
 end
 
+---@param self table
+---@return boolean
 function UH.should_show(self)
     self = self or ST
     if self.db and self.db.profile and self.db.profile.enabled == false then
@@ -821,7 +860,9 @@ function UH.should_show(self)
         if self.in_combat == true then
             return true
         end
+        ---@type function?
         local u_exists = rawget(_G, "UnitExists")
+        ---@type function?
         local u_attack = rawget(_G, "UnitCanAttack")
         if type(u_exists) == "function" and type(u_attack) == "function" then
             return (u_exists("target") and u_attack("player", "target")) and true or false
@@ -838,6 +879,8 @@ local function forever_native_enabled()
     return st.family == "FOREVER" and type(api.get_spell_cooldown_duration) == "function"
 end
 
+---@param icon table
+---@param db table?
 local function apply_icon_font(icon, db)
     local font_key = cfg_val(db, "utility_hud_font")
     local size = tonumber(cfg_val(db, "utility_hud_text_size")) or 13
@@ -865,6 +908,7 @@ end
 -- and park it so create_icon can rebind a new slot without a fresh frame.
 -- The frame NAME stays the same (WoW frame lookup is by name; reusing the
 -- pooled frame keeps _G[name] stable instead of orphaning the old frame).
+---@param icon table
 local function retire_icon(icon)
     if type(icon) ~= "table" then return end
     icon:Hide()
@@ -880,6 +924,10 @@ local function retire_icon(icon)
     UH.icon_pool[#UH.icon_pool + 1] = icon
 end
 
+---@param parent table?
+---@param slot table
+---@param index number
+---@param db table?
 local function create_icon(parent, slot, index, db)
     local f = UH.icon_pool[#UH.icon_pool]
     if f ~= nil then
@@ -950,6 +998,7 @@ end
 --=========================================================================================
 -- Layout & Settings
 --=========================================================================================
+---@param self table
 function UH.layout(self)
     local frame = UH.frame
     if not frame then
@@ -1028,6 +1077,7 @@ function UH.layout(self)
     end
 end
 
+---@param self table
 function UH.save_position(self)
     local x, y = hud_shared.hud_save_position(UH.frame, api)
     if x == nil then
@@ -1039,6 +1089,7 @@ function UH.save_position(self)
     UH.apply_settings(self)
 end
 
+---@param self table
 function UH.apply_settings(self)
     self = self or ST
     local frame = UH.frame
@@ -1071,6 +1122,10 @@ end
 --=========================================================================================
 -- Painting & Tick Update
 --=========================================================================================
+---@param icon table
+---@param index number
+---@param now number
+---@param db table
 local function paint_preview(icon, index, now, db)
     if not icon.default_texture then
         local tex = spell_icon(icon.slot.spell)
@@ -1108,6 +1163,8 @@ local function paint_preview(icon, index, now, db)
 end
 
 
+---@param icon table
+---@param color table
 local function set_border_color(icon, color)
     return hud_shared.set_border_color(icon, color, COLOR_BORDER)
 end
@@ -1118,6 +1175,9 @@ end
 -- never a fabricated number. There is no item duration-object API on either
 -- branch (ItemDocumentation/ContainerDocumentation carry no duration-object
 -- return), so restricted has no opaque sink here; grey is the terminal face.
+---@param icon table
+---@param now number
+---@param db table
 local function paint_item_slot(icon, now, db)
     local slot = icon.slot
     local ids = (type(slot.items) == "table") and slot.items or {}
@@ -1230,6 +1290,9 @@ local function paint_item_slot(icon, now, db)
     end
 end
 
+---@param icon table
+---@param now number
+---@param db table
 local function paint_live_slot(icon, now, db)
     local slot = icon.slot
     if not icon.default_texture then
@@ -1392,6 +1455,8 @@ local function paint_live_slot(icon, now, db)
     end
 end
 
+---@param self table
+---@param now? number
 function UH.update(self, now)
     self = self or ST
     local frame = UH.frame
@@ -1464,6 +1529,8 @@ local function register_design_element()
         available = function()
             return UH.ready == true and UH.options_visible(ST)
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local db = class_db(ST)
             db.utility_hud_x = floor(x + 0.5)
@@ -1480,6 +1547,7 @@ local function register_design_element()
             get = function()
                 return class_db(ST).utility_hud_locked ~= false
             end,
+            ---@param locked boolean
             set = function(locked)
                 class_db(ST).utility_hud_locked = locked
                 UH.apply_settings(ST)
@@ -1494,6 +1562,7 @@ end
 -- Never rebuilds into an unreadable signature: built icons are kept and
 -- the spell-known gate remains the filter, so secrecy alone can neither
 -- churn frames in combat lockdown nor empty the group. OOC only.
+---@param self table
 local function maybe_rebuild_for_race(self)
     local sig = UH.race_signature()
     if sig == nil or UH.built_race_signature == sig then
@@ -1527,6 +1596,7 @@ local function maybe_rebuild_for_race(self)
     return true
 end
 
+---@param self table
 function UH.init(self)
     self = self or ST
     if UH.ready or UH.inert then

@@ -73,6 +73,9 @@ st.druid_energy.DEBUFF_GLOW_SECONDS = 4
 -- future - a reload or a clock-domain mismatch) reads 0; a missing/non-number anchor or
 -- now reads 0; a missing/non-positive/non-number cycle falls back to the shipped tick
 -- length so a caller bug degrades to a sane phase instead of a division by zero.
+---@param anchor_time number
+---@param now number
+---@param cycle number
 function st.druid_energy.get_energy_tick_fraction(anchor_time, now, cycle)
     if type(anchor_time) ~= "number" or type(now) ~= "number" then
         return 0
@@ -91,7 +94,9 @@ end
 -- Pure: is a power delta the game's own energy tick? The reference accepts the 19-22
 -- window (SuperSwingTimer_ClassMods.lua:4544-4546). Only numbers can qualify, so a
 -- secret/non-numeric reading can never be mistaken for a tick.
+---@param delta number?
 function st.druid_energy.is_natural_gain(delta)
+    ---@cast delta number
     return type(delta) == "number"
         and delta >= st.druid_energy.ENERGY_GAIN_MIN
         and delta <= st.druid_energy.ENERGY_GAIN_MAX
@@ -105,7 +110,11 @@ end
 -- still re-anchors (delta 80 - 60 = 20) and a capped proc partial (delta 20 with
 -- no tick) never forges one. Anything unreadable reads nil; a missing, zero or
 -- non-number proc grant degrades to the raw delta (the legacy path, unchanged).
+---@param delta number?
+---@param proc_gain number?
 function st.druid_energy.adjust_gain_for_procs(delta, proc_gain)
+    ---@cast delta number
+    ---@cast proc_gain number
     if type(delta) ~= "number" or delta ~= delta then
         return nil
     end
@@ -118,6 +127,8 @@ end
 -- Pure: proc-aware natural-tick classifier. A nil/zero/unreadable proc grant runs
 -- the legacy 19-22 window verbatim (is_natural_gain above); otherwise the adjusted
 -- delta decides. Only numbers can qualify, so a secret reading is never a tick.
+---@param delta number?
+---@param proc_gain number?
 function st.druid_energy.is_tick_gain(delta, proc_gain)
     return st.druid_energy.is_natural_gain(
         st.druid_energy.adjust_gain_for_procs(delta, proc_gain))
@@ -127,8 +138,14 @@ end
 -- bar's total span. A missing/non-positive expiration stamp falls back to the full
 -- duration, and a missing/non-positive duration to the bar's own fallback (reference
 -- Mangle handling, SuperSwingTimer_ClassMods.lua:4890-4900; Rip/Rake share the shape).
+---@param duration number?
+---@param expiration_time number?
+---@param now number?
+---@param fallback_duration number?
 function st.druid_energy.get_debuff_remaining(duration, expiration_time, now, fallback_duration)
     local total = duration
+    ---@cast total number
+    ---@cast fallback_duration number
     if type(total) ~= "number" or total <= 0 then
         total = fallback_duration
     end
@@ -147,6 +164,7 @@ end
 
 -- Pure: should a debuff bar glow? Only while the debuff is up and inside the final
 -- seconds (reference SetMangleGlow family, e.g. SuperSwingTimer_ClassMods.lua:4800).
+---@param remaining number
 function st.druid_energy.should_debuff_glow(remaining)
     return type(remaining) == "number"
         and remaining > 0
@@ -161,7 +179,17 @@ end
 -- smooths. Anything unreadable (missing/non-number/NaN hp, a non-positive dt) returns
 -- nil, which the caller reads as "drop the baseline and re-seed" - a poisoned sample
 -- must never linger in the EMA.
+---@param ema number?
+---@param hp number?
+---@param prev_hp number?
+---@param dt number?
+---@param alpha number?
 function st.druid_energy.update_hp_velocity(ema, hp, prev_hp, dt, alpha)
+    ---@cast ema number
+    ---@cast hp number
+    ---@cast prev_hp number
+    ---@cast dt number
+    ---@cast alpha number
     if type(hp) ~= "number" or type(prev_hp) ~= "number"
         or hp ~= hp or prev_hp ~= prev_hp
         or type(dt) ~= "number" or dt <= 0 or dt ~= dt then
@@ -171,6 +199,7 @@ function st.druid_energy.update_hp_velocity(ema, hp, prev_hp, dt, alpha)
     if type(weight) ~= "number" or weight <= 0 or weight > 1 or weight ~= weight then
         weight = st.druid_energy.TTD_EMA_ALPHA
     end
+    ---@cast weight number
     local velocity = (prev_hp - hp) / dt
     if velocity < 0 then
         velocity = 0
@@ -185,7 +214,12 @@ end
 -- while the velocity is a positive number (a zero/negative velocity has no finite
 -- crossing). Unreadable or NaN inputs read nil - the caller treats that as unknown,
 -- never as an estimate.
+---@param hp number
+---@param hp_velocity number?
+---@return number?
 function st.druid_energy.get_time_to_die(hp, hp_velocity)
+    ---@cast hp number
+    ---@cast hp_velocity number
     if type(hp) ~= "number" or type(hp_velocity) ~= "number"
         or hp ~= hp or hp_velocity ~= hp_velocity or hp_velocity <= 0 then
         return nil
@@ -197,7 +231,9 @@ end
 -- unknown - the caller hides the readout then, never guessing a number. Rounds to
 -- the nearest whole second (the badge/countdown quantise idiom); a zero estimate
 -- (already dead) reads "TTD 0s", never nil.
+---@param ttd_seconds number?
 function st.druid_energy.format_time_to_die(ttd_seconds)
+    ---@cast ttd_seconds number
     if type(ttd_seconds) ~= "number" or ttd_seconds ~= ttd_seconds or ttd_seconds < 0 then
         return nil
     end
@@ -210,7 +246,16 @@ end
 -- remaining full cycles. 0 when the cost is already affordable; nil when the inputs
 -- cannot answer (unreadable or NaN energy/cost/anchor/clock) - the caller hides then,
 -- never guessing a countdown.
+---@param anchor_time number?
+---@param now number?
+---@param energy number
+---@param cost number
+---@param cycle number
+---@param gain number?
+---@return number?
 function st.druid_energy.get_time_to_energy_cost(anchor_time, now, energy, cost, cycle, gain)
+    ---@cast anchor_time number
+    ---@cast now number
     if type(energy) ~= "number" or type(cost) ~= "number"
         or energy ~= energy or cost ~= cost then
         return nil
@@ -228,9 +273,11 @@ function st.druid_energy.get_time_to_energy_cost(anchor_time, now, energy, cost,
         duration = st.druid_energy.ENERGY_TICK_SECONDS
     end
     local per_tick = gain
+    ---@cast per_tick number
     if type(per_tick) ~= "number" or per_tick <= 0 or per_tick ~= per_tick then
         per_tick = st.druid_energy.ENERGY_TICK_GAIN
     end
+    ---@cast per_tick number
     local ticks = math.ceil(deficit / per_tick)
     local elapsed = now - anchor_time
     if elapsed < 0 then
@@ -245,7 +292,14 @@ end
 -- bar (discover #4). The cycle fraction now plus the GCD's remaining share of the
 -- cycle, clamped to the column. nil when the inputs cannot answer (no GCD running, an
 -- unreadable/NaN anchor or clock) - the caller hides the marker then.
+---@param anchor_time number?
+---@param now number?
+---@param gcd_remaining number
+---@param cycle number
+---@return number?
 function st.druid_energy.get_gcd_tick_fraction(anchor_time, now, gcd_remaining, cycle)
+    ---@cast anchor_time number
+    ---@cast now number
     if type(gcd_remaining) ~= "number" or gcd_remaining <= 0 or gcd_remaining ~= gcd_remaining then
         return nil
     end
@@ -275,6 +329,9 @@ end
 -- get_energy_tick_fraction above. Unreadable anchor/clock reads nil (the caller
 -- treats that as unknown, never a guessed window); a future anchor (reload or a
 -- clock-domain mismatch) reads the full duration.
+---@param anchor_time number
+---@param now number
+---@param cycle number
 function st.druid_energy.get_tick_remaining(anchor_time, now, cycle)
     if type(anchor_time) ~= "number" or type(now) ~= "number"
         or anchor_time ~= anchor_time or now ~= now then
@@ -296,6 +353,9 @@ end
 -- inclusive; the sims' [biteCost,39] and [biteCost,mangleCost) bands)? Only
 -- numbers can qualify, so an unreadable energy or bound never opens a window.
 -- NaN-safe: every comparison is false for NaN.
+---@param energy number
+---@param low number
+---@param high number
 function st.druid_energy.is_energy_in_window(energy, low, high)
     if type(energy) ~= "number" or type(low) ~= "number" or type(high) ~= "number" then
         return false
@@ -303,7 +363,7 @@ function st.druid_energy.is_energy_in_window(energy, low, high)
     return energy >= low and energy <= high
 end
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 local get_tab = st.utils.convert_lookup_table
 local LSM = LibStub("LibSharedMedia-3.0")
 
@@ -352,10 +412,15 @@ local maul_current_id
 -- IsSpellInRange / IsCurrentSpell / GetSpellPowerCost) via st.family. Nil-safe: a
 -- nil name falls back to the id on a name family (operator-approved), so unknown
 -- only when both are nil.
+---@param id number|string|false|nil
+---@param name string?
+---@return number|string|nil
 local function spell_query(id, name)
     if st.family == "ERA" then
-        return id
+        return id --[[@as number|string|nil]]
     end
+    if id == false then id = nil end
+    ---@cast id number|string|nil
     if type(api.get_spell_query) == "function" then
         return api.get_spell_query(name, id) or name or id
     end
@@ -365,6 +430,8 @@ local function spell_query(id, name)
     return id
 end
 
+---@param spell_id number|string|false|nil
+---@param spell_name string?
 local function is_druid_spell_known(spell_id, spell_name)
     if spell_id == nil and spell_name == nil then
         return false
@@ -456,6 +523,9 @@ local rank_retry_at = {}
 --   unresolved - the client could not answer (a cold spell book, a restricted read).
 --                RETRYABLE: nothing is latched and the next attempt asks again, so a cold
 --                book can no longer poison the rank for the rest of the session.
+---@param ids table
+---@param cached number|false|nil
+---@return number|false|nil
 local function resolve_rank(ids, cached)
     if cached ~= nil then
         return cached
@@ -485,6 +555,8 @@ end
 -- an opaque value (type() reports "number" for one, so a type guard cannot catch it).
 -- A false from the caller's `rank and api.GetSpellPowerCost(...)` short-circuit (an
 -- unresolved rank) normalises to nil too, the one "no cost" shape the engine expects.
+---@param costs table|false|nil
+---@return number?
 local function rage_cost_of(costs)
     local cost = costs and costs[1] and costs[1].cost
     if is_secret(cost) then
@@ -498,6 +570,8 @@ end
 -- Caveat: the default power type is rage, which is what Maul actually costs in bear
 -- form, but in cat / travel form UnitPower("player") is not rage at all, so the
 -- comparison is meaningless there and can only ever report "sufficient".
+---@param self ST
+---@param spell_id number|string|false|nil
 local function update_rage_state(self, spell_id)
     local costs
     if spell_id then
@@ -532,6 +606,8 @@ end
 -- state lives on the module instance; on_rage_update only fires for the RAGE power
 -- type (main.lua's dispatch), so the badge is bear-form by construction, and the
 -- per-frame sync closes the open segment when the form changes or the toggle goes off.
+---@param self ST
+---@param now number
 local function sample_maul_badge(self, now)
     -- Reduced callers (the smoke fixture's bare self) have no db accessor: the
     -- badge then simply has no state to keep.
@@ -573,6 +649,8 @@ local function sample_maul_badge(self, now)
 end
 
 -- Closes an open at-cap segment at `now` (idempotent: a cleared segment adds nothing).
+---@param self ST
+---@param now number
 local function close_maul_badge_segment(self, now)
     if self.druid_maul_badge_since ~= nil then
         self.druid_maul_badge_seconds = (self.druid_maul_badge_seconds or 0)
@@ -581,6 +659,7 @@ local function close_maul_badge_segment(self, now)
     end
 end
 
+---@param self ST
 function ST.DRUID.on_rage_update(self)
     sample_maul_badge(self, api.get_time())
     if self.maul_queued then
@@ -613,6 +692,7 @@ end
 -- call instead of freezing empty (these are rare event-path calls, never
 -- per-frame, so no throttle is spent here). Nil-safe.
 local maul_cast_names
+---@param token number|string|nil
 local function is_maul_token(token)
     if token == nil then
         return false
@@ -642,6 +722,10 @@ local function is_maul_token(token)
     return maul_cast_names[token] == true
 end
 
+---@param self ST
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.DRUID.on_spellcast_failed_quiet(self, unit_id, cast_guid, spell_id)
     if is_maul_token(spell_id) or is_maul_token(cast_guid) then
         self.maul_queued = false
@@ -649,6 +733,10 @@ function ST.DRUID.on_spellcast_failed_quiet(self, unit_id, cast_guid, spell_id)
     end
 end
 
+---@param self ST
+---@param unit_target string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.DRUID.on_spellcast_succeeded(self, unit_target, cast_guid, spell_id)
     if is_maul_token(spell_id) or is_maul_token(cast_guid) then
         self.maul_queued = false
@@ -661,6 +749,11 @@ end
 -- (id primary, name secondary on every family via is_maul_token) or names nothing
 -- identifiable (nil token). SUCCEEDED/FAILED_QUIET keep their own hooks; CURRENT_SPELL_CAST_CHANGED re-arms
 -- a genuinely live queue on its next probe, so this clear self-heals.
+---@param self ST
+---@param event table
+---@param unit string
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.DRUID.on_spellcast_event(self, event, unit, cast_guid, spell_id)
     if unit ~= "player" or not self.interfaces_are_initialised then
         return
@@ -682,6 +775,8 @@ function ST.DRUID.on_spellcast_event(self, event, unit, cast_guid, spell_id)
     end
 end
 
+---@param self ST
+---@param is_cancelled boolean
 function ST.DRUID.on_current_spell_cast_changed(self, is_cancelled)
     -- This function detects when the player queues up a maul
     -- and sets relevant flags for the func to set bar colors.
@@ -719,6 +814,7 @@ function ST.DRUID.on_current_spell_cast_changed(self, is_cancelled)
     self.maul_queued = false
 end
 
+---@param self ST
 function ST.DRUID.post_init(self)
     -- Flags must exist before the first spellcast / power event reaches this module,
     -- otherwise a stale nil would decide the bar colour.
@@ -812,6 +908,7 @@ function ST.DRUID.post_init(self)
     end
 end
 
+---@param self ST
 function ST.DRUID.on_combat_exit(self)
     -- A queued Maul dies with the fight; without this the bar can keep the Maul /
     -- insufficient-rage colour into the next pull. PLAYER_REGEN_ENABLED also fires at
@@ -841,6 +938,8 @@ function ST.DRUID.on_combat_exit(self)
     end
 end
 
+---@param self ST
+---@param hand table
 function ST.DRUID.set_bar_color(self, hand)
     -- Returns true if any special setting was applied to let the parent func know
     -- to revert to default behaviour.
@@ -873,6 +972,8 @@ function ST.DRUID.set_bar_color(self, hand)
     if frame == nil then
         return false
     end
+
+    ---@cast frame table
 
     -- On-next-attack behaviours
     if db_class.enable_maul_color and self.maul_queued and not (self.insufficient_rage) then
@@ -1202,6 +1303,7 @@ local sample_target_time_to_die
 
 -- The bar's configured font, with the client standard font as the fallback for
 -- sandboxes and stripped clients (same shape as the shaman tracker helper).
+---@param self ST
 local function get_tracker_font_path(self)
     local db_hand = self.get_hand_table and self:get_hand_table("mainhand")
     if LSM and LSM.Fetch and db_hand and db_hand.text_font then
@@ -1215,6 +1317,8 @@ end
 -- reference's ns.DRUID_*_NAME = GetSpellInfo(id) or ... at load. Lazy: it only runs from
 -- the scan while a bar option is on, so an all-off configuration reads nothing from the
 -- client. An unanswered client (spell data not up yet) retries at a throttled cadence.
+---@param def table
+---@param now number
 local function resolve_debuff_localized_names(def, now)
     local names = {}
     for id in pairs(def.ids) do
@@ -1236,6 +1340,8 @@ end
 -- by the shared debuff retry cadence), never a frozen empty set.
 local druid_ff_localized_names
 local druid_ff_localized_retry_at = 0
+---@param name string
+---@param now number
 local function ff_localized_match(name, now)
     if druid_ff_localized_names == nil and type(now) == "number"
         and now >= druid_ff_localized_retry_at then
@@ -1283,6 +1389,7 @@ local druid_ff_found = nil
 local druid_ff_duration = nil
 local druid_ff_expiration = nil
 
+---@param now number
 local function scan_target_druid_debuffs(now)
     local found = druid_debuff_found
     local duration = druid_debuff_duration
@@ -1374,7 +1481,11 @@ local druid_omen_last_duration = nil
 -- lockout window has passed" (the proc has been gone for at least as long as the
 -- last proc lasted). See the gather for the sim citation and the UNCONFIRMED
 -- assumption (the ICD and the proc buff share one window).
+---@param aura_duration number?
+---@param aura_expiration number?
 local function druid_omen_track(aura_duration, aura_expiration)
+    ---@cast aura_duration number
+    ---@cast aura_expiration number
     if type(aura_duration) ~= "number" or type(aura_expiration) ~= "number" then
         return
     end
@@ -1396,6 +1507,7 @@ end
 -- rank id, then the client's localized name, then the literal English fallback;
 -- the aura must belong to the player). Driven from on_bar_update while the guide
 -- is enabled; gather reads the state (nil = absent or not yet scanned).
+---@param now number
 local function scan_player_druid_buffs(now)
     local found = druid_player_found
     local duration = druid_player_duration
@@ -1461,6 +1573,8 @@ end
 -- needs a fresh Tiger's Fury edge (SoD-gated inside: every other family short-
 -- circuits before the probe). Disabling clears the state, so the rotation label,
 -- the glow and the TF edge can never ride a stale buff through a settings toggle.
+---@param db table
+---@param now number
 local function update_druid_player_buffs(db, now)
     local tick_needs_tf = (db.show_druid_energy_tick ~= false
         or db.show_druid_shred_countdown == true)
@@ -1488,6 +1602,7 @@ end
 -- never forges one. The SoD gate (family ERA plus the rune probe) keeps runeless Era
 -- and every other family on the legacy window: no honest TF amount exists there to
 -- attribute. Cheap (no reads): the caller gates it on the tick sampler.
+---@param self ST
 local function sample_druid_tf_proc(self)
     local tf_now = druid_player_found.tf == true
     local was = self.druid_tf_was_active
@@ -1515,6 +1630,14 @@ end
 -- updates only to on_rage_update (main.lua:925-937) and cat form is the ENERGY power
 -- type, so an energy update can never reach the class hook; sampling the live value
 -- here is the same per-frame read the reference's render hook performs.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param enabled boolean
+---@param power_type number?
+---@param h number
+---@param sample boolean
 local function update_druid_energy_tick(self, vf, db, now, enabled, power_type, h, sample)
     local bg, fill = vf.druid_energy_tick_bg, vf.druid_energy_tick_fill
     if not (bg and fill) then
@@ -1592,6 +1715,13 @@ end
 -- the fill will stand when the running GCD ends (the pure fraction in druid_energy).
 -- Only meaningful with the column visible (cat form, tick bar on); anything unknown
 -- hides it.
+---@param self ST
+---@param vf table
+---@param now number
+---@param enabled boolean
+---@param tick_on boolean
+---@param power_type number?
+---@param h number
 local function update_druid_gcd_tick(self, vf, now, enabled, tick_on, power_type, h)
     local marker = vf.druid_energy_gcd_marker
     if not marker then
@@ -1628,6 +1758,11 @@ local function shred_countdown_cost()
     return nil
 end
 
+---@param self ST
+---@param vf table
+---@param now number
+---@param enabled boolean
+---@param power_type number?
 local function update_druid_shred_countdown(self, vf, now, enabled, power_type)
     local text = vf.druid_shred_countdown
     if not text then
@@ -1682,14 +1817,17 @@ end
 -- The combo read is independent of the guide gather (the guide may not run):
 -- pips reads api.UnitPower (nil-on-secret, number-guarded); segments/bar read
 -- api.GetPlayerPower(4) raw and feed the StatusBar sink with no Lua arithmetic.
+---@param db table
 function ST.DRUID.combo_points_enabled(db)
     if type(db) ~= "table" then
         return false
     end
+    ---@type boolean?
     local new_key = rawget(db, "combo_points_enabled")
     if new_key ~= nil then
         return new_key ~= false
     end
+    ---@type boolean?
     local legacy = rawget(db, "show_druid_pips")
     if legacy ~= nil then
         return legacy == true
@@ -1697,6 +1835,8 @@ function ST.DRUID.combo_points_enabled(db)
     return true
 end
 
+---@param self ST
+---@return table?
 function ST.DRUID.combo_points_anchor(self)
     if type(self.get_anchor_frame) == "function" then
         local ok, anchor = pcall(self.get_anchor_frame, self, "mainhand")
@@ -1713,11 +1853,16 @@ end
 -- Natural combo anchor (shared by creation and the live re-point in
 -- update_combo_points): under the power bar when enabled, otherwise the
 -- shipped BOTTOMLEFT -18 geometry.
+---@param self ST
+---@param db table
+---@return string, table?, string, number, number
 function ST.DRUID.combo_points_layout(self, db)
     local anchor = ST.DRUID.combo_points_anchor(self)
     local pb = type(self.power_bar) == "table" and self.power_bar or nil
     if pb ~= nil and pb.frame ~= nil and type(pb.enabled_for) == "function" then
+        ---@type table?
         local root_db = type(self) == "table" and rawget(self, "db") or nil
+        ---@type table?
         local profile_db = type(root_db) == "table" and rawget(root_db, "profile") or nil
         local pb_ok, pb_on = pcall(pb.enabled_for, db, profile_db)
         if pb_ok and pb_on == true then
@@ -1727,6 +1872,7 @@ function ST.DRUID.combo_points_layout(self, db)
     return "BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, -DRUID_PIPS_BOTTOM_GAP
 end
 
+---@param self ST
 function ST.DRUID.ensure_combo_points(self)
     ST.DRUID.ensure_combo_driver(self)
     local widget = self.combo_points_widget
@@ -1779,6 +1925,8 @@ function ST.DRUID.ensure_combo_points(self)
     return widget
 end
 
+---@param self ST
+---@return table?
 function ST.DRUID.update_combo_points(self)
     local db = nil
     if type(self.get_class_table) == "function" then
@@ -1852,6 +2000,8 @@ end
 -- Guarded tick: st.guard.run quarantines a throwing site for the session; a
 -- client/flavor without guard.lua degrades to a plain pcall. Either way a throw
 -- here can never kill the driver script or the class hook.
+---@param self ST
+---@return table?
 function ST.DRUID.combo_points_tick(self)
     if st.guard and type(st.guard.run) == "function" then
         st.guard.run(self, "druid:combo_points", function(owner)
@@ -1868,6 +2018,7 @@ end
 -- 10 Hz worst-case latency with no per-frame cost while hidden widgets idle.
 -- The driver frame itself is never hidden, so its OnUpdate cannot freeze with
 -- the swing bar the way the old vf-parented pips did.
+---@param self ST
 function ST.DRUID.ensure_combo_driver(self)
     if self.combo_points_driver ~= nil then
         return self.combo_points_driver
@@ -1918,6 +2069,11 @@ end
 -- D6 badge display: bear form only (the readout is about rage), text refreshed on
 -- whole seconds. The toggle going off or the form leaving rage closes any open
 -- at-cap segment (its time was still at-cap time) and hides - no reads on this path.
+---@param self ST
+---@param vf table
+---@param enabled boolean
+---@param now number
+---@param power_type number?
 local function update_druid_maul_badge(self, vf, enabled, now, power_type)
     local text = vf.druid_maul_badge_text
     if not text then
@@ -1945,6 +2101,10 @@ end
 -- Clearcasting proc is up (id 16870 - the guarded id table above; the 16864 talent
 -- aura never matches). Rides the column: with the tick bar off (or out of cat form)
 -- there is nothing to outline, so the glow hides.
+---@param vf table
+---@param enabled boolean
+---@param tick_on boolean
+---@param power_type number?
 local function update_druid_omen_glow(vf, enabled, tick_on, power_type)
     local glow = vf.druid_omen_glow
     if not glow then
@@ -1962,6 +2122,10 @@ end
 -- the target, not the shapeshift); unknown (no target, unreadable or dead health)
 -- hides through the pure formatter's nil, never a guessed number. The latching keeps
 -- SetText off the per-frame path while the rounded value persists.
+---@param self ST
+---@param vf table
+---@param now number
+---@param enabled boolean
 local function update_druid_ttd_readout(self, vf, now, enabled)
     local text = vf.druid_ttd_text
     if not text then
@@ -1989,6 +2153,11 @@ end
 -- configured fill colour. Visible bars stack bottom-to-top above the bar with the
 -- reference's cached restack (ClassMods.lua:125-175): anchors are re-issued only when a
 -- bar's slot actually moves, so the per-frame path never churns layout.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param w number
 local function update_druid_debuff_bars(self, vf, db, now, w)
     local bars = vf.druid_debuff
     local any_on = false
@@ -2079,6 +2248,7 @@ end
 -- Creates the tracker widgets on the mainhand visuals frame (called from post_init;
 -- on_bar_update retries if the frame was not ready yet). Thin textures rather than
 -- frames, like the shaman tracker widgets.
+---@param self ST
 function ST.DRUID.setup_druid_visuals(self)
     local vf = self:get_visuals_frame("mainhand")
     if not vf then
@@ -2229,6 +2399,8 @@ end
 -- only ticks while the bar is shown, so the widgets freeze with the bar. Deliberately
 -- cheap and nil-safe: no LibStub calls, no allocations. NOTE: deliberately not gated on
 -- st.is_mainline - the Forever client is Mainline-code but shows all of this.
+---@param self ST
+---@param hand table
 function ST.DRUID.on_bar_update(self, hand)
     if hand ~= "mainhand" then
         return
@@ -2284,6 +2456,8 @@ function ST.DRUID.on_bar_update(self, hand)
     end
     local now = api.get_time()
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
     -- The guide's player-buff inputs (Savage Roar / Clearcasting / Tiger's Fury)
     -- and the Omen proc glow: one throttled HELPFUL walk while the guide or the
     -- glow is enabled (a disabled pair neither scans nor keeps stale buffs).
@@ -2374,6 +2548,7 @@ local guide_reads_unknown = false
 -- "Could this debuff's target-aura row be hidden by the restricted-aura regime?"
 -- Specific rank probes answer first; the list-wide predicate is the fallback. Anything
 -- but an explicit true keeps the historical absent meaning (classic clients: no probes).
+---@param key string
 local function debuff_aura_may_be_secret(key)
     local specific = api.spell_aura_may_be_secret
     if type(specific) == "function" then
@@ -2406,6 +2581,8 @@ local function debuff_aura_may_be_secret(key)
     return false
 end
 
+---@param key string
+---@param now number
 local function get_guide_debuff_remaining(key, now)
     if druid_debuff_found[key] ~= true or not druid_energy then
         -- H4 (2026-11-06): the scan found no row. Under the restricted-aura regime
@@ -2425,6 +2602,9 @@ end
 -- buff is absent (or the scan has not answered), else the remaining. No swipe
 -- length is fed: no slot swipes off these buffs (the seven-slot decision in
 -- druid_guide.lua's SLOT DECISION note).
+---@param key string
+---@param fallback_duration number?
+---@param now number
 local function get_guide_player_remaining(key, fallback_duration, now)
     if druid_player_found[key] ~= true or not druid_energy then
         return nil
@@ -2453,6 +2633,8 @@ local guide_sp_query
 -- the Omen-fishing design files against them (see druid_guide.lua).
 local guide_ff_query
 
+---@param ids table
+---@param literal string
 local function resolve_cooldown_query(ids, literal)
     -- Name-vs-id: TBC never walks bare ids; the literal English name is the
     -- query (rank-agnostic there too). Every other family keeps the id walk
@@ -2473,6 +2655,8 @@ end
 -- GCD-echo filter (a reading of 1.51 s or less is the running GCD, never one of
 -- these abilities' cooldowns). 0 means ready-or-filtered; unreadable (nil)
 -- readings degrade to 0 too, so callers must gate on spell knowledge first.
+---@param query number|string|nil
+---@param now number
 local function guide_cooldown_remaining(query, now)
     -- H2 (2026-11-06): a restricted (secret) timing is UNKNOWN, never 0 = "ready".
     -- The flag makes this tick's advice unknown (the display suppression path).
@@ -2642,6 +2826,8 @@ end
 -- stamp, and the smoothed velocity. Every failure shape (no target, unreadable or
 -- dead health, a different target) resets the baseline and reports nil - the engine
 -- then takes its documented long-fight default, never a guess.
+---@param self ST
+---@param now number
 sample_target_time_to_die = function(self, now)
     if not druid_energy then
         return nil
@@ -2665,6 +2851,7 @@ sample_target_time_to_die = function(self, now)
         self.druid_ttd_velocity = nil
     end
     local hp = api.UnitHealth("target")
+    ---@cast hp number
     if type(hp) ~= "number" or hp <= 0 then
         -- Unreadable (a secret value degrades to nil in compat) or dead: no
         -- estimate, and the baseline drops so a revived/repulled target cannot
@@ -2698,6 +2885,8 @@ end
 -- tick. Latched per fight, cleared on combat exit; out of combat reports nil
 -- (the engine then takes its long-fight default). A clock that runs backwards
 -- re-seats instead of reporting a negative elapsed.
+---@param self ST
+---@param now number
 local function ensure_druid_fight_stamp(self, now)
     if self.in_combat ~= true then
         self.druid_fight_start_at = nil
@@ -2707,6 +2896,7 @@ local function ensure_druid_fight_stamp(self, now)
         return nil
     end
     local start = self.druid_fight_start_at
+    ---@cast start number
     if type(start) ~= "number" or start ~= start or now < start then
         self.druid_fight_start_at = now
         return 0
@@ -2735,6 +2925,7 @@ local wolfshead_read_value = nil
 -- The throttled Helm read: the cached answer while it is still fresh, a fresh
 -- probe otherwise. A clock that cannot be read (or that runs backwards) re-reads
 -- on every call - freshness wins over the saving.
+---@param now number
 local function read_wolfshead_equipped(now)
     if type(now) == "number" and now == now and type(wolfshead_read_at) == "number"
         and now >= wolfshead_read_at
@@ -2754,6 +2945,8 @@ end
 -- Live inputs for the pure engine, written into the caller-owned reused table. Every
 -- field of the frozen input set is written on every call, so no stale value can survive
 -- between ticks; nil means "the client did not answer".
+---@param self ST
+---@param out table
 function ST.DRUID.gather_guide_inputs(self, out)
     local inputs = out or ST.DRUID.guide_inputs
     -- H1/H2/H4 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
@@ -2786,6 +2979,7 @@ function ST.DRUID.gather_guide_inputs(self, out)
     -- H1 (2026-11-06): an unreadable pool is UNKNOWN when the regime says that power
     -- type may be secret - never 0, so no rage/energy-gated rule decides on it.
     local power_probe = api.power_may_be_secret
+    ---@param power_type number
     local function note_secret_pool(power_type)
         if type(power_type) == "number" and type(power_probe) == "function"
             and power_probe(power_type) == true then
@@ -3336,12 +3530,17 @@ ST.DRUID.guide = {
     slots = ST.DRUID.guide_slots_cat,
 
     -- Live inputs: the gather above, verbatim, into the caller's reused table.
+    ---@param self ST
+    ---@param out table
+    ---@return table?
     gather = function(self, out)
         return ST.DRUID.gather_guide_inputs(self, out)
     end,
 
     -- Pure: the frozen druid rule matrix (st.druid_guide in druid_guide.lua); guarded
     -- so a flavor without that module stays inert rather than erroring.
+    ---@param inputs table
+    ---@param out table
     evaluate = function(inputs, out)
         if st.family == "FOREVER" and st.forever_guide and st.forever_guide.evaluate then
             return st.forever_guide.evaluate("DRUID", nil, inputs, out)
@@ -3418,6 +3617,7 @@ ST.DRUID.hud_slots_bear = {
 
 ST.DRUID.HUD_SLOTS = ST.DRUID.hud_slots_cat
 
+---@param self ST
 function ST.DRUID.is_bear_spec(self)
     local db = self and self.get_class_table and self:get_class_table()
     if type(db) == "table" and db.druid_spec == "bear" then
@@ -3431,6 +3631,7 @@ function ST.DRUID.is_bear_spec(self)
     return false
 end
 
+---@param self ST
 function ST.DRUID.resolve_guide_slots(self)
     if ST.DRUID.is_bear_spec(self) then
         ST.DRUID.guide.slots = ST.DRUID.guide_slots_bear
@@ -3478,6 +3679,8 @@ local hud_tf_probe_at
 local hud_berserk_live
 local hud_berserk_probe_at
 
+---@param ids table
+---@param literal string
 local function spell_data_resolves(ids, literal)
     -- Name-vs-id: TBC never probes bare ids; the literal name is the probe.
     if st.family == "TBC" then
@@ -3491,6 +3694,7 @@ local function spell_data_resolves(ids, literal)
     return type(api.GetSpellInfo(literal)) == "string"
 end
 
+---@param now number
 local function tf_slot_live(now)
     if hud_tf_live then
         return true
@@ -3505,6 +3709,7 @@ local function tf_slot_live(now)
     return false
 end
 
+---@param now number
 local function berserk_slot_live(now)
     if hud_berserk_live then
         return true
@@ -3548,6 +3753,8 @@ local HUD_SLOT_TBC_NAMES = {
     berserk = BERSERK_NAME,
 }
 
+---@param slot table
+---@return string?
 local function hud_slot_name(slot)
     local name = hud_slot_names[slot.key]
     if not name then
@@ -3597,6 +3804,8 @@ local HUD_COOLDOWN_FALLBACK = {
 local HUD_SKIP_GCD = { tf = true, berserk = true, frenzied_regen = true }
 
 -- The running GCD (classes/paladin.lua hud_gcd_remaining, verbatim).
+---@param self ST
+---@param now number
 local function hud_gcd_remaining(self, now)
     local g = self.gcd
     local expires = g and g.expires
@@ -3607,6 +3816,7 @@ local function hud_gcd_remaining(self, now)
     if remaining <= 0 then
         return 0, 0
     end
+    ---@cast g table
     return remaining, g.spell_length or g.duration or 1.5
 end
 
@@ -3614,6 +3824,9 @@ end
 -- reading by localized name (rank-agnostic), with the GCD echo filtered (a reading
 -- of 1.51 s or less is the running GCD, never one of these abilities' cooldowns).
 -- A missing reading means ready, which is the steady state for these slots.
+---@param self ST
+---@param slot table
+---@param now number
 local function hud_ability_cooldown(self, slot, now)
     local query = hud_slot_name(slot) or slot.spell
     local start_time, duration = api.GetSpellCooldown(query, slot.spell)
@@ -3637,6 +3850,7 @@ end
 -- IsUsableSpell's second return (classes/paladin.lua hud_no_mana, verbatim):
 -- through compat's cross-client IsSpellUsable wrapper. A client with no probe
 -- reports unknown, rendered as "no tint".
+---@param slot table
 local function hud_no_mana(slot)
     local name = hud_slot_name(slot)
     local ok, _, insufficient = pcall(api.IsSpellUsable, name or slot.spell)
@@ -3646,6 +3860,7 @@ end
 -- WA "spellInRange == 0" (classes/paladin.lua hud_out_of_range, verbatim):
 -- api.IsSpellInRange returns 0 out of range, 1/true in range, nil unknown (treated
 -- as "not out of range").
+---@param slot table
 local function hud_out_of_range(slot)
     if not (UnitExists and UnitExists("target")) then
         return false
@@ -3661,6 +3876,10 @@ end
 -- mapping (hud.lua:418-453) re-expressed for the druid slots. The Maul slot greys
 -- while the module's shortfall flag says the queued Maul is unaffordable; the D2
 -- TF/Berserk slots glow while ready in combat (the paladin wings rule).
+---@param self ST
+---@param slot table
+---@param now number
+---@return table
 function ST.DRUID.get_hud_state(self, slot, now)
     local s = ST.DRUID.hud_state
     s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -3782,6 +4001,7 @@ end
 -- Every entry degrades to nil/0 when the practice modules are absent (a flavor
 -- without them), never an error; nothing here shows without the explicit toggle
 -- (opt-in, no default-visible change).
+---@param self ST
 function ST.DRUID.practice_sync(self)
     return 0
 end
@@ -3813,6 +4033,7 @@ ST.DRUID.PRACTICE_DRILL_KEY = "druid_powershift_rework"
 -- The class's own drill key, or nil when the class publishes no such drill
 -- (unknown-hides: the session refuses rather than falling back to the retired
 -- built-in).
+---@return string?
 function ST.DRUID.practice_drill_key()
     local key = ST.DRUID.PRACTICE_DRILL_KEY
     if type(key) ~= "string" or key == "" then
@@ -3836,6 +4057,9 @@ end
 -- ctx the shared engine hands the drills (the session's state, the clock and the
 -- action). Nil when the drill cannot judge the attempt (unknown-hides, never a
 -- guessed grade).
+---@param session table
+---@param now number
+---@param last_action string|number|table?
 local function druid_grade_drill(session, now, last_action)
     local pr = st.practice
     local H = pr and pr.harness
@@ -3866,6 +4090,7 @@ end
 -- The shift's own effect on the shared pool: the harness's energy model (the
 -- Furor-5/5 refund and the shift counter). The retired rule's GRADE is not used
 -- here - the class's own drill graded the attempt.
+---@param session table
 local function druid_apply_shift(session)
     local pr = st.practice
     local H = pr and pr.harness
@@ -3890,6 +4115,8 @@ end
 -- drill (one skill, one truth). The session is the harness's own shape - the score
 -- accumulator, the lifecycle and the drill's state - and the drill's TRUTH is the
 -- class's own grade function; the retired built-in's model never grades here.
+---@param now number
+---@param opts table
 local function druid_drill_session(now, opts)
     local pr = st.practice
     local H = pr and pr.harness
@@ -3905,11 +4132,15 @@ local function druid_drill_session(now, opts)
         spec = {
             key = key,
             class = "DRUID",
+            ---@param session table
             begin = function(session)
                 -- Re-baseline the regen clock without draining the pool: a re-begin
                 -- after the session ended must not grant phantom regen across the gap.
                 session.state.last_update_at = nil
             end,
+            ---@param session table
+            ---@param event_now number
+            ---@param event_key string|number|table?
             event = function(session, event_now, event_key)
                 local grade = druid_grade_drill(session, event_now, event_key)
                 if grade ~= nil then
@@ -3917,6 +4148,10 @@ local function druid_drill_session(now, opts)
                 end
                 return grade
             end,
+            ---@param session table
+            ---@param tick_now number
+            ---@param tick_elapsed number
+            ---@param out table
             tick = function(session, tick_now, tick_elapsed, out)
                 out.energy = H.energy_update(session.state, tick_now)
             end,
@@ -3933,6 +4168,8 @@ end
 
 -- Start a drill run: the class's OWN drill session, begun at `now`.
 -- Returns the session, or nil when the drill is unavailable.
+---@param now number
+---@param opts table
 function ST.DRUID.new_practice_session(now, opts)
     local pr = st.practice
     local H = pr and pr.harness
@@ -3948,6 +4185,10 @@ function ST.DRUID.new_practice_session(now, opts)
 end
 
 -- Run one drill tick through the harness (drives the energy regen clock).
+---@param session table
+---@param now number
+---@param elapsed number
+---@param out table
 function ST.DRUID.tick_practice_session(session, now, elapsed, out)
     local pr = st.practice
     if not (session and pr and pr.harness and pr.harness.tick_session) then
@@ -3960,6 +4201,8 @@ end
 -- (the sim's shift trigger), the shift is counted and the attempt is recorded on
 -- the session score. Returns the grade (S..F) or nil when the shift cannot be
 -- scored (unknown energy reads never guess).
+---@param session table
+---@param now number
 function ST.DRUID.practice_shift(session, now)
     local pr = st.practice
     if not (session and pr and pr.harness and pr.harness.scenario_event
@@ -3975,6 +4218,7 @@ end
 
 -- The shared score summary for a drill run (attempts, score, best grade), or nil
 -- without a session. Read-only: never allocates a session by itself.
+---@param session table
 function ST.DRUID.practice_summary(session)
     local pr = st.practice
     if not (session and pr and pr.harness and pr.harness.session_summary) then
@@ -3984,6 +4228,8 @@ function ST.DRUID.practice_summary(session)
 end
 
 -- End a drill run (stops the harness session). Safe on an ended or nil session.
+---@param session table
+---@param now number
 function ST.DRUID.end_practice_session(session, now)
     local pr = st.practice
     if not (session and pr and pr.harness and pr.harness.end_session) then
@@ -4056,6 +4302,9 @@ ST.DRUID.PRACTICE_HOLD_PRESSES_NOTHING = {
 -- engine's cooldown table drops the "_remaining" suffix (the gathered "sr_remaining"
 -- arrives as "sr"), so a lookup also tries the stripped base name. A missing value
 -- is nil (unknown) - never a guess.
+---@param ctx table?
+---@param name string
+---@return number|string|boolean|table|nil
 local function druid_ctx_value(ctx, name)
     if type(ctx) ~= "table" then
         return nil
@@ -4091,11 +4340,14 @@ end
 -- The rotation family token: the sim whose priority the table below mirrors.
 -- "ERA" is the runeless Classic Era sim; "SOD" is the Season of Discovery sim (the
 -- ERA client token plus the rune basis); the rest match compat.lua's family names.
+---@param ctx table?
+---@return string?
 local function druid_rotation_family(ctx)
     local family = druid_ctx_value(ctx, "family")
     if type(family) ~= "string" then
         family = st.family
     end
+    ---@cast family string
     if family == "ERA" then
         local runes = druid_ctx_value(ctx, "sod_runes")
         if runes == nil then
@@ -4111,6 +4363,8 @@ end
 -- The rotation family for the ctx: the ctx's own family (plus the rune basis) when
 -- it names one, else the running client's (through the public helper, so the class's
 -- own rotation slice and the engine's view never drift).
+---@param ctx table?
+---@return string?
 local function druid_ctx_rotation_family(ctx)
     if type(ctx) == "table" and type(ctx.family) == "string" then
         return druid_rotation_family(ctx)
@@ -4406,6 +4660,7 @@ ST.DRUID.practice_rotation = {
 -- slice they belong to, and the APL utility spine carries the cross-class `families`
 -- set (the same convention the paladin and the hunter use). A row joins the slice
 -- when either names the wanted family.
+---@param family string
 function ST.DRUID.practice_rotation_for(family)
     local out = {}
     local want = family
@@ -4508,6 +4763,9 @@ local DRUID_GUIDE_INPUT_NAMES = {
 -- engine's own rule: "a class that needs more gathers it itself".
 local DRUID_STATE_GATHERED = {}
 local DRUID_STATE_INPUTS = {}
+---@param self ST
+---@param ctx table
+---@param out table?
 local function druid_state_inputs(self, ctx, out)
     local inputs = out or DRUID_STATE_INPUTS
     local gathered = nil
@@ -4569,6 +4827,8 @@ end
 --     action and the hold text: the caller states it as a hold (the engine grades
 --     a cast during it as an illegal cast and a correct hold as worth no points).
 local DRUID_EXPECTED_OUT = {}
+---@param inputs table
+---@return string?, string?
 local function druid_expected(inputs)
     local guide = st.druid_guide
     if not (guide and guide.evaluate) then
@@ -4596,6 +4856,9 @@ end
 
 -- A short, honest reason for the call (the engine shows it beside the expected
 -- action). Every number in a reason comes from the state the engine itself wrote.
+---@param action string
+---@param hold_text string?
+---@param inputs table
 local function druid_action_reason(action, hold_text, inputs)
     if hold_text then
         return hold_text
@@ -4647,6 +4910,8 @@ end
 -- correct hold as correct but worth NO points (a player could otherwise farm them by
 -- idling). The druid's other nine guide holds name the spell to press and stay
 -- actions.
+---@param self ST
+---@param ctx table
 function ST.DRUID.practice_scenario_step(self, ctx)
     local inputs = druid_state_inputs(self, ctx)
     local action, hold_text = druid_expected(inputs)
@@ -4702,6 +4967,7 @@ local DRUID_ENERGY_REGEN = 10
 -- The families whose sim carries the Savage Roar (the SoD savage_roar.go and the
 -- Wrath roarNow). The runeless Era sim and the TBC sim have no Roar rule, so the
 -- drill answers nil there.
+---@param family string?
 local function druid_family_has_roar(family)
     return family == "SOD" or family == "WRATH"
 end
@@ -4709,6 +4975,7 @@ end
 -- The families whose sim Bites: TBC (biteAtEnd), Wrath (canBite) and Forever
 -- (biteEnd / biteLow). The Era and SoD sims have no Bite branch at all (the sim's
 -- canBite is commented out), so the drill answers nil there.
+---@param family string?
 local function druid_family_bites(family)
     return family == "TBC" or family == "WRATH" or family == "FOREVER"
 end
@@ -4717,6 +4984,8 @@ end
 -- 9 + 5 per combo point -> 14/19/24/29/34 s - the same table the engine freezes as
 -- SOD_SR_DURATION). Above 5 combo points it caps at the 5 CP row; an unreadable combo
 -- count answers nil (unknown - the clip math then stays dormant).
+---@param combo_points number
+---@return number?
 local function druid_sr_fresh_duration(combo_points)
     local durations = st.druid_guide and st.druid_guide.SOD_SR_DURATION
     if type(durations) ~= "table" then
@@ -4751,6 +5020,8 @@ end
 -- The cost is the builder cost the state carries (mangle_cost / shred_cost), else the
 -- frozen Shred cost (druid_guide.lua's SHRED_COST_TBC - the 2.5.6 spell data; the
 -- Era/SoD value is UNCONFIRMED in-client).
+---@param family string?
+---@param inputs table
 local function druid_shift_line(family, inputs)
     if family == "TBC" then
         return DRUID_SHIFT_ENERGY_TBC, false
@@ -4790,6 +5061,8 @@ ST.DRUID.practice_drills = {
     {
         key = "druid_finisher_order",
         label = "The cat priority",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local inputs = druid_state_inputs(self, ctx)
             local expected = druid_expected(inputs)
@@ -4850,6 +5123,8 @@ ST.DRUID.practice_drills = {
     {
         key = "druid_powershift_rework",
         label = "The shift rule, re-sourced",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local inputs = druid_state_inputs(self, ctx)
             local energy = inputs.energy
@@ -4907,6 +5182,8 @@ ST.DRUID.practice_drills = {
     {
         key = "druid_roar_upkeep",
         label = "The Roar upkeep",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local family = druid_ctx_rotation_family(ctx)
             if not druid_family_has_roar(family) then
@@ -4962,6 +5239,8 @@ ST.DRUID.practice_drills = {
     {
         key = "druid_bite_execute",
         label = "The execute",
+        ---@param self ST
+        ---@param ctx table
         grade = function(self, ctx)
             local family = druid_ctx_rotation_family(ctx)
             if not druid_family_bites(family) then
@@ -5034,6 +5313,8 @@ ST.DRUID.practice_drills = {
 -- output table: no per-tick allocation on the label tick.
 ST.DRUID.rotation_out = {}
 
+---@param self ST
+---@return string?
 function ST.DRUID.get_rotation_key(self)
     local guide = ST.DRUID.guide
     local engine = st.druid_guide
@@ -5218,6 +5499,7 @@ ST.DRUID.practice_neutral_actions = {
 -- with no neutral bucket on that family is NOT offered there (it stays available
 -- on the families where it IS neutral).
 --=========================================================================================
+---@return table?
 function ST.DRUID.practice_neutral_set()
     local published = ST.DRUID.practice_neutral_actions
     if type(published) ~= "table" then
@@ -5240,6 +5522,7 @@ end
 -- The running family's ROTATION actions (the set the offer gate reads): the class's
 -- own published slice for the running client, read the way the panel reads it (the
 -- argument-free call - practice_ui.lua's scenario_action_order).
+---@return table
 function ST.DRUID.practice_rotation_action_set()
     local out = {}
     local ok, entries = pcall(function() return ST.DRUID.practice_rotation_for() end)
@@ -5261,6 +5544,7 @@ end
 -- The class's own alias table (the spellings the engine or the sim may report, mapped
 -- onto the canonical key). The druid has none - its key space is one - so the
 -- normaliser is the identity.
+---@param key string
 function ST.DRUID.practice_canonical_key(key)
     local aliases = ST.DRUID.practice_action_aliases
     if type(aliases) == "table" and type(key) == "string" then
@@ -5281,6 +5565,9 @@ end
 --
 -- A family the class published no neutral bucket for offers NO common ability: the
 -- ability would be a mis-pick the moment it is pressed.
+---@param action table
+---@param neutral table
+---@param rotation table
 function ST.DRUID.practice_common_offer_allowed(action, neutral, rotation)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return false
@@ -5328,6 +5615,7 @@ end
 -- publish and the rotation family always read the SAME decision. Only the ERA
 -- bucket can change (the SoD build shares the ERA token); the other buckets are
 -- the family's own truth and are never touched here.
+---@param is_sod_build boolean
 function ST.DRUID.apply_neutral_build_pick(is_sod_build)
     local published = ST.DRUID.practice_neutral_actions
     if type(published) ~= "table" or type(published.ERA) ~= "table" then
@@ -5504,6 +5792,7 @@ ST.DRUID.practice_common_actions = {
 --
 -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
 -- answers nil, never an error.
+---@param action table
 function ST.DRUID.resolve_practice_common_action(action)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return nil
@@ -5621,8 +5910,10 @@ ST.DRUID.practice_panel = {
         scenario = "druid_rotation",
         drills = { "druid_finisher_order" },
     },
+    ---@return string?
     scenario_key = function() return ST.DRUID.practice_scenario_key() end,
     order = function() return { "shift" } end,
+    ---@param key string
     label = function(key)
         if key ~= "shift" then
             return nil
@@ -5630,6 +5921,9 @@ ST.DRUID.practice_panel = {
         return "Powershift"
     end,
     spell_id = function() return nil end,
+    ---@param ui table
+    ---@param now number
+    ---@return string?
     status = function(ui, now)
         local summary
         if type(ST.DRUID.practice_summary) == "function" then
@@ -5646,6 +5940,8 @@ ST.DRUID.practice_panel = {
         end
         return nil
     end,
+    ---@param ui table
+    ---@param now number
     fight_elapsed = function(ui, now)
         local session = ui.druid_session
         if session and session.active and type(session.started_at) == "number"
@@ -5659,9 +5955,15 @@ ST.DRUID.practice_panel = {
     end,
     session = {
         running = function(ui) return ui.druid_session ~= nil end,
+        ---@param ui table
+        ---@return boolean?
         active = function(ui)
             return ui.druid_session and ui.druid_session.active
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
+        ---@return boolean
         start = function(self, now, ui)
             if type(ST.DRUID.new_practice_session) ~= "function"
                 or type(ST.DRUID.tick_practice_session) ~= "function"
@@ -5678,6 +5980,10 @@ ST.DRUID.practice_panel = {
             ui.druid_out = {}
             return true
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param elapsed number
+        ---@param ui table
         tick = function(self, now, elapsed, ui)
             local session = ui.druid_session
             if session == nil then
@@ -5688,6 +5994,10 @@ ST.DRUID.practice_panel = {
             ui.druid_out = out
             ui.update_fight_timer(self, now)
         end,
+        ---@param self ST
+        ---@param key string
+        ---@param ui table
+        ---@return string?
         cast = function(self, key, ui)
             local session = ui.druid_session
             if session == nil then
@@ -5695,6 +6005,8 @@ ST.DRUID.practice_panel = {
             end
             return ST.DRUID.practice_shift(session, api.get_time())
         end,
+        ---@param self ST
+        ---@param ui table
         stop = function(self, ui)
             local session = ui.druid_session
             if session == nil then
@@ -5706,6 +6018,10 @@ ST.DRUID.practice_panel = {
             ui.druid_session = nil
             ui.druid_out = nil
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
+        ---@return table?
         begin = function(self, now, ui)
             if type(ST.DRUID.new_practice_session) == "function" then
                 local ok, session = pcall(function()
@@ -5717,11 +6033,16 @@ ST.DRUID.practice_panel = {
                 end
             end
         end,
+        ---@param self ST
+        ---@param ui table
         end_session = function(self, ui)
             if ui.druid_session and type(ST.DRUID.end_practice_session) == "function" then
                 ST.DRUID.end_practice_session(ui.druid_session, api.get_time())
             end
         end,
+        ---@param self ST
+        ---@param ui table
+        ---@param shift number
         pause = function(self, ui, shift)
             local session = ui.druid_session
             if session and type(session.started_at) == "number" then
@@ -5730,12 +6051,14 @@ ST.DRUID.practice_panel = {
         end,
         -- The druid's sim-path mirror seam (its energy readout), the same seam the
         -- shared bridge called for the druid before the provider contract landed.
+        ---@param self ST
         sync_sim = function(self)
             if type(ST.DRUID.practice_sync) == "function" then
                 ST.DRUID.practice_sync(self)
             end
         end,
         sync = function() end,
+        ---@param self ST
         clear = function(self) self:handle_bar_visibility("mainhand") end,
     },
 }

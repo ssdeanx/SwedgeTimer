@@ -5,39 +5,6 @@ local addon_name, st = ...
 -- No LSM/LWIN fetch here: defaults are plain media-key strings and positions; the
 -- only LSM/LWIN handles live in option_table_presets.lua / option_tables.lua and
 -- bars.lua, which resolve them at runtime.
----@class ST: AceAddon-3.0
----@field defaults table
----@field class_defaults table
----@field PRACTICE_DEFAULTS table
----@field THEME_PRESETS table
----@field DEATHKNIGHT table
----@field DRUID table
----@field HUNTER table
----@field MAGE table
----@field PALADIN table
----@field PRIEST table
----@field ROGUE table
----@field SHAMAN table
----@field WARLOCK table
----@field WARRIOR table
----@field APPEARANCE_DEFAULTS_MIGRATION_FLAG string
----@field APPEARANCE_OLD_BACKGROUND_COLOR number[]
----@field migrate_appearance_defaults fun(profile: table): number
----@field CLASS_COLOR_DEFAULTS_MIGRATION_FLAG string
----@field OLD_GENERIC_BAR_COLOR_90 number[]
----@field OLD_GENERIC_BAR_COLOR_85 number[]
----@field OLD_DRUID_BAR_COLOR number[]
----@field migrate_class_color_defaults fun(profile: table): number
----@field migrate_bar_color_alpha1_defaults fun(profile: table): number
----@field HUNTER_AUTOSHOT_MIGRATION_FLAG string
----@field migrate_hunter_autoshot_defaults fun(profile: table): number
----@field migrate_hunter_autoshot_colorfix fun(profile: table): number
----@field FOREVER_DEBUFF_BARS_228_FLAG string
----@field migrate_forever_debuff_bars_228 fun(profile: table): number
----@field BARS_POLISH_228_FLAG string
----@field migrate_bars_polish_228 fun(profile: table): number
----@field DRUID_COMBO_228_FLAG string
----@field migrate_druid_combo_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 ------------------------------------------------------------------------------------
@@ -168,6 +135,8 @@ local APPEARANCE_CLASS_TOKENS = {
 
 -- Exact 4-element colour equality. Non-tables never match, so a corrupt saved colour is
 -- skipped instead of indexed.
+---@param a table|number|string|boolean|nil
+---@param b table|number|string|boolean|nil
 local function colors_equal(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return false
@@ -177,6 +146,7 @@ end
 
 -- Is the stored backdrop owned by the hand's ACTIVE theme preset? Only then is it a
 -- preset choice rather than the old default (the one collision is "Classic Retro").
+---@param hand table
 local function preset_owns_background_color(hand)
 	local presets = ST.THEME_PRESETS
 	local key = hand.theme_preset
@@ -206,6 +176,7 @@ end
 -- before it could ever reach its own write. Accepting any truthy value would leave every
 -- profile that logged in with that build at 0.85 forever - the same silent failure in a new
 -- shape - so a table (or any non-true value) runs the migration, then is replaced by `true`.
+---@param profile table
 function ST.migrate_appearance_defaults(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -218,6 +189,7 @@ function ST.migrate_appearance_defaults(profile)
 	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 		-- rawget for the same reason: a class row the profile does not carry must stay
 		-- absent (AceDB fills the shipped rows itself); a plain read would create one.
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
 			for _, hand in pairs(class_db) do
@@ -248,6 +220,7 @@ ST.OLD_GENERIC_BAR_COLOR_85 = { 93, 58, 207, 0.85 }
 ST.OLD_DRUID_BAR_COLOR = { 18, 85, 201, 1.0 }
 ST.OLD_HUNTER_RANGED_BAR_COLOR = { 6, 143, 47, 0.9 }
 
+---@param profile table
 function ST.migrate_class_color_defaults(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -255,8 +228,10 @@ function ST.migrate_class_color_defaults(profile)
 	local count = 0
 	if rawget(profile, ST.CLASS_COLOR_DEFAULTS_MIGRATION_FLAG) ~= true then
 		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+			---@type table?
 			local class_db = rawget(profile, token)
 			if type(class_db) == "table" then
+				---@type table?
 				local mh = rawget(class_db, "mainhand")
 				if type(mh) == "table" and type(mh.bar_color_default) == "table" then
 					local c = mh.bar_color_default
@@ -274,8 +249,10 @@ function ST.migrate_class_color_defaults(profile)
 		rawset(profile, ST.CLASS_COLOR_DEFAULTS_MIGRATION_FLAG, true)
 	end
 	if rawget(profile, ST.CLASS_COLOR_RANGED_MIGRATION_FLAG) ~= true then
+		---@type table?
 		local hunter_db = rawget(profile, "HUNTER")
 		if type(hunter_db) == "table" then
+			---@type table?
 			local ranged = rawget(hunter_db, "ranged")
 			if type(ranged) == "table" and type(ranged.bar_color_default) == "table" then
 				local c = ranged.bar_color_default
@@ -325,6 +302,7 @@ local OLD_SHIPPED_BAR_COLORS = {
 	ST.OLD_RANGED_DARK_RED,
 }
 
+---@param color table
 local function bar_color_is_old_shipped(color)
 	for _, old in ipairs(OLD_SHIPPED_BAR_COLORS) do
 		if colors_equal(color, old) then
@@ -340,6 +318,8 @@ end
 -- alpha made a choice, and the operator rule is that a choice is never overwritten.
 local OLD_CLASS_COLOR_ALPHA = 0.9
 
+---@param color table
+---@param class_color table
 local function bar_color_is_dimmed_class_color(color, class_color)
 	return type(color) == "table" and type(class_color) == "table"
 		and color[1] == class_color[1]
@@ -348,6 +328,7 @@ local function bar_color_is_dimmed_class_color(color, class_color)
 		and color[4] == OLD_CLASS_COLOR_ALPHA
 end
 
+---@param profile table
 function ST.migrate_bar_color_alpha1_defaults(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -366,6 +347,7 @@ function ST.migrate_bar_color_alpha1_defaults(profile)
 	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
 		-- rawget for the AceDB trap: a class row the profile does not carry must stay
 		-- absent instead of being created by a plain read.
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
 			local target = get_class_color_table(token, 1)
@@ -373,6 +355,7 @@ function ST.migrate_bar_color_alpha1_defaults(profile)
 				for _, hand_name in ipairs(hands) do
 					-- Hand tables carry no '**' metatable of their own, so these leaf
 					-- reads cannot create anything (see migrate_appearance_defaults).
+					---@type table?
 					local hand = rawget(class_db, hand_name)
 					if type(hand) == "table" then
 						local color = hand.bar_color_default
@@ -420,6 +403,8 @@ ST.HUNTER_AUTOSHOT_MIGRATION_FLAG = "hunter_autoshot_227"
 -- ships it; the live client value is matched dynamically when resolvable.
 ST.HUNTER_AUTOSHOT_OLD_FILL = { 171, 212, 115, 1.0 }
 
+---@param color table
+---@param hunter_class_color table
 local function hunter_autoshot_fill_is_old_shipped(color, hunter_class_color)
 	if colors_equal(color, ST.HUNTER_AUTOSHOT_OLD_FILL) then
 		return true
@@ -434,6 +419,7 @@ local function hunter_autoshot_fill_is_old_shipped(color, hunter_class_color)
 	return false
 end
 
+---@param profile table
 function ST.migrate_hunter_autoshot_defaults(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -442,6 +428,7 @@ function ST.migrate_hunter_autoshot_defaults(profile)
 		return 0
 	end
 	local changed = 0
+	---@type table?
 	local hunter_db = rawget(profile, "HUNTER")
 	if type(hunter_db) == "table" then
 		local get_class_color_table = st and st.api and st.api.get_class_color_table
@@ -451,6 +438,7 @@ function ST.migrate_hunter_autoshot_defaults(profile)
 		end
 		-- Backdrop first on each hand: exact generic defaults only, preset-owned kept.
 		for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+			---@type table?
 			local hand = rawget(hunter_db, hand_name)
 			if type(hand) == "table"
 				and (colors_equal(hand.background_color, { 0.0, 0.0, 0.0, 1.0 })
@@ -461,6 +449,7 @@ function ST.migrate_hunter_autoshot_defaults(profile)
 			end
 		end
 		-- Auto Shot fill: ranged hand only (melee hands keep the class colour).
+		---@type table?
 		local ranged = rawget(hunter_db, "ranged")
 		if type(ranged) == "table" and type(ranged.bar_color_default) == "table"
 			and not colors_equal(ranged.bar_color_default, { 255, 255, 255, 1.0 })
@@ -482,6 +471,7 @@ end
 -- out unchanged on the fill and still gains the white cast bar.
 ST.HUNTER_AUTOSHOT_COLORFIX_FLAG = "hunter_autoshot_colorfix_227"
 
+---@param profile table
 function ST.migrate_hunter_autoshot_colorfix(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -490,8 +480,10 @@ function ST.migrate_hunter_autoshot_colorfix(profile)
 		return 0
 	end
 	local changed = 0
+	---@type table?
 	local hunter_db = rawget(profile, "HUNTER")
 	if type(hunter_db) == "table" then
+		---@type table?
 		local ranged = rawget(hunter_db, "ranged")
 		if type(ranged) == "table" and colors_equal(ranged.bar_color_default, { 255, 255, 255, 1.0 }) then
 			local hunter_class_color
@@ -531,6 +523,7 @@ ST.SIZING_226_MIGRATION_FLAG = "sizing_226"
 ST.HUNTER_RANGED_HEIGHT_226_FLAG = "hunter_ranged_height_226"
 ST.UTILITY_COLS_226_FLAG = "utility_cols_226"
 
+---@param profile table
 function ST.migrate_sizing_defaults_226(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -560,6 +553,7 @@ function ST.migrate_sizing_defaults_226(profile)
 	end
 	if rawget(profile, ST.UTILITY_COLS_226_FLAG) ~= true then
 		for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+			---@type table?
 			local class_db = rawget(profile, token)
 			if type(class_db) == "table" and rawget(class_db, "utility_hud_cols") == 3 then
 				class_db.utility_hud_cols = 6
@@ -570,8 +564,10 @@ function ST.migrate_sizing_defaults_226(profile)
 	end
 	if rawget(profile, ST.HUNTER_RANGED_HEIGHT_226_FLAG) ~= true then
 		if rawget(profile, ST.SIZING_226_MIGRATION_FLAG) == true then
+			---@type table?
 			local hunter_db = rawget(profile, "HUNTER")
 			if type(hunter_db) == "table" then
+				---@type table?
 				local hunter_ranged = rawget(hunter_db, "ranged")
 				if type(hunter_ranged) == "table" and hunter_ranged.bar_height == 15 then
 					hunter_ranged.bar_height = 20
@@ -585,14 +581,17 @@ function ST.migrate_sizing_defaults_226(profile)
 		return changed
 	end
 	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
+			---@type table?
 			local ranged = rawget(class_db, "ranged")
 			if token ~= "HUNTER" and type(ranged) == "table" and ranged.bar_height == 20 then
 				ranged.bar_height = 15
 				changed = changed + 1
 			end
 			for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+				---@type table?
 				local hand = rawget(class_db, hand_name)
 				if type(hand) == "table" and hand.spark_width == 4 then
 					hand.spark_width = 2
@@ -665,6 +664,7 @@ local FOREVER_DEDUPED_BAR_KEYS = {
 	},
 }
 
+---@param profile table
 function ST.migrate_forever_debuff_bars_228(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -677,6 +677,7 @@ function ST.migrate_forever_debuff_bars_228(profile)
 	end
 	local changed = 0
 	for token, keys in pairs(FOREVER_DEDUPED_BAR_KEYS) do
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
 			for _, key in ipairs(keys) do
@@ -717,6 +718,7 @@ end
 -- once and can be re-ticked.
 ST.FOREVER_CTH_OWNERSHIP_240_FLAG = "forever_cth_ownership_240"
 
+---@param profile table
 function ST.migrate_forever_cth_ownership_240(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -728,6 +730,7 @@ function ST.migrate_forever_cth_ownership_240(profile)
 		return 0
 	end
 	local changed = 0
+	---@type table?
 	local warrior_db = rawget(profile, "WARRIOR")
 	if type(warrior_db) == "table" then
 		if rawget(warrior_db, "class_tools_hud_show_battle_shout") == false then
@@ -743,6 +746,7 @@ function ST.migrate_forever_cth_ownership_240(profile)
 			changed = changed + 1
 		end
 	end
+	---@type table?
 	local shaman_db = rawget(profile, "SHAMAN")
 	if type(shaman_db) == "table" then
 		if rawget(shaman_db, "class_tools_hud_show_lightning_shield") == false then
@@ -766,6 +770,7 @@ end
 -- removed rather than written true so a later hand-saved false survives.
 ST.FOREVER_RF_OWNERSHIP_233_FLAG = "forever_rf_ownership_233"
 
+---@param profile table
 function ST.migrate_forever_rf_ownership_233(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -777,6 +782,7 @@ function ST.migrate_forever_rf_ownership_233(profile)
 		return 0
 	end
 	local changed = 0
+	---@type table?
 	local paladin_db = rawget(profile, "PALADIN")
 	if type(paladin_db) == "table"
 		and rawget(paladin_db, "class_tools_hud_show_rf") == false then
@@ -799,6 +805,7 @@ end
 -- migrate_sizing_defaults_226 beside the ownership pass.
 ST.RANGED_STRIP_240_FLAG = "ranged_strip_240"
 
+---@param profile table
 function ST.migrate_ranged_strip_240(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -808,8 +815,10 @@ function ST.migrate_ranged_strip_240(profile)
 	end
 	local changed = 0
 	for _, token in ipairs({ "WARRIOR", "ROGUE" }) do
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
+			---@type table?
 			local ranged = rawget(class_db, "ranged")
 			if type(ranged) == "table"
 				and rawget(ranged, "enabled") == false
@@ -884,6 +893,7 @@ ST.BARS_POLISH_228_FLAG = "bars_polish_228"
 -- profile flips off once (accepted one-time residual, re-toggleable).
 ST.DRUID_COMBO_228_FLAG = "druid_combo_points_228"
 
+---@param profile table
 function ST.migrate_druid_combo_228(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -892,6 +902,7 @@ function ST.migrate_druid_combo_228(profile)
 		return 0
 	end
 	local changed = 0
+	---@type table?
 	local druid_db = rawget(profile, "DRUID")
 	if type(druid_db) == "table" and rawget(druid_db, "show_druid_pips") == false then
 		druid_db.combo_points_enabled = false
@@ -901,6 +912,7 @@ function ST.migrate_druid_combo_228(profile)
 	return changed
 end
 
+---@param profile table
 function ST.migrate_bars_polish_228(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -916,6 +928,7 @@ function ST.migrate_bars_polish_228(profile)
 		return changed
 	end
 	for _, token in ipairs(APPEARANCE_CLASS_TOKENS) do
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
 			if rawget(class_db, "power_bar_height") == 14 then
@@ -923,6 +936,7 @@ function ST.migrate_bars_polish_228(profile)
 				changed = changed + 1
 			end
 			for _, hand_name in ipairs({ "mainhand", "offhand", "ranged" }) do
+				---@type table?
 				local hand = rawget(class_db, hand_name)
 				if type(hand) == "table" and rawget(hand, "spark_width") == 2 then
 					hand.spark_width = 4
@@ -949,6 +963,7 @@ end
 -- flag-gated once.
 ST.RANGED_FONT_SIZE_232_FLAG = "ranged_font_size_232"
 
+---@param profile table
 function ST.migrate_ranged_font_size_232(profile)
 	if type(profile) ~= "table" then
 		return 0
@@ -958,8 +973,10 @@ function ST.migrate_ranged_font_size_232(profile)
 	end
 	local changed = 0
 	for _, token in ipairs({ "WARRIOR", "ROGUE" }) do
+		---@type table?
 		local class_db = rawget(profile, token)
 		if type(class_db) == "table" then
+			---@type table?
 			local ranged = rawget(class_db, "ranged")
 			if type(ranged) == "table"
 				and rawget(ranged, "font_size") == 10

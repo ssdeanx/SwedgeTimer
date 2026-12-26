@@ -58,7 +58,9 @@ local CLEU_FAMILIES = { ERA = true, TBC = true, WRATH = true, CATA = true, MISTS
 
 -- Whether the enemy swing bar may arm on a client family: classic-line families only.
 -- Never keyed off a version string or a Mainline-code boolean.
+---@param family string?
 function enemy_swing.family_supported(family)
+    ---@cast family string
     return CLEU_FAMILIES[family] == true
 end
 
@@ -76,6 +78,9 @@ enemy_swing.SWING_MISSED_OFFHAND_INDEX = 13
 -- Which hand a swing subevent reports, from its off-hand flag: only an explicit true
 -- reads as off-hand (the reference's `if not isOffHandAttack` treats nil and false
 -- alike), and any other subevent reports nil so the caller ignores it in one compare.
+---@param subevent string|number|nil
+---@param is_offhand boolean|number|nil
+---@return string?
 function enemy_swing.swing_hand(subevent, is_offhand)
     if subevent ~= "SWING_DAMAGE" and subevent ~= "SWING_MISSED" then
         return nil
@@ -90,6 +95,9 @@ end
 -- and equal. The reference compares `sourceGUID == currentEnemyGUID` behind a non-nil
 -- gate (SuperSwingTimer_State.lua:1288-1290); a nil, empty or non-string reading must
 -- never match.
+---@param source_guid string?
+---@param tracked_guid string?
+---@return boolean
 function enemy_swing.source_is_tracked(source_guid, tracked_guid)
     return type(source_guid) == "string" and source_guid ~= ""
         and type(tracked_guid) == "string" and tracked_guid ~= ""
@@ -100,6 +108,10 @@ end
 -- its GUID is a known string (reference HasAttackableTarget,
 -- SuperSwingTimer_State.lua:494-502, plus a string guard so a restricted or missing GUID
 -- reads as unknown).
+---@param exists boolean?
+---@param can_attack boolean?
+---@param guid string?
+---@return boolean
 function enemy_swing.should_track_target(exists, can_attack, guid)
     if exists ~= true then
         return false
@@ -123,6 +135,9 @@ enemy_swing.SPEED_SOURCE_FALLBACK = "fallback"
 -- Resolve the cycle length and its provenance: a usable positive live reading wins,
 -- else the last cycle's speed, else the 2.0 fallback (same precedence as the
 -- reference's enemy branch, SuperSwingTimer_State.lua:788-790).
+---@param reading number?
+---@param previous_speed number?
+---@return number, string
 function enemy_swing.resolve_speed_with_source(reading, previous_speed)
     if type(reading) == "number" and reading > 0 then
         return reading, enemy_swing.SPEED_SOURCE_LIVE
@@ -134,6 +149,9 @@ function enemy_swing.resolve_speed_with_source(reading, previous_speed)
 end
 
 -- Speed-only form kept for callers/tests that do not care about provenance.
+---@param reading number?
+---@param previous_speed number?
+---@return number
 function enemy_swing.resolve_speed(reading, previous_speed)
     local speed = enemy_swing.resolve_speed_with_source(reading, previous_speed)
     return speed
@@ -143,7 +161,12 @@ end
 -- source = "live" | "cached" | "fallback" }. New cycle from a swing landing at `start`
 -- with `speed` seconds; nil when either value is unusable, so a caller can never arm a
 -- cycle on a bad read.
+---@param start number?
+---@param speed number?
+---@param source string?
+---@return table?
 function enemy_swing.new_cycle(start, speed, source)
+    ---@cast speed number
     if type(start) ~= "number" or type(speed) ~= "number" or speed <= 0 then
         return nil
     end
@@ -153,7 +176,11 @@ end
 -- Progress fraction in [0, 1] at `now`: 0 at the observed swing, 1 at the next expected
 -- one. Clamped at both edges (clock skew and a stalled cycle both read the nearer edge);
 -- nil for an unusable cycle or clock so the caller can fall back instead of guessing.
+---@param cycle table?
+---@param now number?
+---@return number?
 function enemy_swing.cycle_progress(cycle, now)
+    ---@cast cycle table
     if type(cycle) ~= "table" or type(cycle.start) ~= "number"
         or type(cycle.speed) ~= "number" or cycle.speed <= 0 or type(now) ~= "number" then
         return nil
@@ -171,7 +198,11 @@ end
 
 -- Remaining seconds until the next expected swing, clamped at 0; nil for an unusable
 -- cycle or clock.
+---@param cycle table?
+---@param now number?
+---@return number?
 function enemy_swing.cycle_remaining(cycle, now)
+    ---@cast cycle table
     if type(cycle) ~= "table" or type(cycle.start) ~= "number"
         or type(cycle.speed) ~= "number" or cycle.speed <= 0 or type(now) ~= "number" then
         return nil
@@ -187,7 +218,13 @@ end
 -- (reference RescaleTimer, SuperSwingTimer_State.lua:1225-1239): a change under 0.01 s
 -- returns the same cycle table (no-op), anything else returns a fresh cycle. nil when
 -- the inputs are unusable, so the caller keeps its current cycle.
+---@param cycle table?
+---@param new_speed number?
+---@param now number?
+---@return table?
 function enemy_swing.rescale_cycle(cycle, new_speed, now)
+    ---@cast cycle table
+    ---@cast new_speed number
     if type(cycle) ~= "table" or type(cycle.start) ~= "number"
         or type(cycle.speed) ~= "number" or cycle.speed <= 0 then
         return nil
@@ -209,6 +246,10 @@ end
 -- Whether the bar should be visible right now: the toggle is on, a hostile target is
 -- tracked, and the player is in combat (reference ApplyVisibility,
 -- SuperSwingTimer_UI.lua:2378). A pure function so the matrix is unit-tested directly.
+---@param enabled boolean?
+---@param tracked_guid string?
+---@param in_combat boolean?
+---@return boolean
 function enemy_swing.should_show(enabled, tracked_guid, in_combat)
     return enabled == true
         and type(tracked_guid) == "string" and tracked_guid ~= ""
@@ -254,7 +295,10 @@ end
 -- The feature toggle: only an explicit true arms the bar (nil = off; a missing addon
 -- object, db, profile table or key all read as off). Options-pass key:
 -- ST.db.profile.enemy_swing_enabled.
+---@param ST ST?
+---@return boolean
 function enemy_swing.feature_enabled(ST)
+    ---@cast ST ST
     if type(ST) ~= "table" or type(ST.db) ~= "table" or type(ST.db.profile) ~= "table" then
         return false
     end
@@ -314,6 +358,7 @@ local function read_target()
     local guid
     if type(UnitGUID) == "function" then
         guid = UnitGUID("target")
+        ---@cast guid string?
     end
     if not enemy_swing.should_track_target(exists, can_attack, guid) then
         return nil, nil
@@ -355,6 +400,8 @@ end
 -- live reading, else the previous cycle's speed, else the 2.0 fallback (reference
 -- StartSwing's enemy branch, SuperSwingTimer_State.lua:788-791). `now_seconds` is
 -- optional; without it the api clock is read.
+---@param now_seconds number?
+---@return table?
 function enemy_swing.start_cycle(now_seconds)
     local t = now_seconds
     if type(t) ~= "number" then
@@ -380,7 +427,9 @@ end
 -- scale, and hides whenever that bar hides. No frame is ever built while the addon's
 -- bars are not up (pcall around the getter), and none is ever built off-family (the
 -- driver only exists there, and nothing else calls this).
+---@param ST ST?
 function enemy_swing.ensure_frame(ST)
+    ---@cast ST ST
     if runtime.frame then
         return runtime.frame
     end
@@ -543,6 +592,7 @@ function enemy_swing.on_target_changed()
     enemy_swing.apply_visibility()
 end
 
+---@param in_combat boolean?
 function enemy_swing.on_combat_state(in_combat)
     if not enemy_swing.active then
         return
@@ -648,6 +698,7 @@ enemy_swing.active = false
 -- gate above already decided. The probe is pcall-wrapped (it can throw on a client
 -- that restricts it): a definite answer is honoured, and a THROW only falls back to
 -- the family decision instead of aborting the load chunk.
+---@param event_name string
 local function is_event_valid(event_name)
     -- Same convention as the unit reads below: the client global is read
     -- directly with a type guard (no rawget(_G), so a sandbox's own env table

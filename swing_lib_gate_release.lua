@@ -18,11 +18,13 @@ local MAJOR = "LibClassicSwingTimerAPI"
 -- are reached with rawget/rawset instead of `LibStub.libs` field access: the write is
 -- intentional (see the header) and raw access keeps it a deliberate registry
 -- operation rather than an undefined-field read.
+---@type table?
 local libs = LibStub ~= nil and rawget(LibStub, "libs") or nil
 if type(libs) == "table" then
     local lib = libs[MAJOR]
     if lib ~= nil and lib.__st_gate_stub == true then
         libs[MAJOR] = nil
+        ---@type table?
         local minors = rawget(LibStub, "minors")
         if type(minors) == "table" then
             minors[MAJOR] = nil

@@ -265,6 +265,8 @@ end
 
 -- True when one aura field is present: a secret is opaque (so it IS a field) and must
 -- only ever be inspected through api.is_secret, never compared to nil.
+---@param api table
+---@param value table|string|number|boolean|nil
 local function field_present(api, value)
     if api.is_secret(value) then
         return true
@@ -274,6 +276,18 @@ end
 
 -- True only when the row is the documented end of list: all ten values nil AND the
 -- restricted flag is not set. A restricted row is opaque, never absent.
+---@param api table
+---@param name table|string|number|boolean|nil
+---@param icon table|string|number|boolean|nil
+---@param count table|string|number|boolean|nil
+---@param dispel table|string|number|boolean|nil
+---@param duration table|string|number|boolean|nil
+---@param expiration table|string|number|boolean|nil
+---@param source table|string|number|boolean|nil
+---@param stealable table|string|number|boolean|nil
+---@param nameplate table|string|number|boolean|nil
+---@param spell_id table|string|number|boolean|nil
+---@return boolean
 local function row_is_absent(api, name, icon, count, dispel, duration, expiration, source,
     stealable, nameplate, spell_id)
     return not field_present(api, name)
@@ -291,6 +305,9 @@ end
 -- The completed-scan answer: false once at least one row was readable (the walk really
 -- covered the list), nil when rows existed but none could be identified, false for a
 -- fully empty list (the client answered "no auras").
+---@param readable_rows number
+---@param saw_row boolean
+---@return boolean?
 local function scan_answer(readable_rows, saw_row)
     if readable_rows > 0 then
         return false
@@ -309,7 +326,10 @@ end
 -- GetSpellInfo loop. A resolve never throws into the aura path (the shim is pcalled), and
 -- a secret name/icon is "no answer yet", never a table key or a texture.
 
+---@param lookup table
+---@param resolve_all boolean
 function S.resolve_ids(lookup, resolve_all)
+    ---@type STApi
     local api = rawget(st, "api")
     if type(api) ~= "table" or type(api.GetSpellInfo) ~= "function" then
         return
@@ -353,6 +373,7 @@ function S.resolve_ids(lookup, resolve_all)
 end
 
 -- The per-class lookup, built on first use. Frameless: tests can call this directly.
+---@param class string
 function S.ensure_lookup(class)
     local lookups = S.lookups
     if lookups == nil then
@@ -392,6 +413,8 @@ end
 -- Returns state, detail. READ-ONLY: it never touches a frame and never writes the
 -- profile. See the header for the nil | false | string contract; detail is the reused
 -- S.detail table on a match and nil otherwise.
+---@param ST ST?
+---@return false|string|nil, table?
 function S.evaluate(ST)
     if type(ST) ~= "table" then
         return nil, nil
@@ -406,6 +429,7 @@ function S.evaluate(ST)
         -- answer and no frame is ever created for them.
         return nil, nil
     end
+    ---@type STApi
     local api = rawget(st, "api")
     if type(api) ~= "table" or type(api.UnitAuraRaw) ~= "function"
         or type(api.is_secret) ~= "function" then
@@ -437,12 +461,14 @@ function S.evaluate(ST)
         -- that indexes a table.
         local matched_key, matched_id, matched_name
         if type(spell_id) == "number" and not api.is_secret(spell_id) then
+            ---@cast spell_id number
             matched_key = stances[spell_id]
             if matched_key ~= nil then
                 matched_id = spell_id
             end
         end
         if matched_key == nil and type(name) == "string" and not api.is_secret(name) then
+            ---@cast name string
             local id_for_name = lookup.names[name]
             if id_for_name ~= nil then
                 local key_for_name = stances[id_for_name]
@@ -493,6 +519,8 @@ end
 -- The primary-hand anchor: the mainhand anchor frame when the hand is built, else the
 -- ranged one. The anchor frame is never hidden by the activity gate, which is what keeps
 -- this icon visible out of combat.
+---@param ST table
+---@return table?
 local function primary_anchor(ST)
     local mainhand = ST.mainhand
     local anchor = type(mainhand) == "table" and mainhand.anchor_frame or nil
@@ -507,6 +535,7 @@ end
 -- (the relative point makes a drag follow for free); strata/level only out of combat.
 -- Returns TRUE only when a primary anchor exists: with none there is no defensible
 -- left-side position, so the caller hides the icon and never guesses a screen corner.
+---@param ST table
 function S.place(ST)
     local frame = S.frame
     if frame == nil then
@@ -552,6 +581,7 @@ end
 -- only a shield key with a readable count >= 1 paints, everything else
 -- clears the text. Change-detected like the texture (S.last_count_text), so
 -- a stale count can never survive a transition to secret/absent/non-shield.
+---@param detail table?
 local function paint_count(detail)
     local frame = S.frame
     local text = frame ~= nil and frame.count_text or nil
@@ -563,6 +593,7 @@ local function paint_count(detail)
         local count = detail.count
         -- Secret ordering mirrors evaluate: type, then is_secret, and only
         -- then arithmetic on the number.
+        ---@type STApi
         local api = type(count) == "number" and rawget(st, "api") or nil
         if type(count) == "number"
             and not (type(api) == "table" and type(api.is_secret) == "function"
@@ -595,6 +626,7 @@ end
 -- Paint a matched detail. A key without a resolved texture is reported by evaluate but
 -- never painted as a placeholder: the icon stays hidden until the client answers the
 -- spell data (the lazy resolve retries once per update).
+---@param detail table?
 local function paint(detail)
     local frame = S.frame
     if frame == nil then
@@ -621,6 +653,7 @@ end
 -- existed reads exactly like a fresh one). Answers the evaluated state value when it
 -- renders, and nil when it cannot render at all - no frame, the toggle is off, or no
 -- primary anchor frame exists (S.evaluate stays the state source for that case).
+---@param ST table
 function S.update(ST)
     local frame = S.frame
     if frame == nil then
@@ -662,6 +695,7 @@ function S.update(ST)
     S.last_state = state
     local readable_count = type(detail) == "table" and detail.count or nil
     if type(readable_count) == "number" then
+        ---@type STApi
         local api = rawget(st, "api")
         if type(api) == "table" and type(api.is_secret) == "function"
             and api.is_secret(readable_count) then
@@ -680,6 +714,7 @@ end
 -- The throttled entry the driver and the options setter use. At most one scan per
 -- S.SCAN_INTERVAL; a client without api.get_time degrades to "no throttle" rather than
 -- skipping refreshes. Always runs under the shared guard.
+---@param ST table
 function S.guarded_update(ST)
     if type(ST) ~= "table" then
         return nil
@@ -696,8 +731,10 @@ function S.guarded_update(ST)
     return nil
 end
 
+---@param ST table
 function S.request(ST)
     local now
+    ---@type STApi
     local api = rawget(st, "api")
     if type(api) == "table" and type(api.get_time) == "function" then
         local ok, value = pcall(api.get_time)
@@ -725,7 +762,11 @@ end
 local STANCE_EVENTS = { "UNIT_AURA", "UPDATE_SHAPESHIFT_FORM", "PLAYER_ENTERING_WORLD" }
 local STANCE_OPTIONAL_EVENTS = { "PLAYER_TALENT_UPDATE", "SPELLS_CHANGED" }
 
+---@param frame table
+---@param ST table
 function S.register_events(frame, ST)
+    ---@param event string
+    ---@param optional boolean
     local function register(event, optional)
         if optional and type(C_EventUtils) == "table"
             and type(C_EventUtils.IsEventValid) == "function" then
@@ -784,6 +825,7 @@ end
 -- InCombatLockdown (main.lua retries at world entry), for an unsupported class (HUNTER in
 -- particular: no second hunter icon) and without CreateFrame/UIParent. Idempotent: a
 -- second call after a successful init is a true no-op.
+---@param ST table
 function S.init(ST)
     if S.ready == true then
         return true
@@ -823,11 +865,13 @@ function S.init(ST)
         if type(frame.CreateFontString) == "function" then
             local ok_count, count_text = pcall(function()
                 local text = (frame --[[@as Frame]]):CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                ---@type string?
                 local font = rawget(_G, "STANDARD_TEXT_FONT")
                 if type(font) ~= "string" or font == "" then
                     font = "Fonts\\FRIZQT__.TTF"
                 end
                 if type(text.SetFont) == "function" then
+                    ---@cast font string
                     text:SetFont(font, S.COUNT_FONT_SIZE, "OUTLINE")
                 end
                 if type(text.SetTextColor) == "function" then

@@ -2,7 +2,465 @@
 -- Main module for SwedgeTimer
 --=========================================================================================
 local addon_name, st = ...
-local version = "2.3.4"
+local version = "2.3.5"
+---@class ST : AceAddon-3.0
+---@field Print fun(self: ST, ...)
+---@field addon_version string
+---@field defaults table
+---@field class_defaults table
+---@field bar_defaults table
+---@field PRACTICE_DEFAULTS table
+---@field THEME_PRESETS table
+---@field DEATHKNIGHT table
+---@field DRUID table
+---@field HUNTER table
+---@field MAGE table
+---@field PALADIN table
+---@field PRIEST table
+---@field ROGUE table
+---@field SHAMAN table
+---@field WARLOCK table
+---@field WARRIOR table
+---@field DEMONHUNTER table
+---@field EVOKER table
+---@field MONK table
+---@field APPEARANCE_DEFAULTS_MIGRATION_FLAG string
+---@field APPEARANCE_OLD_BACKGROUND_COLOR number[]
+---@field CLASS_COLOR_DEFAULTS_MIGRATION_FLAG string
+---@field CLASS_COLOR_RANGED_MIGRATION_FLAG string
+---@field OLD_GENERIC_BAR_COLOR_90 number[]
+---@field OLD_GENERIC_BAR_COLOR_85 number[]
+---@field OLD_DRUID_BAR_COLOR number[]
+---@field OLD_HUNTER_RANGED_BAR_COLOR number[]
+---@field OLD_OFFHAND_BAR_COLOR_80 number[]
+---@field OLD_OFFHAND_BAR_COLOR_90 number[]
+---@field OLD_RANGED_DARK_RED number[]
+---@field OLD_RANGED_VIOLET number[]
+---@field HUNTER_AUTOSHOT_MIGRATION_FLAG string
+---@field HUNTER_AUTOSHOT_COLORFIX_FLAG string
+---@field HUNTER_AUTOSHOT_OLD_FILL number[]
+---@field HUNTER_RANGED_HEIGHT_226_FLAG string
+---@field FOREVER_DEBUFF_BARS_228_FLAG string
+---@field BARS_POLISH_228_FLAG string
+---@field DRUID_COMBO_228_FLAG string
+---@field BAR_COLOR_ALPHA1_MIGRATION_FLAG string
+---@field SIZING_226_MIGRATION_FLAG string
+---@field UTILITY_COLS_226_FLAG string
+---@field FOREVER_CTH_OWNERSHIP_240_FLAG string
+---@field FOREVER_RF_OWNERSHIP_233_FLAG string
+---@field RANGED_FONT_SIZE_232_FLAG string
+---@field RANGED_STRIP_240_FLAG string
+---@field RANGED_PLACEMENT_FLAG string
+---@field RANGED_PLACEMENT_HANDS_FLAG string
+---@field RANGED_PLACEMENT_GAP number
+---@field RANGED_PLACEMENT_VERSION number
+---@field SHIPPED_HAND_POINT string
+---@field SHIPPED_HAND_SCALE number
+---@field SHIPPED_HAND_X number
+---@field migrate_appearance_defaults fun(profile: table): number
+---@field migrate_class_color_defaults fun(profile: table): number
+---@field migrate_bar_color_alpha1_defaults fun(profile: table): number
+---@field migrate_sizing_defaults_226 fun(profile: table): number
+---@field migrate_hunter_autoshot_defaults fun(profile: table): number
+---@field migrate_hunter_autoshot_colorfix fun(profile: table): number
+---@field migrate_forever_debuff_bars_228 fun(profile: table): number
+---@field migrate_bars_polish_228 fun(profile: table): number
+---@field migrate_druid_combo_228 fun(profile: table): number
+---@field migrate_bar_text_outline_tokens fun(profile: table): number
+---@field migrate_forever_cth_ownership_240 fun(profile: table): number
+---@field migrate_forever_rf_ownership_233 fun(profile: table): number
+---@field migrate_ranged_font_size_232 fun(profile: table): number
+---@field migrate_ranged_placement fun(profile: table): number
+---@field migrate_ranged_strip_240 fun(profile: table): number
+---@field migrate_weave_range_hunter fun(profile: table): number
+---@field opts_table table
+---@field opts_funcs table
+---@field class_opts_funcs table
+---@field class_info_panel table
+---@field info_panel table
+---@field valid_anchor_points table
+---@field bar_appearance_preset table
+---@field bar_border_modes table
+---@field bar_outlines table
+---@field borders_preset table
+---@field fonts_table_preset table
+---@field deadzone_settings_table table
+---@field gcd_underlay_preset table
+---@field gcd_markers_preset table
+---@field gcd_marker_modes table
+---@field gcd_marker_offsets table
+---@field gcd_anchor_points table
+---@field show_bar_opts table
+---@field show_bar_conditions table
+---@field show_bar_conditions_sorting table
+---@field outlines table
+---@field class_getsetters table
+---@field texts table
+---@field draw_level_presets table
+---@field latency_presets table
+---@field behaviour_group table
+---@field delay_on_full_settings table
+---@field COMBO_POINT_COUNT number
+---@field COMBO_POINT_STYLE_DEFAULT string
+---@field COMBO_POINT_STYLES table
+---@field class_hands table
+---@field zones table
+---@field bar_text_lookup table
+---@field class_bar_hook_class string?
+---@field class_bar_hook_site string?
+---@field options_table_name string
+---@field player_class string
+---@field player_class_pretty string
+---@field target_min_range number?
+---@field target_max_range number?
+---@field db table
+---@field latency table
+---@field gcd table?
+---@field gcd_diag table?
+---@field is_cat_or_bear boolean
+---@field swing_engine string
+---@field libanimate LibAnimate?
+---@field interfaces_are_initialised boolean
+---@field mainhand table
+---@field offhand table
+---@field ranged table
+---@field ranged_engine_stamp number?
+---@field rogue_is_sod boolean?
+---@field warrior_is_arms boolean?
+---@field engine_clock_bias number?
+---@field callback_errors table?
+---@field _whats_new_login_scheduled boolean?
+---@field _whats_new_pending boolean?
+---@field set_adjusted_latencies fun(self: ST)
+---@field set_gcd_times_before_swing_seconds fun(self: ST)
+---@field iter_hands fun(self: ST): fun(): string
+---@field get_class_hands fun(self: ST): string[]
+---@field generic_iter fun(self: ST, hands: string[]): fun(): string
+---@field set_deadzone_width fun(self: ST, hand: string)
+---@field set_gcd_marker_positions fun(self: ST, hand: string)
+---@field configure_texts fun(self: ST, hand: string)
+---@field configure_bar_size_and_positions fun(self: ST, hand: string, width_override?: number, height_override?: number)
+---@field configure_bar_appearances fun(self: ST, hand: string)
+---@field configure_bar_outline fun(self: ST, hand: string)
+---@field configure_gcd_markers fun(self: ST, hand: string)
+---@field configure_deadzone fun(self: ST, hand: string)
+---@field set_bar_color fun(self: ST, hand: string, color_table?: table)
+---@field configure_frame_strata fun(self: ST, hand: string)
+---@field lock_frames fun(self: ST)
+---@field unlock_frames fun(self: ST)
+---@field get_profile_table fun(self: ST): table
+---@field get_class_table fun(self: ST): table
+---@field get_hand_table fun(self: ST, hand: string): table
+---@field convert_color fun(self: ST, color_table: table, new_alpha?: number): number, number, number, number
+---@field convert_color_up fun(self: ST, color_table: table): number, number, number, number
+---@field determine_form_visibility_flag fun(self: ST)
+---@field handle_bar_visibility fun(self: ST, hand: string)
+---@field get_anchor_frame fun(self: ST, hand: string): Frame?
+---@field build_preset_options_tables fun(self: ST)
+---@field apply_blizzard_swing_timer_visibility fun(self: ST)
+---@field weave_range_default_enabled fun(class_token: string): boolean
+---@field melee_pair_height fun(self: ST): number?
+---@field bring_up_hand fun(self: ST, hand: string)
+---@field has_hand fun(self: ST, hand: string): boolean
+---@field animate_frame fun(self: ST, frame: Frame|Texture, name: string, opts?: table): boolean
+---@field bar_entry_fade fun(self: ST, hand: string): boolean
+---@field activate_class fun(self: ST): boolean?, string?
+---@field show_bar fun(self: ST, hand: string)
+---@field hide_bar fun(self: ST, hand: string)
+---@field check_weapons fun(self: ST)
+---@field get_bar_frame fun(self: ST, hand: string): Frame?
+---@field get_visuals_frame fun(self: ST, hand: string): Frame?
+---@field on_bar_active fun(self: ST, hand: string)
+---@field on_bar_inactive fun(self: ST, hand: string)
+---@field get_bar_visuals_width_and_height fun(self: ST, hand: string): number?, number?
+---@field get_spell_gcd_duration fun(self: ST): number?
+---@field get_gcd_time_before_swing_seconds fun(self: ST, hand: string): number?
+---@field guide_cs_duration number?
+---@field guide_judge_duration number?
+---@field guide_hs_duration number?
+---@field get_hiding_anchor_frame fun(self: ST, hand: string): table?
+---@field set_bar_visibilities fun(self: ST)
+---@field set_bar_texts fun(self: ST, hand: string)
+---@field ensure_bar fun(self: ST, hand: string)
+---@field bar_is_built fun(self: ST, hand: string): boolean
+---@field set_opts fun(self: ST)
+---@field aow_exo_prev boolean
+---@field aow_exo_pulse_until number
+---@field exo_cooldown_time number
+---@field exo_on_cooldown boolean
+---@field guide_combat_start_at number?
+---@field guide_jotc_at number?
+---@field guide_jotc_restricted boolean
+---@field guide_jotc_value number?
+---@field guide_last_auto_at number?
+---@field guide_reads_unknown boolean
+---@field guide_ui_icon_size number?
+---@field guide_ui_locked boolean?
+---@field guide_ui_x number?
+---@field guide_ui_y number?
+---@field guide_unknown_reason string?
+---@field guide_waiting_judgement boolean
+---@field guide_was_in_combat boolean
+---@field has_aow boolean
+---@field has_echo_command boolean?
+---@field has_echo_twist boolean?
+---@field has_holy_shield boolean
+---@field has_hp_set boolean?
+---@field has_rf boolean
+---@field has_sob boolean
+---@field has_soc boolean
+---@field has_sod_libram boolean?
+---@field has_sod_naxx boolean?
+---@field has_sod_t2 boolean?
+---@field has_sof boolean
+---@field has_soj boolean
+---@field has_sol boolean
+---@field has_sor boolean
+---@field has_sotc boolean
+---@field has_sov boolean
+---@field has_sow boolean
+---@field has_sunlight boolean?
+---@field has_templar_stack boolean?
+---@field has_templar_wrath boolean?
+---@field holy_power_stacks number?
+---@field holy_shield_expires number?
+---@field holy_strike_known boolean?
+---@field jotc_expires number?
+---@field jotc_full number?
+---@field jotc_id number?
+---@field jotc_scan_at number?
+---@field jotc_tracked boolean
+---@field sob_duration number?
+---@field sob_expires number?
+---@field soc_duration number?
+---@field soc_expires number?
+---@field sof_expires number?
+---@field sor_duration number?
+---@field sor_expires number?
+---@field sunlight_expires number?
+---@field templar_stack_expires number?
+---@field templar_wrath_expires number?
+---@field twist_active_seals_count number
+---@field twist_attempt_pending boolean
+---@field twist_attempt_until number?
+---@field twist_extra_attacks_pending number
+---@field twist_glow_until number
+---@field twist_impossible boolean
+---@field twist_last_proc_at number?
+---@field twist_lust_at number?
+---@field twist_lust_remaining number?
+---@field twist_lust_unknown boolean
+---@field twist_score_attempts number
+---@field twist_score_successes number
+---@field twist_sound_played boolean
+---@field twist_success_until number?
+---@field twist_unmatched_notified boolean?
+---@field twist_unmatched_payloads number?
+---@field fight_start_at number?
+---@field in_combat boolean
+---@field shaman_lust_at number?
+---@field shaman_lust_remaining number?
+---@field shaman_lust_seconds number?
+---@field shaman_lust_unknown boolean?
+---@field shaman_lust_unstamped boolean?
+---@field weave_cast_duration number?
+---@field weave_cast_end_time number?
+---@field weave_cast_start_swing_fraction number?
+---@field weave_cast_start_time number?
+---@field weave_cast_swing_ends_at number?
+---@field weave_cast_swing_speed number?
+---@field weave_cast_swing_start number?
+---@field weave_catalog table<string, table>
+---@field weave_catalog_retry_at table<string, number>
+---@field weave_clearcasting boolean?
+---@field weave_family string?
+---@field weave_fireele_last_drop number?
+---@field weave_flurry_proc_at number?
+---@field weave_flurry_readout string?
+---@field weave_flurry_stacks number?
+---@field weave_fs_duration number?
+---@field weave_fs_expires number?
+---@field weave_fs_glow_on boolean?
+---@field weave_fs_label_seconds number?
+---@field weave_fs_scan_at number?
+---@field weave_haste_mult number?
+---@field weave_imbue_mh_missing boolean?
+---@field weave_imbue_mh_present boolean?
+---@field weave_imbue_oh_missing boolean?
+---@field weave_imbue_oh_present boolean?
+---@field weave_is_casting boolean?
+---@field weave_lava_burst table?
+---@field weave_lava_burst_retry_at number?
+---@field weave_magma_last_drop number?
+---@field weave_marker_icon string?
+---@field weave_mw5_edge boolean?
+---@field weave_mw_observed boolean?
+---@field weave_rb_seconds number?
+---@field weave_rockbiter_active boolean?
+---@field weave_rockbiter_expires number?
+---@field weave_searing_last_drop number?
+---@field weave_shield_charges number?
+---@field weave_shield_layout_slots number?
+---@field weave_shield_scanned boolean?
+---@field weave_shield_type string?
+---@field weave_spell_id number?
+---@field weave_sr_expires number?
+---@field weave_sr_seconds number?
+---@field weave_ss_badge_mode string?
+---@field weave_ss_seconds number?
+---@field weave_storm_active boolean?
+---@field weave_storm_duration number?
+---@field weave_storm_expires number?
+---@field weave_storm_glow_on boolean?
+---@field weave_storm_label_seconds number?
+---@field weave_sync_readout string?
+---@field weave_twist_last_drop number?
+---@field weave_windfury_active boolean?
+---@field weave_windfury_bucket string?
+---@field bar_is_enabled fun(self: ST, hand: string): boolean
+---@field new_combo_points fun(self: ST, parent: table, opts?: table): table?
+---@field get_druid_talent_info fun(self: ST)
+---@field has_attackable_target boolean
+---@field in_melee_range boolean
+---@field in_ranged_range boolean
+---@field in_sniper_range boolean
+---@field target_distance number?
+---@field counterattack_usable boolean?
+---@field hunter_auto_repeat_probe_at number?
+---@field hunter_clever_rank number?
+---@field hunter_live_cast table?
+---@field hunter_readiness_at number?
+---@field hunter_shot_guard_count number
+---@field hunter_shot_log table?
+---@field hunter_shots_clipped number
+---@field hunter_shots_total number
+---@field hunter_tint_swing_start number?
+---@field hunter_tint_target string?
+---@field hunter_trap table?
+---@field hunter_weave_dir string?
+---@field hunter_weave_last_t number?
+---@field hunter_weave_prev_melee boolean?
+---@field hunter_weave_prog number?
+---@field raptor_strike_queued boolean
+---@field steady_shot_queued boolean
+---@field combo_points_driver table?
+---@field combo_points_elapsed number?
+---@field combo_points_shown boolean
+---@field combo_points_widget table?
+---@field power_bar table?
+---@field player_health_pct number?
+---@field player_guid string?
+---@field rogue_energy_color_applied table?
+---@field rogue_energy_max number?
+---@field rogue_energy_now number?
+---@field rogue_lust_at number?
+---@field rogue_lust_remaining number?
+---@field rogue_lust_unknown boolean
+---@field rogue_poison_color_applied table?
+---@field rogue_poison_mh_missing boolean
+---@field rogue_poison_mh_present boolean?
+---@field rogue_poison_oh_missing boolean
+---@field rogue_poison_oh_present boolean?
+---@field rogue_poison_text_applied string?
+---@field rogue_riposte_alert_until number?
+---@field rogue_riposte_usable_prev boolean?
+---@field rogue_secret_at number?
+---@field rogue_secret_value boolean?
+---@field rogue_tick_anchor number?
+---@field rogue_tick_at number?
+---@field rogue_tick_in number?
+---@field rogue_tick_prev number?
+---@field rogue_tick_unknown boolean
+---@field rogue_ttd_at number?
+---@field rogue_ttd_guid string?
+---@field rogue_ttd_hp number?
+---@field rogue_ttd_velocity number?
+---@field bloodsurge_glow_active boolean
+---@field cleave_queued boolean
+---@field has_bloodsurge boolean
+---@field has_sod_stance_aura boolean?
+---@field has_sudden_death boolean?
+---@field has_tfb boolean?
+---@field hs_queued boolean
+---@field insufficient_rage boolean?
+---@field warrior_bank_shown boolean
+---@field warrior_battle_shout_expires number?
+---@field warrior_battle_shout_text_shown string?
+---@field warrior_commanding_expires number?
+---@field warrior_demo_expires number?
+---@field warrior_desync_cycle_ends number?
+---@field warrior_desync_cycle_fraction number?
+---@field warrior_desync_cycle_speed number?
+---@field warrior_desync_cycle_start number?
+---@field warrior_desync_cycle_verdict string?
+---@field warrior_desync_shown boolean
+---@field warrior_desync_verdict string?
+---@field warrior_execute_entries_graded number
+---@field warrior_execute_entries_total number
+---@field warrior_execute_log table?
+---@field warrior_execute_phase_active boolean
+---@field warrior_has_hamstring boolean
+---@field warrior_has_sod_rend_rune boolean
+---@field warrior_is_prot boolean?
+---@field warrior_is_sod boolean?
+---@field warrior_overpower_flash_on boolean
+---@field warrior_overpower_proc_until number?
+---@field warrior_prepull_clock table?
+---@field warrior_rampage_expires number?
+---@field warrior_rampage_stacks number?
+---@field warrior_rampage_text_shown boolean?
+---@field warrior_rampage_tier_applied string?
+---@field warrior_scan_at number?
+---@field warrior_shield_block_duration number?
+---@field warrior_shield_block_expires number?
+---@field warrior_slam_cast_duration number?
+---@field warrior_slam_cast_start number?
+---@field warrior_slam_casting boolean
+---@field warrior_slam_pause table?
+---@field warrior_stance string?
+---@field warrior_tc_expires number?
+---@field warrior_unmatched_notified boolean
+---@field warrior_unmatched_payloads number
+---@field warrior_utility_buffs table?
+---@field druid_countdown_shown number?
+---@field druid_debuff_scan_at number?
+---@field druid_energy_anchor number?
+---@field druid_energy_color_applied table?
+---@field druid_fight_start_at number?
+---@field druid_last_power number?
+---@field druid_last_power_type number?
+---@field druid_maul_badge_events number?
+---@field druid_maul_badge_rage number?
+---@field druid_maul_badge_seconds number?
+---@field druid_maul_badge_shown number?
+---@field druid_maul_badge_since number?
+---@field druid_proc_gain number?
+---@field druid_tf_was_active boolean?
+---@field druid_ttd_at number?
+---@field druid_ttd_guid string?
+---@field druid_ttd_hp number?
+---@field druid_ttd_shown string?
+---@field druid_ttd_velocity number?
+---@field form_index number?
+---@field has_moonkin boolean?
+---@field has_tree_of_life boolean?
+---@field maul_queued boolean
+---@field build_runtime_diag_lines fun(self: ST): string[]
+---@field pull_in_seconds fun(self: ST, now?: number): number?
+---@field on_gcd_length_change fun(self: ST)
+---@field pull_at number?
+---@field weave_mw_stacks number?
+---@field opts_case_dict table<string, STOptsCaseEntry>
+
+---@class STOptsCaseEntry
+---@field pretty_name string?
+---@field title string
+---@field panel_title string
+---@field desc string
+---@field hands string[]
+---@field order_offset number
+---@class SwedgeTimer : ST
+
 local ST = LibStub("AceAddon-3.0"):NewAddon(addon_name, "AceConsole-3.0", "AceEvent-3.0")
 -- Exposed for the diagnostic report (diag.lua); keep in sync with the ## Version
 -- header in every toc.
@@ -80,8 +538,8 @@ local LWIN = LibStub("LibWindow-1.1")
 -- Doc overlay: the library's own ---@class LibAnimate declares its state
 -- fields but not its methods, so Animate/Stop are declared here (additive).
 ---@class LibAnimate
----@field Animate fun(self: LibAnimate, frame: Frame, name: string, opts: table?): boolean
----@field Stop fun(self: LibAnimate, frame: Frame)
+---@field Animate fun(self: LibAnimate, frame: Frame|Texture, name: string, opts: table?): boolean
+---@field Stop fun(self: LibAnimate, frame: Frame|Texture)
 local LibAnimate = LibStub("LibAnimate", true)
 ST.libanimate = LibAnimate
 --- Plays a LibAnimate animation on a frame through a guarded door.
@@ -110,6 +568,8 @@ end
 -- design (the libs census already names an absent LibAnimate); a counter
 -- table is created lazily on first use so a never-animated session reads the
 -- truthful zero face.
+---@param self table
+---@param field string
 local function anim_diag_tally(self, field)
 	local diag_counts = self._anim_diag
 	if type(diag_counts) ~= "table" then
@@ -119,9 +579,9 @@ local function anim_diag_tally(self, field)
 	diag_counts[field] = (diag_counts[field] or 0) + 1
 end
 
----@param frame Frame
+---@param frame Frame|Texture
 ---@param name string
----@param opts table?
+---@param opts? table
 ---@return boolean started
 function ST:animate_frame(frame, name, opts)
 	anim_diag_tally(self, "calls")
@@ -145,6 +605,7 @@ function ST:animate_frame(frame, name, opts)
         end
     end
     local user_finished = wrapped.onFinished
+    ---@param f table
     wrapped.onFinished = function(f)
         LibAnimate:Stop(f)
         if user_finished ~= nil then
@@ -164,7 +625,7 @@ end
 --- hide takeovers call this instead of touching ST.libanimate directly, so a
 --- mid-entrance drag or a re-show during an exit fade can never strand the
 --- frame at a translated anchor or alpha.
----@param frame Frame
+---@param frame Frame|Texture
 ---@return boolean stopped
 function ST:animate_frame_stop(frame)
 	if LibAnimate == nil or frame == nil then
@@ -178,8 +639,11 @@ end
 -- whats_new.lua's gate controller consumes. Built per call so the closures
 -- always read the live owner state; every seam is nil-safe (a client or
 -- sandbox without C_Timer simply never schedules).
+---@param owner table
 local function whats_new_popup_deps(owner)
 	return {
+		---@param delay number
+		---@param fn table
 		after = function(delay, fn)
 			if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
 				C_Timer.After(delay, fn)
@@ -189,6 +653,8 @@ local function whats_new_popup_deps(owner)
 			return owner.in_combat == true
 				or (type(InCombatLockdown) == "function" and InCombatLockdown() == true)
 		end,
+		---@param s table
+		---@param force boolean
 		show = function(s, force)
 			if st.dashboard and type(st.dashboard.show_whats_new) == "function" then
 				return st.dashboard.show_whats_new(s, force)
@@ -204,13 +670,14 @@ end
 -- global print here: a bare call to it would bypass both, so the identifier is kept
 -- out of the file on purpose.
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 
 -- Event registration probe (tri-state): true / false when the client answered,
 -- nil when the probe is absent or threw (the caller keeps its own absent-policy).
 -- RegisterEvent on an unknown event throws, and the probe itself can throw on a
 -- client that restricts it, so it is pcall-wrapped like the siblings in
 -- cast_bar/stance_icon/power_bar.
+---@param event_name string
 local function probe_event_valid(event_name)
 	local event_utils = C_EventUtils
 	local probe = type(event_utils) == "table" and event_utils.IsEventValid or nil
@@ -280,6 +747,7 @@ ST.class_hands = {
 -- (UnitClass's second return); a lowercase spelling is tolerated defensively, because a
 -- legacy option-table definition used to clobber this table with lowercase keys - which
 -- made iter_hands() index nil during OnInitialize and aborted the rest of init at login.
+---@return string[]
 function ST:get_class_hands()
 	local hands = self.class_hands[self.player_class]
 	if hands == nil and type(self.player_class) == "string" then
@@ -290,7 +758,13 @@ end
 
 local hand_next_cache = {}
 
+---@param next_map table
+---@param current string|false|nil
+---@return string?
 local function next_hand_iter(next_map, current)
+	if current == nil then
+		return nil
+	end
 	return next_map[current]
 end
 
@@ -317,6 +791,7 @@ end
 -- so a class without that hand never reaches a hand-specific frame call. F2: a
 -- paladin or a druid has an offhand weapon but no offhand bar, so a hand-specific
 -- call for them would touch frames that were never created.
+---@param hand string
 function ST:has_hand(hand)
 	local hands = self:get_class_hands()
 	for i = 1, #hands do
@@ -327,6 +802,8 @@ function ST:has_hand(hand)
 	return false
 end
 
+---@param array table
+---@return fun(): string?
 function ST:generic_iter(array)
 	local i = 0
 	local n = #array
@@ -338,6 +815,8 @@ function ST:generic_iter(array)
 	end
 end
 
+---@param value table|string|number|boolean|nil
+---@param array table
 function ST:is_value_in_array(value, array)
 	for _, v in pairs(array) do
 		if v == value then
@@ -352,7 +831,7 @@ end
 ---@return number r
 ---@return number g
 ---@return number b
----@return number a
+---@return number? a
 function ST:convert_color(t, new_alpha)
 	-- Convert standard 0-255 colors down to WoW 0-1 ranges.
 	local r, g, b, a = unpack(t)
@@ -379,6 +858,8 @@ function ST:convert_color_up(t, new_alpha)
 	return r, g, b, a
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_anchor_frame(hand)
 	-- Gets the main anchor frame for the hand.
 	local state = self[hand]
@@ -388,15 +869,20 @@ function ST:get_anchor_frame(hand)
 	return state.anchor_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_hiding_anchor_frame(hand)
 	-- Get the hiding anchor frame, which also gets calls to show/hide.
 	local anchor = self:get_anchor_frame(hand)
 	if anchor == nil then
 		return nil
 	end
+	---@cast anchor table
 	return anchor.hiding_anchor_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_bar_frame(hand)
 	-- Gets the bar frame for the hand.
 	-- This is the frame with the backdrop, but *not* the frame
@@ -405,14 +891,18 @@ function ST:get_bar_frame(hand)
 	if anchor == nil then
 		return nil
 	end
+	---@cast anchor table
 	return anchor.bar_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_visuals_frame(hand)
 	local bar_frame = self:get_bar_frame(hand)
 	if bar_frame == nil then
 		return nil
 	end
+	---@cast bar_frame table
 	return bar_frame.visuals_frame
 end
 
@@ -420,6 +910,7 @@ function ST:get_profile_table()
 	return self.db.profile
 end
 
+---@return table?
 function ST:get_class_table()
 	-- The profile row for the playing class. nil is a legitimate answer: the
 	-- accessor is the shared seam every module type-checks (bars.lua pcall+type,
@@ -437,6 +928,8 @@ function ST:get_class_table()
 	return rawget(profile, self.player_class)
 end
 
+---@param hand string
+---@return table?
 function ST:get_hand_table(hand)
 	-- Same contract as get_class_table: a class row without this hand (a class
 	-- that does not ship the hand) answers nil instead of throwing, and every
@@ -457,6 +950,7 @@ end
 -- client signals checksRange == false (no check armed for that swing type).
 local SWING_RANGE_CACHE_SECONDS = 0.5
 
+---@param hand string
 function ST:get_in_range(hand)
 	-- Tri-state answer: true (in range) | false (definitively out of range) |
 	-- nil (unknown). Callers that need certainty must compare against the exact
@@ -510,6 +1004,7 @@ function ST:get_in_range(hand)
 	if hand == "ranged" then return self.in_ranged_range else return self.in_melee_range end
 end
 
+---@param hand string
 function ST:hide_bar(hand)
 	-- Twist Practice owns the mainhand bar while its session runs: the simulated swing
 	-- must stay visible even though the range-finder loop (set_bar_visibilities every
@@ -530,6 +1025,8 @@ function ST:hide_bar(hand)
 	end
 end
 
+---@param db_class table?
+---@param hand string
 function ST:check_bar_enable_settings(db_class, hand)
 	-- Function to check if the settings indicate the bar should be shown or hidden.
 	-- Twist Practice owns the mainhand bar while its session runs (archive parity: the
@@ -564,6 +1061,8 @@ function ST:check_bar_enable_settings(db_class, hand)
 	return true -- If we get to the end the bar should be shown.
 end
 
+---@param bar_frame table
+---@param hiding_anchor_frame? table
 local function show_hand_frames(bar_frame, hiding_anchor_frame)
 	bar_frame:Show()
 	if hiding_anchor_frame ~= nil then
@@ -571,6 +1070,7 @@ local function show_hand_frames(bar_frame, hiding_anchor_frame)
 	end
 end
 
+---@param hand string
 function ST:show_bar(hand)
 	local db_class = self:get_class_table()
 	-- HU-22 lazy bars: an unbuilt hand behaves exactly like a disabled bar -
@@ -683,6 +1183,8 @@ function ST:OnInitialize()
 	-- bundled font then degrades to "not in the dropdown" (fetch fallbacks
 	-- already cover the default), never an error at login. Clients without
 	-- the probe keep the plain registration.
+	---@param key string
+	---@param path string
 	local function register_bundled_font(key, path)
 		local known_fn = C_UIFileAsset and C_UIFileAsset.IsKnownFile
 		if type(known_fn) == "function" then
@@ -1138,6 +1640,7 @@ function ST:activate_class()
 	local class_db = self:get_class_table()
 	-- rawget: class_activation sits on a '**'-metatabulated class row, so a
 	-- plain read of an absent key materialises a junk hand row.
+	---@type string?
 	local selection = (type(class_db) == "table") and rawget(class_db, "class_activation") or nil
 	local explicit = type(selection) == "string" and string.lower(selection) ~= "auto"
 	if not explicit then
@@ -1234,6 +1737,7 @@ end
 -- ST:ensure_bar (bars.lua) builds idempotently and reports false when gated
 -- off; environments without bars.lua keep the legacy unconditional build, so
 -- offline suites that stub the visuals keep their exact behaviour.
+---@param hand string
 function ST:bring_up_hand(hand)
 	if type(self.ensure_bar) == "function" then
 		if not self:ensure_bar(hand) then
@@ -1256,6 +1760,7 @@ function ST:bring_up_hand(hand)
 	if st.diag and st.diag.wrap_onupdate then
 		onupdate = st.diag.wrap_onupdate(self, hand, onupdate)
 	end
+	---@cast onupdate fun(elapsed: number)
 	-- The client invokes frame scripts as (frame, elapsed); the hand handlers take the
 	-- elapsed only, so adapt once here at the install boundary (diag's wrapper keeps the
 	-- same one-argument contract).
@@ -1367,6 +1872,7 @@ function ST:migrate_weave_range_hunter()
 	if type(profile) ~= "table" or rawget(profile, WEAVE_HUNTER_RETIRED_FLAG) == true then
 		return false
 	end
+	---@type table?
 	local hunter_db = rawget(profile, "HUNTER")
 	if type(hunter_db) == "table" and hunter_db.weave_range_enabled ~= false then
 		hunter_db.weave_range_enabled = false
@@ -1640,6 +2146,7 @@ end
 --=========================================================================================
 -- CallbackHandlers
 --=========================================================================================
+---@param event string
 function ST:COMBAT_LOG_EVENT_UNFILTERED(event, ...)
 	-- AceEvent dispatches handlers as (event, ...): keep the event name in the
 	-- forwarded arguments so each class module's signature lines up (the paladin
@@ -1710,6 +2217,11 @@ end
 -- cycle (reference State.lua:1365-1369 + ApplyParryHaste). Source/target gated on
 -- the player's own GUID; every other subevent is ignored here. State-only: the
 -- bar writes happen in the swing handlers, never on this path.
+---@param source_guid string?
+---@param dest_guid string?
+---@param sub_event string?
+---@param arg12 string|number?
+---@param arg15 string|number?
 function ST:note_extra_attack_or_parry(source_guid, dest_guid, sub_event, arg12, arg15)
 	if sub_event == "SPELL_EXTRA_ATTACKS" and source_guid == self.player_guid then
 		local amount = tonumber(arg15) or 1
@@ -1762,6 +2274,12 @@ function ST:apply_parry_haste()
 	bar.start = bar.ends_at - speed
 end
 
+---@param event string
+---@param unit string?
+---@param action string?
+---@param flag_text string?
+---@param amount number?
+---@param school_mask number?
 function ST:UNIT_COMBAT(event, unit, action, flag_text, amount, school_mask)
 	-- WoW Forever UNIT_COMBAT (UnitDocumentation.lua, origin/forever): victim-side
 	-- combat feedback - (unitTarget, event, flagText, amount, schoolMask) with a
@@ -1789,6 +2307,7 @@ end
 -- this is a bad payload, not an axis, so the previous bias stays.
 local ENGINE_CLOCK_BIAS_LIMIT = 60
 
+---@param event string
 function ST.callback_event_handler(event, ...)
 	-- Func to pass all callbacks to their relevant handler. A throwing handler must
 	-- not break the library's own dispatch (H3): isolate it, count it per event, and
@@ -1883,6 +2402,9 @@ end
 -----------------------------------------------------------
 -- GCD lib funcs
 -----------------------------------------------------------
+---@param _ string?
+---@param duration number
+---@param expires number
 function ST:GCD_STARTED(_, duration, expires)
 	self.gcd.duration = duration
 	self.gcd.expires = expires
@@ -1890,6 +2412,9 @@ end
 
 -- Forever object channel (additive). The HUD provider reads these two plain fields and
 -- hands the opaque handle to the native cooldown sink; no value is read out of it.
+---@param _ string?
+---@param object table?
+---@param on_gcd? boolean
 function ST:GCD_OBJECT_STARTED(_, object, on_gcd)
 	if type(self.gcd) ~= "table" then
 		return
@@ -1939,6 +2464,9 @@ function ST:GCD_OVER()
 	end
 end
 
+---@param _ string?
+---@param phys_length number?
+---@param spell_length number?
 function ST:GCD_DURATIONS_UPDATED(_, phys_length, spell_length)
 	self.gcd.spell_length = spell_length
 	self.gcd.phys_length = phys_length
@@ -1954,6 +2482,8 @@ function ST:get_spell_gcd_duration()
 	return self.gcd.spell_length or 1.5
 end
 
+---@param hand? string
+---@return number?
 function ST:get_gcd_time_before_swing_seconds(hand)
 	-- Precomputed spell-GCD "time before swing" (the spell GCD plus the configured
 	-- marker offset) - the next-action guide's reseal deadline basis. Only the first
@@ -1971,6 +2501,9 @@ end
 -----------------------------------------------------------
 -- Latency tracking
 -----------------------------------------------------------
+---@param _ string?
+---@param home number?
+---@param world number?
 function ST:LATENCY_CHANGED(_, home, world)
 	self.latency.home_ms = home
 	self.latency.world_ms = world
@@ -1994,6 +2527,8 @@ end
 -- reader. /st diag prints the per-hand START/UPDATE/STOP counts plus the last
 -- cycle event - a quiet engine (or a misaligned wire) is one command away
 -- instead of invisible.
+---@param hand string
+---@param kind string
 function ST:note_swing_wire(hand, kind)
 	local counts = self.swing_wire_counts
 	if type(counts) ~= "table" then
@@ -2015,17 +2550,23 @@ function ST:note_swing_wire(hand, kind)
 	self.swing_wire_last = { hand = hand, kind = kind, t = api.get_time() }
 end
 
+---@param _ string?
+---@param hand string
 function ST:SWING_TIMER_CLIPPED(_, hand)
 	if self[hand] then
 		self[hand].is_paused = false
 	end
 end
 
+---@param _ string?
+---@param delta number
 function ST:SWING_TIMER_DELTA(_, delta)
 	-- Write-only state removed (F2): nothing reads last_swing_delta. The
 	-- handler stays so the DELTA callback remains a known no-op.
 end
 
+---@param _ string?
+---@param hand string
 function ST:SWING_TIMER_PAUSED(_, hand)
 	local bar = self[hand]
 	if not bar then
@@ -2039,6 +2580,11 @@ function ST:SWING_TIMER_PAUSED(_, hand)
 	bar.is_paused = true
 end
 
+---@param _ string?
+---@param speed number
+---@param expiration_time number
+---@param hand string
+---@param on_our_axis? boolean
 function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 	self:note_swing_wire(hand, "START")
 	-- Engine stamps live on the engine's own clock axis; convert once, at the top, so
@@ -2240,6 +2786,8 @@ function ST:SWING_TIMER_START(_, speed, expiration_time, hand, on_our_axis)
 	end
 end
 
+---@param _ string?
+---@param hand string
 function ST:SWING_TIMER_STOP(_, hand)
 	self:note_swing_wire(hand, "STOP")
 	-- Stop-pairing for a suppressed extra-attack cycle (see SWING_TIMER_START).
@@ -2301,6 +2849,11 @@ function ST:SWING_TIMER_STOP(_, hand)
 	end
 end
 
+---@param _ string?
+---@param speed number
+---@param expiration_time number
+---@param hand string
+---@param on_our_axis? boolean
 function ST:SWING_TIMER_UPDATE(_, speed, expiration_time, hand, on_our_axis)
 	self:note_swing_wire(hand, "UPDATE")
 	if type(expiration_time) == "number" and not on_our_axis then
@@ -2366,6 +2919,8 @@ end
 -- tautologies were runtime asserts doing a linter's job (the luacheck config
 -- already ignores unused arguments, code 212) - the parameter name says it instead.
 ------------------------------------------------------------------------------------
+---@param _event string
+---@param is_cancelled? boolean
 function ST:CURRENT_SPELL_CAST_CHANGED(_event, is_cancelled)
 	-- Same init guard as the spellcast handlers: queue detection recolours the bar.
 	if not self.interfaces_are_initialised then
@@ -2374,6 +2929,9 @@ function ST:CURRENT_SPELL_CAST_CHANGED(_event, is_cancelled)
 	self:class_on_current_spell_cast_changed(is_cancelled)
 end
 
+---@param _event string
+---@param _is_initial_login? boolean
+---@param _is_reloading_ui? boolean
 function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 	-- Loading-screen burst forgiveness (2026-12-17): sites quarantined by
 	-- transient pre-world throws get a fresh chance at every world entry.
@@ -2428,6 +2986,9 @@ function ST:PLAYER_ENTERING_WORLD(_event, _is_initial_login, _is_reloading_ui)
 	end
 end
 
+---@param _event string
+---@param slot? number
+---@param _has_current? boolean
 function ST:PLAYER_EQUIPMENT_CHANGED(_event, slot, _has_current)
 	-- Registered in OnInitialize; on_attack_speed_change reaches the visuals frames
 	-- (deadzone width), which do not exist inside the init window.
@@ -2531,6 +3092,7 @@ end
 
 -- Arm the pull clock at an absolute timestamp (api.get_time() domain). nil
 -- disarms it. A non-number is ignored: the clock is never a guess.
+---@param at number?
 function ST:set_pull_at(at)
 	if at == nil then
 		self.pull_at = nil
@@ -2545,6 +3107,7 @@ end
 
 -- Arm the pull clock `seconds` from now (the clock domain is the api.get_time()
 -- domain; a clock that does not answer leaves the clock unknown).
+---@param seconds number?
 function ST:set_pull_in(seconds)
 	if type(seconds) ~= "number" or seconds ~= seconds then
 		return self.pull_at
@@ -2560,6 +3123,7 @@ end
 -- The seconds until the pull (negative after it), or nil when the pull is
 -- unknown. One timestamp, no client call: the reader is the countdown against
 -- the stored pull moment.
+---@param now? number
 function ST:pull_in_seconds(now)
 	if type(self.pull_at) ~= "number" then
 		return nil
@@ -2593,6 +3157,7 @@ end
 
 -- The pre-pull projection: the player's target starts a cast out of combat, so
 -- the pull is that cast's end. The cast's own times come from the client.
+---@param unit_id string?
 function ST:update_pull_clock(unit_id)
 	if unit_id ~= "target" then
 		return self.pull_at
@@ -2718,6 +3283,10 @@ function ST:PLAYER_TARGET_SET_ATTACKING()
 	end
 end
 
+---@param _event string
+---@param unit_id string?
+---@param _is_full_update? boolean
+---@param _updated_auras? table
 function ST:UNIT_AURA(_event, unit_id, _is_full_update, _updated_auras)
 	if unit_id ~= "player" or (not self.interfaces_are_initialised) then
 		return
@@ -2725,6 +3294,9 @@ function ST:UNIT_AURA(_event, unit_id, _is_full_update, _updated_auras)
 	self:class_on_aura_change()
 end
 
+---@param _event string
+---@param unit_id string?
+---@param powerType string?
 function ST:UNIT_POWER_FREQUENT(_event, unit_id, powerType)
 	-- Used to track if a warrior or druid has enough rage to cast
 	-- any currently queued on-next-cast ability
@@ -2781,6 +3353,8 @@ local SWING_RESET_SPELL_NAMES = {
 }
 local swing_reset_names
 
+---@param token table|string|number|boolean|nil
+---@return boolean
 local function is_swing_reset_token(token)
 	if token == nil then
 		return false
@@ -2821,6 +3395,8 @@ local RANGED_SHOT_SPELL_IDS = {
 }
 local ranged_shot_names
 
+---@param token table|string|number|boolean|nil
+---@return boolean
 local function is_ranged_shot_token(token)
 	if token == nil then
 		return false
@@ -2871,6 +3447,8 @@ end
 -- (:683), so an arm covers only the cast it was made on. Wrath/Cata residual: those
 -- branches also list the shot ids in reset_swing_spells (:1159-1163/:1438-1441), and
 -- that OR's first clause wins, so the arm is inert there - documented, lib untouched.
+---@param spell_id number|string|nil
+---@param cast_name string?
 function ST:arm_ranged_shot_reset_guard(spell_id, cast_name)
 	if self.swing_engine ~= "vendored-lib" then
 		return false
@@ -2909,6 +3487,9 @@ end
 -- Restarts one hand's cycle now (the in-game reset semantic): same anchor writes
 -- as the SWING_TIMER_START tail (full-timer cancel, active mark, colour), without
 -- the engine wire count or the swing-start-only extras (guide count, form gate).
+---@param self table
+---@param hand string
+---@param now number
 local function restart_swing_for_reset(self, hand, now)
 	local bar = self[hand]
 	if type(bar) ~= "table" then
@@ -2949,6 +3530,9 @@ local function restart_swing_for_reset(self, hand, now)
 	self:set_bar_color(hand)
 end
 
+---@param self table
+---@param spell_id number|string|nil
+---@param cast_guid string?
 local function maybe_reset_swing_on_utility_cast(self, spell_id, cast_guid)
 	if self.swing_engine ~= "vendored-lib" then
 		return
@@ -2971,6 +3555,10 @@ local function maybe_reset_swing_on_utility_cast(self, spell_id, cast_guid)
 	end
 end
 
+---@param _event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_FAILED_QUIET(_event, unit_id, cast_guid, spell_id)
 	if unit_id ~= "player" or (not self.interfaces_are_initialised) then
 		return
@@ -2983,6 +3571,10 @@ function ST:UNIT_SPELLCAST_FAILED_QUIET(_event, unit_id, cast_guid, spell_id)
 	end
 end
 
+---@param _event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_SUCCEEDED(_event, unit_id, cast_guid, spell_id)
 	-- Class hooks recolour the bar, which needs the visuals frame. Casting within the
 	-- init window (up to the 5s deadline) used to index a nil anchor_frame here.
@@ -3023,7 +3615,7 @@ local FOREVER_SWING_DEDUPE_SECONDS = 0.25
 local FOREVER_STOP_GRACE_SECONDS = 0.1
 
 ---@secret-guard v accessible
----@param v any
+---@param v table|string|number|boolean|nil
 ---@return boolean
 local function is_readable_positive_number(v)
 	if type(v) ~= "number" then
@@ -3032,6 +3624,7 @@ local function is_readable_positive_number(v)
 	if api and type(api.is_secret) == "function" and api.is_secret(v) then
 		return false
 	end
+	---@type function?
 	local can_access = rawget(_G, "canaccessvalue")
 	if type(can_access) == "function" and not can_access(v) then
 		return false
@@ -3039,6 +3632,7 @@ local function is_readable_positive_number(v)
 	return v == v and v ~= math.huge and v > 0
 end
 
+---@param spell_id number|string|nil
 function ST:maybe_drive_ranged_fallback(spell_id)
 	-- TBC ranged fallback driver (2026-10-22): when the vendored lib's isBCC
 	-- gate misses at runtime (project 5 without the binary-provided
@@ -3201,6 +3795,10 @@ end
 -- are passed through as received. The early return matches the two sibling handlers
 -- above (H6): ST:class_on_spellcast_event (below) has no callee-side init guard,
 -- and a cast inside the ~5 s init window can reach visuals that do not exist yet.
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_START(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3220,6 +3818,10 @@ function ST:UNIT_SPELLCAST_START(event, unit_id, cast_guid, spell_id)
 	end
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_DELAYED(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3227,6 +3829,10 @@ function ST:UNIT_SPELLCAST_DELAYED(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_STOP(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3234,6 +3840,10 @@ function ST:UNIT_SPELLCAST_STOP(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_INTERRUPTED(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3241,6 +3851,10 @@ function ST:UNIT_SPELLCAST_INTERRUPTED(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_FAILED(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3248,6 +3862,10 @@ function ST:UNIT_SPELLCAST_FAILED(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_CHANNEL_START(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3255,6 +3873,10 @@ function ST:UNIT_SPELLCAST_CHANNEL_START(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:UNIT_SPELLCAST_CHANNEL_STOP(event, unit_id, cast_guid, spell_id)
 	if not self.interfaces_are_initialised then
 		return
@@ -3262,6 +3884,8 @@ function ST:UNIT_SPELLCAST_CHANNEL_STOP(event, unit_id, cast_guid, spell_id)
 	self:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 end
 
+---@param event string
+---@param unit_id string?
 function ST:UNIT_TARGET(event, unit_id)
 	if event ~= "UNIT_TARGET" then
 		return
@@ -3391,6 +4015,8 @@ end
 ------------------------------------------------------------------------------------
 -- Talent information.
 ------------------------------------------------------------------------------------
+---@param event string
+---@param group number?
 function ST:ACTIVE_TALENT_GROUP_CHANGED(event, group)
 	self.last_talent_event = event
 	self.current_talent_group = group
@@ -3408,6 +4034,7 @@ function ST:ACTIVE_TALENT_GROUP_CHANGED(event, group)
 	end
 end
 
+---@param event string
 function ST:CHARACTER_POINTS_CHANGED(event)
 	self.last_talent_event = event
 	if self.player_class == "DRUID" then
@@ -3424,6 +4051,7 @@ function ST:CHARACTER_POINTS_CHANGED(event)
 	end
 end
 
+---@param event string
 function ST:SPELLS_CHANGED(event)
 	if not self.interfaces_are_initialised then
 		return
@@ -3454,6 +4082,7 @@ local talent_positions = {
 	},
 }
 
+---@param ids table
 local function any_spell_known(ids)
 	if not (api and type(api.is_spell_known) == "function") then
 		return false
@@ -3503,10 +4132,14 @@ function ST:set_adjusted_latencies()
 	-- rawget: these keys live on a '**'-metatabulated profile root, so a plain
 	-- read of an absent key materialises a junk class row. Fall back to the
 	-- shipped defaults when nothing usable is stored.
+	---@type number?
 	local scale = (type(db) == "table") and rawget(db, "latency_scale_factor") or nil
 	if type(scale) ~= "number" then scale = 1.0 end
+	---@cast scale number
+	---@type number?
 	local linear = (type(db) == "table") and rawget(db, "latency_linear_offset") or nil
 	if type(linear) ~= "number" then linear = 0.0 end
+	---@cast linear number
 	local home = (self.latency.home_ms * scale) + linear
 	self.latency.calibrated_home_ms = home
 	local world = (self.latency.world_ms * scale) + linear
@@ -3519,9 +4152,12 @@ function ST:get_gcd_marker_time_offset_seconds()
 	local offset = 0
 	-- rawget: gcd_marker_offset_mode / latency_linear_offset sit on a
 	-- '**'-metatabulated profile root.
+	---@type string?
 	local mode = (type(db) == "table") and rawget(db, "gcd_marker_offset_mode") or nil
+	---@type number?
 	local linear = (type(db) == "table") and rawget(db, "latency_linear_offset") or nil
 	if type(linear) ~= "number" then linear = 0.0 end
+	---@cast linear number
 	if mode == "Dynamic" then
 		offset = self.latency.world_ms
 	elseif mode == "Calibrated" then
@@ -3529,6 +4165,7 @@ function ST:get_gcd_marker_time_offset_seconds()
 	elseif mode == "Fixed" then
 		offset = linear
 	end
+	---@cast offset number
 	offset = offset / 1000
 	return offset
 end
@@ -3592,6 +4229,7 @@ local function hunter_learned_edges()
 	return nil
 end
 
+---@return number
 function ST:ranged_range_yards()
 	if self.player_class == "HUNTER" then
 		local edges = hunter_learned_edges()
@@ -3606,6 +4244,7 @@ end
 -- The Sniper Shot far edge for a hunter, or nil where Sniper Shot does not
 -- exist (every family but Forever, DB2 RangeIndex 582): classic hunters
 -- keep the exact old Auto-edge behaviour, no sniper band is invented.
+---@return number?
 function ST:sniper_range_yards()
 	if self.player_class ~= "HUNTER" or st.family ~= "FOREVER" then
 		return nil
@@ -3700,6 +4339,9 @@ end
 -- enum 0/1/2 = mainhand/offhand/ranged).
 local SWING_TYPE_HANDS = { [0] = "mainhand", [1] = "offhand", [2] = "ranged" }
 
+---@param swing_type number?
+---@param in_range? boolean
+---@param checks_range? boolean
 function ST:note_swing_range_payload(swing_type, in_range, checks_range)
 	-- Consume the client's own answer instead of discarding it and re-querying.
 	-- Every operand is secret-checked BEFORE any comparison or table indexing
@@ -3758,6 +4400,10 @@ function ST:refresh_range_dependent_ui()
 	end
 end
 
+---@param event string
+---@param swing_type number?
+---@param in_range? boolean
+---@param checks_range? boolean
 function ST:PLAYER_SWING_RANGE_UPDATE(event, swing_type, in_range, checks_range)
 	if not self.interfaces_are_initialised then
 		return
@@ -3773,11 +4419,15 @@ end
 -- stores nothing and the consumer falls back to its own poll. The spell id is the cache
 -- key, so it must be a clean plain number/string; the answer is stored only as a plain
 -- boolean with a timestamp, and checksRange == false voids the entry.
+---@param spell_identifier number|string?
+---@param in_range? boolean
+---@param checks_range? boolean
 function ST:note_spell_range_payload(spell_identifier, in_range, checks_range)
 	local is_secret = api and api.is_secret
 	if type(spell_identifier) ~= "number" and type(spell_identifier) ~= "string" then
 		return
 	end
+	---@cast spell_identifier number|string
 	if is_secret and is_secret(spell_identifier) then
 		return
 	end
@@ -3801,6 +4451,10 @@ function ST:note_spell_range_payload(spell_identifier, in_range, checks_range)
 	end
 end
 
+---@param event string
+---@param spell_identifier number|string?
+---@param in_range? boolean
+---@param checks_range? boolean
 function ST:SPELL_RANGE_CHECK_UPDATE(event, spell_identifier, in_range, checks_range)
 	if not self.interfaces_are_initialised then
 		return
@@ -3942,6 +4596,7 @@ function ST:handle_oor()
 	end
 end
 
+---@param hand string
 function ST:handle_oor_hand(hand)
 	local db = self:get_hand_table(hand)
 	if type(db) ~= "table" then
@@ -4061,11 +4716,15 @@ local HAND_ACTIVITY_MAX_SECONDS = 8
 -- receipts could expire the window and hide a live cycle.
 local HAND_ACTIVITY_RANGED_MARGIN = 0.5
 
+---@param hand string
 function ST:hand_visibility_needs_activity(hand)
 	-- The mainhand is the always-there melee bar and keeps its configured visibility.
 	return hand == "offhand" or hand == "ranged"
 end
 
+---@param hand string
+---@param now? number
+---@param source? string
 function ST:note_hand_activity(hand, now, source)
 	-- One receipt for one hand: the bar is in use from this moment for its window.
 	-- `source` is the caller's stable token for WHAT proved the activity ("cleu" - a
@@ -4090,6 +4749,7 @@ function ST:note_hand_activity(hand, now, source)
 	return true
 end
 
+---@param hand string
 function ST:hand_activity_window(hand)
 	-- How long one receipt keeps a hand "in use": a small number of that hand's own
 	-- cycles, clamped so a fast dagger cannot flicker and a slow weapon cannot linger.
@@ -4124,6 +4784,7 @@ function ST:hand_activity_window(hand)
 	return seconds
 end
 
+---@param hand string
 function ST:hand_is_in_use(hand)
 	local state = self[hand]
 	if type(state) ~= "table" then
@@ -4145,6 +4806,7 @@ function ST:hand_is_in_use(hand)
 	return (now - last) <= self:hand_activity_window(hand)
 end
 
+---@param hand string
 function ST:bar_is_enabled(hand)
 	local db = self:get_hand_table(hand)
 	-- No hand row means the hand is not configured: it cannot be enabled, so it
@@ -4166,6 +4828,8 @@ function ST:bar_is_enabled(hand)
 	end
 end
 
+---@param hand string
+---@param db table?
 function ST:hand_show_condition_met(hand, db)
 	-- The configured show rule, exactly as the branches below painted it before the
 	-- activity gate existed: "always" wins, otherwise in_combat / has_target / both /
@@ -4210,6 +4874,8 @@ end
 --   range      - the class distance rule hides it (hunter: melee hands at ranged and
 --                the ranged hand in melee; see class_bar_visibility_override)
 -- nil means "nothing recorded": /st diag renders that as "?" rather than a guess.
+---@param hand string
+---@param reason? string
 function ST:note_hand_hide_reason(hand, reason)
 	local state = self[hand]
 	if type(state) ~= "table" then
@@ -4220,6 +4886,7 @@ end
 
 -- The disabled branch of the visibility poll: why bar_is_enabled() just refused. Mirrors
 -- that function's own branches (missing row / hand toggle / missing weapon).
+---@param hand string
 function ST:hand_disabled_reason(hand)
 	local db = self:get_hand_table(hand)
 	if type(db) ~= "table" then
@@ -4235,6 +4902,7 @@ function ST:hand_disabled_reason(hand)
 	return "off"
 end
 
+---@param hand string
 function ST:handle_bar_visibility(hand)
 	-- Determines if the bar should be shown or not.
 	local db = self:get_hand_table(hand)
@@ -4321,6 +4989,8 @@ end
 -- (rt_value/rt_bool) instead of raising on the client; every non-secret value
 -- renders byte-identically to the pre-split printer.
 function ST:build_runtime_diag_lines()
+	---@param value table|string|number|boolean|nil
+	---@return boolean
 	local function rt_secret(value)
 		if api and type(api.is_secret) == "function" then
 			local ok_secret, secret = pcall(api.is_secret, value)
@@ -4330,12 +5000,16 @@ function ST:build_runtime_diag_lines()
 		end
 		return false
 	end
+	---@param value table|string|number|boolean|nil
+	---@return string
 	local function rt_value(value)
 		if rt_secret(value) then
 			return "?"
 		end
 		return tostring(value)
 	end
+	---@param value table|string|number|boolean|nil
+	---@return string
 	local function rt_bool(value)
 		if rt_secret(value) then
 			return "?"
@@ -4509,6 +5183,7 @@ end
 function ST:test1()
 end
 
+---@param input? string
 function ST:open_menu(input)
 	-- AceConsole passes the raw input: no argument (or "dashboard"/"ui") toggles
 	-- the standalone Dashboard, "options"/"config" opens AceConfig, "practice"
@@ -4576,6 +5251,7 @@ function ST:class_on_aura_change()
 	end
 end
 
+---@param is_cancelled? boolean
 function ST:class_on_current_spell_cast_changed(is_cancelled)
 	local c = self[self.player_class]
 	if type(c) == "table" and c.on_current_spell_cast_changed then
@@ -4583,6 +5259,10 @@ function ST:class_on_current_spell_cast_changed(is_cancelled)
 	end
 end
 
+---@param event string?
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number?
 function ST:class_on_spellcast_event(event, unit_id, cast_guid, spell_id)
 	-- Player spellcast lifecycle dispatch for the class modules (weave assist and
 	-- friends). Nilable cast_guid/spell_id are passed through untouched.
@@ -4601,16 +5281,22 @@ end
 -- house guard, so a broken class hook costs only its own feature. The two local
 -- dispatchers are the same generic "class module hook" spelling the class post_init uses
 -- (tests/wiring_check.lua reads the `class_module.<hook>(` shape as the dispatch proof).
+---@param addon table
+---@param hand string
 local function dispatch_class_prepare_bar_show(addon, hand)
 	local class_module = addon[addon.player_class]
 	class_module.prepare_bar_show(addon, hand)
 end
 
+---@param addon table
+---@param hand string
+---@return boolean?
 local function dispatch_class_bar_visibility_override(addon, hand)
 	local class_module = addon[addon.player_class]
 	return class_module.bar_visibility_override(addon, hand)
 end
 
+---@param hand string
 function ST:class_prepare_bar_show(hand)
 	local c = self[self.player_class]
 	if type(c) ~= "table" or type(c.prepare_bar_show) ~= "function" then
@@ -4625,6 +5311,7 @@ end
 -- Tri-state hand veto: false hides the hand (the caller writes the "range" token), true
 -- continues to the normal show path, nil (no hook / no opinion / an isolated throw) is
 -- neutral. Never a force-show.
+---@param hand string
 function ST:class_bar_visibility_override(hand)
 	local c = self[self.player_class]
 	if type(c) ~= "table" or type(c.bar_visibility_override) ~= "function" then

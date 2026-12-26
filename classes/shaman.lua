@@ -24,7 +24,7 @@ local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 st.class_loaders = st.class_loaders or {}
 st.class_loaders["SHAMAN"] = function()
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 local LSM = LibStub("LibSharedMedia-3.0")
 
 --=========================================================================================
@@ -151,6 +151,8 @@ local WEAVE_LB_NAME = "Lightning Bolt"
 -- IsSpellInRange / IsCurrentSpell / GetSpellPowerCost) via st.family. Nil-safe: a
 -- nil name falls back to the id on a name family (operator-approved), so unknown
 -- only when both are nil.
+---@param id number|string|nil
+---@param name string?
 local function spell_query(id, name)
 	if st.family == "ERA" then
 		return id
@@ -164,6 +166,8 @@ local function spell_query(id, name)
 	return id
 end
 
+---@param id number|string|nil
+---@param name string?
 local function is_shaman_spell_known(id, name)
 	if id == nil and name == nil then
 		return false
@@ -557,6 +561,7 @@ local WEAVE_FLURRY_COLOR = { 0.65, 0.85, 1.0, 0.95 }
 
 -- Badge/label font: the bar's configured font, with the client standard font as the
 -- fallback for sandboxes and stripped clients.
+---@param self ST
 local function get_tracker_font_path(self)
 	local db_hand = self.get_hand_table and self:get_hand_table("mainhand")
 	if LSM and LSM.Fetch and db_hand and db_hand.text_font then
@@ -576,6 +581,7 @@ end
 -- Name-vs-id: TBC Anniversary and Wrath/Titanforge resolve by NAME (group.label)
 -- never bare id; every other family resolves by id. Nil-safe: an unanswered
 -- name/id returns nil.
+---@param group table
 local function resolve_family_spell(group)
 	if st.family == "TBC" or st.family == "WRATH" then
 		local label = group.label
@@ -616,6 +622,7 @@ end
 -- instead of rendering an instant-0 marker, so the safe direction is silence plus
 -- the throttled retry below. No chat/diag notice is added: a low-level character
 -- whose spell book cannot answer yet would trip it on every login.
+---@param self ST
 function ST.SHAMAN.resolve_weave_catalog(self)
 	local now = api.get_time()
 	for i = 1, #st.weave.SPELL_GROUPS do
@@ -637,6 +644,7 @@ end
 -- (level-up, respec, retrain) would otherwise keep the old rank's cast time and icon
 -- for the rest of the session. The throttled retry stamps go too: a family that failed
 -- to resolve must be retried immediately rather than after the throttle window.
+---@param self ST
 function ST.SHAMAN.on_talents_changed(self)
 	if not self.weave_catalog then
 		return
@@ -670,6 +678,7 @@ end
 -- caller through st.weave.get_mw5_spender (the SoD rune teaches the spell; an
 -- Era-base character without the rune fails it even though the client's spell
 -- data can resolve the name), so the choice follows the rune live.
+---@param self ST
 function ST.SHAMAN.resolve_lava_burst(self)
 	if st.family ~= "ERA" then
 		return nil
@@ -705,6 +714,8 @@ end
 -- gate byte-identical. The player-level rune/talent gate is applied by the caller
 -- (IsSpellKnown on the answered id, or the SoD MW latch), so the choice follows
 -- the rune live. Returns the { spell_id, name, icon, cast_seconds } entry or nil.
+---@param self ST
+---@param key string
 function ST.SHAMAN.resolve_named_spell(self, key)
 	if st.family ~= "ERA" then
 		return nil
@@ -739,6 +750,8 @@ function ST.SHAMAN.resolve_named_spell(self, key)
 end
 
 -- Look up a family by a numeric spell id or a localized spell-name token.
+---@param self ST
+---@param token number|string|nil
 local function lookup_weave_family(self, token)
 	if token == nil or not self.weave_catalog then
 		return nil
@@ -984,6 +997,7 @@ end
 -- caller then maxes the result against the spell-haste value (never multiplies it).
 -- buff_multiplier is a value a merged scan already collected; nil walks the auras on
 -- its own, so the refresh hooks stay usable standalone.
+---@param buff_multiplier number?
 local function get_buff_haste_multiplier(buff_multiplier)
 	if buff_multiplier == nil then
 		buff_multiplier = scan_weave_auras().buff_multiplier
@@ -993,6 +1007,8 @@ end
 
 -- Refresh the spell-haste multiplier (cast starts and aura changes). The optional
 -- buff_multiplier is the value a merged scan already collected.
+---@param self ST
+---@param buff_multiplier number?
 function ST.SHAMAN.refresh_weave_haste(self, buff_multiplier)
 	self.weave_haste_mult = st.weave.get_max_haste_multiplier(
 		get_spell_haste_percent(), get_buff_haste_multiplier(buff_multiplier))
@@ -1005,6 +1021,8 @@ end
 -- observed aura/stack signal is what re-enables the markers and the MW guide rules
 -- there; Era-base never observes it and stays off). The latch never clears: a
 -- dropped aura means zero stacks, not a client without Maelstrom.
+---@param self ST
+---@param stacks number
 function ST.SHAMAN.refresh_weave_mw_stacks(self, stacks)
 	if stacks == nil then
 		local scan = scan_weave_auras()
@@ -1058,6 +1076,8 @@ end
 -- stacks only (MW5-only, like Wrath). Rolling Thunder stack-gen is not modelled -
 -- FS/ES already alternate (guide rules 5 and 12). The Stormstrike-debuff read for
 -- the spender choice needs a target-debuff tracker plus in-game confirmation.
+---@param db table
+---@param mw_observed boolean?
 local function is_weave_mw_active(db, mw_observed)
 	if db and db.weave_mw_enabled == false then
 		return false
@@ -1068,6 +1088,8 @@ end
 -- Effective cast time (seconds) for a resolved spell entry, with the current haste and
 -- (unless disabled in the options, or absent on this client family) the Maelstrom
 -- Weapon reduction.
+---@param self ST
+---@param entry table
 function ST.SHAMAN.get_weave_effective_cast_time(self, entry)
 	local mw_mult = 1
 	if is_weave_mw_active(self:get_class_table(), self.weave_mw_observed) then
@@ -1114,6 +1136,11 @@ end
 -- our start stamp, so the spark keeps travelling smoothly. keep_swing_anchor re-anchors
 -- the timing of a cast already in flight (DELAYED) without re-measuring the swing the
 -- cast began in - see the swing-anchor note below.
+---@param self ST
+---@param family string
+---@param live_start number?
+---@param live_end number?
+---@param keep_swing_anchor boolean
 local function begin_weave_cast(self, family, live_start, live_end, keep_swing_anchor)
 	local entry = self.weave_catalog[family]
 	if not entry then
@@ -1164,6 +1191,7 @@ local function begin_weave_cast(self, family, live_start, live_end, keep_swing_a
 end
 
 -- End the active-cast state (the last-known family is kept for the marker).
+---@param self ST
 local function end_weave_cast(self)
 	self.weave_is_casting = false
 	self.weave_cast_start_time = nil
@@ -1180,6 +1208,7 @@ end
 -- on_spellcast_succeeded and the air-slot totemName) matches the name set, so
 -- ranks whose ids are still unconfirmed stamp by name. Anything else is not a
 -- twist drop.
+---@param token number|string|nil
 local function is_twist_totem(token)
 	if token == nil then
 		return false
@@ -1197,6 +1226,7 @@ end
 -- above, but WF-only: the numeric rank-1 id matches the id table (10614
 -- UNCONFIRMED), a name token matches the name set, so unconfirmed ranks read
 -- by name. Grace of Air is NOT a match here - the two rank separately.
+---@param token number|string|nil
 local function is_wf_totem(token)
 	if token == nil then
 		return false
@@ -1211,6 +1241,7 @@ local function is_wf_totem(token)
 end
 
 -- Is this token the Era Grace of Air Totem (G2)? Same shape, GoA-only.
+---@param token number|string|nil
 local function is_goa_totem(token)
 	if token == nil then
 		return false
@@ -1231,6 +1262,7 @@ end
 -- friends share the slot) and an unreadable startTime leave the stamp alone, so no
 -- prompt is ever built on a guess. Newer wins: a stale poll reading never rewinds
 -- a fresher cast commit.
+---@param self ST
 function ST.SHAMAN.refresh_twist_from_totems(self)
 	local have_totem, totem_name, start_time, _, _, _, spell_id =
 		api.GetTotemInfo(WEAVE_TOTEM_SLOTS.AIR)
@@ -1245,6 +1277,7 @@ function ST.SHAMAN.refresh_twist_from_totems(self)
 		return
 	end
 	local known = self.weave_twist_last_drop
+	---@cast known number
 	if type(known) ~= "number" or known <= 0 or st_n > known then
 		self.weave_twist_last_drop = st_n
 	end
@@ -1253,6 +1286,7 @@ end
 -- Is this token a Magma Totem drop? Same shape as the twist matcher above: a numeric
 -- spell id matches the id table (8190 UNCONFIRMED), a name token matches the name
 -- set, so unconfirmed ranks stamp by name. Anything else is not a Magma drop.
+---@param token number|string|nil
 local function is_magma_totem(token)
 	if token == nil then
 		return false
@@ -1270,6 +1304,7 @@ end
 -- the rank-1 id matches the id table (10438 UNCONFIRMED), a name token
 -- matches the name set, so unconfirmed ranks stamp by name. Anything else is
 -- not a Searing drop.
+---@param token number|string|nil
 local function is_searing_totem(token)
 	if token == nil then
 		return false
@@ -1286,6 +1321,7 @@ end
 -- Is this token a Fire Elemental Totem drop? Same shape as the magma matcher above:
 -- the rank-1 id matches the id table (2894 UNCONFIRMED), a name token matches the
 -- name set, so unconfirmed ranks stamp by name. Anything else is not a Fire Ele.
+---@param token number|string|nil
 local function is_fireele_totem(token)
 	if token == nil then
 		return false
@@ -1309,6 +1345,7 @@ end
 -- (haveTotem == false): the totem is due. A nil read (MayReturnNothing empty,
 -- throwing read, secret field, no API) is unknown, never "no totem" - the
 -- compat contract - so the gather leaves the feed dead on it.
+---@param self ST
 function ST.SHAMAN.refresh_magma_from_totems(self)
 	local have_totem, totem_name, start_time, _, _, _, spell_id =
 		api.GetTotemInfo(WEAVE_TOTEM_SLOTS.FIRE)
@@ -1327,6 +1364,7 @@ function ST.SHAMAN.refresh_magma_from_totems(self)
 		return false
 	end
 	local known = self.weave_magma_last_drop
+	---@cast known number
 	if type(known) ~= "number" or known <= 0 or st_n > known then
 		self.weave_magma_last_drop = st_n
 	end
@@ -1343,6 +1381,7 @@ end
 -- where empty is true only on an affirmative empty slot and holding is true
 -- only while the slot affirmatively holds Searing (nil occupancy reads
 -- unknown, never a guess).
+---@param self ST
 function ST.SHAMAN.refresh_searing_from_totems(self)
 	local have_totem, totem_name, start_time, _, _, _, spell_id =
 		api.GetTotemInfo(WEAVE_TOTEM_SLOTS.FIRE)
@@ -1361,6 +1400,7 @@ function ST.SHAMAN.refresh_searing_from_totems(self)
 		return false, nil
 	end
 	local known = self.weave_searing_last_drop
+	---@cast known number
 	if type(known) ~= "number" or known <= 0 or st_n > known then
 		self.weave_searing_last_drop = st_n
 	end
@@ -1380,6 +1420,9 @@ end
 --   * nil = UNKNOWN (no GetTotemInfo on this client, a MayReturnNothing read, a
 --     throwing read, a secret field, an unreadable start/duration) - the caller
 --     never prompts on a guess.
+---@param self ST
+---@param slot number
+---@param now number
 function ST.SHAMAN.get_totem_slot_clock(self, slot, now)
 	local have_totem, _, start_time, duration = api.GetTotemInfo(slot)
 	if have_totem == nil then
@@ -1416,10 +1459,18 @@ end
 --   * nil = UNKNOWN (no GetTotemInfo on this client, a MayReturnNothing read, a
 --     throwing read, a secret field, an unreadable start/duration) - the caller
 --     never prompts on a guess.
+---@param self ST
+---@param now number
+---@return number?, number?
 function ST.SHAMAN.get_water_totem_clock(self, now)
 	return ST.SHAMAN.get_totem_slot_clock(self, WEAVE_TOTEM_SLOTS.WATER, now)
 end
 
+---@param self ST
+---@param event string
+---@param unit string
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.SHAMAN.on_spellcast_event(self, event, unit, cast_guid, spell_id)
 	if unit ~= "player" or not self.interfaces_are_initialised then
 		return
@@ -1462,6 +1513,10 @@ function ST.SHAMAN.on_spellcast_event(self, event, unit, cast_guid, spell_id)
 	end
 end
 
+---@param self ST
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.SHAMAN.on_spellcast_succeeded(self, unit_id, cast_guid, spell_id)
 	if unit_id ~= "player" or not self.interfaces_are_initialised then
 		return
@@ -1520,6 +1575,7 @@ function ST.SHAMAN.on_spellcast_succeeded(self, unit_id, cast_guid, spell_id)
 	end_weave_cast(self)
 end
 
+---@param self ST
 function ST.SHAMAN.on_aura_change(self)
 	-- Haste buffs, Maelstrom Weapon stacks and the tracker state (windfury, Shamanistic
 	-- Rage, Rockbiter, Flurry, shield charges) all change here and are read by the SAME
@@ -1571,6 +1627,7 @@ end
 -- the missing flags false, so this publishes nothing rather than fake-alarm.
 -- Presence cannot NAME the imbue (the hand-proxy limit in scan_weave_auras), so
 -- the text claims only the missing hands, never a specific imbue.
+---@param self ST
 function ST.SHAMAN.get_alert_state(self)
 	local mh_missing = self.weave_imbue_mh_missing == true
 	local oh_missing = self.weave_imbue_oh_missing == true
@@ -1593,6 +1650,7 @@ function ST.SHAMAN.get_alert_state(self)
 	}
 end
 
+---@param self ST
 function ST.SHAMAN.on_combat_exit(self)
 	-- A wipe interrupts the cast without ever firing STOP/SUCCEEDED, so the cast state
 	-- would stay "live" and leave a frozen spark and a stale clip tint for the rest of
@@ -1601,6 +1659,7 @@ function ST.SHAMAN.on_combat_exit(self)
 	end_weave_cast(self)
 end
 
+---@param self ST
 function ST.SHAMAN.post_init(self)
 	-- Weave state: the cast tracker, the per-family resolved spell catalog, and the live
 	-- inputs the frozen weave.lua math consumes.
@@ -1749,6 +1808,7 @@ end
 --=========================================================================================
 -- Visuals
 --=========================================================================================
+---@param self ST
 function ST.SHAMAN.setup_weave_visuals(self)
 	-- Creates the weave widgets on the mainhand visuals frame and the offhand spark
 	-- mirror (called from post_init; on_bar_update retries if the frame was not ready yet).
@@ -1895,6 +1955,8 @@ end
 -- otherwise the cast in progress, else the last resolved cast, else the first enabled
 -- family with a resolved spell. Returns the catalog entry and its family ("LvB" for
 -- the Lava Burst spender), or nil when nothing is drawable.
+---@param self ST
+---@return table?, string?
 function ST.SHAMAN.get_weave_visual_spell(self)
 	local db = self:get_class_table() or {}
 	-- PROPER: {} reads every family toggle as unset, which matches this file's own
@@ -1944,6 +2006,11 @@ end
 -- whether the cast clips the swing, and the marker fraction (reference
 -- SuperSwingTimer_ClassMods.lua:454-464, 3458-3464). While no cast is live the clip
 -- estimate assumes a fresh cast, which is also what dims the marker.
+---@param self ST
+---@param d table
+---@param entry table
+---@param now number
+---@param latency number
 local function get_weave_spark_display(self, d, entry, now, latency)
 	local cast_live = self.weave_is_casting and self.weave_cast_start_time
 		and self.weave_cast_duration and self.weave_cast_duration > 0
@@ -1962,23 +2029,28 @@ local function get_weave_spark_display(self, d, entry, now, latency)
 	local marker_fraction = st.weave.get_marker_fraction(duration, effective, latency)
 	local cast_start_fraction = self.weave_cast_start_swing_fraction
 	local cast_remaining = effective
-	local cast_total = self.weave_cast_duration
+	local cast_start = self.weave_cast_start_time
+	local cast_end = self.weave_cast_end_time
+	local cast_duration = self.weave_cast_duration
+	---@cast cast_start number
+	---@cast cast_duration number
+	local cast_total = cast_duration
 	if cast_live then
-		if type(self.weave_cast_end_time) == "number" then
-			cast_remaining = math.max(0, self.weave_cast_end_time - now)
+		if type(cast_end) == "number" then
+			cast_remaining = math.max(0, cast_end - now)
 		else
-			cast_remaining = math.max(0, self.weave_cast_duration - (now - self.weave_cast_start_time))
+			cast_remaining = math.max(0, cast_duration - (now - cast_start))
 		end
-		if type(self.weave_cast_end_time) == "number"
-			and self.weave_cast_end_time > self.weave_cast_start_time then
-			cast_total = self.weave_cast_end_time - self.weave_cast_start_time
+		if type(cast_end) == "number"
+			and cast_end > cast_start then
+			cast_total = cast_end - cast_start
 		end
 	end
 	local clip_amount = st.weave.get_clip_amount(now, latency, cast_remaining, swing_ends_at)
 	local clipped = st.weave.is_clipped(clip_amount, cast_start_fraction, marker_fraction)
 	local spark_fraction
 	if cast_live and cast_total > 0 then
-		local progress = st.weave.clamp_fraction((now - self.weave_cast_start_time) / cast_total)
+		local progress = st.weave.clamp_fraction((now - cast_start) / cast_total)
 		if cast_start_fraction ~= nil and duration > 0 then
 			-- Travel from where the cast started toward where it is projected to land.
 			-- The landing is projected against the swing the CAST started in
@@ -1996,6 +2068,7 @@ local function get_weave_spark_display(self, d, entry, now, latency)
 end
 
 -- Hide the marker trio (main icon plus the reference top/bottom pair).
+---@param vf table
 local function hide_weave_markers(vf)
 	if vf.weave_marker then vf.weave_marker:Hide() end
 	if vf.weave_marker_top then vf.weave_marker_top:Hide() end
@@ -2005,6 +2078,10 @@ end
 -- The frame the reference drops the bottom breakpoint icon under: the offhand bar's
 -- visuals frame while the player dual-wields with that bar visible, else the mainhand
 -- frame (SuperSwingTimer_ClassMods.lua:3499-3502).
+---@param self ST
+---@param mainhand_vf table
+---@param mainhand_width number
+---@return table, number
 local function get_weave_bottom_anchor(self, mainhand_vf, mainhand_width)
 	local oh = self.offhand
 	local oh_bar = oh and oh.anchor_frame and oh.anchor_frame.bar_frame
@@ -2029,6 +2106,12 @@ end
 -- Windfury ICD strip: a thin strip at the bar's right edge whose fill shrinks as the 3 s
 -- internal cooldown elapses, tinted by bucket (reference
 -- SuperSwingTimer_ClassMods.lua:3802-3848). Only drawn while Windfury Weapon is up.
+---@param self ST
+---@param vf table
+---@param d table
+---@param db table
+---@param now number
+---@param h number
 local function update_windfury_icd(self, vf, d, db, now, h)
 	local bg, fill = vf.weave_windfury_bg, vf.weave_windfury_fill
 	if not (bg and fill) then return end
@@ -2089,6 +2172,7 @@ end
 -- reference's caster == "player" rule with the port's nil-source allowance).
 -- Returns the Flame Shock duration/expiration then the Stormstrike
 -- duration/expiration; the walk stops once everything it was asked for is found.
+---@param want_stormstrike boolean
 local function scan_target_debuffs(want_stormstrike)
 	local fs_found, fs_duration, fs_expiration = false, nil, nil
 	local ss_found, ss_duration, ss_expiration = false, nil, nil
@@ -2127,6 +2211,8 @@ end
 -- M5 / rogue M5 shape: api.auras_may_be_secret answers true) instead of an
 -- honest "no lust". Provider-side state for the lust badge below; the frozen
 -- guide engine is untouched (no engine input carries lust).
+---@param self ST
+---@param now number
 function ST.SHAMAN.update_lust_state(self, now)
 	if type(now) ~= "number" then
 		self.shaman_lust_at = nil
@@ -2174,6 +2260,9 @@ end
 -- and the guide's frozen Flame Shock input (scan cadence: the reference's 0.05 s,
 -- SuperSwingTimer_ClassMods.lua:3991-3996). Only the debuffs someone will read are
 -- scanned; a tick nobody needs performs no aura work at all.
+---@param self ST
+---@param db table
+---@param now number
 local function refresh_target_debuffs(self, db, now)
 	local want_fs = db.show_shaman_flame_shock_bar ~= false or db.nextaction_enabled == true
 	-- The Stormstrike scan also serves the Forever guide's AoE Chain Lightning
@@ -2229,6 +2318,11 @@ end
 -- Flame Shock target bar: duration fill, seconds label and a glow outline in the final
 -- seconds. The throttled target scan runs in refresh_target_debuffs (shared with the
 -- Stormstrike bar and the guide); between scans the bar just counts down.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param w number
 local function update_flame_shock_bar(self, vf, db, now, w)
 	local glow, bg, fill, label = vf.weave_fs_glow, vf.weave_fs_bg, vf.weave_fs_fill, vf.weave_fs_label
 	if not (glow and bg and fill and label) then return end
@@ -2274,6 +2368,11 @@ end
 -- fed by the same throttled target scan (refresh_target_debuffs). The widgets are
 -- created lazily on the first tick with the option ON, so a default session (nil =
 -- off) creates nothing and the construction-time widget counts stay untouched.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param w number
 local function update_stormstrike_bar(self, vf, db, now, w)
 	local show_bar = db.show_shaman_stormstrike_bar == true
 	if not show_bar then
@@ -2365,6 +2464,11 @@ end
 -- whole-second readout changes, so the per-frame path allocates nothing. S3: while the
 -- WF-fishing hold is armed (option-gated) the SS badge flips to an amber "SS HOLD"
 -- instead of the cooldown text.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param d table
 local function update_cooldown_badges(self, vf, db, now, d)
 	local ss_text, sr_text = vf.weave_ss_text, vf.weave_sr_text
 	if not (ss_text and sr_text) then return end
@@ -2443,6 +2547,13 @@ end
 -- is created lazily on the first armed tick with the option ON, so a default
 -- session (nil = off) creates nothing; the wash is drawn on the mainhand visuals
 -- frame under the marker/spark layers.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param d table
+---@param w number
+---@param h number
 local function update_wf_hold_wash(self, vf, db, now, d, w, h)
 	local wash = vf.weave_wf_wash
 	local armed = false
@@ -2489,6 +2600,10 @@ end
 -- time while the buff is up, hidden otherwise. Option-gated (nil = off) and created
 -- lazily; a buff without a readable expiry still shows the bare "RB". Reads stay
 -- guarded (the aura scan owns id/name matching; this only renders its result).
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
 local function update_rockbiter_badge(self, vf, db, now)
 	local text = vf.weave_rb_text
 	if db.show_shaman_rockbiter_badge ~= true then
@@ -2539,6 +2654,10 @@ end
 -- untouched. The trinket half of S1 stays on the HUD's own trinket row
 -- (hud.lua TRINKET_DATA; every `icd` there is UNCONFIRMED until an in-client
 -- combat-log read confirms it) - this badge covers the haste-effect side only.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
 local function update_lust_badge(self, vf, db, now)
 	local text = vf.weave_lust_text
 	if db.show_shaman_lust_status ~= true then
@@ -2588,6 +2707,10 @@ end
 -- Shield charge row: one rect per charge slot, filled slots in the shield color and the
 -- empty ones dimmed, anchored left of the bar (reference
 -- SuperSwingTimer_ClassMods.lua:4058-4209).
+---@param self ST
+---@param vf table
+---@param db table
+---@param h number
 local function update_shield_charges(self, vf, db, h)
 	local rects = vf.weave_shield_rects
 	if not rects then return end
@@ -2617,6 +2740,7 @@ local function update_shield_charges(self, vf, db, h)
 		end
 		self.weave_shield_layout_slots = slots
 	end
+	---@cast shield_type string
 	local color = ST.SHAMAN.shield_style.colors[shield_type]
 	for i = 1, slots do
 		local rect = rects[i]
@@ -2650,6 +2774,7 @@ local weave_position_icon_texture = {}
 local weave_position_time_value = {}
 
 -- Hide every spell-position widget (created lazily; absent widgets are skipped).
+---@param vf table
 local function hide_spell_positions(vf)
 	if vf.weave_pos_zone then vf.weave_pos_zone:Hide() end
 	if vf.weave_pos_label then vf.weave_pos_label:Hide() end
@@ -2664,6 +2789,9 @@ end
 
 -- One state color for a position slot: family color when ready, red for a clip,
 -- dimmed grey while waiting for stacks.
+---@param state string
+---@param family string
+---@return table
 local function get_position_color(state, family)
 	if state == "clip" then
 		return ST.SHAMAN.position_style.clip_color
@@ -2676,6 +2804,12 @@ local function get_position_color(state, family)
 	return st.weave.FAMILY_COLORS[family]
 end
 
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
+---@param d table
+---@param w number
 local function update_spell_positions(self, vf, db, now, d, w)
 	if not (db.show_shaman_spell_positions == true and db.weave_enabled ~= false
 		and is_weave_mw_active(db, self.weave_mw_observed)
@@ -2813,6 +2947,10 @@ end
 -- the live 0.5 s proc ICD. Option-gated (nil = off), created lazily, stacked in the
 -- mainhand badge column under Rockbiter. The sync half shows only while
 -- dual-wielding with both landings known; the Flurry half works for any setup.
+---@param self ST
+---@param vf table
+---@param db table
+---@param now number
 local function update_dw_badges(self, vf, db, now)
 	if db.show_shaman_dw_sync ~= true then
 		if vf.weave_sync_text then vf.weave_sync_text:Hide() end
@@ -2877,6 +3015,8 @@ end
 -- Offhand spark mirror: the mainhand spark's own state drawn on the offhand visuals
 -- frame while the player dual-wields (reference SuperSwingTimer_ClassMods.lua:3481-3489).
 -- The widget is created lazily so nothing exists before an offhand is used.
+---@param self ST
+---@param hand string
 local function update_offhand_spark(self, hand)
 	local vf = self:get_visuals_frame(hand)
 	if not vf then return end
@@ -2915,6 +3055,8 @@ local function update_offhand_spark(self, hand)
 		return
 	end
 	local w, h = self:get_bar_visuals_width_and_height(hand)
+	---@cast w number
+	---@cast h number
 	local spark_h = db.weave_spark_height or WEAVE_FALLBACK_SPARK_HEIGHT
 	if type(h) == "number" and h > 0 and spark_h > h then
 		spark_h = h
@@ -2931,6 +3073,8 @@ local function update_offhand_spark(self, hand)
 	spark:Show()
 end
 
+---@param self ST
+---@param hand table
 function ST.SHAMAN.on_bar_update(self, hand)
 	-- Per-frame weave visuals, called from ST:onupdate_common via the generic class hook.
 	-- Deliberately cheap and nil-safe. NOTE: this must NOT gate on st.is_mainline - the
@@ -2995,6 +3139,8 @@ function ST.SHAMAN.on_bar_update(self, hand)
 	local d = self[hand]
 	local now = api.get_time()
 	local w, h = self:get_bar_visuals_width_and_height(hand)
+	---@cast w number
+	---@cast h number
 
 	-- Trackers: each one gates on its own option and degrades when the spell/aura/API is
 	-- missing, independently of the swing-activity gate below, so a shield swap, badge
@@ -3174,6 +3320,7 @@ ST.SHAMAN.guide_inputs = {}
 -- lives on the class table (this chunk is at Lua 5.1's local ceiling - no new
 -- file-scope local); the gather tail publishes inputs_unknown from it, the display's
 -- suppression path, because nil alone would still pass forever_guide.is_ready(nil).
+---@param spell number|string|nil
 local function get_guide_cooldown(spell)
 	if not spell then
 		return nil, nil
@@ -3201,6 +3348,8 @@ end
 -- its id is confirmed in-game, so the engine rule - numeric only - never prompts
 -- on a guess. Unknown families keep the same shape (nil feeds are dead).
 -- Name-vs-id: TBC probes the NAME, every other family probes the id.
+---@param spell_id number|string|nil
+---@param spell_name string?
 local function get_guide_cooldown_known(spell_id, spell_name)
 	local query = spell_query(spell_id, spell_name)
 	local known_probe = api.is_spell_known
@@ -3309,6 +3458,8 @@ ST.SHAMAN.APL_SLOTS = {
 -- so the SoD MW-rune latch picks the SoD length (6 s) over the Era-base one
 -- (20 s); every other family reads its own entry, and a family with no sourced
 -- value keeps the shipped 10 s. Pure: no API, no clock.
+---@param self ST
+---@return number
 function ST.SHAMAN.get_stormstrike_cooldown_seconds(self)
 	if st.family == "ERA" then
 		if self and self.weave_mw_observed == true then
@@ -3338,6 +3489,7 @@ end
 -- decides SoD. The player-level
 -- rune/talent gate rides the assist's MW5 spender choice (get_weave_visual_spell);
 -- this post_init slot shape keeps its client-data gate, pinned by its own suite.
+---@param self ST
 function ST.SHAMAN.resolve_guide_icons(self)
 	local entry = self.SHAMAN.get_weave_visual_spell(self)
 	if entry and entry.spell_id then
@@ -3405,6 +3557,8 @@ end
 -- Live inputs for the pure engine, written into the caller-owned reused table. Every
 -- field of the frozen input set is written on every call, so no stale value can survive
 -- between ticks; nil means "the client did not answer".
+---@param self ST
+---@param out table
 function ST.SHAMAN.gather_guide_inputs(self, out)
 	local inputs = out or ST.SHAMAN.guide_inputs
 	-- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
@@ -4132,12 +4286,17 @@ ST.SHAMAN.guide = {
 	slots = ST.SHAMAN.GUIDE_SLOTS,
 
 	-- Live inputs: the gather above, verbatim, into the caller's reused table.
+	---@param self ST
+	---@param out table
+	---@return table?
 	gather = function(self, out)
 		return ST.SHAMAN.gather_guide_inputs(self, out)
 	end,
 
 	-- Pure: the frozen shaman rule matrix (st.shaman_guide in shaman_guide.lua);
 	-- guarded so a flavor without that module stays inert rather than erroring.
+	---@param inputs table
+	---@param out table
 	evaluate = function(inputs, out)
 		if st.family == "FOREVER" and st.forever_guide and st.forever_guide.evaluate then
 			return st.forever_guide.evaluate("SHAMAN", nil, inputs, out)
@@ -4234,6 +4393,8 @@ local HUD_SLOT_TBC_NAMES = {
 	searing = WEAVE_SEARING_TOTEM_NAME,
 }
 
+---@param slot table
+---@return string?
 local function hud_slot_name(slot)
 	local name = hud_slot_names[slot.key]
 	if not name then
@@ -4284,6 +4445,7 @@ local HUD_SKIP_GCD = {
 -- id leaves it blank there - the name-vs-id rule, bench/lessons.md), on every
 -- other family by the resolved id. Called once from post_init, before the HUD
 -- builds its icons.
+---@param self ST
 function ST.SHAMAN.resolve_hud_slot_icons(self)
 	local slots = ST.SHAMAN.HUD_SLOTS
 	for i = 1, #slots do
@@ -4299,6 +4461,8 @@ function ST.SHAMAN.resolve_hud_slot_icons(self)
 end
 
 -- The running GCD (classes/paladin.lua hud_gcd_remaining, verbatim).
+---@param self ST
+---@param now number
 local function hud_gcd_remaining(self, now)
 	local g = self.gcd
 	local expires = g and g.expires
@@ -4309,6 +4473,7 @@ local function hud_gcd_remaining(self, now)
 	if remaining <= 0 then
 		return 0, 0
 	end
+	---@cast g table
 	return remaining, g.spell_length or g.duration or 1.5
 end
 
@@ -4320,6 +4485,9 @@ end
 -- Stormstrike reads the PER-FAMILY sim length (S-23 / U-09: Era 20 / SoD 6 /
 -- TBC 10 / Wrath 8) instead of one static number, so the mirror can never show
 -- another family's length; every other slot keeps the static table.
+---@param self ST
+---@param slot number
+---@return number?
 function ST.SHAMAN.get_hud_cooldown_fallback(self, slot)
 	if slot.key == "stormstrike" then
 		return ST.SHAMAN.get_stormstrike_cooldown_seconds(self)
@@ -4327,6 +4495,10 @@ function ST.SHAMAN.get_hud_cooldown_fallback(self, slot)
 	return HUD_COOLDOWN_FALLBACK[slot.key] or 0
 end
 
+---@param self ST
+---@param slot table
+---@param now number
+---@return number, number?
 local function hud_ability_cooldown(self, slot, now)
 	local query = hud_slot_name(slot) or slot.spell
 	local start_time, duration = api.GetSpellCooldown(query, slot.spell)
@@ -4350,6 +4522,7 @@ end
 -- IsUsableSpell's second return (classes/paladin.lua hud_no_mana, verbatim):
 -- through compat's cross-client IsSpellUsable wrapper. A client with no probe
 -- reports unknown, rendered as "no tint".
+---@param slot table
 local function hud_no_mana(slot)
 	local name = hud_slot_name(slot)
 	local ok, _, insufficient = pcall(api.IsSpellUsable, name or slot.spell)
@@ -4359,6 +4532,7 @@ end
 -- WA "spellInRange == 0" (classes/paladin.lua hud_out_of_range, verbatim):
 -- api.IsSpellInRange returns 0 out of range, 1/true in range, nil unknown (treated
 -- as "not out of range").
+---@param slot table
 local function hud_out_of_range(slot)
 	if not (UnitExists and UnitExists("target")) then
 		return false
@@ -4373,6 +4547,10 @@ end
 -- The class provider (frozen contract, hud.lua header): the paladin's ability_state
 -- mapping (hud.lua:418-453) re-expressed for the shaman slots. Stormstrike glows
 -- the moment it is ready, in combat (the paladin's Avenging Wrath rule).
+---@param self ST
+---@param slot table
+---@param now number
+---@return table
 function ST.SHAMAN.get_hud_state(self, slot, now)
 	local s = ST.SHAMAN.hud_state
 	s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -4503,6 +4681,7 @@ end
 -- swing clock is the caller's, cast times come from the live catalogue with the
 -- harness WEAVE_DEFAULTS fallback, latency falls back to 0 - unknown reads grade
 -- nil through the shell, never a guess.
+---@param self ST
 function ST.SHAMAN.practice_sync(self)
 	return 0
 end
@@ -4535,6 +4714,7 @@ ST.SHAMAN.PRACTICE_DRILL_KEY = "shaman_mw_weave"
 -- The class's own drill key, or nil when the class publishes no such drill
 -- (unknown-hides: the session refuses rather than falling back to the retired
 -- built-in).
+---@return string?
 function ST.SHAMAN.practice_drill_key()
 	local key = ST.SHAMAN.PRACTICE_DRILL_KEY
 	if type(key) ~= "string" or key == "" then
@@ -4564,6 +4744,8 @@ ST.SHAMAN.PRACTICE_CASTS = {
 ST.SHAMAN.PRACTICE_CAST_ORDER = { "weave_lb", "weave_cl" }
 
 -- Drill cast lookup helpers (all nil-safe; unknown keys answer nil, never a guess).
+---@param key string
+---@return string?
 function ST.SHAMAN.practice_cast_family(key)
 	for i = 1, #ST.SHAMAN.PRACTICE_CASTS do
 		local cast = ST.SHAMAN.PRACTICE_CASTS[i]
@@ -4574,6 +4756,8 @@ function ST.SHAMAN.practice_cast_family(key)
 	return nil
 end
 
+---@param key string
+---@return string?
 function ST.SHAMAN.practice_cast_label(key)
 	for i = 1, #ST.SHAMAN.PRACTICE_CASTS do
 		local cast = ST.SHAMAN.PRACTICE_CASTS[i]
@@ -4588,6 +4772,8 @@ end
 -- (family rank, like the guide icons). Nil when the client's spell data has not
 -- answered (unknown hides, the icon stays blank) - never a guessed id. Era, TBC
 -- and Forever resolve through the same catalogue path the live marker uses.
+---@param key string
+---@return number|string?
 function ST.SHAMAN.practice_cast_spell_id(key)
 	local family = ST.SHAMAN.practice_cast_family(key)
 	if family == nil then
@@ -4606,6 +4792,8 @@ end
 -- Effective cast seconds for a drill cast: the live catalogue entry first, the
 -- harness WEAVE_DEFAULTS fallback second (the scenario's own documented default),
 -- nil when neither answers (the shell then grades nil, never a guess).
+---@param key string?
+---@return number?
 function ST.SHAMAN.practice_cast_seconds(key)
 	local family = ST.SHAMAN.practice_cast_family(key)
 	if family == nil then
@@ -4627,6 +4815,7 @@ end
 
 -- Drill latency in seconds (the same world-latency read the live weave spark
 -- uses); 0 when unreadable, never a throw.
+---@return number
 function ST.SHAMAN.practice_latency_seconds()
 	local world_ms = ST.latency and ST.latency.world_ms
 	if type(world_ms) ~= "number" then
@@ -4641,6 +4830,8 @@ end
 -- The session is the harness's own shape - the score accumulator, the lifecycle and
 -- the drill's state - and the drill's TRUTH is the class's own grade function: the
 -- retired built-in's model never grades a player attempt.
+---@param now number
+---@param opts table
 function ST.SHAMAN.new_practice_session(now, opts)
 	local pr = st.practice
 	local H = pr and pr.harness
@@ -4664,6 +4855,9 @@ function ST.SHAMAN.new_practice_session(now, opts)
 		spec = {
 			key = key,
 			class = "SHAMAN",
+			---@param sess table
+			---@param event_now number
+			---@param event_key string|number|table?
 			event = function(sess, event_now, event_key)
 				-- Grade through the class's own drill function, with the ctx the
 				-- shared engine hands the drills (the session's state, the clock
@@ -4681,6 +4875,10 @@ function ST.SHAMAN.new_practice_session(now, opts)
 			end,
 			-- The weave drill keeps no tick of its own (the swing clock is
 			-- caller-owned), so the tick leaves the out table untouched.
+			---@param sess table
+			---@param tick_now table
+			---@param tick_elapsed table
+			---@param out table
 			tick = function(sess, tick_now, tick_elapsed, out)
 			end,
 		},
@@ -4696,6 +4894,10 @@ end
 
 -- Run one drill tick through the harness (the weave_timing scenario keeps no
 -- tick of its own; the swing clock is caller-owned). Returns out.
+---@param session table
+---@param now number
+---@param elapsed number
+---@param out table
 function ST.SHAMAN.tick_practice_session(session, now, elapsed, out)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.tick_session) then
@@ -4713,6 +4915,10 @@ end
 -- idle session, absent shell, unresolvable cast - never a grade on a guess).
 -- The caller records the grade on the session score (practice_ui feeds the
 -- shared ui.score pipeline, the hunter shape).
+---@param session table
+---@param swing table
+---@param now number
+---@param key string
 function ST.SHAMAN.practice_cast(session, swing, now, key)
 	local pr = st.practice
 	if not (session and swing and pr and pr.harness and pr.harness.scenario_event
@@ -4765,6 +4971,8 @@ function ST.SHAMAN.practice_cast(session, swing, now, key)
 end
 
 -- End a drill run (stops the harness session). Safe on an ended or nil session.
+---@param session table
+---@param now number
 function ST.SHAMAN.end_practice_session(session, now)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.end_session) then
@@ -4776,6 +4984,9 @@ end
 -- Begin a begun-again drill run on an ended session (mirrors the paladin
 -- start_fight; the score accumulator rides along). False when there is nothing
 -- to begin (absent shell, malformed or already-active session).
+---@param session table
+---@param now number
+---@param opts table
 function ST.SHAMAN.practice_begin_session(session, now, opts)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.begin_session) then
@@ -4786,6 +4997,8 @@ end
 
 -- Seconds since the current run began (the harness re-stamps started_at on every
 -- begin). Nil when the run never began - never a clock on a guess.
+---@param session table
+---@param now number
 function ST.SHAMAN.practice_fight_elapsed(session, now)
 	if type(session) ~= "table" or type(now) ~= "number" then
 		return nil
@@ -4802,6 +5015,8 @@ end
 
 -- Info-line status for the panel (marker countdown / clip verdict / idle). Pure
 -- readout, never a rule input: unknown reads idle, never a guess.
+---@param swing table
+---@param now number
 function ST.SHAMAN.practice_status(swing, now)
 	if type(swing) ~= "table" or type(swing.swing_duration) ~= "number"
 		or swing.swing_duration <= 0 or type(swing.swing_start) ~= "number"
@@ -4988,6 +5203,7 @@ ST.SHAMAN.practice_rotation = {
 -- The family set of one rotation row: the row's own `families` list. The table
 -- lists the tokens (the cross-class convention the hunter, the rogue and the
 -- druid use is a set), so the lookup walks the list.
+---@param entry table
 function ST.SHAMAN.rotation_row_families(entry)
 	local out = {}
 	if type(entry) ~= "table" then
@@ -5009,6 +5225,7 @@ end
 -- The rotation family the running client plays: the client's own family token
 -- (compat.lua's). It is the panel's readout ("which rotation is the scenario
 -- grading against") and the default slice.
+---@return string?
 function ST.SHAMAN.practice_rotation_family()
 	return st.family
 end
@@ -5051,6 +5268,7 @@ end
 -- prompts dark. Splitting the two builds' rows apart would need a per-row
 -- build marker the table does not carry (a filed refinement of the table, not
 -- a change made here).
+---@param family string
 function ST.SHAMAN.practice_rotation_for(family)
 	local want = family
 	local extra = nil
@@ -5150,6 +5368,7 @@ ST.SHAMAN.practice_neutral_actions = {
 -- ungraded press - never a mis-pick. Every one of those spells is present on both
 -- clients (cited per ability in the common list below).
 --=========================================================================================
+---@return table?
 function ST.SHAMAN.practice_neutral_set()
 	local published = ST.SHAMAN.practice_neutral_actions
 	if type(published) ~= "table" then
@@ -5171,6 +5390,7 @@ end
 -- The running family's ROTATION actions (the set the offer gate reads): the class's
 -- own published slice for the running client, read the way the panel reads it (the
 -- argument-free call - practice_ui.lua's scenario_action_order).
+---@return table
 function ST.SHAMAN.practice_rotation_action_set()
 	local out = {}
 	local ok, entries = pcall(function() return ST.SHAMAN.practice_rotation_for() end)
@@ -5189,6 +5409,7 @@ end
 -- The class's own alias table (the spellings the engine or the sim may report, mapped
 -- onto the canonical key). The shaman has none - its key space is one - so the
 -- normaliser is the identity.
+---@param key string
 function ST.SHAMAN.practice_canonical_key(key)
 	local aliases = ST.SHAMAN.practice_action_aliases
 	if type(aliases) == "table" and type(key) == "string" then
@@ -5209,6 +5430,9 @@ end
 --
 -- A family the class published no neutral bucket for offers NO common ability: the
 -- ability would be a mis-pick the moment it is pressed.
+---@param action table
+---@param neutral table
+---@param rotation table
 function ST.SHAMAN.practice_common_offer_allowed(action, neutral, rotation)
 	if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
 		return false
@@ -5362,6 +5586,7 @@ ST.SHAMAN.practice_common_actions = {
 --
 -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
 -- answers nil, never an error.
+---@param action table
 function ST.SHAMAN.resolve_practice_common_action(action)
 	if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
 		return nil
@@ -5468,6 +5693,8 @@ end
 -- The slot keys and the rotation actions are the same key space (one slot per
 -- rotation row), so the cut is a filter over the full vocabulary: a slot whose
 -- row names no family (a slot the table does not carry) never joins a slice.
+---@param family string
+---@param extra table
 function ST.SHAMAN.family_guide_slots(family, extra)
 	local out = {}
 	if type(family) ~= "string" or family == "" then
@@ -5646,6 +5873,8 @@ ST.SHAMAN.practice_scenario_out = {}
 -- a throwing step would otherwise leave st.family changed. A throw grades UNKNOWN
 -- here, the same rule the shared engine applies around this call
 -- (practice.lua:3284-3286): a step that cannot answer is never a wrong action.
+---@param self ST
+---@param ctx table
 function ST.SHAMAN.practice_scenario_step(self, ctx)
 	local guide = st.shaman_guide
 	if not (guide and guide.practice_step) then
@@ -5698,6 +5927,8 @@ ST.SHAMAN.practice_drills = {
 		label = "The enhancement priority",
 		kind = "rotation_order",
 		description = "Pick the rotation's next action: Feral Spirit, Shamanistic Rage, the weave, Stormstrike, Flame Shock, Earth Shock.",
+		---@param self ST
+		---@param ctx table
 		grade = function(self, ctx)
 			local guide = st.shaman_guide
 			if not (guide and guide.grade_enh_priority) then
@@ -5711,6 +5942,9 @@ ST.SHAMAN.practice_drills = {
 		label = "The stack decision",
 		kind = "rotation_window",
 		description = "Weave at the right Maelstrom stack and inside the swing: the marker fraction and the clip, on weave.lua's maths.",
+		---@param self ST
+		---@param ctx table
+		---@return string?
 		grade = function(self, ctx)
 			local guide = st.shaman_guide
 			if not (guide and guide.grade_mw_weave) then
@@ -5724,6 +5958,9 @@ ST.SHAMAN.practice_drills = {
 		label = "The Stormstrike decision",
 		kind = "situational",
 		description = "Press Stormstrike the moment it comes off cooldown - every sim does - or hold it for the Windfury proc behind the opt-in.",
+		---@param self ST
+		---@param ctx table
+		---@return string?
 		grade = function(self, ctx)
 			local guide = st.shaman_guide
 			if not (guide and guide.grade_stormstrike_hold) then
@@ -5737,6 +5974,9 @@ ST.SHAMAN.practice_drills = {
 		label = "The totem upkeep",
 		kind = "rotation_window",
 		description = "Keep the air and fire slots occupied - Windfury, Grace of Air, Magma, Searing - and never replace a live Fire Elemental.",
+		---@param self ST
+		---@param ctx table
+		---@return string?
 		grade = function(self, ctx)
 			local guide = st.shaman_guide
 			if not (guide and guide.grade_totem_upkeep) then
@@ -5777,6 +6017,8 @@ ST.SHAMAN.rotation_out = {}
 -- spell id, so a re-pointed icon re-points the label with it). Falls back to the
 -- raw action key when the client's spell data has not answered yet.
 -- Name-vs-id: TBC queries the slot's English name; Era queries the id.
+---@param self ST
+---@return string?
 function ST.SHAMAN.get_rotation_key(self)
 	local guide = ST.SHAMAN.guide
 	local engine = st.shaman_guide
@@ -5825,16 +6067,28 @@ ST.SHAMAN.practice_panel = {
         scenario = "shaman_rotation",
         drills = { "shaman_enh_priority" },
     },
+    ---@return string?
     scenario_key = function() return ST.SHAMAN.practice_scenario_key() end,
+    ---@return table
     order = function() return ST.SHAMAN.PRACTICE_CAST_ORDER end,
+    ---@return string?
+    ---@param key string
     label = function(key) return ST.SHAMAN.practice_cast_label(key) end,
+    ---@return number|string?
+    ---@param key string
     spell_id = function(key) return ST.SHAMAN.practice_cast_spell_id(key) end,
+    ---@param ui table
+    ---@param now number
+    ---@return string?
     status = function(ui, now)
         if type(ST.SHAMAN.practice_status) ~= "function" then
             return nil
         end
         return ST.SHAMAN.practice_status(ui.shaman_swing, now)
     end,
+    ---@param ui table
+    ---@param now number
+    ---@return number?
     fight_elapsed = function(ui, now)
         if type(ST.SHAMAN.practice_fight_elapsed) ~= "function" then
             return nil
@@ -5842,10 +6096,18 @@ ST.SHAMAN.practice_panel = {
         return ST.SHAMAN.practice_fight_elapsed(ui.shaman_session, now)
     end,
     session = {
+        ---@param ui table
         running = function(ui) return ui.shaman_session ~= nil end,
+        ---@param ui table
+        ---@return boolean?
         active = function(ui)
             return ui.shaman_session and ui.shaman_session.active
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
+        ---@param ctx table
+        ---@return boolean
         start = function(self, now, ui, ctx)
             if type(ST.SHAMAN.practice_latency_seconds) ~= "function"
                 or type(ST.SHAMAN.practice_cast_seconds) ~= "function"
@@ -5863,16 +6125,20 @@ ST.SHAMAN.practice_panel = {
             else
                 ui.saved_hand_speed = nil
             end
+            ---@type boolean, number?
             local ok_lat, latency = pcall(ST.SHAMAN.practice_latency_seconds)
             if not ok_lat or type(latency) ~= "number" then
                 latency = 0
             end
+            ---@cast latency number
+            ---@type boolean, number?
             local ok_cast, cast = pcall(ST.SHAMAN.practice_cast_seconds, "weave_lb")
             if not ok_cast or type(cast) ~= "number" then
                 local pr = st.practice
                 local defaults = pr and pr.harness and pr.harness.WEAVE_DEFAULTS
                 cast = (defaults and defaults.effective_cast) or 1.5
             end
+            ---@cast cast number
             -- Grade-path resolvability: the drill grades through the weave marker;
             -- if the marker cannot resolve (weave model absent), in-fight casts
             -- would never score. Fail closed here instead of a scoreless session.
@@ -5907,6 +6173,10 @@ ST.SHAMAN.practice_panel = {
             ui.base_speed = duration
             return true
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param elapsed number
+        ---@param ui table
         tick = function(self, now, elapsed, ui)
             local session = ui.shaman_session
             local swing = ui.shaman_swing
@@ -5933,6 +6203,10 @@ ST.SHAMAN.practice_panel = {
             ui.update_fight_timer(self, now)
             ui.sync_to_addon(self)
         end,
+        ---@param self ST
+        ---@param key string
+        ---@param ui table
+        ---@return string?
         cast = function(self, key, ui)
             local session = ui.shaman_session
             local swing = ui.shaman_swing
@@ -5941,6 +6215,8 @@ ST.SHAMAN.practice_panel = {
             end
             return ST.SHAMAN.practice_cast(session, swing, api.get_time(), key)
         end,
+        ---@param self ST
+        ---@param ui table
         stop = function(self, ui)
             local session = ui.shaman_session
             if session == nil then
@@ -5952,16 +6228,24 @@ ST.SHAMAN.practice_panel = {
             ui.shaman_session = nil
             ui.shaman_swing = nil
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
         begin = function(self, now, ui)
             if ui.shaman_session and type(ST.SHAMAN.practice_begin_session) == "function" then
                 ST.SHAMAN.practice_begin_session(ui.shaman_session, now)
             end
         end,
+        ---@param self ST
+        ---@param ui table
         end_session = function(self, ui)
             if ui.shaman_session and type(ST.SHAMAN.end_practice_session) == "function" then
                 ST.SHAMAN.end_practice_session(ui.shaman_session, api.get_time())
             end
         end,
+        ---@param self ST
+        ---@param ui table
+        ---@param shift number
         pause = function(self, ui, shift)
             local swing = ui.shaman_swing
             if swing then
@@ -5969,6 +6253,8 @@ ST.SHAMAN.practice_panel = {
                 swing.swing_ends_at = swing.swing_ends_at + shift
             end
         end,
+        ---@param self ST
+        ---@param ui table
         sync = function(self, ui)
             local swing = ui.shaman_swing
             local session = ui.shaman_session
@@ -5996,6 +6282,8 @@ ST.SHAMAN.practice_panel = {
             end
             self:show_bar("mainhand")
         end,
+        ---@param self ST
+        ---@param ui table
         clear = function(self, ui)
             local now = api.get_time()
             local d = self.mainhand

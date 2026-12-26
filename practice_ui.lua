@@ -131,10 +131,31 @@ local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 
 st.practice_ui = st.practice_ui or {}
 local ui = st.practice_ui
+
+---@class STPracticePanel
+---@field title string?
+---@field def_type string?
+---@field drift_message string?
+---@field drill_key string?
+---@field hint_active string?
+---@field hint_stopped string?
+---@field icon string?
+---@field idle_status string?
+---@field label fun(key: string?): string?
+---@field order fun(): table?
+---@field fight_elapsed fun(ui: table, now: number): number?
+---@field progress table?
+---@field scenario_key fun(): string?
+---@field session table?
+---@field spell_id fun(key: string?): number|string?
+---@field status fun(ui: table, now: number): string?
+---@field timeline_lanes table?
+---@field timeline_title string?
+---@field upcoming fun(ui: table, now: number, horizon: number): table?
 
 --=========================================================================================
 -- Display constants
@@ -272,6 +293,10 @@ end
 -- the screen width minus the frame margins and `rail` (the frame's own label
 -- column), clamped to the fallback geometry and a sane maximum. The screen width
 -- is an argument, so the suites pin the scale without frames.
+---@param rail number?
+---@param minimum number?
+---@param width number?
+---@return number
 function ui.timeline_track_width(rail, minimum, width)
     minimum = tonumber(minimum) or TIMELINE_WIDTH
     rail = tonumber(rail) or 0
@@ -365,6 +390,12 @@ local SHIFTED_SIM_TIMES = {
 -- Anchors a practice frame to the mainhand bar (the archive's geometry), falling back
 -- to UIParent's centre when the bar frame does not exist. The frames are built in
 -- post_init, after init_timers, so the fallback is only a guard.
+---@param self ST
+---@param frame table
+---@param point string
+---@param bar_point string
+---@param x number
+---@param y number
 local function anchor_to_mainhand_bar(self, frame, point, bar_point, x, y)
     frame:ClearAllPoints()
     local bar = self:get_bar_frame("mainhand")
@@ -386,6 +417,8 @@ end
 
 -- Base swing speed for a session: the configured override when set (a positive
 -- practice_weapon_speed), else the equipped weapon, else the engine's 3.5 s fallback.
+---@param db table
+---@return number
 local function resolve_base_speed(db)
     local override = type(db) == "table" and db.practice_weapon_speed or nil
     if type(override) == "number" and override > 0 then
@@ -395,6 +428,8 @@ local function resolve_base_speed(db)
 end
 
 -- Icon texture for a spell id through the cross-client wrappers (nil when unknown).
+---@param spell_id number|string|nil
+---@return string|number?
 local function spell_texture(spell_id)
     if not spell_id then
         return nil
@@ -430,6 +465,7 @@ end
 -- (ST.active_class), never the class being played (ST.player_class). An explicit
 -- non-playing pick owns its practice; with no active class the shared layer has
 -- no class features and never guesses.
+---@return table?
 local function practice_class_module()
     local class_key = ST.active_class
     if type(class_key) ~= "string" or class_key == "" then
@@ -455,6 +491,7 @@ end
 -- and this is the UI's seam over it. It is a ui-table member and NOT a
 -- file-scope local on purpose: this module sits at the Lua 5.1 local ceiling
 -- (199 of 200), so a 200th file-scope local would be a LOAD FAILURE.
+---@param key string
 function ui.canonical_key(key)
     local H = practice_harness()
     if not H or type(H.practice_canonical_key) ~= "function" then
@@ -466,6 +503,7 @@ end
 -- The drill ids that belong to THIS class: the class module's published drill
 -- list (the new drills) and the harness registry's entries for the class (the
 -- shipped drills). A class's own drills win over any inherited or shared key.
+---@param class_key string?
 local function practice_own_drill_keys(class_key)
     local out = {}
     local seen = {}
@@ -473,6 +511,7 @@ local function practice_own_drill_keys(class_key)
     if not H then
         return out
     end
+    ---@param key string
     local function push(key)
         if type(key) ~= "string" or key == "" or seen[key] then
             return
@@ -494,6 +533,8 @@ local function practice_own_drill_keys(class_key)
 end
 
 -- Is the drill key one of the class's own?
+---@param own_keys table
+---@param key string
 local function practice_owns_drill(own_keys, key)
     if type(own_keys) ~= "table" or type(key) ~= "string" then
         return false
@@ -520,6 +561,7 @@ end
 -- The built-in drill the class's shipped session grades (its drill key), or nil.
 -- The class module names it: ST.<CLASS>.practice_scenario_key() (the hunter's
 -- accessor carries the older get_ prefix - both spellings are read).
+---@return string?
 local function practice_class_scenario_key()
     local module = practice_class_module()
     if type(module) ~= "table" then
@@ -648,6 +690,7 @@ end
 -- The class's scenario id (optional): the class lane owns the name its rotation
 -- scenario is registered under. It may publish a string or a function that
 -- returns one; the engine's own table is the fallback.
+---@return string?
 local function practice_scenario_id()
     local module = practice_class_module()
     if type(module) ~= "table" then
@@ -674,6 +717,7 @@ end
 -- the actions it names - in the rotation's own priority order, with the class's
 -- own labels - for the scenario panel's buttons. A class that publishes none
 -- keeps the guide slot vocabulary.
+---@return table?
 local function practice_rotation_entries()
     local module = practice_class_module()
     if type(module) ~= "table" then
@@ -709,6 +753,7 @@ end
 -- The rotation family the running client uses (optional): the class lane may
 -- publish it (ST.<CLASS>.practice_rotation_family). It is the panel's readout -
 -- which rotation the scenario is grading against.
+---@return string?
 local function practice_rotation_family()
     local module = practice_class_module()
     if type(module) ~= "table" then
@@ -734,6 +779,8 @@ end
 -- The contract itself lives in guard.lua (one implementation for the whole addon):
 -- this is the refusal flavour of it (count + print every time).
 local START_BLOCK_SITE = "practice:start"
+---@param self ST
+---@param msg string
 local function note_start_block(self, msg)
     st.guard.refusal(self or ST, START_BLOCK_SITE, msg)
 end
@@ -743,6 +790,8 @@ end
 -- The refusal is counted (the /st diag report reads the count) and printed with
 -- its reason.
 local CAST_BLOCK_SITE = "practice:cast"
+---@param self ST
+---@param msg string
 local function note_cast_block(self, msg)
     st.guard.refusal(self or ST, CAST_BLOCK_SITE, msg)
 end
@@ -760,6 +809,7 @@ end
 -- These are ui-table members rather than file-scope locals on purpose: this
 -- module sits at the Lua 5.1 local ceiling (199 of 200), so one more file-scope
 -- local would be a LOAD FAILURE.
+---@return STPracticePanel?, table?
 function ui.practice_panel()
     local module = practice_class_module()
     if type(module) ~= "table" then
@@ -813,6 +863,7 @@ end
 
 -- The active class's drill definition for one key (the class's own label and
 -- spell-id/name art rule), or nil when the class cannot map the key.
+---@param key string
 function ui.practice_class_def(key)
     local panel = ui.practice_panel()
     if not panel or type(panel.label) ~= "function" then
@@ -872,21 +923,31 @@ end
 -- Is one of the active class's drill sessions running?
 function ui.practice_drill_running()
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.running) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
         return false
     end
-    local ok, running = pcall(panel.session.running, ui)
+    ---@cast session table
+    if type(session.running) ~= "function" then
+        return false
+    end
+    local ok, running = pcall(session.running, ui)
     return ok and running == true
 end
 
 -- Start the active class's own drill session through its provider, then run the
 -- shared session trailer (fresh score, progression, panel). Returns false when
 -- the class has no runnable shell.
+---@param self ST
+---@param now number
 function ui.practice_start_drill(self, now)
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.start) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
+        return false
+    end
+    ---@cast session table
+    if type(session.start) ~= "function" then
         return false
     end
     -- The panel order must resolve key-for-key (unknown-hide in build): a drill
@@ -906,7 +967,7 @@ function ui.practice_start_drill(self, now)
     if type(duration) ~= "number" or duration <= 0 then
         duration = 3.5
     end
-    local ok, started = pcall(panel.session.start, self, now, ui,
+    local ok, started = pcall(session.start, self, now, ui,
         { base_speed = duration })
     if not ok or not started then
         return false
@@ -916,6 +977,8 @@ end
 
 -- The shared drill-session trailer: everything every class's own drill start
 -- does after it has built its session state.
+---@param self ST
+---@param now number
 function ui.begin_drill_session(self, now)
     local pr = st.practice
     if not pr then
@@ -967,13 +1030,18 @@ end
 
 -- The running drill session's fight state (nil when no class drill session
 -- exists or the provider has no state seam).
+---@return table?
 function ui.practice_drill_active()
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.active) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
         return nil
     end
-    local ok, active = pcall(panel.session.active, ui)
+    ---@cast session table
+    if type(session.active) ~= "function" then
+        return nil
+    end
+    local ok, active = pcall(session.active, ui)
     if not ok then
         return nil
     end
@@ -981,13 +1049,19 @@ function ui.practice_drill_active()
 end
 
 -- Begin (or re-begin) the active class's drill run - the Start/Stop Fight button.
+---@param self ST
+---@param now number
 function ui.practice_begin_fight(self, now)
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.begin) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
         return false
     end
-    local ok = pcall(panel.session.begin, self, now, ui)
+    ---@cast session table
+    if type(session.begin) ~= "function" then
+        return false
+    end
+    local ok = pcall(session.begin, self, now, ui)
     if not ok then
         note_start_block(self, "Practice drill fight cannot begin (shell error).")
         return false
@@ -996,33 +1070,43 @@ function ui.practice_begin_fight(self, now)
 end
 
 -- End the active class's drill run (the session object survives for a re-begin).
+---@param self ST
 function ui.practice_end_fight(self)
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.end_session) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
         return false
     end
-    pcall(panel.session.end_session, self, ui)
+    ---@cast session table
+    if type(session.end_session) ~= "function" then
+        return false
+    end
+    pcall(session.end_session, self, ui)
     return true
 end
 
 -- Stop the active class's drill session (nil-safe: a half-loaded shell still
 -- tears the session down). Returns true when the provider owned the teardown.
+---@param self ST
 function ui.practice_stop_drill(self)
     local panel = ui.practice_panel()
-    if not panel or type(panel.session) ~= "table"
-        or type(panel.session.running) ~= "function" then
+    local session = panel and panel.session
+    if not panel or type(session) ~= "table" then
         return false
     end
-    local ok_run, running = pcall(panel.session.running, ui)
+    ---@cast session table
+    if type(session.running) ~= "function" then
+        return false
+    end
+    local ok_run, running = pcall(session.running, ui)
     if not ok_run or not running then
         return false
     end
-    if type(panel.session.stop) ~= "function" then
+    if type(session.stop) ~= "function" then
         note_start_block(self, "Practice drill session end skipped (shell missing).")
         return true
     end
-    local ok_end = pcall(panel.session.stop, self, ui)
+    local ok_end = pcall(session.stop, self, ui)
     if not ok_end then
         note_start_block(self, "Practice drill session end skipped (shell error).")
     end
@@ -1117,6 +1201,8 @@ local function current_day()
 end
 
 -- The addon's profile table (nil-safe: a half-loaded addon has no db yet).
+---@param self ST
+---@return table?
 local function profile_table(self)
     if type(self) ~= "table" then
         return nil
@@ -1154,6 +1240,8 @@ ui.UNKNOWN_DRILL_KEY = "_unknown"
 -- under that drill's id. Then the class's OWN drills win over any inherited or
 -- shared key: the shipped key stands only when the class owns it, so a class
 -- that owns its own drills never grades under somebody else's key.
+---@param class_key string?
+---@return string?
 local function progress_drill_key(class_key)
     if type(class_key) ~= "string" then
         return nil
@@ -1183,6 +1271,7 @@ end
 -- It is printed through self:Print and NOT through the badge-gated announce():
 -- a progression dead end must be reported even when the badge is off. Once per
 -- session - the latch is cleared with the session (begin_progress_session).
+---@param self ST
 function ui.announce_not_persistable(self)
     if ui.progress_persist_notice then
         return false
@@ -1205,6 +1294,7 @@ end
 -- understand) and P.is_current says whether a blob is one this build understands.
 -- The hook asks the shared helper instead of comparing schema versions itself, so
 -- ONE source of truth owns the rule.
+---@param self ST
 function ui.ensure_progress_profile(self)
     if ui.progress_profile then
         return ui.progress_profile
@@ -1255,6 +1345,8 @@ end
 -- Writes the live progression state into the profile. The profile KEY is replaced
 -- with a new table every time (never edited in place), and the write is skipped
 -- entirely when a newer build owns the saved blob.
+---@param self ST
+---@param now? number
 function ui.persist_progress(self, now)
     local profile = profile_table(self)
     local P = st.practice_progress
@@ -1282,6 +1374,8 @@ end
 -- seconds while a session runs (never one per attempt). The swap is NOT what makes
 -- the state durable - the profile already mirrors the live tables, and the client
 -- serialises the SavedVariables at logout.
+---@param self ST
+---@param now? number
 function ui.maybe_persist_progress(self, now)
     local stamp = now or api.get_time()
     if type(ui.progress_last_save) ~= "number" then
@@ -1296,6 +1390,7 @@ end
 
 -- Is the panel's level badge enabled? The db key must be exactly true (the
 -- standing rule: nil = off, == false hides), so a fresh profile shows nothing.
+---@param self ST
 function ui.badge_is_enabled(self)
     if type(self) ~= "table" or type(self.get_class_table) ~= "function" then
         return false
@@ -1310,6 +1405,8 @@ end
 -- Turns the badge on or off. The options page owns the widget (spec §7 step 3);
 -- this entry point is what it calls. The toggle is written to the class table so
 -- it survives a reload.
+---@param self ST
+---@param enabled boolean
 function ui.set_badge_enabled(self, enabled)
     self = self or ST
     local on = (enabled == true)
@@ -1327,6 +1424,8 @@ end
 -- A chat notice. The notices ride the badge's opt-in: with the toggle off the
 -- progression runs silently (the data is still collected and saved), so nothing
 -- changes for an existing user until the operator-gated toggle is turned on.
+---@param self ST
+---@param text string
 local function announce(self, text)
     local owner = self or ST
     if not ui.badge_enabled then
@@ -1339,19 +1438,23 @@ local function announce(self, text)
 end
 
 -- The level-up notice.
+---@param self ST
+---@param info table
 local function announce_level_up(self, info)
     if type(info) ~= "table" then
         return
     end
     if (info.renown or 0) > 0 then
         announce(self, string.format("Practice level up: renown %d (level %d).",
-            info.renown, info.level) --[[@as Frame]])
+            info.renown, info.level))
     else
         announce(self, string.format("Practice level up: level %d.", info.level))
     end
 end
 
 -- The achievement notices (the ids the predicates unlocked in this session).
+---@param self ST
+---@param ids table
 local function announce_unlocks(self, ids)
     if type(ids) ~= "table" then
         return
@@ -1368,6 +1471,8 @@ local function announce_unlocks(self, ids)
 end
 
 -- A session begins: a fresh pure session, the live clock stamp and the drill key.
+---@param self ST
+---@param now number
 function ui.begin_progress_session(self, now)
     local P = st.practice_progress
     -- D6 re-entry guard: several mode starts call this unconditionally after a
@@ -1408,6 +1513,8 @@ end
 -- the session streak, the per-drill mastery window and the lifetime stats counters.
 -- A level-up persists immediately (the only write an attempt can cause); every
 -- other attempt only touches memory.
+---@param self ST
+---@param grade string
 function ui.record_progress_attempt(self, grade)
     local P = st.practice_progress
     local S = st.practice_stats
@@ -1509,6 +1616,9 @@ end
 -- the XP, the mastery, the streaks and the lifetime counters. This is the single
 -- entry point every graded attempt goes through (the engine's grading path calls
 -- it), so the score and the progression can never drift apart.
+---@param self ST
+---@param grade string
+---@param lead_ms? number
 function ui.record_graded_attempt(self, grade, lead_ms)
     local pr = st.practice
     if not pr or not grade then
@@ -1529,6 +1639,8 @@ end
 
 -- The session ends: the completion bonus, the daily streak, the time active, the
 -- bounded history and the achievement evaluation. The write happens once, here.
+---@param self ST
+---@param now? number
 function ui.end_progress_session(self, now)
     local P = st.practice_progress
     local S = st.practice_stats
@@ -1572,6 +1684,8 @@ function ui.end_progress_session(self, now)
     -- its unlock flags live in progress.global.unlocks - so it needs its own
     -- evaluation, or every account-scoped achievement stays locked for good.
     local account = P.profile_snapshot(progress, stats_snapshot, P.GLOBAL_SCOPE)
+    ---@cast snapshot table
+    ---@cast account table
     local unlocked = P.evaluate_unlocks_both(progress, class_key, snapshot, account)
     ui.progress_new_unlocks = unlocked.newly
     announce_unlocks(self, unlocked.newly)
@@ -1610,6 +1724,8 @@ end
 -- A logout is NOT a session end: the frames are left alone (tearing them down
 -- there is a separate risk), and the flush is idempotent - a session that is
 -- already closed flushes nothing.
+---@param self ST
+---@param now? number
 function ui.flush_progress_session(self, now)
     self = self or ST
     if type(ui.progress_session) ~= "table" then
@@ -1636,6 +1752,7 @@ end
 -- would count XP that no longer exists.
 --
 -- The pure module owns the session's shape, so the fresh session comes from it.
+---@param self? table
 function ui.reset_progress_session(self)
     self = self or ST
     local P = st.practice_progress
@@ -1671,6 +1788,7 @@ end
 
 -- Repaints the badge: the class level, the XP into the level, the level bar and the
 -- XP the live session earned. Hidden unless the opt-in toggle is on.
+---@param self ST
 function ui.update_badge(self)
     local badge = ui.badge_frame
     if not badge then
@@ -1730,6 +1848,7 @@ end
 -- the paladin engine name, else the ACTIVE class's own drill label, else the raw
 -- key. The class owns its labels (class-isolation 2026-10-21): the shared layer
 -- asks the provider, never a named module.
+---@param key string
 local function ability_display_name(key)
     local pr = st.practice
     local ab = pr and pr.ABILITIES[key]
@@ -1747,6 +1866,8 @@ local function ability_display_name(key)
 end
 
 -- Icon texture for an ability key (panel icons, timeline cast events).
+---@param key string
+---@return number|string?
 local function ability_texture(key)
     local pr = st.practice
     local ab = pr and pr.ABILITIES[key]
@@ -1763,6 +1884,10 @@ end
 -- codebase's set-once latch pattern (nextaction_ui.lua set_icon_cooldown). `state` is
 -- the per-swipe bookkeeping table ({swipe_set, swipe_prev}); an upward jump in
 -- remaining means a new cooldown started without an observed gap.
+---@param state table
+---@param cooldown table
+---@param remaining number
+---@param full_duration number
 local function set_swipe(state, cooldown, remaining, full_duration)
     remaining = remaining or 0
     if remaining > (state.swipe_prev or 0) + 0.1 then
@@ -1782,6 +1907,8 @@ end
 
 -- The archive's button widget (create_toggle_button 735-759), minus the toggle state
 -- colours the practice UI sets through update_button.
+---@param parent table
+---@param label string
 local function create_button(parent, label)
     local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
     btn:SetSize(90, 22)
@@ -1803,6 +1930,9 @@ local function create_button(parent, label)
 end
 
 -- A hairline section divider (the reference panel divides its blocks with one).
+---@param parent table
+---@param y number
+---@return Texture
 local function create_separator(parent, y)
     local line = parent:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(0.45, 0.45, 0.45, 0.7)
@@ -1815,6 +1945,9 @@ end
 -- action-bar linking: right-click assigns a session-local key through the capture
 -- overlay, left-click casts): icon texture, border, ability-cooldown swipe,
 -- GCD swipe + GCD dim overlays, keybind label, left-click cast.
+---@param parent table
+---@param key string
+---@param ab table
 local function create_ability_icon(parent, key, ab)
     local icon = CreateFrame("Frame", nil, parent)
     icon:SetSize(ICON_SIZE, ICON_SIZE)
@@ -1900,6 +2033,7 @@ end
 --=========================================================================================
 -- Frame construction (called once from ST.PALADIN.post_init, out of combat)
 --=========================================================================================
+---@param self ST
 function ui.init(self)
     if ui.panel then
         return
@@ -1960,8 +2094,14 @@ end
 -- Fallback chain is LSM font -> STANDARD_TEXT_FONT -> the classic client font,
 -- all pcall-guarded and nil-safe so a missing LSM / throwing Fetch / missing
 -- STANDARD / missing db never throws out of the result build.
+---@param text table?
+---@param self ST
 local function apply_result_font(text, self)
-    if type(text) ~= "table" or type(text.SetFont) ~= "function" then
+    if type(text) ~= "table" then
+        return
+    end
+    ---@cast text table
+    if type(text.SetFont) ~= "function" then
         return
     end
     local size = 28
@@ -1976,6 +2116,7 @@ local function apply_result_font(text, self)
             font_key = hand_db.text_font
         end
     end
+    ---@type string?
     local std = rawget(_G, "STANDARD_TEXT_FONT") or RESULT_FALLBACK_FONT
     local path
     if type(LSM) == "table" and type(LSM.Fetch) == "function" then
@@ -2003,6 +2144,7 @@ local function apply_result_font(text, self)
     end
 end
 
+---@param self ST
 function ui.build_result_frame(self)
     local result = CreateFrame("Frame", addon_name .. "PracticeResultFrame", UIParent)
     ui.result_frame = result
@@ -2020,6 +2162,7 @@ function ui.build_result_frame(self)
     result:SetAlpha(0)
 end
 
+---@param self ST
 function ui.build_panel(self)
     local panel = CreateFrame("Frame", addon_name .. "PracticeControlFrame", UIParent,
         "BackdropTemplate")
@@ -2192,6 +2335,7 @@ function ui.build_panel(self)
     end
 
     panel.separators = {}
+    ---@param at_y number
     local function add_separator(at_y)
         panel.separators[#panel.separators + 1] = create_separator(panel, at_y)
     end
@@ -2432,6 +2576,7 @@ end
 --=========================================================================================
 -- Bar mappings (phase 2: the panel icon bar itself; action-bar overlays land in phase 3)
 --=========================================================================================
+---@param self ST
 function ui.build_bar_mappings(self)
     local panel = ui.panel
     if not panel or not panel.ability_icons then
@@ -2504,6 +2649,8 @@ end
 
 -- The practice order mapped to the player's own keys: { [ability_key] = "SHIFT-2" }.
 -- Returns nil when the client cannot answer, else the table plus how many keys matched.
+---@param order table?
+---@return table<string, string>?, number?
 function ui.detected_keybinds(order)
     local by_spell = ui.detect_action_bindings()
     if not by_spell then
@@ -2564,6 +2711,7 @@ end
 -- Invisible click targets for SetOverrideBindingClick (archive init 506-522). The
 -- buttons live on the panel so they die with it; bindings are applied by
 -- rebind_keys() and cleared on stop().
+---@param self ST
 function ui.build_key_buttons(self)
     local panel = ui.panel
     if not panel then
@@ -2598,6 +2746,7 @@ end
 -- Applies the session-local keybinds as override bindings (archive rebind_keys
 -- 1309-1326, minus persistence). Safe to call under lockdown: it simply skips the
 -- apply and leaves the labels alone.
+---@param self ST
 function ui.rebind_keys(self)
     local panel = ui.panel
     if not panel or not ui.buttons then
@@ -2627,6 +2776,7 @@ function ui.rebind_keys(self)
 end
 
 -- Refreshes the keybind labels on the panel icons from ui.keybinds.
+---@param self ST
 function ui.update_keybind_labels(self)
     local panel = ui.panel
     if not panel or not panel.ability_icons then
@@ -2728,6 +2878,8 @@ local function get_or_create_key_capture_frame()
 end
 
 -- Starts capturing a key for an ability (right-click a panel icon). Pre-init safe.
+---@param self ST
+---@param ability_key string
 function ui.start_key_capture(self, ability_key)
     self = self or ST
     if not ui.active or not ability_key then
@@ -2751,6 +2903,8 @@ function ui.start_key_capture(self, ability_key)
 end
 
 -- Stores a captured key (archive finish_key_capture 4157-4186, minus persistence).
+---@param self ST
+---@param bind string
 function ui.finish_key_capture(self, bind)
     self = self or ST
     local ability_key = ui.key_capture_ability
@@ -2768,6 +2922,7 @@ function ui.finish_key_capture(self, bind)
     self:Print(string.format("Practice key for %s set to %s.", name, bind))
 end
 
+---@param self ST
 function ui.cancel_key_capture(self)
     ui.key_capture_ability = nil
     local f = ui.key_capture_frame
@@ -2784,6 +2939,7 @@ end
 
 -- Restores the default keybinds and detaches every overlay (archive
 -- reset_all_mappings 3944-3964, minus persistence).
+---@param self ST
 function ui.reset_keybinds(self)
     self = self or ST
     ui.detach_all_overlays(self)
@@ -2808,6 +2964,8 @@ end
 -- Haste button clicks (archive bl/hp button bodies 762-789): Bloodlust refuses while
 -- a fight runs (auto-controlled there) or the rotation is locked; the haste pot goes
 -- through the direct setter so no GCD starts, like the archive's button path.
+---@param self ST
+---@param which string
 function ui.click_haste(self, which)
     self = self or ST
     if not ui.active then
@@ -2853,6 +3011,7 @@ end
 
 -- Countdown + active/disabled visuals for the three haste buttons (archive
 -- sim_update 3336-3364 countdown halves + set_haste_buttons_enabled 1234-1256).
+---@param self ST
 function ui.update_haste_buttons(self)
     local panel = ui.panel
     if not panel then
@@ -2903,6 +3062,7 @@ end
 
 -- Dims the Bloodlust/Haste-pot buttons while a rotation is locked (archive
 -- set_haste_buttons_enabled 1234-1256).
+---@param enabled boolean
 function ui.set_haste_buttons_enabled(enabled)
     local panel = ui.panel
     if not panel then
@@ -2924,6 +3084,8 @@ end
 -- Locks (or unlocks, on a repeat click) a practice rotation (archive
 -- set_locked_rotation 1258-1304): locking clears every haste effect and disables
 -- the haste buttons; either way the speed/GCD are re-derived immediately.
+---@param self ST
+---@param rot_key string?
 function ui.set_locked_rotation(self, rot_key)
     self = self or ST
     local pr = st.practice
@@ -2975,6 +3137,8 @@ end
 
 -- One rotation step icon (archive create_rotation_display_icon 1465-1498): a full
 -- texture plus split halves for twist steps.
+---@param parent table
+---@param size number
 local function create_rotation_icon(parent, size)
     local icon_frame = CreateFrame("Frame", nil, parent)
     icon_frame:SetSize(size, size)
@@ -3009,6 +3173,8 @@ end
 -- Paints one rotation step onto an icon frame (the archived
 -- st.bar.set_rotation_icon_texture was never ported, so the mapping lives here):
 -- twist is split Command/Blood halves, everything else a single spell texture.
+---@param icon_frame table
+---@param step table
 local function set_step_texture(icon_frame, step)
     local left_hide, right_hide = true, true
     if step == "twist" then
@@ -3045,12 +3211,15 @@ local function set_step_texture(icon_frame, step)
 end
 
 -- Exposed for the timeline band icons (same step mapping).
+---@param icon_frame table
+---@param step table
 function ui.set_step_texture(icon_frame, step)
     set_step_texture(icon_frame, step)
 end
 
 -- Builds the free-floating rotation display (archive create_rotation_display
 -- 1501-1552, session-local position).
+---@param self ST
 function ui.build_rotation_display(self)
     if not ui.panel then
         return
@@ -3099,6 +3268,7 @@ function ui.build_rotation_display(self)
 end
 
 -- Stores the dragged display position as a center offset (session-local).
+---@param self ST
 function ui.save_rotation_position(self)
     local frame = ui.rotation_display
     if not frame or not UIParent then
@@ -3121,6 +3291,8 @@ end
 -- Updates the rotation display: texts + icons, static reference, no step tracking
 -- (archive update_rotation_display 1582-1662). `rotation` may be passed by the tick
 -- to avoid a second determine_rotation call.
+---@param self ST
+---@param rotation string?
 function ui.update_rotation_display(self, rotation)
     local frame = ui.rotation_display
     if not frame then
@@ -3226,6 +3398,8 @@ end
 
 -- Timeline icon pool entry (archive get_timeline_icon 1901-1991, minus the
 -- twist-overlay badge sub-frame: twists reuse the error-border-free split look).
+---@param parent table
+---@return table
 local function get_timeline_icon(parent)
     ui.timeline_icon_pool = ui.timeline_icon_pool or {}
     ui.timeline_icon_pool_used = (ui.timeline_icon_pool_used or 0) + 1
@@ -3314,6 +3488,8 @@ local function reset_timeline_icon_pool()
 end
 
 -- Divider pool (archive 2001-2022).
+---@param parent table
+---@return table
 local function get_timeline_divider(parent)
     ui.timeline_divider_pool = ui.timeline_divider_pool or {}
     ui.timeline_divider_pool_used = (ui.timeline_divider_pool_used or 0) + 1
@@ -3344,6 +3520,8 @@ local function reset_timeline_divider_pool()
 end
 
 -- Ruler tick pool (archive 2025-2057).
+---@param parent table
+---@return table
 local function get_ruler_tick(parent)
     ui.timeline_ruler_pool = ui.timeline_ruler_pool or {}
     ui.timeline_ruler_pool_used = (ui.timeline_ruler_pool_used or 0) + 1
@@ -3383,6 +3561,8 @@ local function reset_timeline_ruler_pool()
 end
 
 -- Rotation band pool (archive 2065-2119): header bg + lane tint + label + icons.
+---@param parent table
+---@return table
 local function get_rotation_band(parent)
     ui.timeline_rotation_band_pool = ui.timeline_rotation_band_pool or {}
     ui.timeline_rotation_band_pool_used = (ui.timeline_rotation_band_pool_used or 0) + 1
@@ -3439,6 +3619,8 @@ function ui.reset_timeline_pools()
 end
 
 -- Renders the rotation bands over the ruler + lane area (archive 2137-2218).
+---@param scroll_child table
+---@param total_width number
 local function render_timeline_bands(scroll_child, total_width)
     reset_rotation_band_pool()
     local pr = st.practice
@@ -3506,6 +3688,8 @@ local function render_timeline_bands(scroll_child, total_width)
 end
 
 -- Renders the ruler ticks (archive 2221-2243).
+---@param scroll_child table
+---@param total_width number
 local function render_timeline_ruler(scroll_child, total_width)
     reset_timeline_ruler_pool()
     local pr = st.practice
@@ -3637,6 +3821,7 @@ end
 -- Builds the timeline frame hierarchy (archive create_timeline 2369-2510, trimmed).
 -- The lane list is the ACTIVE class's (ui.timeline_lanes). A class with no log lanes
 -- gets no log frame at all: the moving cue strip is its timeline.
+---@param self ST
 function ui.build_timeline(self)
     if not ui.panel or ui.timeline_frame then
         return
@@ -3812,6 +3997,8 @@ end
 -- Stores the dragged timeline position as a center offset (session-local, like the
 -- rotation display). The optional frame lets the moving cue strip save its own drag
 -- into the same offsets (both views share one place on screen).
+---@param self ST
+---@param frame? table
 function ui.save_timeline_position(self, frame)
     frame = frame or ui.timeline_frame
     if not frame or not UIParent then
@@ -3958,8 +4145,11 @@ local function playhead_class_order()
         return nil
     end
     local ok, order = pcall(panel.order)
-    if ok and type(order) == "table" and #order > 0 then
-        return order
+    if ok and type(order) == "table" then
+        ---@cast order table
+        if #order > 0 then
+            return order
+        end
     end
     return nil
 end
@@ -3990,6 +4180,8 @@ end
 -- can act on - the paladin's WotLK Hammer of Wrath on TBC is the canonical case
 -- (the panel gate was fixed by the deep audit; the strip must not re-admit it).
 -- A throwing/empty slice falls back to the full table (never a blank strip).
+---@param module table?
+---@return table?
 function ui.practice_rotation_rows(module)
     if type(module) ~= "table" then
         return nil
@@ -4007,6 +4199,7 @@ end
 -- practice order, labelled and illustrated through its own provider
 -- (`practice_class_def`). Cached per active class, so a class switch re-derives and
 -- a drill never shows another class's actions.
+---@param module table?
 function ui.playhead_cadence_rotation(module)
     if ui.playhead_cadence_class == ST.active_class and ui.playhead_cadence_rows then
         return ui.playhead_cadence_rows
@@ -4032,6 +4225,7 @@ function ui.playhead_cadence_rotation(module)
 end
 
 -- Builds the strip (called once from init, out of combat).
+---@param self ST
 function ui.build_playhead(self)
     if ui.playhead_frame or not ui.panel then
         return
@@ -4275,6 +4469,7 @@ function ui.build_playhead(self)
 end
 
 -- Reuses the schedule slot array (never a fresh table per refresh).
+---@param index number
 function ui.playhead_schedule_slot(index)
     local sched = ui.timeline_sched
     if type(sched) ~= "table" then
@@ -4292,6 +4487,9 @@ end
 -- Copies a class's `upcoming` answer into the reused schedule. Only the cues on the
 -- visible horizon are kept: the contract asks for future events, and a provider that
 -- ignores the horizon cannot inflate the schedule past the pool.
+---@param events table
+---@param now number
+---@param horizon number
 function ui.playhead_copy_upcoming(events, now, horizon)
     local count = 0
     local limit = now + (horizon or st.practice.TL_HORIZON_SECONDS)
@@ -4315,13 +4513,17 @@ end
 -- The absolute clock the cadence preview anchors to: the drill's own fight clock when
 -- it has one, else the session start. A fixed origin is what makes the cues MOVE
 -- (re-anchoring on `now` would pin every cue in place).
+---@param now number
 function ui.playhead_anchor(now)
     now = now or api.get_time()
     local panel = ui.practice_panel()
     if panel and type(panel.fight_elapsed) == "function" then
         local ok, elapsed = pcall(panel.fight_elapsed, ui, now)
-        if ok and type(elapsed) == "number" and elapsed == elapsed and elapsed >= 0 then
-            return now - elapsed
+        if ok and type(elapsed) == "number" then
+            ---@cast elapsed number
+            if elapsed == elapsed and elapsed >= 0 then
+                return now - elapsed
+            end
         end
     end
     local sim = ui.sim
@@ -4335,6 +4537,7 @@ function ui.playhead_anchor(now)
 end
 
 -- Latches the strip's title (the source line: the class's own cues or the preview).
+---@param text string
 function ui.playhead_set_title(text)
     local frame = ui.playhead_frame
     if not frame or type(frame.title) ~= "table" then
@@ -4349,6 +4552,9 @@ end
 
 -- Rebuilds the cue schedule. Never runs without a session, never while the strip is
 -- off screen (no provider reads for a hidden strip), reuses every slot.
+---@param self ST
+---@param now number
+---@param force boolean?
 function ui.playhead_refresh(self, now, force)
     if not ui.active or not ui.playhead_frame or not ui.playhead_frame:IsShown() then
         return
@@ -4395,6 +4601,7 @@ function ui.playhead_refresh(self, now, force)
             -- preview), through its FAMILY-GATED slice when it publishes one: a row
             -- another family's APL plays can never be this client's cue.
             rotation = ui.practice_rotation_rows(module)
+            ---@cast rotation table
             if type(rotation) ~= "table" or #rotation == 0 then
                 rotation = ui.playhead_cadence_rotation(module)
             end
@@ -4413,6 +4620,7 @@ end
 
 -- Positions the pooled icons from the schedule. Per frame: arithmetic + SetPoint on a
 -- handful of frames, nothing else.
+---@param now number
 function ui.playhead_draw(now)
     local frame = ui.playhead_frame
     if not frame or not ui.active or not frame:IsShown() then
@@ -4555,6 +4763,8 @@ end
 
 -- Lit while the cue's own second is due: from a breath before it until a beat after
 -- (the press window), the icon reads "click THIS one now".
+---@param at number
+---@param now number
 function ui.playhead_due(at, now)
     if type(at) ~= "number" or type(now) ~= "number" then
         return false
@@ -4563,6 +4773,9 @@ function ui.playhead_due(at, now)
 end
 
 -- Marks one pooled icon as due/queued (latched: the styles are set once per state).
+---@param icon table
+---@param at number
+---@param now number
 function ui.playhead_emphasis(icon, at, now)
     local due = ui.playhead_due(at, now)
     if icon.due == due then
@@ -4579,6 +4792,8 @@ function ui.playhead_emphasis(icon, at, now)
 end
 
 -- Dresses one pooled icon for an event (latching: never re-sets an unchanged icon).
+---@param icon table
+---@param event table
 function ui.playhead_dress(icon, event)
     local texture = event.texture
     if (not texture or texture == "") and event.spell_id then
@@ -4653,6 +4868,8 @@ function ui.playhead_clear()
 end
 
 -- Shows the strip for a session and primes its first schedule.
+---@param self ST
+---@param now number
 function ui.playhead_show(self, now)
     local frame = ui.playhead_frame
     if not frame or not ui.active then
@@ -4688,6 +4905,9 @@ end
 -- open per their session model, while the rotation scenario and the drill list
 -- have no fight of their own and run on the SESSION clock (anchored at the
 -- session second).
+---@param self ST
+---@param now number
+---@param running boolean
 function ui.playhead_session_open(self, now, running)
     now = now or api.get_time()
     ui.playhead_origin = now
@@ -4707,6 +4927,8 @@ end
 --=========================================================================================
 
 -- One proc icon: border, texture, cooldown swipe (set-once latch), countdown text.
+---@param key string
+---@param texture number|string
 local function create_proc_icon(key, texture)
     local frame = CreateFrame("Frame", nil, UIParent)
     frame:SetSize(48, 48)
@@ -4748,6 +4970,7 @@ local function create_proc_icon(key, texture)
 end
 
 -- Builds both proc icons, dimmed until their buffs run (archive start 1018-1033).
+---@param self ST
 function ui.build_proc_icons(self)
     if not ui.panel then
         return
@@ -4767,6 +4990,7 @@ end
 
 -- Drives the proc icons from the sim buffs (archive sim_update 3346-3384 halves):
 -- full alpha + swipe + countdown while the buff runs, dimmed/desaturated else.
+---@param self ST
 function ui.update_proc_icons(self)
     local icons = ui.proc_icons
     if not icons then
@@ -4774,6 +4998,10 @@ function ui.update_proc_icons(self)
     end
     local sim = ui.sim
     local now = api.get_time()
+    ---@param frame table
+    ---@param active boolean
+    ---@param expires number
+    ---@param full_duration number
     local function update_one(frame, active, expires, full_duration)
         if not frame then
             return
@@ -4815,6 +5043,9 @@ end
 --   st.practice_ui.attach_overlay(ST, ability_key, parent_frame)
 -- once the parent is known (e.g. from a future linking pass); detach_overlay and
 -- detach_all_overlays undo it. Until then overlays stay empty and cost nothing.
+---@param self ST
+---@param ability_key string
+---@param parent_frame table
 function ui.attach_overlay(self, ability_key, parent_frame)
     self = self or ST
     local pr = st.practice
@@ -4899,6 +5130,8 @@ function ui.attach_overlay(self, ability_key, parent_frame)
     }
 end
 
+---@param self ST
+---@param ability_key string
 function ui.detach_overlay(self, ability_key)
     if not ui.overlays then
         return
@@ -4913,6 +5146,7 @@ function ui.detach_overlay(self, ability_key)
     ui.overlays[ability_key] = nil
 end
 
+---@param self ST
 function ui.detach_all_overlays(self)
     if not ui.overlays then
         return
@@ -4942,10 +5176,15 @@ local FLASH_GRADE_STYLE = {
 }
 ui.FLASH_GRADE_STYLE = FLASH_GRADE_STYLE
 
+---@param self ST
+---@param ability_key string?
+---@param grade? string
 function ui.flash_overlay(self, ability_key, grade)
     if not ui.overlays or ability_key == nil then
         return
     end
+    ---@cast ability_key string
+    ---@cast grade string
     local overlay = ui.overlays[ability_key]
     if not overlay or not overlay.flash then
         return
@@ -4966,6 +5205,8 @@ end
 
 -- Per-tick overlay drive (archive update_icon_states 3594-3647, set-once variant):
 -- cooldown swipes latch like the panel icons, plus countdown text + flash fade.
+---@param self ST
+---@param now number
 function ui.update_overlays(self, now)
     if not ui.overlays then
         return
@@ -5046,6 +5287,7 @@ function ui.is_active()
     return ui.active == true
 end
 
+---@param self? table
 function ui.toggle(self)
     self = self or ST
     if ui.active then
@@ -5062,6 +5304,7 @@ end
 -- stub without the level surface simply keeps its build level. Level bumps
 -- are unbounded over a session but tiny (one per show) and level only ever
 -- orders siblings -- no leak class.
+---@param frame table
 function ui.raise_window(frame)
     if frame == nil or type(frame.GetFrameLevel) ~= "function"
         or type(frame.SetFrameLevel) ~= "function" then
@@ -5079,6 +5322,7 @@ end
 -- this: closing the options window, or pressing the page's practice button while a
 -- session runs, must leave the session alive. The panel's own X (ui.stop) is the
 -- single exit.
+---@param self? table
 function ui.open(self)
     self = self or ST
     if not ui.active then
@@ -5129,6 +5373,7 @@ end
 -- the class publishes a rotation scenario step and the swing engine is live (the
 -- rotation is timed off the swing). Shared by the session start, the Practice
 -- page's default label and the dashboard's mode cycle, so all three agree.
+---@param self ST
 function ui.practice_rotation_default_available(self)
     local dead = practice_swing_engine_dead()
     local ok_engine = true
@@ -5142,6 +5387,8 @@ end
 
 -- The practice mode the Practice page selects. An unknown or missing value means
 -- the shipped class session (the default - no default-visible change).
+---@param self ST
+---@return string?
 local function practice_mode(self)
     -- A session-local override: the twist drill press (the paladin's own drill in
     -- the drill list) hands the panel over to the class session. The override is
@@ -5216,6 +5463,9 @@ local SCENARIO_RESOURCE_KEYS = {
 -- Both stay nil when the pull is unknown (the clock is never a guess), and a
 -- context that already carries its own pull clock (a drill's synthetic one)
 -- wins - the live clock never overwrites a caller that knows better.
+---@param ctx table
+---@param now number
+---@return table
 local function apply_pull_clock(ctx, now)
     if type(ctx) ~= "table" then
         return ctx
@@ -5247,6 +5497,9 @@ end
 -- A class that publishes its own context builder (ST.<CLASS>.practice_context)
 -- owns the whole ctx; the engine's builder below is the fallback (it fills what
 -- it can see from the class's gathered guide inputs).
+---@param now number
+---@param last_action string?
+---@return table
 local function scenario_context(now, last_action)
     local module = practice_class_module()
     if type(module) == "table" and type(module.practice_context) == "function" then
@@ -5331,6 +5584,7 @@ end
 -- The class's action vocabulary for the scenario panel: the guide slot keys (the
 -- same key space the guide engine emits) plus every key the class has asked for.
 -- Ordered, so the panel's buttons never shuffle between frames.
+---@return table?
 local function scenario_guide_slots()
     local module = practice_class_module()
     local guide = type(module) == "table" and module.guide or nil
@@ -5342,6 +5596,7 @@ local function scenario_guide_slots()
 end
 
 -- Remember an action key the class asked for (the panel's button set grows with it).
+---@param key string
 local function scenario_note_action(key)
     if type(key) ~= "string" or key == "" then
         return
@@ -5371,6 +5626,8 @@ local function scenario_action_order()
     local out = {}
     local seen = {}
     local labels = {}
+    ---@param key string
+    ---@param label? string
     local function push(key, label)
         if type(key) ~= "string" or key == "" then
             return
@@ -5379,6 +5636,7 @@ local function scenario_action_order()
         if type(canonical) ~= "string" or canonical == "" then
             canonical = key
         end
+        ---@cast canonical string
         if seen[canonical] then
             return
         end
@@ -5415,6 +5673,9 @@ end
 
 -- The label the panel's button carries for an action key (the class's own label
 -- when it publishes one, the key otherwise).
+---@param key string
+---@param labels table
+---@return string?
 local function scenario_action_label(key, labels)
     if labels and labels[key] then
         return labels[key]
@@ -5428,6 +5689,8 @@ end
 -- finds the guide slot that spells it ("consecration"), so the ONE button the
 -- panel offers for a spell carries that spell's icon - and the button that used
 -- to carry it (the alias) is no longer a second button for the same spell.
+---@param key string
+---@return number|string?
 local function scenario_action_spell_id(key)
     local slots = scenario_guide_slots()
     if not slots then
@@ -5451,6 +5714,7 @@ end
 -- Created lazily on the first scenario / drill session, so the shipped panel (and
 -- its size) is untouched until a session asks for it. It carries the buttons, the
 -- prompt line and the status line.
+---@param self ST
 local function build_practice_row(self)
     local panel = ui.panel
     if not panel then
@@ -5484,6 +5748,8 @@ end
 
 -- Show or hide the practice row. The panel grows by the row's height while the row
 -- is up and shrinks back when it goes away (the shipped panel's size is restored).
+---@param self ST
+---@param visible boolean
 local function practice_row_show(self, visible)
     local row = ui.practice_row
     if not row then
@@ -5506,6 +5772,8 @@ end
 -- row grows with the button lines (the drill-list row carries two groups: the
 -- class's actions - the pick - and the class's drills). The height follows the
 -- row's button lines; the panel's height follows the row's.
+---@param self ST
+---@param lines number
 local function practice_row_set_height(self, lines)
     local row = ui.practice_row
     if not row then
@@ -5535,6 +5803,7 @@ end
 --
 -- A rebuild is a PASS: practice_row_begin opens it, the groups claim their
 -- buttons, practice_row_finish hides every pooled button no group claimed.
+---@param self ST
 local function practice_row_begin(self)
     local container = ui.practice_row_buttons
     if not container then
@@ -5553,6 +5822,14 @@ end
 --
 -- The pool lookup is inlined on purpose: the row's helpers are file-scope
 -- locals and the module sits at Lua 5.1's local limit.
+---@param self ST
+---@param container table|Frame|nil
+---@param group string
+---@param entries table
+---@param width number
+---@param per_row number
+---@param on_click fun(key: string)
+---@param first_line number
 local function practice_row_set_buttons(self, container, group, entries, width, per_row, on_click, first_line)
     if not container then
         return first_line
@@ -5618,6 +5895,8 @@ end
 
 -- The pass ends: every pooled button no group claimed is hidden. The frame stays
 -- in the pool (that is the point - the next pass reuses it).
+---@param self ST
+---@param container table|Frame|nil
 local function practice_row_finish(self, container)
     if not container then
         return
@@ -5632,6 +5911,8 @@ local function practice_row_finish(self, container)
 end
 
 -- The row's prompt line (what the rotation wants, or the drill list's header).
+---@param self ST
+---@param text string
 local function practice_row_prompt(self, text)
     if ui.practice_row_prompt then
         ui.practice_row_prompt:SetText(text or "")
@@ -5639,6 +5920,8 @@ local function practice_row_prompt(self, text)
 end
 
 -- The row's status line (the last outcome, the run summary).
+---@param self ST
+---@param text string
 local function practice_row_status(self, text)
     if ui.practice_row_status then
         ui.practice_row_status:SetText(text or "")
@@ -5659,6 +5942,8 @@ local scenario_finish
 -- cannot decide answers nil - the step is UNKNOWN, never a wrong action. A class
 -- that states an explicit HOLD answers { action = nil, hold = true } - the step is
 -- a hold (HU-8): casting during it is an illegal cast, doing nothing is correct.
+---@param self ST
+---@param now number
 local function scenario_open_step(self, now)
     local H = practice_harness()
     if not ui then
@@ -5705,6 +5990,11 @@ end
 -- that is legitimate but that the rotation did not ask for) is not a mis-pick
 -- either: the step records NO attempt (no points, no streak, no XP) and the run
 -- counts it in its neutral tally.
+---@param self ST
+---@param expected string?
+---@param actual string?
+---@param hold boolean
+---@param reason string?
 local function scenario_close_step(self, expected, actual, hold, reason)
     local H = practice_harness()
     if not H or type(ui.scenario_run) ~= "table" then
@@ -5808,6 +6098,8 @@ end
 -- The player cast an action in the scenario session: compare it with the action
 -- the class asked for. A cast with no open step is not graded (it never counts as
 -- a wrong action). A cast during an explicit HOLD is the illegal cast (HU-8).
+---@param self ST
+---@param key string
 local function scenario_cast(self, key)
     local step = ui.scenario_step
     if not step then
@@ -5818,6 +6110,9 @@ end
 
 -- One scenario tick: close an expired decision window, open the next step and
 -- finish the run when the decisions are spent.
+---@param self ST
+---@param now number
+---@param elapsed number
 local function scenario_tick_session(self, now, elapsed)
     local H = practice_harness()
     local run = ui.scenario_run
@@ -5842,6 +6137,8 @@ end
 
 -- The run is over: write the summary into the row. A run with nothing gradeable
 -- (every step unknown) reads UNKNOWN - never a perfect S.
+---@param self ST
+---@param now number
 function scenario_finish(self, now)
     local H = practice_harness()
     local summary = H and H.rotation_run_summary(ui.scenario_run) or nil
@@ -5875,6 +6172,7 @@ end
 
 -- The scenario row's content: one button per action the class can ask for, and
 -- the prompt line with the wanted action and the class's reason.
+---@param self ST
 function scenario_row_sync(self)
     if not ui.practice_row then
         return
@@ -5920,6 +6218,8 @@ end
 -- Start the rotation scenario session. Returns false when the class publishes no
 -- scenario (the caller prints the loud "not available" notice - never a silent
 -- paladin sim on the wrong class).
+---@param self ST
+---@param now number
 local function scenario_start_session(self, now)
     local H = practice_harness()
     local pr = st.practice
@@ -6023,6 +6323,7 @@ end
 -- list (the flagship practice stays reachable from the paladin's panel) and its
 -- press hands the panel over to the twist session. It is a session, not a
 -- moment-grader, so it never goes through the drill grader.
+---@param self ST
 local function drill_row_sync(self)
     if not ui.practice_row then
         return
@@ -6087,6 +6388,9 @@ end
 -- band) hang off them. Keyed on the addon object they outlived the session - a
 -- band's mis-picks survived into the next session and the drill decayed S -> F
 -- for the life of the profile.
+---@param self ST
+---@param drill_key string
+---@param pick string?
 local function drill_list_grade(self, drill_key, pick)
     local H = practice_harness()
     if not H or type(ui.drill_list) ~= "table" then
@@ -6144,6 +6448,8 @@ end
 -- The player pressed an ACTION in the drill-list row: that action is the pick.
 -- The drill the panel currently has selected is graded with it (the pick-based
 -- drills need it), and the pick stays for the next drill press.
+---@param self ST
+---@param action_key string
 function drill_list_pick_press(self, action_key)
     if type(ui.drill_list) ~= "table" then
         return
@@ -6169,6 +6475,8 @@ end
 -- Press one drill: grade it through the class's own grader, with the pick the
 -- panel supplied. A grader that cannot judge (nil) reads UNKNOWN and records no
 -- attempt - a grade is never invented.
+---@param self ST
+---@param drill_key string
 function drill_list_press(self, drill_key)
     if type(ui.drill_list) ~= "table" then
         return
@@ -6191,6 +6499,8 @@ end
 
 -- Start the drill-list session. Returns false when the class publishes no drills
 -- (the caller prints the loud "not available" notice).
+---@param self ST
+---@param now number
 local function drill_list_start_session(self, now)
     local H = practice_harness()
     local pr = st.practice
@@ -6270,6 +6580,7 @@ local function drill_list_start_session(self, now)
     return true
 end
 
+---@param self ST
 function ui.start(self)
     self = self or ST
     if ui.active then
@@ -6483,6 +6794,7 @@ function ui.start(self)
     self:Print("Practice mode started. Type /st practice to stop.")
 end
 
+---@param self ST
 function ui.stop(self)
     self = self or ST
     if not ui.active then
@@ -6594,6 +6906,7 @@ end
 
 -- Start/Stop Fight: toggle a fight inside an already running session (the archive split
 -- start()/start_fight(); phase 2 starts the first fight with the session).
+---@param self ST
 function ui.toggle_fight(self)
     self = self or ST
     if not ui.active then
@@ -6622,6 +6935,7 @@ function ui.toggle_fight(self)
     end
 end
 
+---@param self ST
 function ui.start_fight(self)
     self = self or ST
     if not ui.active or (ui.sim and ui.sim.fight_active)
@@ -6715,6 +7029,7 @@ function ui.start_fight(self)
     ui.sync_to_addon(self)
 end
 
+---@param self ST
 function ui.stop_fight(self)
     self = self or ST
     local pr = st.practice
@@ -6784,14 +7099,20 @@ end
 st.guard.label("practice", "Practice")
 local PRACTICE_ERROR_SITE = "practice:tick"
 
+---@param self ST
+---@param err table|string
 local function note_practice_error(self, err)
     st.guard.note(self or ST, PRACTICE_ERROR_SITE, err)
 end
 
+---@param self ST
+---@return boolean
 local function practice_quarantined(self)
     return st.guard.quarantined(self or ST, PRACTICE_ERROR_SITE)
 end
 
+---@param self ST
+---@param elapsed number
 function ui.tick(self, elapsed)
     if not ui.active then
         return
@@ -6996,6 +7317,7 @@ end
 --=========================================================================================
 -- Bridge: mirror the simulation onto the addon's live state
 --=========================================================================================
+---@param self ST
 function ui.sync_to_addon(self)
     self = self or ST
     -- A running class drill owns the bridge through its provider: the hunter
@@ -7039,6 +7361,7 @@ function ui.sync_to_addon(self)
     -- spell_length feeds the guide's G input through main.lua's
     -- get_spell_gcd_duration / set_gcd_times_before_swing_seconds.
     local g = self.gcd
+    ---@cast g table
     local gcd_changed = (g.duration ~= sim.effective_gcd) or (g.spell_length ~= sim.effective_gcd)
     g.duration = sim.effective_gcd
     g.spell_length = sim.effective_gcd
@@ -7077,6 +7400,8 @@ end
 -- Shifts every still-future simulation deadline by `shift` seconds - the real-combat
 -- pause of the sim. Deadlines that already passed before the pause stay expired, so an
 -- expiring buff cannot be kept alive by combat.
+---@param sim table
+---@param shift number
 function ui.shift_sim_times(sim, shift)
     if not sim or not shift or shift <= 0 then
         return
@@ -7093,6 +7418,7 @@ end
 
 -- Restores the addon's live state after the session ends: the swing bar goes to its
 -- idle (full) look, the real GCD values come back, and the real auras take over.
+---@param self ST
 function ui.clear_addon_state(self)
     -- A drill session restores its own live state through its provider: the
     -- hunter/druid only recompute bar visibility; the shaman/rogue return the
@@ -7120,6 +7446,7 @@ function ui.clear_addon_state(self)
     self:on_bar_inactive("mainhand")
 
     local g = self.gcd
+    ---@cast g table
     g.duration = ui.saved_gcd_duration
     g.spell_length = ui.saved_gcd_spell_length
     g.expires = nil
@@ -7143,6 +7470,8 @@ end
 --=========================================================================================
 -- Simulated casts
 --=========================================================================================
+---@param self ST
+---@param key string
 function ui.cast_key(self, key)
     self = self or ST
     if not ui.active then
@@ -7334,6 +7663,7 @@ end
 --=========================================================================================
 -- Icon states (set-once swipes, per nextaction_ui.lua)
 --=========================================================================================
+---@param self ST
 function ui.refresh_icons(self)
     local sim = ui.sim
     if not sim then
@@ -7383,6 +7713,7 @@ end
 --=========================================================================================
 -- Panel display updates
 --=========================================================================================
+---@param self ST
 function ui.update_info(self)
     local panel = ui.panel
     if not panel or not panel.info_text then
@@ -7473,6 +7804,8 @@ function ui.update_info(self)
 end
 
 -- Fight clock line (archive sim_update 3387-3394, text half).
+---@param self ST
+---@param now number
 function ui.update_fight_timer(self, now)
     local panel = ui.panel
     if not panel or not panel.fight_timer_text then
@@ -7503,6 +7836,7 @@ function ui.update_fight_timer(self, now)
     end
 end
 
+---@param self ST
 function ui.update_button(self)
     local panel = ui.panel
     if not panel or not panel.fight_btn then
@@ -7527,6 +7861,7 @@ function ui.update_button(self)
     end
 end
 
+---@param self ST
 function ui.update_hint(self)
     local panel = ui.panel
     if not panel or not panel.hint_text then
@@ -7562,6 +7897,8 @@ end
 --=========================================================================================
 -- Result popup ("TWIST!" / "MISS")
 --=========================================================================================
+---@param self ST
+---@param feedback string
 function ui.show_result(self, feedback)
     local result = ui.result_frame
     if not result then
@@ -7607,6 +7944,7 @@ end
 
 -- Archive fade (sim_update 3290-3301): full alpha until the last 0.3 s of the timer,
 -- then a linear fade over that window.
+---@param elapsed number
 function ui.update_result_fade(elapsed)
     if not ui.result_remaining or ui.result_remaining <= 0 then
         return
@@ -7626,6 +7964,7 @@ function ui.update_result_fade(elapsed)
     end
 end
 
+---@param self ST
 function ui.update_result_font(self)
     local result = ui.result_frame
     if not result then
@@ -7646,6 +7985,7 @@ end
 -- nil-safe (a fresh profile has no bests yet); writes never touch tables outside the
 -- addon's own db. Practice stays paladin-only: the score accumulates twist attempts,
 -- and only the paladin twist sim produces those.
+---@param self ST
 function ui.load_bests(self)
     self = self or ST
     ui.bests = nil
@@ -7671,6 +8011,7 @@ end
 -- wins outright, an equal score with a tighter mean error wins the tiebreak, and the
 -- best single-attempt grade rides along (rank-ordered, never downgrades). Fights with
 -- no attempts save nothing. Only the addon's own class table is written.
+---@param self ST
 function ui.maybe_save_bests(self)
     self = self or ST
     local pr = st.practice
@@ -7738,6 +8079,7 @@ end
 
 -- Repaints the panel score line: running score, hits/attempts, mean timing error,
 -- last grade and the persistent best. Reuses the panel frame; no new frames.
+---@param self ST
 function ui.update_score(self)
     local panel = ui.panel
     if not panel or not panel.score_text then
@@ -7770,6 +8112,8 @@ end
 -- a nil pool runs every path below exactly as before (unknown-hides). The
 -- display shows the first active pool in rage > mana > focus order and hides
 -- otherwise, so sessions without a pool see no change.
+---@param self ST
+---@param opts table
 function ui.set_session_rage_pool(self, opts)
     local pr = st.practice
     if not pr or type(pr.new_rage_state) ~= "function" then
@@ -7783,6 +8127,9 @@ function ui.set_session_rage_pool(self, opts)
     return ui.rage_pool
 end
 
+---@param self ST
+---@param max number
+---@param costs table
 function ui.set_session_mana_pool(self, max, costs)
     local pr = st.practice
     if not pr or type(pr.new_mana_state) ~= "function" then
@@ -7794,6 +8141,8 @@ function ui.set_session_mana_pool(self, max, costs)
     return ui.mana_pool
 end
 
+---@param self ST
+---@param max number
 function ui.set_session_focus_pool(self, max)
     local pr = st.practice
     if not pr or type(pr.new_focus_state) ~= "function" then
@@ -7805,6 +8154,7 @@ function ui.set_session_focus_pool(self, max)
 end
 
 -- Clear every session pool (stop() runs this; sessions begin pool-less).
+---@param self ST
 function ui.clear_session_pools(self)
     ui.rage_pool = nil
     ui.mana_pool = nil
@@ -7818,6 +8168,7 @@ end
 
 -- Paint the resource line for the active pool, or hide it when no pool is
 -- active or readable. Nil-safe: no panel or no pool reads as empty.
+---@param self ST
 function ui.update_resource_display(self)
     local panel = ui.panel
     if not panel or not panel.resource_text then
@@ -7857,6 +8208,7 @@ end
 -- added to the archive's 8 px default gap so the defaults (0, 0) reproduce the archive
 -- layout exactly. Never runs during combat lockdown: a deferred apply waits for the
 -- driver tick.
+---@param self ST
 function ui.apply_settings(self)
     self = self or ST
     local panel = ui.panel
@@ -7884,6 +8236,7 @@ end
 -- Stores the dragged position as offsets from the bar's top-right corner (the panel is
 -- a UIParent child with scale 1 and the bar defaults to scale 1; a rescaled bar only
 -- affects where a stored offset lands, never the frame maths).
+---@param self ST
 function ui.save_position(self)
     local panel = ui.panel
     local bar = self:get_bar_frame("mainhand")
@@ -7935,6 +8288,8 @@ ui.design_targets = {
         title = "Practice panel",
         get_frame = function() return ui.panel end,
         available = function() return ui.is_active() end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local panel = ui.panel
             if not panel then
@@ -7958,6 +8313,8 @@ ui.design_targets = {
         title = "Practice rotation display",
         get_frame = function() return ui.rotation_display end,
         available = function() return ui.is_active() end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local frame = ui.rotation_display
             if not frame then
@@ -7982,6 +8339,8 @@ ui.design_targets = {
         title = "Practice timeline",
         get_frame = function() return ui.timeline_frame end,
         available = function() return ui.is_active() end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local frame = ui.timeline_frame
             if not frame then
@@ -8007,6 +8366,8 @@ ui.design_targets = {
         title = "Hunter shot report",
         get_frame = function() return ui.hunter_report_frame end,
         available = function() return ui.hunter_report_visible == true end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local frame = ui.hunter_report_frame
             if not frame then
@@ -8028,6 +8389,8 @@ ui.design_targets = {
         title = "Warrior Execute report",
         get_frame = function() return ui.warrior_execute_report_frame end,
         available = function() return ui.warrior_execute_report_visible == true end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local frame = ui.warrior_execute_report_frame
             if not frame then
@@ -8062,6 +8425,7 @@ local HUNTER_REPORT_TEXT_WIDTH = 236
 -- Builds the report frame on first use (UIParent only; never the panel, so hunters
 -- without a practice session still get the screen). The owner is unused: the frame
 -- needs no addon state, and the session-independent toggle passes ST through.
+---@param self ST
 function ui.build_hunter_report(self)
     if ui.hunter_report_frame then
         return
@@ -8117,6 +8481,7 @@ end
 -- Renders the rolling last-N shots into the report frame. The live cast window for
 -- the buffer clause is base + observed mean through the hunter_window kernel when it
 -- is loaded; nil omits the clause.
+---@param self ST
 function ui.render_hunter_report(self)
     self = self or ST
     local frame = ui.hunter_report_frame
@@ -8147,6 +8512,7 @@ end
 -- Shows (building and rendering first) or hides the report. Session-independent: safe
 -- before init and without a running fight. Building under combat lockdown is
 -- refused (no frame to show); hiding still works.
+---@param self ST
 function ui.toggle_hunter_report(self)
     self = self or ST
     ui.build_hunter_report(self)
@@ -8184,6 +8550,7 @@ local WARRIOR_EXECUTE_REPORT_TEXT_WIDTH = 236
 -- warriors without a practice session still get the screen). The owner is
 -- unused: the frame needs no addon state, and the session-independent toggle
 -- passes ST through.
+---@param self ST
 function ui.build_warrior_execute_report(self)
     if ui.warrior_execute_report_frame then
         return
@@ -8237,6 +8604,7 @@ function ui.build_warrior_execute_report(self)
 end
 
 -- Renders the rolling last-N entries into the report frame.
+---@param self ST
 function ui.render_warrior_execute_report(self)
     self = self or ST
     local frame = ui.warrior_execute_report_frame
@@ -8270,6 +8638,7 @@ end
 -- Shows (building and rendering first) or hides the report. Session-independent:
 -- safe before init and without a running fight. Building under combat lockdown
 -- is refused (no frame to show); hiding still works.
+---@param self ST
 function ui.toggle_warrior_execute_report(self)
     self = self or ST
     ui.build_warrior_execute_report(self)

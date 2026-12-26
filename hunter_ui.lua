@@ -42,7 +42,7 @@
 --=========================================================================================
 local addon_name, st = ...
 local LSM = LibStub("LibSharedMedia-3.0")
-local api = st.api
+local api = st.api ---@type STApi
 -- Access probes captured at load (the compat.lua pattern): the read paths below
 -- test them per value so a legitimately ABSENT id/name on classic never reads as
 -- "restricted" (review fix: bare canaccessallvalues(nil) errors/raises on clients
@@ -50,7 +50,7 @@ local api = st.api
 local canaccessvalue_local = canaccessvalue
 local canaccessallvalues_local = canaccessallvalues
 ---@secret-guard v accessible
----@param v any
+---@param v table|string|number|boolean|nil
 ---@return boolean
 local function value_readable(v)
     if v == nil then return false end
@@ -63,6 +63,9 @@ local function value_readable(v)
     end
     return true
 end
+---@param a table|string|number|boolean|nil
+---@param b table|string|number|boolean|nil
+---@return boolean
 local function all_readable(a, b)
     if a == nil or b == nil then return false end
     if type(canaccessallvalues_local) == "function" then
@@ -231,12 +234,14 @@ local TICK_QUARANTINE_THROWS = 25
 
 -- Raw world latency in seconds: the same basis the swing maths and the shaman/paladin
 -- helpers consume.
+---@param self table
 local function world_latency_seconds(self)
     return ((self.latency and self.latency.world_ms) or 0) / 1000
 end
 
 -- Effective visibility (a hidden parent hides its children; the widgets below now hang
 -- off the hand's anchor frame, so the ranged bar's own Hide() has to be read here).
+---@param frame table?
 local function frame_visible(frame)
     if not frame then
         return false
@@ -255,6 +260,7 @@ end
 -- The ACTIVITY gate is deliberately not part of this answer (main.lua's hand_is_in_use):
 -- the set must keep painting while the activity gate hides the bar (HU-37). The CONFIG
 -- half of the visibility rule is ranged_ui_allowed below.
+---@param self table
 local function ranged_bar_ready(self)
     return self.ranged ~= nil and self:bar_is_enabled("ranged") == true
 end
@@ -263,6 +269,8 @@ end
 -- hand enable flags only. The aspect icon's own gate uses this (2026-11-18): the icon is
 -- an IDENTITY display and must stay live out of combat / with "in combat only" set, but a
 -- switched-off class, hand or spec still hides it.
+---@param self table
+---@param db table?
 local function ranged_config_allowed(self, db)
     if type(db) == "table" and db.class_enabled == false then
         return false
@@ -285,6 +293,8 @@ end
 -- means the bar is visible, and main.lua only shows a hand after the same rule passed,
 -- so the answer is already known. Nil-safe: a sandbox that does not model main.lua
 -- skips the legs it does not provide.
+---@param self table
+---@param db table?
 local function ranged_ui_allowed(self, db)
     if not ranged_config_allowed(self, db) then
         return false
@@ -303,6 +313,7 @@ end
 
 -- Whether the hunter melee stack is on. Nil-safe: only an explicit false turns it
 -- off, so a profile saved before the key existed reads the shipped ON behaviour.
+---@param self table
 local function melee_stack_on(self)
     local db = self:get_class_table()
     return type(db) == "table" and db.hunter_melee_stack ~= false
@@ -311,6 +322,8 @@ end
 -- Is a melee hand built? HU-22 lazy bars means an unequipped/disabled hand has no
 -- frames; a sandbox without bar_is_built is treated as built (its frames are the
 -- fixture's own contract).
+---@param self table
+---@param hand string
 local function hand_is_built(self, hand)
     if type(self.bar_is_built) == "function" then
         return self:bar_is_built(hand) == true
@@ -323,6 +336,8 @@ end
 -- can carry a secret value (type() still says number, a comparison raises); the stack and
 -- the power bar must not throw on one, so a restricted width reads as "unknown" and the
 -- caller falls back to the configured/default width instead of quarantining the tick.
+---@param value table|string|number|boolean|nil
+---@return number?
 local function readable_width(value)
     if type(value) ~= "number" then
         return nil
@@ -413,6 +428,8 @@ end
 -- and install the hunter hook once. Returns nil when the hand has no anchor frame (no
 -- built hand); in that degenerate build the ranged bar's own tick stays the only source,
 -- which is exactly the pre-fix wiring.
+---@param self table
+---@return table?
 local function claim_tick_host(self)
     local anchor = self.ranged and self.ranged.anchor_frame
     if not anchor then
@@ -431,6 +448,7 @@ end
 
 -- One anchor-tick frame: keep the host on the bar's layering, pin the melee stack, then
 -- update the set unless the ranged bar's own tick is going to run this frame.
+---@param self table
 local function tick_once(self)
     sync_tick_host_layering()
     -- 2026-11-18: the melee stack is a LAYOUT invariant, not a per-bar paint. This tick
@@ -451,6 +469,7 @@ end
 -- throwing tick must never break the OnUpdate chain. The per-subfeature sites inside
 -- ui.update already isolate their own throws, so this catches only the entry's own
 -- failure path; after TICK_QUARANTINE_THROWS the hook gives up and the set hides.
+---@param self table
 function ui.poll(self)
     if not self then
         return
@@ -503,6 +522,7 @@ end
 -- because the old re-anchor was gated on cast-bar visibility, which is true for the
 -- Auto Shot window in every ranged cycle. Here the position is the requested layout,
 -- not a transient state, so the window cannot move it.
+---@param self table
 local function apply_melee_stack_pass(self)
     if not melee_stack_on(self) or not ranged_bar_ready(self) then
         return
@@ -561,6 +581,7 @@ end
 -- can grow a hook that calls back into the layout pass, and a nested pass would fight
 -- its own SetPoints; the flagged mode is a no-op and is cleared even on a throw so one
 -- isolated failure can never disable the stack for the rest of the session.
+---@param self table
 function ui.apply_melee_stack(self)
     if ui.applying_stack then
         return
@@ -575,6 +596,7 @@ end
 
 -- Turn the stack off: restore each built melee hand's own width and saved LibWindow
 -- position. Only the geometry is restored; no saved key is written by either path.
+---@param self table
 function ui.restore_melee_layout(self)
     if type(self.configure_bar_size_and_positions) ~= "function" then
         return
@@ -594,6 +616,8 @@ end
 -- display name is the SECOND return so Era still has its label while probing by
 -- id. A cold spell cache on a name family therefore degrades to the id, never to
 -- a nil token.
+---@param spell_id number|string?
+---@return number|string|nil, string?
 local function resolve_spell(spell_id)
     local name = api.GetSpellInfo(spell_id)
     if type(name) ~= "string" then
@@ -617,6 +641,11 @@ end
 -- SetPoint/width below still reads exactly what it read when they were the bar's
 -- children.
 --=========================================================================================
+---@param parent table?
+---@param ranged_frame table?
+---@param texture string?
+---@param font_path string?
+---@param db_hand table
 local function create_cast_bar(parent, ranged_frame, texture, font_path, db_hand)
     local frame = CreateFrame("Frame", addon_name .. "HunterCastBar",
         parent or ranged_frame or UIParent)
@@ -682,6 +711,8 @@ end
 -- Lazy secret-safe StatusBar fallback for WoW Forever when UnitCastingInfo returns
 -- restricted start/end timestamps. Created only on demand (never at build time so the
 -- build-time widget census stays untouched).
+---@param frame table
+---@return table
 local function ensure_secret_cast_bar(frame)
     if frame.secret_bar then
         return frame.secret_bar
@@ -707,6 +738,8 @@ local function ensure_secret_cast_bar(frame)
     return sb
 end
 
+---@param parent table
+---@param ranged_frame table?
 local function create_range_helper(parent, ranged_frame)
     local helper = CreateFrame("Frame", addon_name .. "HunterRangeHelper",
         parent or ranged_frame or UIParent)
@@ -718,6 +751,11 @@ local function create_range_helper(parent, ranged_frame)
     return helper
 end
 
+---@param parent table
+---@param ranged_frame table?
+---@param texture string?
+---@param font_path string?
+---@param text_size number
 local function create_rapid_fire_bar(parent, ranged_frame, texture, font_path, text_size)
     local bar = CreateFrame("StatusBar", addon_name .. "HunterRapidFireBar",
         parent or ranged_frame or UIParent)
@@ -756,6 +794,7 @@ local function create_rapid_fire_bar(parent, ranged_frame, texture, font_path, t
     return bar
 end
 
+---@param parent table
 local function create_aspect_icon(parent)
     local icon = CreateFrame("Frame", addon_name .. "HunterAspectIcon",
         parent or UIParent)
@@ -773,6 +812,8 @@ local function create_aspect_icon(parent)
     return icon
 end
 
+---@param ranged_frame table?
+---@return table?, table?
 local function create_cast_zone(ranged_frame)
     -- The movement-safe cast zone lives on the ranged bar's visuals frame (the same
     -- surface the paladin twist band uses): a texture on the bar frame itself would
@@ -804,6 +845,9 @@ local function create_cast_zone(ranged_frame)
     return zone, marker
 end
 
+---@param cast_frame table
+---@param font_path string?
+---@return table?
 local function create_target_warning(cast_frame, font_path)
     -- H1 target warning label (see the TARGET_WARNING_* constants): a red text line
     -- above the cast bar, CENTER-fallback when no frame exists to hang it on.
@@ -824,12 +868,17 @@ local function create_target_warning(cast_frame, font_path)
     return label
 end
 
+---@param name string
+---@param parent table
+---@param font_path string?
+---@param text_size? number
 local function create_badge(name, parent, font_path, text_size)
     -- The tracked-icon pattern (reference ClassMods.lua:6224-6279): icon texture with
     -- the standard inset, an additive gold glow overlay, one text. Callers place the
     -- text (BW: the countdown above the icon; Frenzy: the stack count bottom-right).
     -- The six lazy 20px badges pass no text size; default to 10px so labels like
     -- "FEED -25%" fit inside the 20px icon instead of overflowing into neighbours.
+    ---@cast text_size number
     if type(text_size) ~= "number" or text_size <= 0 then
         text_size = 10
     end
@@ -864,6 +913,8 @@ local function create_badge(name, parent, font_path, text_size)
     return frame
 end
 
+---@param self table
+---@param ranged_frame table
 function ui.build(self, ranged_frame)
     local db_hand = self:get_hand_table("ranged")
     -- No ranged row means no configuration to build the hunter UI from. Report
@@ -993,6 +1044,7 @@ function ui.reset_ready()
     ui.ready = false
 end
 
+---@param self table
 function ui.init(self)
     -- Called from ST.HUNTER.post_init; also retried from the per-frame hook when the
     -- creation was deferred (combat lockdown) or the ranged bar was not ready yet.
@@ -1072,6 +1124,8 @@ local function read_live_cast()
     if name == auto_name then
         return nil
     end
+    ---@cast cast_start number
+    ---@cast cast_end number
     if type(cast_start) ~= "number" or type(cast_end) ~= "number" or cast_end <= cast_start then
         return nil
     end
@@ -1116,6 +1170,9 @@ end
 -- inside window is cached: past and future recompute every tick like the reference
 -- (UI.lua:421-426 returns nil without caching outside the window), so the
 -- per-frame cost is one pure-arithmetic call until the window opens.
+---@param self table
+---@param now number
+---@return number?, number?
 local function get_hidden_window(self, now)
     local ranged = self.ranged
     if not ranged then
@@ -1160,6 +1217,9 @@ end
 -- Auto Shot window face is a thin strip anchored at the ranged bar; the normal
 -- cast face is anchored one strip-height + stack gap higher. Re-anchoring only
 -- on a face/height change keeps per-frame ticks free of SetPoint churn.
+---@param frame table
+---@param is_window boolean
+---@param cast_height number
 local function apply_cast_face(frame, is_window, cast_height)
     local strip_h = AUTO_STRIP_HEIGHT
     local height = is_window and strip_h or cast_height
@@ -1205,6 +1265,10 @@ local function hide_cast_bar()
     ui.cast_anchor = nil
 end
 
+---@param mode string
+---@param name string?
+---@param remaining number
+---@param spell_id number|string|nil
 local function update_cast_text(mode, name, remaining, spell_id)
     -- One SetText per tenth of a second and per label identity, mirroring the
     -- reference's _lastRemTenth / _lastCastSpellId gates (UI.lua:1075-1095).
@@ -1225,6 +1289,9 @@ local function update_cast_text(mode, name, remaining, spell_id)
     end
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_cast_bar(self, db, now)
     local frame = ui.cast_frame
     if db.hunter_cast_bar_enabled == false then
@@ -1321,6 +1388,8 @@ function ui.update_cast_bar(self, db, now)
         hide_cast_bar()
         return
     end
+    ---@cast window_start number
+    ---@cast window_duration number
     apply_cast_face(frame, mode ~= "cast", height)
 
     -- Progress through the active face, clamped like the reference before it is drawn.
@@ -1339,7 +1408,7 @@ function ui.update_cast_bar(self, db, now)
             if canaccessvalue(cast_key) then
                 if ui.cast_key ~= cast_key then
                     ui.cast_key = cast_key
-                    local stamped = now - cast_start
+                    local stamped = now - (cast_start or 0)
                     if type(stamped) == "number" and stamped > 0 and stamped <= duration then
                         ui.cast_anchor = now - stamped
                     else
@@ -1459,6 +1528,9 @@ end
 -- `ranged.start` + `synced_duration or speed` bounds it, otherwise it hides itself.
 -- Pinned in tests/hunter_state.lua section W (disabled / absent / throwing zone never
 -- changes the bar frame or the swing state).
+---@param self table
+---@param db table
+---@param now number
 function ui.update_cast_zone(self, db, now)
     local zone = ui.cast_zone
     if not zone then
@@ -1533,6 +1605,8 @@ end
 -- (hunter_target_warning_enabled strictly true shows; the options pass wires the
 -- default): a disabled widget performs no unit reads at all. Unknown hides: the label
 -- only shows on an explicit true from ST.HUNTER.get_target_warning.
+---@param self table
+---@param db table
 function ui.update_target_warning(self, db)
     local label = ui.target_warning
     if not label then
@@ -1601,6 +1675,9 @@ end
 -- crossing, so a just-signalled answer IS the current one; past this window the poll
 -- resumes (the same 0.5 s discipline as main.lua's SWING_RANGE_CACHE_SECONDS).
 local SPELL_RANGE_CACHE_SECONDS = 0.5
+---@param token number|string|table|nil
+---@param fallback_id number|string|nil
+---@return boolean|number?
 local function probe_in_range(token, fallback_id)
     -- A fresh SPELL_RANGE_CHECK_UPDATE answer for the same spell wins over the poll: it is
     -- the client's own edge signal (Forever arms it through C_Spell.EnableSpellRangeCheck,
@@ -1627,6 +1704,7 @@ local function probe_in_range(token, fallback_id)
         return answer
     end
     if token ~= nil then
+        ---@cast token number|string
         answer = api.IsSpellInRange(token, "target")
     end
     if answer == nil and fallback_id ~= nil and fallback_id ~= token then
@@ -1635,10 +1713,14 @@ local function probe_in_range(token, fallback_id)
     return answer
 end
 
+---@param value table|string|number|boolean|nil
+---@return boolean
 local function probe_is_true(value)
     return value == true or value == 1
 end
 
+---@param value table|string|number|boolean|nil
+---@return boolean
 local function probe_is_false(value)
     return value == false or value == 0
 end
@@ -1654,6 +1736,8 @@ end
 -- IsSpellInRange probes stay behind this file's per-subfeature guard
 -- (hunter_ui:range_helper), so one throwing probe degrades the strip only;
 -- the HU-24 protected-call watch on Forever stays an in-client probe (P4).
+---@param spell_id number|string|nil
+---@return number?, number?
 local function spell_range_edge(spell_id)
     if type(api.GetSpellInfo) ~= "function" then
         return nil, nil
@@ -1784,6 +1868,8 @@ function ui.spell_range_band()
     return nil
 end
 
+---@param self table
+---@param db table
 function ui.update_range_helper(self, db)
     local helper = ui.range_helper
     if db.hunter_range_helper_enabled == false then
@@ -1910,6 +1996,9 @@ end
 --=========================================================================================
 -- Rapid Fire bar (reference ClassMods.lua:5879-6024)
 --=========================================================================================
+---@param self table
+---@param db table
+---@param now number
 function ui.update_rapid_fire(self, db, now)
     local bar = ui.rapid_fire_bar
     if db.hunter_rapid_fire_bar_enabled == false then
@@ -2016,6 +2105,7 @@ end
 -- throttled to the aspect cadence. BW reads the player's own buffs through compat's
 -- frozen scan_player_aura contract; Frenzy reads the pet's buffs through the same
 -- UnitAura wrapper (a different unit - the scan helper is player-only by contract).
+---@param db table
 local function badge_row_anchor(db)
     -- Continue the aspect icon's fallback chain: the badge row sits left of the aspect
     -- icon when that is enabled, else left of the range helper when that is, else left
@@ -2123,6 +2213,9 @@ local function update_frenzy_badge()
     end
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_pet_badges(self, db, now)
     local bw_badge = ui.bw_badge
     local frenzy_badge = ui.frenzy_badge
@@ -2186,6 +2279,9 @@ local function ensure_oom_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_oom_viper(self, db, now)
     local badge = ui.oom_badge
     if db.hunter_oom_viper_badge_enabled ~= true then
@@ -2263,6 +2359,9 @@ local function ensure_lnl_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_lnl_badge(self, db, now)
     local badge = ui.lnl_badge
     if db.hunter_lnl_badge_enabled ~= true then
@@ -2342,6 +2441,9 @@ local function ensure_trap_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_trap_badge(self, db, now)
     -- Tracker lifetime (P2, trap R2): expire/trigger-clear the hunter trap
     -- tracker on this tick even when the badge itself is disabled, so
@@ -2422,6 +2524,7 @@ end
 -- the widget is created lazily on the first low tick (never in build) so the
 -- build-time widget census is untouched until reconcile hoists it - the
 -- OOM/LnL/trap badge pattern. Unknown/no-pet/dead hides: never a false Mend cue.
+---@param db table
 local function pet_low_threshold(db)
     local t = tonumber(db.hunter_pet_low_threshold)
     if type(t) ~= "number" then
@@ -2440,6 +2543,7 @@ end
 -- fabricated low or healthy face. "no_pet" is the zero-max answer a client
 -- without a pet gives; "dead" (zero current, positive max) is a pet Mend Pet
 -- cannot heal - Revive Pet is a different action and gets no badge.
+---@param db table
 local function pet_low_state(db)
     if type(api.UnitHealth) ~= "function" or type(api.UnitHealthMax) ~= "function" then
         return "unknown", nil
@@ -2504,6 +2608,9 @@ local function ensure_pet_low_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_pet_low_badge(self, db, now)
     local badge = ui.pet_low_badge
     -- Shipped-on nil-safe gate (see section header): only explicit false hides.
@@ -2584,6 +2691,8 @@ end
 -- urgency (the damage penalty is the Mad state's).
 -- The badge row extends one step left of the pet-low badge (the pet-low
 -- anchor chain is unchanged: feed/ammo sit left of it, never move it).
+---@param db table
+---@param right table|Frame|nil
 local function reminder_row_anchor(db, right)
     -- The badge chain from the row anchor rightward: BW -> Frenzy -> OOM ->
     -- LnL -> trap -> pet-low, then the caller's own right neighbour (feed for
@@ -2662,6 +2771,9 @@ local function ensure_pet_feed_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_pet_feed_badge(self, db, now)
     local badge = ui.pet_feed_badge
     -- Shipped-on nil-safe gate (see section header): only explicit false hides.
@@ -2737,6 +2849,7 @@ end
 -- the build-time widget census is untouched - the pet-low pattern verbatim.
 -- The badge row extends one step left of the FEED badge (or the pet-low badge
 -- when FEED is off/absent).
+---@param db table
 local function ammo_low_threshold(db)
     local t = tonumber(db.hunter_ammo_low_threshold)
     if type(t) ~= "number" then
@@ -2779,6 +2892,9 @@ local function ensure_ammo_badge()
     return badge
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_ammo_badge(self, db, now)
     local badge = ui.ammo_badge
     -- Shipped-on nil-safe gate (see section header): only explicit false hides.
@@ -2818,6 +2934,7 @@ function ui.update_ammo_badge(self, db, now)
         ui.ammo_item_id = item_id
         local icon = nil
         if type(api.GetItemIcon) == "function" then
+            ---@cast item_id number
             icon = api.GetItemIcon(item_id)
         end
         if icon then
@@ -2854,6 +2971,9 @@ function ui.update_ammo_badge(self, db, now)
     end
 end
 
+---@param self table
+---@param db table
+---@param now number
 function ui.update_aspect_icon(self, db, now)
     local icon = ui.aspect_icon
     if db.hunter_aspect_icon_enabled == false then
@@ -2961,6 +3081,8 @@ end
 -- current visual state alone: the icon is an IDENTITY display that must stay visible out
 -- of combat, so the show-rule branch hides the ranged set but lets the icon's own updater
 -- decide its state.
+---@param self table
+---@param keep_aspect? boolean
 function ui.hide_all(self, keep_aspect)
     hide_cast_bar()
     if ui.range_helper then
@@ -3014,6 +3136,7 @@ function ui.hide_all(self, keep_aspect)
     ui.ammo_scan_at = nil
 end
 
+---@param self table
 function ui.update(self)
     -- Two tick sources, never both in one frame (HU-37): the ranged bar's per-frame
     -- tick while that bar is visible, and the anchor hook (ui.poll) whenever that tick
@@ -3074,6 +3197,7 @@ function ui.update(self)
     st.guard.run(self, "hunter_ui:aspect_icon", ui.update_aspect_icon, self, db, now)
 end
 
+---@param self table
 function ui.force_rapid_fire_refresh(self)
     -- Readiness (23989) resets Rapid Fire's cooldown; the reference forces the Rapid
     -- Fire bar's next scan immediately (ForceHunterRapidFireRefresh, ClassMods.lua:
@@ -3083,6 +3207,8 @@ function ui.force_rapid_fire_refresh(self)
     ui.rf_scan_at = nil
 end
 
+---@param self table
+---@param hand string
 function ui.on_bar_update(self, hand)
     -- Dispatched from ST.HUNTER.on_bar_update for the mainhand and ranged bars. The
     -- mainhand tick retries the deferred frame creation (a lockdown build is retried

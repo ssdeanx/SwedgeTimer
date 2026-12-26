@@ -511,6 +511,8 @@ st.warrior_guide.TACTICAL_MASTERY_RAGE_CAP = 25
 
 -- Rage surviving a stance swap: at most the cap with Tactical Mastery, nothing
 -- without it (an unknown talent reads as no talent). Unknown rage answers nil.
+---@param rage number
+---@param tactical_mastery table
 function st.warrior_guide.rage_after_stance_swap(rage, tactical_mastery)
     if type(rage) ~= "number" or rage ~= rage then
         return nil
@@ -533,10 +535,14 @@ end
 -- non-numeric stack with a non-numeric remaining never prompts (an unreadable
 -- debuff is not a readable need). A NaN input answers like unknown, never
 -- like a need.
+---@param stacks number?
+---@param remaining number?
+---@param refresh_window number?
 function st.warrior_guide.should_refresh_sunder(stacks, remaining, refresh_window)
     if type(refresh_window) ~= "number" or refresh_window ~= refresh_window then
         refresh_window = st.warrior_guide.SUNDER_REFRESH_DEFAULT
     end
+    ---@cast refresh_window number
     if type(stacks) == "number" and stacks == stacks
         and stacks < st.warrior_guide.SUNDER_STACKS_MAX then
         return true
@@ -555,6 +561,9 @@ end
 -- options lane, OUT). A missing Rend (nil remaining) reads as apply once
 -- enabled, like the arms/druid nil rule. Consumed by rule R (the SoD rend
 -- slot; no slot names "rend" on Forever yet - filed).
+---@param remaining number?
+---@param enabled boolean?
+---@param refresh_window number?
 function st.warrior_guide.should_maintain_rend_outside_arms(remaining, enabled, refresh_window)
     if enabled ~= true then
         return false
@@ -562,6 +571,7 @@ function st.warrior_guide.should_maintain_rend_outside_arms(remaining, enabled, 
     if type(refresh_window) ~= "number" or refresh_window ~= refresh_window then
         refresh_window = REND_REFRESH_DEFAULT
     end
+    ---@cast refresh_window number
     if remaining == nil then
         return true
     end
@@ -580,6 +590,9 @@ end
 -- the warrior map needs in-client confirmation), so the helper requires "in
 -- a stance", not a named one. Consumed by rule D (the SoD op slot).
 st.warrior_guide.SOD_OP_STANCE_AURA_ID = 426969 -- UNCONFIRMED
+---@param has_gate_aura boolean
+---@param stance_form number
+---@param op_ready boolean?
 function st.warrior_guide.should_stance_dance_op(has_gate_aura, stance_form, op_ready)
     if has_gate_aura ~= true then
         return false
@@ -602,6 +615,9 @@ end
 -- unlearned Hamstring never prompts either. Consumed by rule W (the Era
 -- hamstring slot + the base/Forever sixth slot).
 st.warrior_guide.HAMSTRING_RAGE_THRESHOLD_ERA = 80
+---@param rage number
+---@param hamstring_known table
+---@param rage_threshold number
 function st.warrior_guide.should_weave_hamstring(rage, hamstring_known, rage_threshold)
     if hamstring_known ~= true then
         return false
@@ -633,6 +649,8 @@ end
 -- KNOWN sub-threshold health withholds the dump. The gate is a prohibition on a
 -- filler, not a spend the player cannot afford, so an unreadable phase keeps the
 -- legacy shape instead of silencing the dump.
+---@param inputs table
+---@param execute_pct number
 function st.warrior_guide.dump_blocked_in_execute(inputs, execute_pct)
     if type(inputs) ~= "table" then
         return false
@@ -694,6 +712,7 @@ st.warrior_guide.STANCE_ACTIONS = {
 -- tbc-new sim/warrior/overpower.go `ExtraCastCondition = StanceMatches(
 -- BattleStance)`). An unknown stance never withholds (unknown hides, and the
 -- legacy behaviour stays byte-identical where the provider feeds no stance).
+---@param stance table
 function st.warrior_guide.stance_allows_op(stance)
     if stance == nil then
         return true
@@ -705,6 +724,7 @@ end
 -- `BattleStance|BerserkerStance` and the tbc-new sim with
 -- `StanceMatches(BerserkerStance|BattleStance)`). An unknown stance never
 -- withholds.
+---@param stance table
 function st.warrior_guide.stance_allows_execute(stance)
     if stance == nil then
         return true
@@ -720,6 +740,9 @@ end
 -- `925 + 21*extraRage`), so the pool is empty afterwards on the draining
 -- families. A family whose sim does not drain keeps the base spend. An
 -- unreadable pool answers nil (never a guess).
+---@param rage number
+---@param cost number
+---@param drains_all table
 function st.warrior_guide.rage_after_execute(rage, cost, drains_all)
     if type(rage) ~= "number" or rage ~= rage then
         return nil
@@ -772,6 +795,7 @@ st.warrior_guide.ACTION_REASONS = {
 
 -- The reason for an action, or nil for an unknown key (the caller shows no
 -- reason rather than an invented one).
+---@param action string
 function st.warrior_guide.action_reason(action)
     if type(action) ~= "string" then
         return nil
@@ -887,6 +911,8 @@ st.warrior_guide.UTILITY_LINES = {
 -- right now. Every gate is a "known" gate (unknown hides): a spell the client does
 -- not have, an unreadable cooldown, an unreadable buff and an unreadable rage pool
 -- all withhold the prompt.
+---@param line table
+---@param inputs table
 function st.warrior_guide.utility_line_due(line, inputs)
     if type(line) ~= "table" or type(inputs) ~= "table" then
         return false
@@ -919,6 +945,9 @@ end
 
 -- Pure: the utility spine's pick - the first line of the fed order whose read says
 -- the APL wants it now. nil when nothing is due (or the provider fed no order).
+---@param order string
+---@param inputs table
+---@return string?
 function st.warrior_guide.utility_spine_pick(order, inputs)
     if type(order) ~= "table" or type(inputs) ~= "table" then
         return nil
@@ -938,6 +967,8 @@ end
 -- Stance on Era / SoD / TBC / WotLK, Battle Stance on Forever, whose Stance Dance
 -- toggle ships off). nil when the stance is unknown (the guide would not know the
 -- player is already in it) or when the player is already in it.
+---@param stance string
+---@param wanted string
 function st.warrior_guide.utility_stance_action(stance, wanted)
     if type(stance) ~= "string" or stance == "" then
         return nil
@@ -960,6 +991,9 @@ end
 -- wait -> 2457 -> 11585 -> 2458). The weave only runs where the running family's APL
 -- carries it (the provider's family gate) and only while the Overpower window is
 -- live. An unknown stance never asks (unknown hides).
+---@param stance string
+---@param weave boolean?
+---@param op_context boolean?
 function st.warrior_guide.utility_weave_stance(stance, weave, op_context)
     if weave ~= true or op_context ~= true then
         return nil
@@ -993,6 +1027,8 @@ st.warrior_guide.CORE_ORDER_BANDS = {
 -- The run-level band for the core-order drill. A negative or unreadable
 -- mis-pick count answers nil (never a grade on a guess); any reserve
 -- violation is an F whatever the count.
+---@param mis_picks number
+---@param violations number
 function st.warrior_guide.core_order_band(mis_picks, violations)
     if type(mis_picks) ~= "number" or mis_picks ~= mis_picks or mis_picks < 0 then
         return nil
@@ -1015,6 +1051,7 @@ end
 -- second, B at a fifth, C at the window's edge, D inside it. The two F cases
 -- (Bloodthirst already ready, or no rage for either core) are the caller's
 -- verdict, because they are about the press, not the margin.
+---@param margin number
 function st.warrior_guide.ww_delay_band(margin)
     if type(margin) ~= "number" or margin ~= margin then
         return nil
@@ -1039,6 +1076,7 @@ end
 -- sim's own upkeep line fires below five stacks), so the band reads the
 -- resulting count: five stacks is the full upkeep (S), one stack is nearly
 -- gone (D), and an expired debuff is an F.
+---@param stacks_after number
 function st.warrior_guide.sunder_upkeep_band(stacks_after)
     if type(stacks_after) ~= "number" or stacks_after ~= stacks_after then
         return nil
@@ -1065,8 +1103,11 @@ end
 -- is S (within one GCD of the crossing), A one GCD late, B two, and a short
 -- pool is C (the burn was clean) or D (the burn was late). The lateness is
 -- optional: without it the pool band alone decides.
+---@param pool_full boolean?
+---@param lateness_gcds number?
 function st.warrior_guide.execute_burn_band(pool_full, lateness_gcds)
     local late = type(lateness_gcds) == "number" and lateness_gcds == lateness_gcds
+    ---@cast lateness_gcds number
     if pool_full == true then
         if not late then
             return "S"
@@ -1188,6 +1229,7 @@ st.warrior_guide.HS_QUEUE_BANDS = {
 
 -- Pure: the band for a press's margin (the room on the tighter of the two
 -- edges). nil for an unreadable margin (never a guessed grade).
+---@param margin number
 function st.warrior_guide.hs_queue_band(margin)
     if type(margin) ~= "number" or margin ~= margin then
         return nil
@@ -1208,6 +1250,8 @@ end
 --   speed                    the mainhand's swing duration (the weapon speed)
 --   dual_wielding            true when the player really has an offhand weapon
 -- nil when the drill cannot judge it (unknown readings, or no offhand weapon).
+---@param inputs table
+---@return string?
 function st.warrior_guide.hs_queue_grade(inputs)
     if type(inputs) ~= "table" then
         return nil
@@ -1254,6 +1298,9 @@ end
 -- either clock is unknown. swing_resets == false is the Forever client
 -- (Forever Slam never resets the swing, so the cast cannot collide): always
 -- "clean". A nil swing_resets keeps the classic assumption.
+---@param cast_remaining number
+---@param swing_remaining number
+---@param swing_resets boolean?
 function st.warrior_guide.slam_cast_safety(cast_remaining, swing_remaining, swing_resets)
     if type(cast_remaining) ~= "number" or type(swing_remaining) ~= "number" then
         return nil
@@ -1286,7 +1333,11 @@ st.warrior_guide.DESYNC_ALERT_GAP = 0.3
 -- Absolute distance between the two next landings; nil when either clock is
 -- unknown (never guess - an unreadable clock hides the widget, see the
 -- widget path in classes/warrior.lua).
+---@param mh_remaining number?
+---@param oh_remaining number?
 function st.warrior_guide.swing_sync_gap(mh_remaining, oh_remaining)
+    ---@cast mh_remaining number
+    ---@cast oh_remaining number
     if type(mh_remaining) ~= "number" or type(oh_remaining) ~= "number" then
         return nil
     end
@@ -1300,6 +1351,9 @@ end
 -- (boundary inclusive, like the slam boundary above), "clean" outside it,
 -- nil on an unknown gap. A non-numeric window falls back to the module
 -- constant (never to 0 - a zero window would pin the alert on).
+---@param mh_remaining number?
+---@param oh_remaining number?
+---@param gap number?
 function st.warrior_guide.swing_sync_status(mh_remaining, oh_remaining, gap)
     local distance = st.warrior_guide.swing_sync_gap(mh_remaining, oh_remaining)
     if distance == nil then
@@ -1308,6 +1362,7 @@ function st.warrior_guide.swing_sync_status(mh_remaining, oh_remaining, gap)
     if type(gap) ~= "number" or gap ~= gap then
         gap = st.warrior_guide.DESYNC_ALERT_GAP
     end
+    ---@cast gap number
     if distance <= gap then
         return "clash"
     end
@@ -1318,6 +1373,9 @@ end
 -- 1 = MH landing); nil when unplaceable (unknown clocks, a non-positive MH
 -- speed, or an OH landing outside the current MH swing - the widget hides
 -- instead of guessing).
+---@param mh_remaining number
+---@param oh_remaining number
+---@param mh_speed number
 function st.warrior_guide.swing_sync_fraction(mh_remaining, oh_remaining, mh_speed)
     if type(mh_remaining) ~= "number" or type(oh_remaining) ~= "number"
         or type(mh_speed) ~= "number" then
@@ -1344,6 +1402,9 @@ end
 -- missing clock or a disabled toggle never suppresses. The class module owns
 -- the capture (classes/warrior.lua on_aura_change) and the badge readout; this
 -- stays family-agnostic and pure.
+---@param commanding_expires number?
+---@param now number
+---@param suppress_enabled boolean?
 function st.warrior_guide.should_suppress_battle_shout(commanding_expires, now, suppress_enabled)
     if suppress_enabled ~= true then
         return false
@@ -1351,6 +1412,7 @@ function st.warrior_guide.should_suppress_battle_shout(commanding_expires, now, 
     if type(commanding_expires) ~= "number" or type(now) ~= "number" then
         return false
     end
+    ---@cast commanding_expires number
     if commanding_expires ~= commanding_expires or now ~= now then
         return false
     end
@@ -1362,10 +1424,14 @@ end
 -- Shout badge doubles as its readout while suppressing (same widget, so the
 -- build-time census holds); the fallback shadow is applied by the aura scan,
 -- never here.
+---@param commanding_expires number?
+---@param now number
+---@return string?
 function st.warrior_guide.get_commanding_display(commanding_expires, now)
     if type(commanding_expires) ~= "number" or type(now) ~= "number" then
         return nil
     end
+    ---@cast commanding_expires number
     if commanding_expires ~= commanding_expires or now ~= now then
         return nil
     end
@@ -1382,6 +1448,8 @@ end
 -- when rage was unreadable); this only counts and averages, never re-grades.
 -- A NaN rage reads as unknown (never feeds the mean); a non-table log
 -- summarizes empty (never a guess).
+---@param samples table?
+---@param count number?
 function st.warrior_guide.summarize_execute(samples, count)
     local summary = {
         total = 0,
@@ -1419,6 +1487,7 @@ end
 
 -- One-line readout for an execute summary (the report hint). Pure and total:
 -- every branch is pinned in tests/warrior_guide_state.lua.
+---@param summary table
 function st.warrior_guide.execute_hint(summary)
     if type(summary) ~= "table" or (summary.total or 0) <= 0 then
         return "No Execute entries logged yet."
@@ -1437,12 +1506,15 @@ end
 
 -- "Off cooldown": nothing left to wait for. gather filters the GCD echo before the
 -- inputs reach this module, so a positive value is a real ability cooldown.
+---@param remaining number
 local function is_off_cooldown(remaining)
     return not (type(remaining) == "number" and remaining > 0)
 end
 
 -- The swing window (rule 5): the paladin engine's rel_swing landmark, i.e. the swing
 -- must still be more than a reaction half-step away for a queue prompt to be actionable.
+---@param swing_remaining number
+---@param reaction number
 local function swing_allows_queue(swing_remaining, reaction)
     if type(swing_remaining) ~= "number" then
         return false
@@ -1459,10 +1531,17 @@ end
 -- means this family has no reader, so the ability never claims. A nil window
 -- falls back to the TBC 1.5 s default (the Era 2.5 s buffer arrives through
 -- inputs.core_reserve_window).
+---@param remaining number
+---@param cost number
+---@param cost_default number
+---@param rage number
+---@param spend number
+---@param window number?
 local function core_claims_next_gcd(remaining, cost, cost_default, rage, spend, window)
     if type(remaining) ~= "number" then
         return false
     end
+    ---@cast remaining number
     if remaining <= 0 then
         return true
     end
@@ -1472,6 +1551,7 @@ local function core_claims_next_gcd(remaining, cost, cost_default, rage, spend, 
     if type(window) ~= "number" then
         window = CORE_RESERVE_WINDOW
     end
+    ---@cast window number
     return type(rage) == "number" and type(spend) == "number"
         and remaining <= window and rage - spend < cost
 end
@@ -1479,6 +1559,8 @@ end
 -- True when Bloodthirst or Whirlwind needs the rage/GCD next: the shared
 -- reservation behind the Execute gate (rule 2, TBC only - Era spam skips it)
 -- and the HS guard (rule 7, both families with their own window).
+---@param inputs table
+---@param spend number
 local function core_reserves_rage(inputs, spend)
     local rage = inputs.rage
     local window = inputs.core_reserve_window
@@ -1498,11 +1580,16 @@ st.warrior_guide.core_reserves_rage = core_reserves_rage
 
 -- Pure: one engine tick. Reads `inputs`, writes the frozen display fields into the
 -- caller-owned `out` table and returns it. See the module header for the rule matrix.
+---@param inputs table?
+---@param out table?
+---@return table
 function st.warrior_guide.evaluate(inputs, out)
     inputs = inputs or {}
+    ---@cast inputs table
     if type(out) ~= "table" then
         out = {}
     end
+    ---@cast out table
 
     if st.family == "RETAIL" then
         -- Retail (12.x): no live swing exists (see the header), so no rule may

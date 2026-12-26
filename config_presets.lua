@@ -5,21 +5,6 @@ local addon_name, st = ...
 -- No LSM fetch here: this file only declares default values (plain media-key
 -- strings); this file's only LSM handle lives in option_table_presets.lua
 -- (values = LSM:HashTable), which resolves them when the widgets are built.
----@class ST: AceAddon-3.0
----@field class_defaults table
----@field bar_defaults table
----@field PRACTICE_DEFAULTS table
----@field THEME_PRESETS table
----@field DEATHKNIGHT table
----@field DRUID table
----@field HUNTER table
----@field MAGE table
----@field PALADIN table
----@field PRIEST table
----@field ROGUE table
----@field SHAMAN table
----@field WARLOCK table
----@field WARRIOR table
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 
 -- WoW Forever debuff-bar dedupe (2.2.8, operator order 2026-12-13): on FOREVER the
@@ -34,6 +19,8 @@ local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local FOREVER_DEDUPED_BARS_OFF = st ~= nil and st.family == "FOREVER"
 
 -- Default progress-fill colour per class (using the raid class color API)
+---@param class_filename string
+---@param alpha number?
 local function get_default_class_color(class_filename, alpha)
     if st and st.api and type(st.api.get_class_color_table) == "function" then
         return st.api.get_class_color_table(class_filename, alpha)
@@ -2321,6 +2308,7 @@ ST.PRACTICE_DEFAULTS = {
 --
 -- Takes the class TOKEN ("HUNTER", not "Hunter") - the token main.lua keeps in
 -- ST.player_class (UnitClass's second return, main.lua:392).
+---@param class_token string
 function ST.weave_range_default_enabled(class_token)
     local class = type(class_token) == "string" and ST[string.upper(class_token)] or nil
     local defaults = type(class) == "table" and class.defaults or nil

@@ -17,7 +17,7 @@ st.class_loaders["WARRIOR"] = function()
     local LCG = LibStub("LibCustomGlow-1.0")
     local LSM = LibStub("LibSharedMedia-3.0")
     -- Cross-client API wrappers (see compat.lua).
-    local api = st.api
+    local api = st.api ---@type STApi
     local get_tab = st.utils.convert_lookup_table
 
     -- See compat.lua: restricted (secret) reads must degrade, never error. Exact no-op
@@ -196,6 +196,7 @@ st.class_loaders["WARRIOR"] = function()
     -- depends on load order); a cold name degrades to the id query instead of nil.
     local tbc_spell_names = {}
 
+    ---@param spell_id number|string|false|nil
     local function resolve_spell_name(spell_id)
         if type(spell_id) ~= "number" then
             return nil
@@ -218,10 +219,16 @@ st.class_loaders["WARRIOR"] = function()
         return nil
     end
 
+    ---@param spell_id number|string|false|nil
+    ---@return number|string|nil
     local function spell_query(spell_id)
         if st.family == "ERA" then
-            return spell_id
+            return spell_id --[[@as number|string|nil]]
         end
+        if not spell_id then
+            return nil
+        end
+        ---@cast spell_id number|string|nil
         if type(spell_id) == "string" then
             -- Already a name token (a caller that resolved its own localized name).
             return spell_id
@@ -237,8 +244,10 @@ st.class_loaders["WARRIOR"] = function()
     -- api.is_spell_known(rogue_query(...)) discipline): the name first on TBC and
     -- Wrath/Titanforge with the id fallback (operator-approved), the numeric id
     -- elsewhere; a cold name-family book probes the id instead of nil.
+    ---@param spell_id number|string|false|nil
+    ---@return boolean
     local function is_spell_known_query(spell_id)
-        if spell_id == nil then
+        if not spell_id then
             return false
         end
         local query = spell_query(spell_id)
@@ -288,6 +297,10 @@ st.class_loaders["WARRIOR"] = function()
     -- localized name on the TBC family. `box` caches the id table's localized
     -- names (nil until the first answer; cold spell data retries on the next
     -- scan, so a cold book reads as id-only, never as a wrong match).
+    ---@param ids table
+    ---@param box table
+    ---@param spell_id number?
+    ---@param name string?
     local function aura_matches(ids, box, spell_id, name)
         if type(spell_id) == "number" and ids[spell_id] then
             return true
@@ -1123,6 +1136,7 @@ st.class_loaders["WARRIOR"] = function()
         return false
     end
 
+    ---@param self ST
     function ST.WARRIOR.is_prot_spec(self)
         local db = self and self:get_class_table() or {}
         local spec = db.warrior_spec or "auto"
@@ -1155,6 +1169,9 @@ st.class_loaders["WARRIOR"] = function()
     --   unresolved - the client could not answer (a cold spell book, a restricted read).
     --                RETRYABLE: nothing is latched and the next attempt asks again, so a cold
     --                book can no longer poison the rank for the rest of the session.
+    ---@param ids table
+    ---@param cached number|false|nil
+    ---@return number|false|nil
     local function resolve_rank(ids, cached)
         if cached ~= nil then
             return cached
@@ -1184,6 +1201,8 @@ st.class_loaders["WARRIOR"] = function()
     -- an opaque value (type() reports "number" for one, so a type guard cannot catch it).
     -- A false from the caller's `rank and api.GetSpellPowerCost(...)` short-circuit (an
     -- unresolved rank) normalises to nil too, the one "no cost" shape the engine expects.
+    ---@param costs table|false|nil
+    ---@return number?
     local function rage_cost_of(costs)
         local cost = costs and costs[1] and costs[1].cost
         if is_secret(cost) then
@@ -1194,6 +1213,8 @@ st.class_loaders["WARRIOR"] = function()
 
     -- Compares the current rage against the queued ability cost and recolours only when the
     -- state actually changes: UNIT_POWER_FREQUENT fires several times a second.
+    ---@param self ST
+    ---@param spell_id number|string|false|nil
     local function update_rage_state(self, spell_id)
         local costs = spell_id and api.GetSpellPowerCost(spell_query(spell_id))
         local rage_cost = rage_cost_of(costs)
@@ -1211,6 +1232,7 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
     function ST.WARRIOR.on_rage_update(self)
         if self.hs_queued then
             hs_current_id = resolve_rank(hs_ids, hs_current_id)
@@ -1250,6 +1272,7 @@ st.class_loaders["WARRIOR"] = function()
     local cleave_localized_names
     local hs_cleave_names_retry_at = 0
 
+    ---@param now number
     local function resolve_hs_cleave_names(now)
         if (hs_localized_names == nil or cleave_localized_names == nil)
             and now >= hs_cleave_names_retry_at then
@@ -1278,7 +1301,10 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param name number|string|nil
+    ---@param now number
     local function is_warrior_queued_melee_proc_name(name, now)
+        ---@cast name string
         if name == WARRIOR_HS_NAME or name == WARRIOR_CLEAVE_NAME then
             return true
         end
@@ -1295,6 +1321,8 @@ st.class_loaders["WARRIOR"] = function()
     -- client's own localized names for that ability's ranks. A cold spell cache
     -- reads nil and retries next event (rare event-path calls, never per-frame).
     -- Nil-safe: anything unmatchable reads false, never a guess.
+    ---@param token number|string|nil
+    ---@param now number
     local function is_warrior_hs_token(token, now)
         if token == nil then
             return false
@@ -1312,6 +1340,8 @@ st.class_loaders["WARRIOR"] = function()
         return hs_localized_names ~= nil and hs_localized_names[token] == true
     end
 
+    ---@param token number|string|nil
+    ---@param now number
     local function is_warrior_cleave_token(token, now)
         if token == nil then
             return false
@@ -1329,6 +1359,10 @@ st.class_loaders["WARRIOR"] = function()
         return cleave_localized_names ~= nil and cleave_localized_names[token] == true
     end
 
+    ---@param self ST
+    ---@param unit_id string?
+    ---@param cast_guid string?
+    ---@param spell_id number|string|nil
     function ST.WARRIOR.on_spellcast_failed_quiet(self, unit_id, cast_guid, spell_id)
         -- R1 name-carrying payloads (Anniversary: the name rides the guid slot when
         -- the id is absent) clear through the client's own localized names, exactly
@@ -1351,6 +1385,10 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
+    ---@param unit_target string?
+    ---@param cast_guid string?
+    ---@param spell_id number|string|nil
     function ST.WARRIOR.on_spellcast_succeeded(self, unit_target, cast_guid, spell_id)
         -- print(unit_target)
         -- print(spell_id)
@@ -1380,6 +1418,8 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
+    ---@param is_cancelled boolean
     function ST.WARRIOR.on_current_spell_cast_changed(self, is_cancelled)
         -- This function detects when the player queues up a heroic strike or cleave
         -- and sets relevant flags for the func to set bar colors.
@@ -1446,6 +1486,7 @@ st.class_loaders["WARRIOR"] = function()
         self.cleave_queued = false
     end
 
+    ---@param self ST
     function ST.WARRIOR.on_aura_change(self)
         self.has_bloodsurge = false
         -- Sudden Death / Taste for Blood ride the same walk (no extra client
@@ -1492,6 +1533,7 @@ st.class_loaders["WARRIOR"] = function()
             utility_buffs = {}
             self.warrior_utility_buffs = utility_buffs
         end
+        ---@cast utility_buffs table
         utility_buffs.battle_shout = false
         utility_buffs.recklessness = false
         utility_buffs.death_wish = false
@@ -1506,6 +1548,8 @@ st.class_loaders["WARRIOR"] = function()
         -- client-reported expiry always wins (the per-branch reads below), and
         -- an elapsed latch re-arms: a recast while the row stays unreadable
         -- surfaces as exactly one jump, never a reset per walk.
+        ---@param previous number?
+        ---@param fallback_duration number
         local function shout_shadow(previous, fallback_duration)
             local now = api.get_time()
             if type(previous) == "number" and previous == previous and previous > now then
@@ -1667,6 +1711,7 @@ st.class_loaders["WARRIOR"] = function()
         self.WARRIOR.process_bloodsurge(self)
     end
 
+    ---@param self ST
     function ST.WARRIOR.glow_start(self)
         local db_class = self:get_class_table()
         if type(db_class) ~= "table" then
@@ -1699,6 +1744,7 @@ st.class_loaders["WARRIOR"] = function()
         )
     end
 
+    ---@param self ST
     function ST.WARRIOR.process_bloodsurge(self)
         local db = self:get_class_table()
         if type(db) ~= "table" then
@@ -1721,6 +1767,7 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
     function ST.WARRIOR.glow_stop(self)
         local frame = self:get_bar_frame("mainhand")
         if frame == nil then
@@ -1730,6 +1777,7 @@ st.class_loaders["WARRIOR"] = function()
         LCG.PixelGlow_Stop(frame)
     end
 
+    ---@param self ST
     function ST.WARRIOR.post_init(self)
         -- Starts settled so the first process_bloodsurge does not emit a spurious stop on
         -- an already-idle frame.
@@ -1833,6 +1881,7 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
     function ST.WARRIOR.on_combat_exit(self)
         -- A queued ability dies with the fight; without this the bar can keep the HS /
         -- Cleave / insufficient-rage colour into the next pull. The same goes for an
@@ -1851,6 +1900,8 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
+    ---@param hand string
     function ST.WARRIOR.set_bar_color(self, hand)
         -- Returns true if any special setting was applied to let the parent func know
         -- to revert to default behaviour.
@@ -1869,6 +1920,8 @@ st.class_loaders["WARRIOR"] = function()
             -- drawn by bars.lua, which owns unbuilt-hand visibility.
             return false
         end
+
+        ---@cast frame table
 
         self.WARRIOR.process_bloodsurge(self)
 
@@ -2087,6 +2140,7 @@ st.class_loaders["WARRIOR"] = function()
 
     -- The bar's configured font, with the client standard font as the fallback for
     -- sandboxes and stripped clients (same shape as the shaman/druid tracker helper).
+    ---@param self ST
     local function get_tracker_font_path(self)
         local db_hand = self.get_hand_table and self:get_hand_table("mainhand")
         if LSM and LSM.Fetch and db_hand and db_hand.text_font then
@@ -2103,6 +2157,10 @@ st.class_loaders["WARRIOR"] = function()
     -- Remaining/total pair for a timed debuff bar: the fallback duration covers auras the
     -- client reports without one; a listed-but-expired aura floors at 0 (the reference clamps
     -- the same way, ClassMods.lua:2366-2369).
+    ---@param aura_duration table
+    ---@param aura_expiration number
+    ---@param now number
+    ---@param fallback_duration table
     function ST.WARRIOR.get_debuff_remaining(aura_duration, aura_expiration, now, fallback_duration)
         local duration = tonumber(aura_duration)
         if not duration or duration <= 0 then
@@ -2119,12 +2177,15 @@ st.class_loaders["WARRIOR"] = function()
     end
 
     -- The glow window: on inside the final 4 s of a still-running debuff, never at 0.
+    ---@param remaining number
     function ST.WARRIOR.should_debuff_glow(remaining)
         return type(remaining) == "number" and remaining > 0 and remaining <= WARRIOR_GLOW_WINDOW
     end
 
     -- Overpower proc countdown: the remaining seconds of the dodge window, or nil when it is
     -- unset or already over.
+    ---@param proc_until number
+    ---@param now number
     function ST.WARRIOR.get_overpower_remaining(proc_until, now)
         if type(proc_until) ~= "number" then
             return nil
@@ -2143,6 +2204,8 @@ st.class_loaders["WARRIOR"] = function()
     -- open (audit 0B.3). Read-only: this function never writes the stamp. The bar
     -- flash stays the secondary surface (show_warrior_overpower_flash). No live
     -- stamp (unset, or elapsed against the caller's clock) publishes nothing.
+    ---@param self ST
+    ---@param now number
     function ST.WARRIOR.get_alert_state(self, now)
         local proc_until = self.warrior_overpower_proc_until
         if ST.WARRIOR.get_overpower_remaining(proc_until, now) == nil then
@@ -2163,6 +2226,9 @@ st.class_loaders["WARRIOR"] = function()
     -- stacks-only form when the client reported no expiration, nil when the badge
     -- should hide (no stacks, or the window already elapsed). The stack cap is
     -- applied by the aura scan, never here, so this stays a pure formatter.
+    ---@param stacks number
+    ---@param expires number
+    ---@param now number
     function ST.WARRIOR.get_rampage_display(stacks, expires, now)
         if type(stacks) ~= "number" or stacks < 1 then
             return nil
@@ -2186,6 +2252,9 @@ st.class_loaders["WARRIOR"] = function()
     -- is maintained - nil with no buff, "red" inside the final 2 s, "amber" inside
     -- the final glow window, "green" while well-maintained. A client that never
     -- reported an expiry reads amber (the refresh window is unknown, not maintained).
+    ---@param stacks number
+    ---@param expires number
+    ---@param now number
     function ST.WARRIOR.get_rampage_tier(stacks, expires, now)
         if type(stacks) ~= "number" or stacks < 1 then
             return nil
@@ -2208,6 +2277,10 @@ st.class_loaders["WARRIOR"] = function()
     -- have to claim the band without seeing it, and a wrongly shown cue is costlier
     -- than a missed one (the W2 gate degrades the opposite way on purpose - there
     -- the withhold is the risk, here the false show is).
+    ---@param health_pct number
+    ---@param execute_pct number
+    ---@param rage number
+    ---@param in_combat boolean
     function ST.WARRIOR.get_bank_state(health_pct, execute_pct, rage, in_combat)
         if in_combat ~= true then
             return false
@@ -2228,6 +2301,9 @@ st.class_loaders["WARRIOR"] = function()
     -- unknown reserve is treated as absent. The caller substitutes the class's
     -- fixed fallback costs first (the authoritative rank cost on a muted client),
     -- so in the composite path none of the costs are nil.
+    ---@param rage number
+    ---@param cost number
+    ---@param reserve number
     function ST.WARRIOR.composite_rage_gate(rage, cost, reserve)
         if type(rage) ~= "number" or type(cost) ~= "number" then
             return true
@@ -2239,6 +2315,8 @@ st.class_loaders["WARRIOR"] = function()
     -- Cost substitute: a numeric client read wins, otherwise the documented fixed
     -- cost (the reserve uses 0 - an unjudgeable read cannot reserve what it cannot
     -- see, so the composite degrades to the ungated core comparison).
+    ---@param cost number
+    ---@param fallback number
     local function composite_cost(cost, fallback)
         if type(cost) == "number" then
             return cost
@@ -2254,6 +2332,8 @@ st.class_loaders["WARRIOR"] = function()
     -- falls back "BT first, WW next": Whirlwind is the next core, so the prompt
     -- shifts to WW when that core is ready AND still affordable after the same
     -- reserve - otherwise no prompt at all. Touches out.action only.
+    ---@param inputs table
+    ---@param out table
     function ST.WARRIOR.gate_composite_action(inputs, out)
         if out.action ~= "bt" then
             return out
@@ -2281,6 +2361,8 @@ st.class_loaders["WARRIOR"] = function()
     -- Battle Shout badge text: "BS <seconds>s" while the buff's window is live,
     -- nil when the badge should hide (no capture, or the window already elapsed).
     -- The fallback shadow is applied by the aura scan, never here.
+    ---@param expires number
+    ---@param now number
     function ST.WARRIOR.get_battle_shout_display(expires, now)
         if type(expires) ~= "number" or expires <= 0 then
             return nil
@@ -2314,6 +2396,7 @@ st.class_loaders["WARRIOR"] = function()
     -- own execute_pct (default 20) so the two never disagree about the phase edge.
     local function execute_hp_fraction()
         local max = api.UnitHealthMax("target")
+        ---@cast max number
         if type(max) ~= "number" or max ~= max or max <= 0 then
             return nil
         end
@@ -2327,6 +2410,9 @@ st.class_loaders["WARRIOR"] = function()
     -- One Execute-phase entry: the HP fraction and rage at the crossing, graded
     -- through the harness entry bands (full pool = S, empty = F). Nil-safe: a
     -- non-table owner is ignored and the log is created on first use.
+    ---@param self ST
+    ---@param hp_fraction number
+    ---@param rage number
     function ST.WARRIOR.record_execute_sample(self, hp_fraction, rage)
         if type(self) ~= "table" then
             return
@@ -2347,6 +2433,7 @@ st.class_loaders["WARRIOR"] = function()
             log = {}
             self.warrior_execute_log = log
         end
+        ---@cast log table
         log[#log + 1] = {
             hp_fraction = hp_fraction,
             rage = rage,
@@ -2373,6 +2460,7 @@ st.class_loaders["WARRIOR"] = function()
     -- frames through the guide's own threshold: the crossing records one sample,
     -- staying inside fires nothing, leaving re-arms. An unknown HP fraction judges
     -- nothing.
+    ---@param self ST
     function ST.WARRIOR.track_execute_phase(self)
         if type(self) ~= "table" then
             return
@@ -2406,6 +2494,7 @@ st.class_loaders["WARRIOR"] = function()
     local overpower_name_resolved
     local overpower_name_retry_at = 0
 
+    ---@param now number
     local function resolve_overpower_name(now)
         if overpower_name_resolved == nil and now >= overpower_name_retry_at then
             local name = api.GetSpellInfo(overpower_id)
@@ -2417,6 +2506,9 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param spell_id number
+    ---@param cast_guid string?
+    ---@param now number
     function ST.WARRIOR.is_overpower_cast(spell_id, cast_guid, now)
         if (type(spell_id) == "number" and op_ids[spell_id]) or cast_guid == "Overpower" then
             return true
@@ -2452,6 +2544,8 @@ st.class_loaders["WARRIOR"] = function()
     -- 347). Lazy: it only runs from the scan while a bar option is on, so an all-off
     -- configuration reads nothing from the client. An unanswered client (spell data not up
     -- yet) retries at a throttled cadence.
+    ---@param def table
+    ---@param now number
     local function resolve_debuff_localized_names(def, now)
         local names = {}
         for id in pairs(def.ids) do
@@ -2474,6 +2568,7 @@ st.class_loaders["WARRIOR"] = function()
     -- the player. A target without matching auras - or no target at all, where UnitAura
     -- answers nil - clears every slot. Stack counts are captured for every slot (Sunder
     -- Armor's label shows one).
+    ---@param now number
     local function scan_target_warrior_debuffs(now)
         local found = warrior_debuff_found
         local duration = warrior_debuff_duration
@@ -2530,6 +2625,7 @@ st.class_loaders["WARRIOR"] = function()
     local shield_block_icon_resolved
     local shield_block_retry_at = 0
 
+    ---@param now number
     local function resolve_shield_block_info(now)
         if shield_block_name_resolved == nil and now >= shield_block_retry_at then
             local name, _, icon = api.GetSpellInfo(shield_block_id)
@@ -2542,6 +2638,7 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param now number
     local function scan_player_shield_block(now)
         resolve_shield_block_info(now)
         local i = 1
@@ -2570,6 +2667,7 @@ st.class_loaders["WARRIOR"] = function()
     local slam_localized_names
     local slam_names_retry_at = 0
 
+    ---@param now number
     local function resolve_slam_names(now)
         if slam_localized_names == nil and now >= slam_names_retry_at then
             local names = {}
@@ -2587,6 +2685,8 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param token number|string|nil
+    ---@param now number
     local function is_warrior_slam_token(token, now)
         if token == nil then
             return false
@@ -2657,6 +2757,9 @@ st.class_loaders["WARRIOR"] = function()
     -- Record the start (or delay) of a Slam cast. The client's live start/end window wins;
     -- without one the duration falls back to the resolved rank's cast time (Improved Slam and
     -- haste are only visible through the live window).
+    ---@param self ST
+    ---@param live_start number?
+    ---@param live_end number?
     local function begin_warrior_slam_cast(self, live_start, live_end)
         local now = api.get_time()
         self.warrior_slam_casting = true
@@ -2669,6 +2772,7 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
     local function end_warrior_slam_cast(self)
         self.warrior_slam_casting = false
         self.warrior_slam_cast_start = nil
@@ -2686,10 +2790,14 @@ st.class_loaders["WARRIOR"] = function()
     -- the queued ability or names nothing identifiable (nil token). Cleared here, not on
     -- SUCCEEDED/FAILED_QUIET (those keep their own hooks). CURRENT_SPELL_CAST_CHANGED
     -- re-arms a genuinely live queue on its next probe, so this clear self-heals.
+    ---@param token number|string|nil
     local function is_warrior_queued_melee_id(token)
         return type(token) == "number" and (hs_ids[token] ~= nil or cleave_ids[token] ~= nil)
     end
 
+    ---@param self ST
+    ---@param spell_id number|string|nil
+    ---@param cast_guid string?
     local function clear_warrior_queue_on_interrupt(self, spell_id, cast_guid)
         local token = spell_id
         if token == nil then
@@ -2719,6 +2827,9 @@ st.class_loaders["WARRIOR"] = function()
     -- lib:1203-1210). Arming here at Slam START - seconds before any SUCCEEDED - keeps
     -- the consume in main.lua's SWING_TIMER_START order-proof against the lib/AceEvent
     -- SUCCEEDED dispatch order. Unconditional: swing behavior, never display.
+    ---@param self ST
+    ---@param spell_id number|string|nil
+    ---@param cast_guid string?
     local function arm_warrior_slam_pause(self, spell_id, cast_guid)
         if st.family ~= "ERA" and st.family ~= "TBC" then
             return
@@ -2765,6 +2876,7 @@ st.class_loaders["WARRIOR"] = function()
     -- Clears the pause without extending: the cast never landed (STOP without success,
     -- or any path where INTERRUPTED/FAILED did not already extend-then-clear), so the
     -- frozen original cycle simply resumes.
+    ---@param self ST
     local function drop_warrior_slam_pause(self)
         if self.warrior_slam_pause == nil then
             return
@@ -2782,6 +2894,7 @@ st.class_loaders["WARRIOR"] = function()
     -- paused span on interrupt too (AdjustSwingTimesAfterPause on the interrupt path),
     -- so extend-then-clear here. Guards the recorded anchor: anything that re-anchored
     -- mid-cast (a haste UPDATE) voids the pause instead of shifting a moved bar.
+    ---@param self ST
     local function extend_warrior_slam_pause(self)
         local pause = self.warrior_slam_pause
         if type(pause) ~= "table" then
@@ -2816,6 +2929,11 @@ st.class_loaders["WARRIOR"] = function()
         end
     end
 
+    ---@param self ST
+    ---@param event table
+    ---@param unit string
+    ---@param cast_guid string?
+    ---@param spell_id number|string|nil
     function ST.WARRIOR.on_spellcast_event(self, event, unit, cast_guid, spell_id)
         if unit ~= "player" or not self.interfaces_are_initialised then
             return
@@ -2856,6 +2974,19 @@ st.class_loaders["WARRIOR"] = function()
     -- nothing here can touch a frame. On Mainline-code clients (Retail, Forever) the event is
     -- never registered, so the dodge window can never arm there; Forever arms the same
     -- window through the Bloodthrill aura instead (see on_aura_change).
+    ---@param self ST
+    ---@param _ table
+    ---@param timestamp number
+    ---@param event table
+    ---@param hide_caster boolean
+    ---@param source_guid table
+    ---@param source_name table
+    ---@param source_flags table
+    ---@param source_raid_flags table
+    ---@param dest_guid table
+    ---@param dest_name table
+    ---@param dest_flags table
+    ---@param dest_raid_flags table
     function ST.WARRIOR.on_combat_log_unfiltered(self, _, timestamp, event, hide_caster, source_guid, source_name,
                                                  source_flags, source_raid_flags, dest_guid, dest_name, dest_flags,
                                                  dest_raid_flags, ...)
@@ -2920,6 +3051,7 @@ st.class_loaders["WARRIOR"] = function()
     -- Creates the tracker widgets on the mainhand visuals frame (called from post_init;
     -- on_bar_update retries if the frame was not ready yet). Thin textures rather than
     -- frames, like the shaman/druid tracker widgets.
+    ---@param self ST
     function ST.WARRIOR.setup_warrior_visuals(self)
         local vf = self:get_visuals_frame("mainhand")
         if not vf then
@@ -3150,6 +3282,9 @@ st.class_loaders["WARRIOR"] = function()
     -- Cached restack (reference RestackDebuffBars, ClassMods.lua:125-181): a bar only
     -- re-issues its anchors when the slot it should occupy actually moves, so the per-frame
     -- path never churns layout while nothing changes.
+    ---@param bar table
+    ---@param vf table
+    ---@param stack_y number
     local function place_warrior_bar(bar, vf, stack_y)
         if bar.stack_y ~= stack_y then
             bar.stack_y = stack_y
@@ -3161,6 +3296,12 @@ st.class_loaders["WARRIOR"] = function()
 
     -- Shield Block bar: 4 px with the buff's remaining time and its icon, slot 0 of the
     -- shared stack; hidden while the aura is absent (reference ClassMods.lua:2037-2144).
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
+    ---@param w number
+    ---@param stack_y number
     local function update_warrior_shield_block(self, vf, db, now, w, stack_y)
         local bar = vf.warrior_shield_block
         local duration = self.warrior_shield_block_duration
@@ -3179,6 +3320,8 @@ st.class_loaders["WARRIOR"] = function()
             bar.icon:Hide()
             return stack_y
         end
+        ---@cast remaining number
+        ---@cast duration number
         if type(w) == "number" and w > 0 then
             local fraction = remaining / duration
             if fraction < 0 then
@@ -3210,10 +3353,17 @@ st.class_loaders["WARRIOR"] = function()
     -- shared stack (reference ClassMods.lua:1917-1967). The fill grows with the cast like the
     -- hunter cast bar; the label only re-formats when its tenth-of-a-second readout changes,
     -- so the per-frame path allocates nothing.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
+    ---@param w number
+    ---@param stack_y number
     local function update_warrior_slam(self, vf, db, now, w, stack_y)
         local bar = vf.warrior_slam
         local start_time = self.warrior_slam_cast_start
         local duration = self.warrior_slam_cast_duration
+        ---@cast duration number
         if db.show_warrior_slam_cast_bar == false
             or not self.warrior_slam_casting
             or type(start_time) ~= "number"
@@ -3276,6 +3426,12 @@ st.class_loaders["WARRIOR"] = function()
     -- counts down. Whole-second label (Sunder Armor shows its stack count instead), a glow
     -- frame inside the final 4 s and the configured fill colour, stacked bottom-to-top in the
     -- reference's restack order with the cached restack above.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
+    ---@param w number
+    ---@param stack_y number
     local function update_warrior_debuff_bars(self, vf, db, now, w, stack_y)
         local bars = vf.warrior_debuff
         if not bars then
@@ -3343,6 +3499,10 @@ st.class_loaders["WARRIOR"] = function()
     -- ClassMods.lua:1969-2035). The pulse alpha is written per frame like the reference;
     -- the classic dodge window can only be armed through the combat log, so Retail
     -- never shows this; Forever arms the same window through the Bloodthrill aura.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
     local function update_warrior_overpower_flash(self, vf, db, now)
         local edges = vf.warrior_overpower_edges
         local text = vf.warrior_overpower_text
@@ -3383,6 +3543,11 @@ st.class_loaders["WARRIOR"] = function()
     -- change; the per-MH-cycle latch below holds the first valid placement of a
     -- swing so async stamp updates cannot sidestep it mid-swing. The st.warrior_guide nil-guard keeps a flavor without that module
     -- inert instead of erroring (the slam band's pattern).
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
+    ---@param w number
     local function update_warrior_desync_alert(self, vf, db, now, w)
         local widgets = vf.warrior_desync
         if not widgets then
@@ -3487,6 +3652,11 @@ st.class_loaders["WARRIOR"] = function()
     -- all-off configuration performs no aura reads at all. The bars then restack through the
     -- shared slot walk: Shield Block (closest to the bar), Slam, then the five debuff bars in
     -- the reference's restack order.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
+    ---@param w number
     local function update_warrior_bars(self, vf, db, now, w)
         local any_debuff = false
         for i = 1, #warrior_debuff_defs do
@@ -3524,6 +3694,10 @@ st.class_loaders["WARRIOR"] = function()
     -- option key reads nil until a config lane ships its default); an explicit false
     -- hides the badge. Family-agnostic on purpose: a client without the buff never
     -- shows it, so no family gate is needed (and Retail stays inert).
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
     local function update_warrior_rampage_badge(self, vf, db, now)
         local badge = vf.warrior_rampage_text
         if not badge then
@@ -3562,6 +3736,10 @@ st.class_loaders["WARRIOR"] = function()
     -- stays off like every other new toggle) and every client read sits behind the
     -- toggle, so an all-off configuration reads nothing. Visibility only flips on
     -- a transition; no per-frame colour or text write.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
     local function update_warrior_bank_cue(self, vf, db, now)
         local widgets = vf.warrior_bank
         if not widgets then
@@ -3599,6 +3777,10 @@ st.class_loaders["WARRIOR"] = function()
     -- (show_warrior_battle_shout_badge ~= true: nil stays off). The capture rides
     -- the aura walk regardless (it adds no client read); this toggles only the
     -- drawing. Deliberately NOT cleared in on_combat_exit.
+    ---@param self ST
+    ---@param vf table
+    ---@param db table
+    ---@param now number
     local function update_warrior_battle_shout_badge(self, vf, db, now)
         local badge = vf.warrior_battle_shout_text
         if not badge then
@@ -3652,6 +3834,8 @@ st.class_loaders["WARRIOR"] = function()
     -- with the bar. Deliberately cheap and nil-safe: no LibStub calls, no allocations. NOTE:
     -- deliberately not gated on st.is_mainline - the Forever client is Mainline-code but
     -- shows all of this; the Overpower flash stays inert there because nothing can arm it.
+    ---@param self ST
+    ---@param hand table
     function ST.WARRIOR.on_bar_update(self, hand)
         if hand ~= "mainhand" then
             return
@@ -3712,6 +3896,7 @@ st.class_loaders["WARRIOR"] = function()
         end
         local now = api.get_time()
         local w = self:get_bar_visuals_width_and_height(hand)
+        ---@cast w number
         update_warrior_overpower_flash(self, vf, db, now)
         update_warrior_desync_alert(self, vf, db, now, w)
         update_warrior_bars(self, vf, db, now, w)
@@ -3814,6 +3999,7 @@ st.class_loaders["WARRIOR"] = function()
     -- A restricted (secret) read returns (nil, nil) and flags the tick unknown (never
     -- 0 = "ready"). Whether an ability is learned is decided separately by the gather's
     -- *_known flags (api.is_spell_known_state); this reader only reports timing.
+    ---@param spell number|string|false|nil
     local function get_guide_cooldown(spell)
         if not spell then
             return 0, nil
@@ -4105,6 +4291,8 @@ st.class_loaders["WARRIOR"] = function()
     -- player. Returns remaining, duration - nil when missing/unknown, which prompts
     -- (the druid rip/rake nil rule). The 15 s fallback is the wotlk Rend duration
     -- (wowhead.com/wotlk/spell=47465).
+    ---@param now number
+    ---@return number?, number?
     local function get_rend_debuff_window(now)
         local localized = nil
         local index = 1
@@ -4179,6 +4367,8 @@ st.class_loaders["WARRIOR"] = function()
     -- when missing/unknown (the engine groundwork consumes these once a slot
     -- exists; today no rule reads them). The 30 s fallback is the reference's own
     -- Sunder duration (warrior_debuff_defs above).
+    ---@param now number
+    ---@return number?, number?, number?
     local function get_sunder_upkeep_window(now)
         local localized = nil
         local index = 1
@@ -4218,6 +4408,8 @@ st.class_loaders["WARRIOR"] = function()
     -- Live inputs for the pure engine, written into the caller-owned reused table. Every
     -- field of the frozen input set is written on every call, so no stale value can survive
     -- between ticks; nil means "the client did not answer".
+    ---@param self ST
+    ---@param out table
     function ST.WARRIOR.gather_guide_inputs(self, out)
         local inputs = out or ST.WARRIOR.guide_inputs
         -- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
@@ -4847,10 +5039,13 @@ st.class_loaders["WARRIOR"] = function()
         return inputs
     end
 
+    ---@param remaining number
     local function is_off_cooldown(remaining)
         return type(remaining) ~= "number" or remaining <= 0
     end
 
+    ---@param inputs table
+    ---@param out table
     function ST.WARRIOR.evaluate_prot(inputs, out)
         inputs = inputs or {}
         if type(out) ~= "table" then
@@ -4979,6 +5174,9 @@ st.class_loaders["WARRIOR"] = function()
                     or (is_forever_guide and guide_slots_forever or guide_slots_base))),
 
         -- Live inputs: the gather above, verbatim, into the caller's reused table.
+        ---@param self ST
+        ---@param out table
+        ---@return table?
         gather = function(self, out)
             return ST.WARRIOR.gather_guide_inputs(self, out)
         end,
@@ -4990,6 +5188,9 @@ st.class_loaders["WARRIOR"] = function()
         -- Bloodthirst prompt against rage (cost + the queued HS/Cleave reserve)
         -- before it reaches the frame, so the label and the guide can never
         -- disagree (this same wrapper feeds get_rotation_key).
+        ---@param inputs table
+        ---@param out table
+        ---@return table?
         evaluate = function(inputs, out)
             if is_forever_guide and st.forever_guide and st.forever_guide.evaluate then
                 return st.forever_guide.evaluate("WARRIOR", nil, inputs, out)
@@ -5014,6 +5215,7 @@ st.class_loaders["WARRIOR"] = function()
     -- The runtime family token: the SoD branch rides the ERA token but has its OWN
     -- APL, so it gets its own token; nil on a family with no APL (the utility spine
     -- stays inert there).
+    ---@param self ST
     function ST.WARRIOR.utility_family(self)
         if is_era_guide then
             if type(self) == "table" and self.warrior_is_sod == true then
@@ -5036,6 +5238,9 @@ st.class_loaders["WARRIOR"] = function()
     -- no Battle Shout, no Berserker Rage and no Blood Fury row). The spec gate picks
     -- the WotLK branch's own rows (Thunder Clap is the arms row; Shattering Throw and
     -- Heroic Throw the fury rows).
+    ---@param line table
+    ---@param family string
+    ---@param self ST
     function ST.WARRIOR.utility_carries(line, family, self)
         if type(line) ~= "table" or type(family) ~= "string" then
             return false
@@ -5068,6 +5273,7 @@ st.class_loaders["WARRIOR"] = function()
 
     -- The utility spine's APL order for the running client: the rows the APL puts
     -- above the core rotation (high) and the rows it puts below it (low).
+    ---@param self ST
     function ST.WARRIOR.utility_order(self)
         local family = ST.WARRIOR.utility_family(self)
         if not family then
@@ -5095,6 +5301,7 @@ st.class_loaders["WARRIOR"] = function()
 
     -- The stance the APL's upkeep row wants on the running client (nil when the family
     -- carries no stance row - the WotLK arms APL has none).
+    ---@param self ST
     function ST.WARRIOR.utility_wanted_stance(self)
         local family = ST.WARRIOR.utility_family(self)
         if not family then
@@ -5107,6 +5314,7 @@ st.class_loaders["WARRIOR"] = function()
     end
 
     -- The families whose APL weaves into Battle Stance for the Overpower.
+    ---@param self ST
     function ST.WARRIOR.utility_weaves(self)
         local family = ST.WARRIOR.utility_family(self)
         if not family then
@@ -5224,6 +5432,7 @@ st.class_loaders["WARRIOR"] = function()
     -- before the shared frame and the HUD build their icons; load-time defaults
     -- above serve pre-post_init readers. TBC, Era-base and Wrath-fury keep their
     -- load-time sets here (re-assigned identically, with the new slots).
+    ---@param self ST
     function ST.WARRIOR.resolve_guide_slots(self)
         local prot = ST.WARRIOR.is_prot_spec(self)
         self.warrior_is_prot = prot
@@ -5286,6 +5495,8 @@ st.class_loaders["WARRIOR"] = function()
     -- classes/paladin.lua.
     local hud_slot_names = {}
 
+    ---@param slot table
+    ---@return string?
     local function hud_slot_name(slot)
         local name = hud_slot_names[slot.key]
         if not name then
@@ -5333,6 +5544,8 @@ st.class_loaders["WARRIOR"] = function()
     ST.WARRIOR.HUD_SKIP_GCD = { shield_wall = true, last_stand = true }
 
     -- The running GCD (classes/paladin.lua hud_gcd_remaining, verbatim).
+    ---@param self ST
+    ---@param now number
     local function hud_gcd_remaining(self, now)
         local g = self.gcd
         local expires = g and g.expires
@@ -5343,6 +5556,7 @@ st.class_loaders["WARRIOR"] = function()
         if remaining <= 0 then
             return 0, 0
         end
+        ---@cast g table
         return remaining, g.spell_length or g.duration or 1.5
     end
 
@@ -5350,6 +5564,9 @@ st.class_loaders["WARRIOR"] = function()
     -- reading by localized name (rank-agnostic), with the GCD echo filtered (a reading
     -- of 1.51 s or less is the running GCD, never one of these abilities' cooldowns -
     -- the class's own get_guide_cooldown rule). A missing reading means ready.
+    ---@param self ST
+    ---@param slot table
+    ---@param now number
     local function hud_ability_cooldown(self, slot, now)
         local query = hud_slot_name(slot) or slot.spell
         local start_time, duration = api.GetSpellCooldown(query)
@@ -5373,6 +5590,7 @@ st.class_loaders["WARRIOR"] = function()
     -- IsUsableSpell's second return (classes/paladin.lua hud_no_mana, verbatim):
     -- through compat's cross-client IsSpellUsable wrapper. A client with no probe
     -- reports unknown, rendered as "no tint".
+    ---@param slot table
     local function hud_no_mana(slot)
         local name = hud_slot_name(slot)
         local ok, _, insufficient = pcall(api.IsSpellUsable, name or slot.spell)
@@ -5388,6 +5606,7 @@ st.class_loaders["WARRIOR"] = function()
     -- mandate: never gated on st.is_mainline (the Forever client is Mainline-code
     -- but is exactly the client this fallback targets), and a client with no probe
     -- - or a secret-guarded unknown - reports "no fallback", never a forced glow.
+    ---@param slot table
     local function hud_usable_now(slot)
         local name = hud_slot_name(slot)
         local ok, usable = pcall(api.IsSpellUsable, name or slot.spell)
@@ -5397,6 +5616,7 @@ st.class_loaders["WARRIOR"] = function()
     -- WA "spellInRange == 0" (classes/paladin.lua hud_out_of_range, verbatim):
     -- api.IsSpellInRange returns 0 out of range, 1/true in range, nil unknown (treated
     -- as "not out of range").
+    ---@param slot table
     local function hud_out_of_range(slot)
         if not (UnitExists and UnitExists("target")) then
             return false
@@ -5411,8 +5631,10 @@ st.class_loaders["WARRIOR"] = function()
     -- True when the target is inside the Execute range: its health percentage sits below
     -- the guide's threshold (db.guide_execute_pct, default 20 - the engine default in
     -- warrior_guide.lua). An unreadable target reads as outside the range, never as in.
+    ---@param self ST
     local function hud_execute_range(self)
         local health_max = api.UnitHealthMax("target")
+        ---@cast health_max number
         if type(health_max) ~= "number" or health_max <= 0 then
             return false
         end
@@ -5431,6 +5653,10 @@ st.class_loaders["WARRIOR"] = function()
     -- mapping (hud.lua:418-453) re-expressed for the warrior slots. Overpower glows
     -- while its dodge window is live (the module's own proc stamp); Execute glows the
     -- moment it is ready, in combat, with the target in Execute range.
+    ---@param self ST
+    ---@param slot table
+    ---@param now number
+    ---@return table
     function ST.WARRIOR.get_hud_state(self, slot, now)
         local s = ST.WARRIOR.hud_state
         s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -5535,6 +5761,8 @@ st.class_loaders["WARRIOR"] = function()
     -- One reused output table: no per-tick allocation on the label tick.
     ST.WARRIOR.rotation_out = {}
 
+    ---@param self ST
+    ---@return string?
     function ST.WARRIOR.get_rotation_key(self)
         local guide = ST.WARRIOR.guide
         local engine = st.warrior_guide
@@ -5816,6 +6044,7 @@ st.class_loaders["WARRIOR"] = function()
     -- Block 2: the APL's utility spine, generated from WARRIOR_UTILITY (the one place
     -- the ids, the family gates and the labels live). The generator is a function so its
     -- own locals stay out of the chunk's local budget (Lua 5.1 caps a chunk at 200).
+    ---@param rotation table
     local function append_utility_rotation(rotation)
         for i = 1, #WARRIOR_UTILITY.keys do
             local key = WARRIOR_UTILITY.keys[i]
@@ -5853,6 +6082,7 @@ st.class_loaders["WARRIOR"] = function()
     -- own slice is the running client's - the family token the utility spine uses
     -- (the SoD branch of the ERA family has its own token, because the SoD branch
     -- has its own APL).
+    ---@return string?
     function ST.WARRIOR.practice_rotation_family()
         return ST.WARRIOR.utility_family(ST)
     end
@@ -5867,6 +6097,8 @@ st.class_loaders["WARRIOR"] = function()
     -- The per-family map is built INSIDE the function: the chunk's local budget is
     -- at its cap (Lua 5.1 caps a chunk at 200 locals), so a file-scope table for it
     -- would not load.
+    ---@param family string
+    ---@return table?
     function ST.WARRIOR.practice_rotation_slots(family)
         if type(family) ~= "string" or family == "" then
             local guide = ST.WARRIOR.guide
@@ -5908,6 +6140,7 @@ st.class_loaders["WARRIOR"] = function()
     -- The order is the table's own (the compiled order first, the utility spine
     -- after); the engine's own ask order interleaves them (the APL's high rows sit
     -- above the core), and the strip is a button set, not a priority list.
+    ---@param family string
     function ST.WARRIOR.practice_rotation_for(family)
         local want = family
         if type(want) ~= "string" or want == "" then
@@ -6088,6 +6321,7 @@ st.class_loaders["WARRIOR"] = function()
     -- with no neutral bucket on that family is NOT offered there (it stays available
     -- on the families where it IS neutral).
     --=========================================================================================
+    ---@return table?
     function ST.WARRIOR.practice_neutral_set()
         local published = ST.WARRIOR.practice_neutral_actions
         if type(published) ~= "table" then
@@ -6110,6 +6344,7 @@ st.class_loaders["WARRIOR"] = function()
     -- The running family's ROTATION actions (the set the offer gate reads): the class's
     -- own published slice for the running client, read the way the panel reads it (the
     -- argument-free call - practice_ui.lua's scenario_action_order).
+    ---@return table
     function ST.WARRIOR.practice_rotation_action_set()
         local out = {}
         local ok, entries = pcall(function() return ST.WARRIOR.practice_rotation_for() end)
@@ -6128,6 +6363,7 @@ st.class_loaders["WARRIOR"] = function()
     -- The class's own alias table (the spellings the engine or the sim may report, mapped
     -- onto the canonical key). The warrior has none - its key space is one - so the
     -- normaliser is the identity.
+    ---@param key string
     function ST.WARRIOR.practice_canonical_key(key)
         local aliases = ST.WARRIOR.practice_action_aliases
         if type(aliases) == "table" and type(key) == "string" then
@@ -6148,6 +6384,9 @@ st.class_loaders["WARRIOR"] = function()
     --
     -- A family the class published no neutral bucket for offers NO common ability: the
     -- ability would be a mis-pick the moment it is pressed.
+    ---@param action table
+    ---@param neutral table
+    ---@param rotation table
     function ST.WARRIOR.practice_common_offer_allowed(action, neutral, rotation)
         if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
             return false
@@ -6309,6 +6548,7 @@ st.class_loaders["WARRIOR"] = function()
     --
     -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
     -- answers nil, never an error.
+    ---@param action table
     function ST.WARRIOR.resolve_practice_common_action(action)
         if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
             return nil
@@ -6628,6 +6868,9 @@ st.class_loaders["WARRIOR"] = function()
     -- The practice inputs: the engine's frozen input names, filled from the
     -- context. Every field is written on every call (nil included), so a stale
     -- reading can never survive between ticks.
+    ---@param self ST
+    ---@param ctx table
+    ---@param out table
     function practice.inputs(self, ctx, out)
         out = out or {}
         if type(ctx) ~= "table" then
@@ -6711,6 +6954,8 @@ st.class_loaders["WARRIOR"] = function()
 
         -- The branch flags: the context may name them, otherwise the class's own
         -- frozen branch answers (the same flags the live gather feeds).
+        ---@param ctx_value boolean?
+        ---@param self_value boolean?
         local function flag(ctx_value, self_value)
             if ctx_value ~= nil then
                 return ctx_value == true or nil
@@ -6735,6 +6980,9 @@ st.class_loaders["WARRIOR"] = function()
 
     -- The engine's pick for this context: the same path the live guide uses, so
     -- the practice pick and the live pick can never disagree.
+    ---@param self ST
+    ---@param ctx table
+    ---@return string?, table?
     function practice.expected(self, ctx)
         local inputs = practice.inputs(self, ctx, {})
         if not inputs then
@@ -6752,6 +7000,7 @@ st.class_loaders["WARRIOR"] = function()
     -- The drill's rage pool (the shared practice model, read-only here): the
     -- context's rage reading, capped at the classic cap. An unreadable pool
     -- answers nil (the drill grades "unknown", never a guess).
+    ---@param ctx table
     function practice.rage_pool(ctx)
         local pr = st.practice
         if not (pr and pr.rage_can_spend and pr.new_rage_state) then
@@ -6770,6 +7019,9 @@ st.class_loaders["WARRIOR"] = function()
     -- has one, else the shared model's fixed sim costs (BT 30, WW 25, Slam 15,
     -- OP 5 - the sim spell files behind each number). Heroic Strike and Cleave
     -- are rank-variable, so they use the context's cost only.
+    ---@param action string
+    ---@param inputs table
+    ---@return number?
     function practice.action_cost(action, inputs)
         local pr = st.practice
         local costs = pr and pr.WARRIOR_RAGE_COSTS or nil
@@ -6793,6 +7045,8 @@ st.class_loaders["WARRIOR"] = function()
     -- sitting inside the reserve window needs. The core is inside the window when
     -- it lands within it (and is not ready now); the spend starves it when the
     -- rage left over would not cover the core's cost.
+    ---@param inputs table
+    ---@param spend number
     function practice.starved_core(inputs, spend)
         local window = inputs.core_reserve_window
         if type(window) ~= "number" then
@@ -6802,6 +7056,8 @@ st.class_loaders["WARRIOR"] = function()
         if type(rage) ~= "number" or type(spend) ~= "number" then
             return false
         end
+        ---@param remaining number
+        ---@param cost number
         local function violates(remaining, cost)
             if type(remaining) ~= "number" or remaining <= 0 then
                 return false
@@ -6828,6 +7084,8 @@ st.class_loaders["WARRIOR"] = function()
     -- queued spend the Execute press kills) names the Execute, so the practice pick
     -- and the live pick can never disagree. A state the guide cannot read stays
     -- unknown.
+    ---@param self ST
+    ---@param ctx table
     function ST.WARRIOR.practice_scenario_step(self, ctx)
         local action, out = practice.expected(self, ctx)
         if type(out) ~= "table" then
@@ -6875,6 +7133,8 @@ st.class_loaders["WARRIOR"] = function()
             title = "The core rotation",
             description = "Overpower -> Execute -> Bloodsurge Slam -> Bloodthirst -> "
                 .. "Whirlwind -> the rage dump, without starving the core.",
+            ---@param self ST
+            ---@param ctx table
             grade = function(self, ctx)
                 local inputs = practice.inputs(self, ctx, {})
                 if not inputs then
@@ -6906,6 +7166,8 @@ st.class_loaders["WARRIOR"] = function()
             kind = "rotation_window",
             title = "The core window",
             description = "Whirlwind only while Bloodthirst is more than 1.5 s out.",
+            ---@param self ST
+            ---@param ctx table
             grade = function(self, ctx)
                 local press = type(ctx) == "table" and ctx.last_action or nil
                 if press ~= "ww" then
@@ -6950,6 +7212,8 @@ st.class_loaders["WARRIOR"] = function()
             description = "Keep Sunder stacked (five stacks, refreshed inside the "
                 .. "final 10 s) without stealing a proc, the Execute range or a "
                 .. "queued ride.",
+            ---@param self ST
+            ---@param ctx table
             grade = function(self, ctx)
                 local inputs = practice.inputs(self, ctx, {})
                 if not inputs then
@@ -6995,6 +7259,8 @@ st.class_loaders["WARRIOR"] = function()
             title = "The execute burn",
             description = "Cross 20 % with the pool banked and burn it on Execute, "
                 .. "with the core released.",
+            ---@param self ST
+            ---@param ctx table
             grade = function(self, ctx)
                 local inputs = practice.inputs(self, ctx, {})
                 if not inputs then
@@ -7073,6 +7339,9 @@ st.class_loaders["WARRIOR"] = function()
                 .. "mainhand's last swing and the offhand's next one. The sim's own "
                 .. "250 ms queue delay is its reaction-time model, not a client fact "
                 .. "- the in-client lift timing is UNCONFIRMED IN-CLIENT.",
+            ---@param self ST
+            ---@param ctx table
+            ---@return string?
             grade = function(self, ctx)
                 -- Only a Heroic Strike / Cleave press is this drill's decision: the
                 -- queue window is about WHEN the on-next-attack ability is pressed.
@@ -7112,6 +7381,8 @@ st.class_loaders["WARRIOR"] = function()
                 .. "wowsims/wotlk ui/warrior/apls/fury.apl.json (Berserker Stance 2458 at "
                 .. "-20s, Bloodrage 2687 at -10s, Berserker Rage 18499 at -5s, "
                 .. "Recklessness 1719 at -3s, Death Wish 12292 at -1.5s)",
+            ---@param self ST
+            ---@param ctx table
             grade = function(self, ctx)
                 -- The pre-pull phase (the hunter's prepull drill shape): the family's own
                 -- pre-pull rows, in their own order, with the offset relative to the
@@ -7158,6 +7429,7 @@ st.class_loaders["WARRIOR"] = function()
                 end
                 if pull_time == nil then
                     local clock = self.warrior_prepull_clock
+                    ---@cast clock table
                     if type(clock) ~= "table"
                         or (type(clock.last_at) == "number" and now < clock.last_at) then
                         local first = prepulls[1].at
@@ -7184,6 +7456,8 @@ st.class_loaders["WARRIOR"] = function()
                 if expected == nil then
                     return nil -- nothing is due yet
                 end
+                ---@param late number
+                ---@return string?
                 local function late_band(late)
                     for i = 1, #ST.WARRIOR.PRACTICE_PREPULL_LATE_BANDS do
                         local band = ST.WARRIOR.PRACTICE_PREPULL_LATE_BANDS[i]
@@ -7236,6 +7510,7 @@ st.class_loaders["WARRIOR"] = function()
 
     -- The class's own drill key, or nil when the class publishes no such drill
     -- (unknown-hides: nothing names a drill the class does not own).
+    ---@return string?
     function ST.WARRIOR.practice_drill_key()
         local key = ST.WARRIOR.PRACTICE_DRILL_KEY
         if type(key) ~= "string" or key == "" then

@@ -74,6 +74,7 @@ end
 -- is nothing to probe with, so the FOREVER family alone decides (WoW Forever is the
 -- only family documented to have PLAYER_SWING, and on every other family the vendored
 -- library - or the inert stub in main.lua - is the engine, so this one stays inert).
+---@param event_name string
 local function is_event_valid(event_name)
 	if can_probe_events() then
 		-- Pcall parity with cast_bar.lua: a throwing probe is not-valid,
@@ -139,6 +140,7 @@ local stats = {
 }
 swing_source.stats = stats
 
+---@param message string
 local function print_notice(message)
 	if st.utils and type(st.utils.print_msg) == "function" then
 		pcall(st.utils.print_msg, message)
@@ -186,6 +188,9 @@ end
 local active_cycles = {}
 local cycle_counters = { mainhand = 0, offhand = 0, ranged = 0 }
 
+---@param hand string
+---@param start_time number
+---@param speed number
 local function begin_cycle(hand, start_time, speed)
 	cycle_counters[hand] = (cycle_counters[hand] or 0) + 1
 	local cycle = {
@@ -198,10 +203,13 @@ local function begin_cycle(hand, start_time, speed)
 	return cycle
 end
 
+---@param hand string
 local function clear_cycle(hand)
 	active_cycles[hand] = nil
 end
 
+---@param hand string
+---@param counter table
 local function fire_stop_if_current(hand, counter)
 	local cycle = active_cycles[hand]
 	if cycle and cycle.counter == counter then
@@ -210,6 +218,9 @@ local function fire_stop_if_current(hand, counter)
 	end
 end
 
+---@param hand string
+---@param cycle table
+---@param delay number
 local function schedule_stop(hand, cycle, delay)
 	if type(delay) ~= "number" or delay < 0 then
 		delay = 0
@@ -232,6 +243,7 @@ local swing_type_hands = {
 	[2] = "ranged",
 }
 
+---@param swing_type table|string|number|boolean|nil
 local function hand_for_swing_type(swing_type)
 	if type(swing_type) ~= "number" then
 		return nil
@@ -257,12 +269,14 @@ end
 -- passes every type() check and raises on the first comparison, so it must be probed
 -- BEFORE any branch - otherwise the throw escapes OnEvent and one shot is lost with no
 -- counter. Normalised to a plain boolean so the caller never handles an opaque value.
+---@param value table|string|number|boolean|nil
 local function is_restricted(value)
 	return is_secret(value) and true or false
 end
 
 -- One usable positive swing duration, or nil. A restricted, non-numeric, non-finite or
 -- non-positive value is "cannot be timed" - and is never compared while restricted.
+---@param value table|string|number|boolean|nil
 local function usable_duration(value)
 	if is_secret(value) then
 		return nil
@@ -284,6 +298,7 @@ end
 -- returns (Forever returns all three; Blizzard_SwingTimer.lua:192-201) and, for the
 -- ranged hand only, UnitRangedDamage's first return. Every read is pcall'd and
 -- secret-checked; nothing is invented when neither can answer.
+---@param hand string
 local function read_equipped_speed(hand)
 	local speed
 	if type(UnitAttackSpeed) == "function" then
@@ -312,6 +327,8 @@ local function read_equipped_speed(hand)
 	return usable_duration(speed)
 end
 
+---@param swing_duration table|string|number|boolean|nil
+---@param swing_type table|string|number|boolean|nil
 local function on_player_swing(swing_duration, swing_type)
 	-- A restricted swing type cannot be mapped (comparisons and table indexing on an
 	-- opaque value raise), so it is attributed as an unknown type and dropped.
@@ -350,6 +367,7 @@ local function on_player_swing(swing_duration, swing_type)
 	schedule_stop(hand, cycle, duration)
 end
 
+---@param unit string
 local function on_unit_attack_speed(unit)
 	-- Unit-filtered: only the player's own speed matters. A nil unit (direct call)
 	-- still re-reads; any other unit is noise from an unfiltered registration.
@@ -364,6 +382,7 @@ local function on_unit_attack_speed(unit)
 		stats.speed_read_keeps = stats.speed_read_keeps + 1
 		return
 	end
+	---@type [boolean, number?, number?, number?]
 	local results = {pcall(UnitAttackSpeed, "player")}
 	local ok = results[1]
 	local main_speed = results[2]
@@ -387,6 +406,7 @@ local function on_unit_attack_speed(unit)
 			and can_access(new_speed)
 			and new_speed > 0
 		if usable and new_speed ~= cycle.speed then
+			---@cast new_speed number
 			-- Match the library's attack-speed rescale: the REMAINING time scales by
 			-- new/old instead of moving the whole cycle to the new absolute speed.
 			local t = now()
@@ -425,6 +445,7 @@ local function on_weapon_slot_changed()
 		stats.speed_read_keeps = stats.speed_read_keeps + 1
 		return
 	end
+	---@type [boolean, number?, number?, number?]
 	local results = {pcall(UnitAttackSpeed, "player")}
 	local ok = results[1]
 	local main_speed = results[2]
@@ -467,6 +488,7 @@ local function on_weapon_slot_changed()
 	end
 end
 
+---@param in_combat boolean
 local function on_combat_changed(in_combat)
 	stats.in_combat = in_combat == true
 	if in_combat ~= false then
@@ -527,6 +549,7 @@ function swing_source:diagnostic_text()
 		stats.first_reject_notice_shown and "shown" or "no")
 end
 
+---@param hand string
 function swing_source:SwingTimerInfo(hand)
 	local cycle = active_cycles[hand]
 	if cycle then

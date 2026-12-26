@@ -26,8 +26,10 @@ local restricted_seen = false
 -- name-first fallback captures it (6 pcall results: ok + 5 cooldown returns) instead of
 -- silently answering "ready". Classic-line callers pass plain numbers/nil and keep the
 -- exact historical answer (canaccessvalue is a no-op there; the fifth return is nil).
+---@param sp_def table
+---@return number?
 local function resolve_known_id(sp_def)
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if type(sp_def) ~= "table" then
         return nil
     end
@@ -41,6 +43,8 @@ local function resolve_known_id(sp_def)
     return sp_def.id
 end
 
+---@param cd number?
+---@param spell_name string?
 local function is_ready(cd, spell_name)
     if type(cd) == "number" then
         if not (canaccessvalue and canaccessvalue(cd)) then
@@ -50,7 +54,7 @@ local function is_ready(cd, spell_name)
         return cd <= 0
     end
     if spell_name then
-        local api = st and st.api
+        local api = st and st.api ---@type STApi?
         if api and api.GetSpellCooldown then
             local sp_def = FG.SPELLS_BY_NAME and FG.SPELLS_BY_NAME[spell_name]
             local query = (sp_def and resolve_known_id(sp_def)) or spell_name
@@ -78,6 +82,9 @@ local function is_ready(cd, spell_name)
 end
 
 -- Helper: check if a spell is known (strictly boolean true from exact name or legacy flag)
+---@param inputs table?
+---@param name string?
+---@param flag string?
 local function is_known(inputs, name, flag)
     if type(inputs) == "table" then
         if name and inputs[name] == true then return true end
@@ -85,7 +92,7 @@ local function is_known(inputs, name, flag)
         if name and inputs[name] == false then return false end
         if flag and inputs[flag] == false then return false end
     end
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if api and type(api.is_spell_known) == "function" and name then
         local sp_def = FG.SPELLS_BY_NAME and FG.SPELLS_BY_NAME[name]
         if sp_def then
@@ -553,6 +560,8 @@ FG.MAIN_HUD_EXCLUDE = {
 
 -- True when a key is a Main HUD rotation slot for the class (not in the
 -- class-cooldown / non-rotation exclusion table).
+---@param class string
+---@param key string
 function FG.is_main_hud_key(class, key)
     local excluded = FG.MAIN_HUD_EXCLUDE[class]
     return excluded == nil or excluded[key] ~= true
@@ -567,6 +576,8 @@ end
 -- union, so the HUD can never come up empty from an unresolvable spec.
 -- Callers that curate toggles (the options panel, the dashboard) call with no
 -- spec and keep the union (rotation slots only).
+---@param class string
+---@param spec string?
 function FG.get_hud_slots(class, spec)
     class = class or "WARRIOR"
     local list = FG.SPELLS_BY_CLASS[class]
@@ -606,6 +617,8 @@ end
 -- per-class resolvers the evaluators fall back to, run over the given inputs
 -- (empty when the caller has no gather inputs yet, so the answers ride the
 -- resolvers' spell-known probes). Nil for a class with no resolver.
+---@param class string
+---@param inputs table?
 function FG.resolve_hud_spec(class, inputs)
     inputs = inputs or {}
     if class == "WARRIOR" then
@@ -707,6 +720,7 @@ local FG_GUIDE_SWIPE = {
     firenova = { "firenova", 15 },
 }
 
+---@param class string
 function FG.get_guide_slots(class)
     class = class or "WARRIOR"
     local list = FG.SPELLS_BY_CLASS[class]
@@ -756,8 +770,12 @@ local fg_hud_state_reused = {}
 -- raw globals are only the absent-compat fallback, so both are probed with
 -- canaccessvalue here (the polyfilled form the checker narrows through, matching
 -- is_ready above). An unreadable pair is UNKNOWN: no cue, never a guessed "below 20 %".
+---@param api table
+---@param threshold number
 local function target_hp_fraction_below(api, threshold)
+    ---@type function?
     local hp_fn = (api and api.UnitHealth) or rawget(_G, "UnitHealth")
+    ---@type function?
     local max_fn = (api and api.UnitHealthMax) or rawget(_G, "UnitHealthMax")
     if type(hp_fn) ~= "function" or type(max_fn) ~= "function" then
         return false
@@ -782,16 +800,22 @@ local function target_hp_fraction_below(api, threshold)
     return (hp / max_hp) < threshold
 end
 
+---@param class string|table
+---@param self table
+---@param slot table|number
+---@param now? number
 function FG.get_hud_state(class, self, slot, now)
     if type(class) == "table" then
         now = slot
         slot = self
         self = class
     end
+    ---@cast slot table
     if not slot or slot.kind == "trinket" then return nil end
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if not api then return nil end
     now = now or (api.get_time and api.get_time() or 0)
+    ---@cast now number
     local spell_query = slot.spell_name or slot.spell
     if not spell_query then return nil end
 
@@ -975,6 +999,7 @@ end
 -- Spec Resolvers (detects active spec for each class on WoW Forever)
 -- Leveling characters without talents smoothly resolve to "general" baseline
 --=========================================================================================
+---@param inputs table
 function FG.resolve_warrior_spec(inputs)
     inputs = inputs or {}
     if inputs.is_shield_equipped == true or inputs.has_shield == true or is_known(inputs, "Shield Slam", "shield_slam_known") or inputs.prot == true then
@@ -988,6 +1013,7 @@ function FG.resolve_warrior_spec(inputs)
     end
 end
 
+---@param inputs table
 function FG.resolve_paladin_spec(inputs)
     inputs = inputs or {}
     if inputs.is_shield_equipped == true or inputs.has_shield == true
@@ -1003,6 +1029,7 @@ function FG.resolve_paladin_spec(inputs)
     end
 end
 
+---@param inputs table
 function FG.resolve_hunter_spec(inputs)
     if is_known(inputs, "Strider Kick", "strider_kick_known") or inputs.melee_spec == true then
         return "melee"
@@ -1011,6 +1038,7 @@ function FG.resolve_hunter_spec(inputs)
     end
 end
 
+---@param inputs table
 function FG.resolve_rogue_spec(inputs)
     if is_known(inputs, "Mutilate", "mutilate_known") then
         return "mutilate"
@@ -1023,6 +1051,7 @@ function FG.resolve_rogue_spec(inputs)
     end
 end
 
+---@param inputs table
 function FG.resolve_druid_spec(inputs)
     inputs = inputs or {}
     if inputs.form == "bear" or inputs.shapeshift_form == 1 or inputs.form_index == 1 then
@@ -1038,6 +1067,7 @@ function FG.resolve_druid_spec(inputs)
     end
 end
 
+---@param inputs table
 function FG.resolve_shaman_spec(inputs)
     if is_known(inputs, "Stormstrike", "stormstrike_known") or is_known(inputs, "Maelstrom Weapon", "mw_known") then
         return "enhancement"
@@ -1052,6 +1082,9 @@ end
 -- 1. WARRIOR (Protection, Arms, Fury, General Leveling)
 -- Based on wowsims/forever warrior APLs: arms.apl.json, fury.apl.json, protection/default.apl.json
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_warrior(spec, inputs, out)
     inputs = inputs or {}
     out = out or {}
@@ -1266,6 +1299,9 @@ end
 -- 2. PALADIN (Protection, Retribution, Holy Shock, General Leveling)
 -- Based on wowsims/forever paladin APLs: retribution/default.apl.siml, holy_shock.apl.siml, protection/default.apl.siml
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_paladin(spec, inputs, out)
     inputs = inputs or {}
     out = out or {}
@@ -1466,6 +1502,9 @@ end
 -- 3. HUNTER (Melee Hunter, Ranged Hunter / Weave)
 -- Based on wowsims/forever hunter APLs: melee.apl.siml, default.apl.siml, clean_weave.apl.siml
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_hunter(spec, inputs, out)
     -- Rebuilt 2026-12-12 to the Dec APLs (docs/apls_forever_2026-12-10/hunter/
     -- dps/{default,melee,turret}.apl.siml): Rapid Fire at range -> Mark ->
@@ -1620,6 +1659,9 @@ end
 -- 4. ROGUE (Combat SS, Combat BS, Mutilate, Subtlety Hemo)
 -- Based on wowsims/forever rogue APL: default.apl.json, presets.ts
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_rogue(spec, inputs, out)
     -- Rebuilt 2026-12-12 to the Dec-2026 APL (docs/apls_forever_2026-12-10/
     -- rogue/dps/default.apl.json rows 1-29 + valueVariables): EA maintain ->
@@ -1779,6 +1821,9 @@ end
 -- 5. DRUID (Feral Bear, Feral Cat, Caster Baseline)
 -- Based on wowsims/forever druid APLs: feralcat/adaptive.apl.siml, feralbear/adaptive.apl.siml (Dec 2026; json retired upstream)
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_druid(spec, inputs, out)
     inputs = inputs or {}
     out = out or {}
@@ -1961,6 +2006,9 @@ end
 -- 6. SHAMAN (Enhancement, General Leveling)
 -- Based on wowsims/forever shaman APL: enhancement/defaults.siml (Dec 2026; testing.build.json removed upstream)
 --=========================================================================================
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate_shaman(spec, inputs, out)
     inputs = inputs or {}
     out = out or {}
@@ -2130,8 +2178,9 @@ local CD_SPELL_BY_FIELD = {
 -- never a cooldown. nil when the client cannot answer, which the rules read as ready.
 -- restricted_seen (file scope, top of module) is set here on a restricted read and cleared
 -- by FG.evaluate before each tick, so a secret cooldown never becomes a "ready" claim.
+---@param spell_name string
 local function live_cooldown(spell_name)
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if not (api and api.GetSpellCooldown) then
         return nil
     end
@@ -2159,6 +2208,7 @@ local function live_cooldown(spell_name)
     return 0
 end
 
+---@param v number
 local function positive(v)
     if type(v) ~= "number" then
         return nil
@@ -2168,6 +2218,7 @@ end
 
 -- Any seal up: Righteousness/Fury rides seal_inactive == false, Command/the twist
 -- seal ride the engine's seal state string.
+---@param raw table
 local function live_seal_active(raw)
     if raw.seal_inactive == false then
         return true
@@ -2188,12 +2239,16 @@ end
 -- (not there vs list restricted), and only the client's own secrecy predicate
 -- may turn that nil into "unknown"; without one (classic clients) nil keeps its
 -- historical meaning of absent. A missing api/scan reads "unknown".
+---@param memo table
+---@param memo_key string
+---@param spell_def table
+---@return boolean|string
 local function live_target_debuff(memo, memo_key, spell_def)
     if memo[memo_key] ~= nil then
         return memo[memo_key]
     end
     local result = nil
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if api and type(api.aura_state) == "function" then
         local state = api.aura_state("target", spell_def, "HARMFUL")
         if state == "present" then
@@ -2225,6 +2280,8 @@ local function live_target_debuff(memo, memo_key, spell_def)
     return memo[memo_key]
 end
 
+---@param memo table
+---@return boolean|string
 local function live_hunters_mark(memo)
     return live_target_debuff(memo, "hunters_mark", FG.SPELLS.HUNTERS_MARK)
 end
@@ -2232,15 +2289,24 @@ end
 -- Expose Armor debuff on the target (memoised per evaluate call; identical
 -- unknown contract to live_hunters_mark). Feeds the Dec Sunder suppression:
 -- the APLs never Sunder while Expose Armor is up.
+---@param memo table
+---@return boolean|string
 local function live_expose_armor(memo)
     return live_target_debuff(memo, "expose_armor", FG.SPELLS.EXPOSE_ARMOR)
 end
 
 local ALIAS = {
     -- Warrior
+    ---@param r table
+    ---@return boolean?
     shield_block_active = function(r) return r.has_shield_block_buff end,
+    ---@param r table
+    ---@return boolean?
     tc_active = function(r) return positive(r.thunder_clap_debuff_remaining) end,
+    ---@param r table
+    ---@return boolean?
     demo_active = function(r) return positive(r.demo_shout_debuff_remaining) end,
+    ---@param r table
     rend_active = function(r)
         if r.rend_remaining == nil and r.rend_known == nil then return nil end
         return positive(r.rend_remaining) == true
@@ -2248,29 +2314,54 @@ local ALIAS = {
     -- Paladin
     seal_active = live_seal_active,
     -- Hunter
+    ---@param r table
+    ---@return number?
     mana_fraction = function(r) return r.mana_frac end,
     -- Druid
+    ---@param r table
+    ---@return boolean|number|nil
     faerie_fire_active = function(r)
         local v = r.ff_debuff_remaining
         if type(v) == "number" then return true end
         return v
     end,
+    ---@param r table
+    ---@return boolean?
     rip_active = function(r) if r.rip_known ~= nil then return positive(r.rip_remaining) == true end end,
+    ---@param r table
+    ---@return boolean?
     rake_active = function(r) if r.rake_known ~= nil then return positive(r.rake_remaining) == true end end,
+    ---@param r table
+    ---@return boolean?
     clearcasting_active = function(r) return r.clearcast end,
+    ---@param r table
+    ---@return number?
     ttd = function(r) return r.time_to_die end,
     -- Rogue
+    ---@param r table
+    ---@return number?
     energy = function(r) return r.energy_now end,
+    ---@param r table
+    ---@return number?
     combo_points = function(r) return r.cp end,
+    ---@param r table
+    ---@return number?
     snd_remaining = function(r) return r.snd_remains end,
+    ---@param r table
     rupture_active = function(r)
         if r.rupture_known == nil then return nil end
         return r.rupture_remains ~= nil
     end,
+    ---@param r table
+    ---@return boolean?
     ea_active = function(r) return r.ea_remains ~= nil end,
     -- Dec Garrote upkeep: the gather's garrote_dot_active is already tri-state
     -- (true up / false down / nil unknown); pass it through untouched.
+    ---@param r table
+    ---@return boolean?
     garrote_active = function(r) return r.garrote_dot_active end,
+    ---@param r table
+    ---@return boolean?
     use_ea = function(r) return r.ea_duty end,
     -- The Forever Venom finisher's usability. The class gather NEVER writes
     -- envenom_usable; it supplies venom_ready (known + usable + off cooldown,
@@ -2283,6 +2374,7 @@ local ALIAS = {
     -- nil is NOT "down": venom_buff_active is nil when the client has no aura scan at
     -- all (classes/rogue.lua:434-437), and this addon's unknown-hides rule keeps the
     -- row quiet rather than claiming a buff state it did not read.
+    ---@param r table
     envenom_usable = function(r)
         if r.venom_ready ~= true or r.venom_buff_active ~= false then
             return nil
@@ -2293,21 +2385,27 @@ local ALIAS = {
         return r.cp >= 3
     end,
     -- Shaman
+    ---@param r table
     flameshock_active = function(r)
         if r.flameshock_allowed == nil then return nil end
         return positive(r.flameshock_remaining) == true
     end,
+    ---@param r table
+    ---@return boolean?
     soe_active = function(r) return positive(r.strength_of_earth_remaining) end,
+    ---@param r table
     searing_active = function(r)
         if r.searing_down == nil then return nil end
         return r.searing_down == false
     end,
+    ---@param r table
     lightningshield_active = function(r)
         if r.lightningshield_due == nil then return nil end
         return r.lightningshield_due == false
     end,
     -- D7 (audit 2026-11-05): reads the dedicated watershield_due producer
     -- (classes/shaman.lua gather, Forever-only) - never the Lightning Shield leg.
+    ---@param r table
     watershield_active = function(r)
         if r.watershield_due == nil then return nil end
         return r.watershield_due == false
@@ -2317,6 +2415,8 @@ local ALIAS = {
 local bridge_raw
 local bridge_memo = {}
 local bridge_view = setmetatable({}, {
+    ---@param _ table
+    ---@param key string
     __index = function(_, key)
         local raw = bridge_raw
         local v = raw[key]
@@ -2358,7 +2458,7 @@ local bridge_view = setmetatable({}, {
             -- Dec APL mob-type gate (dragonkin/giant). The client's creature-type
             -- strings for those families are UNCONFIRMED in-client, so an answer
             -- outside the known set is unknown (nil), never a guessed match.
-            local api = st and st.api
+            local api = st and st.api ---@type STApi?
             if api and api.UnitCreatureType then
                 local ok, ctype = pcall(api.UnitCreatureType, "target")
                 if ok and type(ctype) == "string" then
@@ -2371,7 +2471,7 @@ local bridge_view = setmetatable({}, {
             return nil
         end
         if key == "mongoose_bite_usable" and raw.now ~= nil then
-            local api = st and st.api
+            local api = st and st.api ---@type STApi?
             if api and api.IsSpellUsable then
                 local ok, usable = pcall(api.IsSpellUsable, "Mongoose Bite")
                 if ok then return usable == true end
@@ -2390,6 +2490,7 @@ local bridge_view = setmetatable({}, {
     end,
 })
 
+---@param inputs table
 local function bridge_inputs(inputs)
     bridge_raw = inputs
     for k in pairs(bridge_memo) do
@@ -2401,6 +2502,10 @@ end
 --=========================================================================================
 -- Master Evaluator
 --=========================================================================================
+---@param class string
+---@param spec string?
+---@param inputs table?
+---@param out table?
 function FG.evaluate(class, spec, inputs, out)
     inputs = inputs or {}
     out = out or {}

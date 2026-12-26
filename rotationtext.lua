@@ -51,7 +51,7 @@
 local addon_name, st = ...
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
-local api = st.api
+local api = st.api ---@type STApi
 
 st.rotation_text = st.rotation_text or {}
 local RT = st.rotation_text
@@ -85,6 +85,11 @@ RT.update_counter = 0
 -- display_names / descriptions tables; a missing key or description degrades to the key
 -- / the name. nil key renders as ""; any text ("" included) is drawn - visibility is
 -- decided by should_show_state, not by the key's presence.
+---@param key string?
+---@param fmt string?
+---@param names table?
+---@param descs table?
+---@return string
 function RT.format_value(key, fmt, names, descs)
     if not key then
         return ""
@@ -104,6 +109,8 @@ function RT.format_value(key, fmt, names, descs)
 end
 
 -- The label's anchor point for an alignment value (archive 108-112).
+---@param align string?
+---@return string
 function RT.anchor_point_for(align)
     if align == "left" then
         return "LEFT"
@@ -117,6 +124,11 @@ end
 -- the offset of the anchor edge (LEFT/RIGHT) or centre from the screen centre; shifting
 -- turns it into the offset of the new anchor edge. `x` and `w` are both in the stored
 -- (screen-pixel) domain - callers pass the frame's on-screen width.
+---@param old_align string?
+---@param new_align string?
+---@param x number
+---@param w number
+---@return number
 function RT.shift_align_offset(old_align, new_align, x, w)
     local old_point = RT.anchor_point_for(old_align)
     local new_point = RT.anchor_point_for(new_align)
@@ -148,7 +160,13 @@ end
 --   label_enabled   db.rotation_label_enabled
 --   locked          db.rotation_label_locked ~= false
 --   in_combat / practice_active / visibility_key  as the names say
+---@param s table?
+---@return boolean
 function RT.should_show_state(s)
+    if type(s) ~= "table" then
+        return false
+    end
+    ---@cast s table
     if not s.has_provider then
         return false
     end
@@ -174,6 +192,9 @@ end
 -- so a hidden (or disabled) label performs no source calls at all - pinned by
 -- tests/rotationtext_state.lua's counting resolver. Returns (false, nil) to hide, or
 -- (true, key) to draw the key's formatted text (nil key -> the empty text).
+---@param s table
+---@param resolve_key fun(): string?
+---@return boolean, string?
 function RT.decide_update(s, resolve_key)
     if not RT.should_show_state(s) then
         return false, nil
@@ -190,6 +211,8 @@ end
 -- C7 (class-isolation 2026-10-21): the module is the one main.lua activated
 -- (ST.active_class), never the class being played - an explicit non-playing pick
 -- owns its own rotation text. No active class => no provider => the label hides.
+---@param self table
+---@return table?
 function RT.provider(self)
     local class_module = self[self.active_class or ""]
     if class_module and type(class_module.get_rotation_key) == "function" then
@@ -199,6 +222,8 @@ function RT.provider(self)
 end
 
 -- The provider's call, or nil when the class has none (the label would hide anyway).
+---@param self table
+---@return string?
 function RT.current_rotation(self)
     local provider = RT.provider(self)
     if not provider then
@@ -209,6 +234,7 @@ end
 
 -- The live resolver, bound through module state so decide_update can stay a pure
 -- two-argument function without allocating a closure on every tick.
+---@return string?
 function RT.resolve_live()
     return RT.current_rotation(RT.live_self or ST)
 end
@@ -235,6 +261,7 @@ local ROTATION_ERROR_SITE = "rotationtext:get_rotation_key"
 
 st.guard.label("rotationtext", "Rotation text")
 
+---@param self table
 local function fill_state(self)
     local db = self:get_class_table()
     state.has_provider = RT.provider(self) ~= nil
@@ -251,6 +278,7 @@ local function fill_state(self)
     return state
 end
 
+---@param self table
 function RT.should_show(self)
     return RT.should_show_state(fill_state(self or ST))
 end
@@ -258,6 +286,8 @@ end
 --=========================================================================================
 -- Frame (archive 75-90; created only out of combat, after the addon's interfaces are up)
 --=========================================================================================
+---@param self table
+---@param fs table
 local function apply_font(self, fs)
     local db = self:get_class_table()
     local outline = OUTLINE_MAP[db.rotation_label_outline] or "OUTLINE"
@@ -266,6 +296,7 @@ local function apply_font(self, fs)
     -- from the throttled driver tick (pending_apply / layout_changed), so an LSM miss,
     -- a missing global or a client that refuses a font must degrade to the next fallback
     -- instead of throwing out of the label's OnUpdate and stalling it.
+    ---@type string?
     local fallback = rawget(_G, "STANDARD_TEXT_FONT") or "Fonts\\FRIZQT__.TTF"
     local path
     if type(LSM) == "table" and type(LSM.Fetch) == "function" then
@@ -299,6 +330,7 @@ local function apply_font(self, fs)
     fs:SetTextColor(r, g, b, a or 1)
 end
 
+---@param self table
 function RT.create(self)
     if RT.frame then
         return true
@@ -336,6 +368,7 @@ end
 
 -- Writes the text and fits the frame around it exactly (no side padding, so the anchor
 -- edge IS the text edge - the archive's rule).
+---@param text string
 function RT.set_text(text)
     local frame = RT.frame
     if not frame then
@@ -351,7 +384,12 @@ end
 -- the old anchor point to the new one. `w` is the frame's on-screen width; the stored
 -- offsets are screen pixels (the scale is divided out in apply_settings), so both are
 -- converted through the frame's scale here.
+---@param align table|number|string|boolean|nil
 function RT.set_align(align)
+    if type(align) ~= "string" then
+        return
+    end
+    ---@cast align string
     local db = ST:get_class_table()
     local frame = RT.frame
     local old_align = db.rotation_label_align
@@ -367,6 +405,7 @@ end
 --=========================================================================================
 -- Settings (archive 149-166, plus hud.lua's layout poll and lockdown deferral)
 --=========================================================================================
+---@param self table
 function RT.apply_settings(self)
     self = self or ST
     local frame = RT.frame
@@ -405,6 +444,7 @@ function RT.apply_settings(self)
     end
 end
 
+---@param self table
 function RT.refresh_layout_cache(self)
     local db = (self or ST):get_class_table()
     local cache = RT.layout_cache
@@ -418,6 +458,7 @@ function RT.refresh_layout_cache(self)
     end
 end
 
+---@param self table
 function RT.layout_changed(self)
     local db = (self or ST):get_class_table()
     local cache = RT.layout_cache
@@ -439,6 +480,7 @@ end
 -- Positions are stored as the offset of the label's anchor edge/point from UIParent's
 -- centre, in screen pixels (the frame's scale is converted through - the guide/HUD drag
 -- maths, extended to the anchor edge for left/right alignment).
+---@param self table
 function RT.save_position(self)
     local frame = RT.frame
     if not frame then
@@ -477,6 +519,7 @@ end
 --=========================================================================================
 -- Render (archive 168-190, minus the edit-mode simulation branches)
 --=========================================================================================
+---@param self table
 function RT.update_display(self)
     self = self or ST
     local frame = RT.frame
@@ -515,6 +558,8 @@ end
 --=========================================================================================
 -- Throttled tick (archive 192-203), driven by the module's own driver frame
 --=========================================================================================
+---@param self table
+---@param elapsed number
 function RT.on_update(self, elapsed)
     self = self or ST
     if RT.inert or not self.db then
@@ -559,11 +604,13 @@ end
 -- The canonical creation entry, matching the other UI modules (hud.lua / practice_ui.lua
 -- expose init(self) for a class module's post_init). Both this and the driver tick land
 -- in ensure_created.
+---@param self table
 function RT.init(self)
     self = self or ST
     return RT.ensure_created(self)
 end
 
+---@param self table
 function RT.ensure_created(self)
     self = self or ST
     if RT.frame then

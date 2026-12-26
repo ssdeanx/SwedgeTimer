@@ -126,6 +126,10 @@ local HISTORY_COLUMNS = {
 --=========================================================================================
 
 -- A finite number, or the fallback. Rejects non-numbers, NaN and the infinities.
+---@generic T
+---@param value table|string|number|boolean|nil
+---@param fallback T
+---@return number|T
 local function num(value, fallback)
     if type(value) ~= "number" then return fallback end
     if value ~= value then return fallback end
@@ -134,6 +138,8 @@ local function num(value, fallback)
 end
 
 -- A finite, non-negative integer counter.
+---@param value table|string|number|boolean|nil
+---@return number
 local function count(value)
     local v = num(value, 0)
     if v < 0 then return 0 end
@@ -142,6 +148,8 @@ local function count(value)
 end
 
 -- A fraction clamped into 0..1.
+---@param value table|string|number|boolean|nil
+---@return number
 local function clamp01(value)
     local v = num(value, 0)
     if v < 0 then return 0 end
@@ -151,6 +159,7 @@ end
 
 -- A chat notice, through the addon's own print helper (the addon's output policy: the
 -- live error paths go through st.utils.print_msg, never a bare global print).
+---@param message string
 local function notify(message)
     if st.utils and type(st.utils.print_msg) == "function" then
         pcall(st.utils.print_msg, message)
@@ -172,6 +181,8 @@ end
 
 -- The saved practice blob, or nil. Read defensively: the db may carry no practice key
 -- at all (the hook lane wires it), and the blob itself may be the wrong type.
+---@param ST table
+---@return table?
 function ui.read_blob(ST)
     if type(ST) ~= "table" then return nil end
     if type(ST.get_profile_table) ~= "function" then return nil end
@@ -184,6 +195,7 @@ end
 
 -- The two halves of the live data: the progress state and the stats state. Either may
 -- be nil - that means "not there", never an error.
+---@param ST table
 function ui.live_data(ST)
     local blob = ui.read_blob(ST)
     if not blob then return nil, nil end
@@ -196,6 +208,10 @@ end
 -- case-tolerant (the addon uses the uppercase class token; a save written by hand may
 -- use the lowercase one) and returns the key as it is stored, so the pure modules'
 -- exact-key lookups hit.
+---@param ST table
+---@param progress table?
+---@param stats table?
+---@return string?
 function ui.resolve_class_key(ST, progress, stats)
     local wanted = nil
     if type(ST) == "table" then
@@ -220,6 +236,8 @@ end
 
 -- The class key the page reads: the stored key for the player's class, or the addon's
 -- own class token when there is no saved data at all.
+---@param ST table
+---@return string
 function ui.current_class_key(ST)
     local progress, stats = ui.live_data(ST)
     local key = ui.resolve_class_key(ST, progress, stats)
@@ -231,6 +249,7 @@ function ui.current_class_key(ST)
 end
 
 -- A display name for a class key: "PALADIN" -> "Paladin".
+---@param key string
 function ui.pretty_class(key)
     if type(key) ~= "string" or key == "" then return "Unknown" end
     local first = key:match("^(%a)")
@@ -243,6 +262,8 @@ end
 -- the friendly name, and anything else falls back to the raw id (never a guess).
 -- The reserved bucket is the one exception: it is a real row, so it gets a name
 -- instead of the raw key (L2).
+---@param id string
+---@return string?
 function ui.drill_name(id)
     if type(id) ~= "string" or id == "" then return "(unnamed drill)" end
     if id == UNKNOWN_DRILL_KEY then return "Unknown drill" end
@@ -260,9 +281,11 @@ end
 -- Every class key that has any recorded data, sorted. A class counts as "has data"
 -- when its progress scope carries XP, a drill, a streak or an unlock, or its stats
 -- scope carries a run, an attempt or a session in the history.
+---@param ST table
 function ui.class_keys_with_data(ST)
     local progress, stats = ui.live_data(ST)
     local keys = {}
+    ---@param key string
     local function note(key)
         if type(key) ~= "string" or key == "" then return end
         for _, existing in ipairs(keys) do
@@ -270,6 +293,7 @@ function ui.class_keys_with_data(ST)
         end
         keys[#keys + 1] = key
     end
+    ---@param source table?
     local function scan(source)
         local classes = (type(source) == "table") and source.classes or nil
         if type(classes) ~= "table" then return end
@@ -302,6 +326,8 @@ end
 -- list, so the renderers never have to guard and the tests can assert on them.
 --
 -- scope_key is a class key or the account scope. nil means the account scope.
+---@param ST table
+---@param scope_key string
 function ui.scope_model(ST, scope_key)
     if scope_key == nil then scope_key = account_scope() end
 
@@ -458,17 +484,20 @@ function ui.scope_model(ST, scope_key)
 end
 
 -- The read model of the player's own class.
+---@param ST table
 function ui.current_model(ST)
     return ui.scope_model(ST, ui.current_class_key(ST))
 end
 
 -- The read model of the account scope (every class).
+---@param ST table
 function ui.account_model(ST)
     return ui.scope_model(ST, account_scope())
 end
 
 -- One row per class that has data: the level, the runs, the accuracy, the best grade
 -- and the time active, read from the same read model the page uses.
+---@param ST table
 function ui.class_model_rows(ST)
     local rows = {}
     for _, key in ipairs(ui.class_keys_with_data(ST)) do
@@ -492,12 +521,16 @@ end
 --=========================================================================================
 
 -- A percentage from a 0..1 fraction.
+---@param value table|string|number|boolean|nil
+---@return string
 local function pct_fraction(value)
     return string.format("%.1f%%", clamp01(value) * 100)
 end
 
 -- A percentage from a 0..100 value (the mastery read model uses points, the stats read
 -- model uses a fraction - the two are never mixed).
+---@param value table|string|number|boolean|nil
+---@return string
 local function pct_points(value)
     local v = num(value, 0)
     if v < 0 then v = 0 end
@@ -507,6 +540,8 @@ end
 
 -- h:mm:ss of an accumulated duration. The stats module owns the format; the fallback
 -- keeps the frame readable when the pure module is not loaded.
+---@param seconds number
+---@return string
 function ui.format_duration(seconds)
     local S = st.practice_stats
     if S and type(S.format_duration) == "function" then
@@ -522,6 +557,8 @@ end
 -- of the pure modules' day_ordinal(): the same proleptic Gregorian calendar, so a
 -- saved ordinal renders the date it was recorded as. nil when there is no date (the
 -- stats module's NO_DAY sentinel, -1, means "no date recorded").
+---@param ordinal number?
+---@return string?
 function ui.format_day(ordinal)
     local raw = num(ordinal, nil)
     if raw == nil then return nil end
@@ -546,6 +583,8 @@ end
 --=========================================================================================
 
 -- The level and the XP inside it.
+---@param model table
+---@return string
 function ui.render_level(model)
     if type(model) ~= "table" or not model.has_data then return ui.NO_DATA_TEXT end
     local out = string.format("Level %d", model.level)
@@ -558,6 +597,8 @@ function ui.render_level(model)
 end
 
 -- The XP progress bar: 20 cells, filled proportionally to the XP inside the level.
+---@param model table
+---@return string
 function ui.render_xp_bar(model)
     if type(model) ~= "table" or not model.has_data then return "" end
     local need = count(model.xp_for_next_level)
@@ -576,6 +617,8 @@ function ui.render_xp_bar(model)
 end
 
 -- The per-drill mastery table: tier, mastery percentage, attempts and accuracy.
+---@param model table
+---@return string
 function ui.render_mastery(model)
     if type(model) ~= "table" then return ui.NO_DATA_TEXT end
     if #model.drills == 0 then return "No drills practised yet." end
@@ -589,6 +632,8 @@ function ui.render_mastery(model)
 end
 
 -- The achievements list: the unlocked ones marked, the locked ones not.
+---@param model table
+---@return string
 function ui.render_achievements(model)
     if type(model) ~= "table" then return ui.NO_DATA_TEXT end
     if #model.achievements == 0 then return "No achievements registered." end
@@ -612,6 +657,8 @@ end
 -- streak readout would go. The daily streak is a first-class progression metric (it
 -- is the gate for the week_streak achievement), so it gets its own line here. It is
 -- READ from the model (model.daily_streak), never recomputed here.
+---@param model table
+---@return string
 function ui.render_stats(model)
     if type(model) ~= "table" or not model.has_data then return ui.NO_DATA_TEXT end
     local stats = model.stats
@@ -628,6 +675,8 @@ function ui.render_stats(model)
 end
 
 -- The whole page as one block.
+---@param model table
+---@return string
 function ui.render_page(model)
     if type(model) ~= "table" then return ui.NO_DATA_TEXT end
     return table.concat({
@@ -648,7 +697,7 @@ end
 -- clock - then the arm never expires on its own and only the Cancel button (or the
 -- second click) disarms it.
 function ui.now()
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) == "table" and type(api.get_time) == "function" then
         local ok, now = pcall(api.get_time)
         if ok and type(now) == "number" and now == now then
@@ -697,6 +746,7 @@ end
 
 -- The reset action. The first call arms it; the second performs it. The options page
 -- shows the armed state on the button, so one mis-click cannot wipe the saved data.
+---@param ST table
 function ui.request_reset(ST)
     if ui.reset_armed() then
         ui.reset_state = nil
@@ -737,6 +787,7 @@ end
 
 -- Perform the reset: replace the saved practice blob with a fresh profile. The other
 -- saved variables are never touched - only the practice key is replaced.
+---@param ST table
 function ui.perform_reset(ST)
     ui.reset_state = nil
     ui.reset_armed_at = nil
@@ -790,6 +841,13 @@ end
 
 -- A label with the font set BEFORE the first SetText (the SoD crash rule: a FontString
 -- without a font throws on SetText).
+---@param parent table
+---@param x number
+---@param y number
+---@param width? number
+---@param align? string
+---@param font? Font
+---@return FontString
 local function make_label(parent, x, y, width, align, font)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -802,6 +860,10 @@ end
 
 -- A table row: one FontString per column. The row is built once and reused for every
 -- refresh (the text is set, the row is not rebuilt).
+---@param parent table
+---@param y number
+---@param columns table
+---@return table
 local function create_row(parent, y, columns)
     local labels = {}
     for i, column in ipairs(columns) do
@@ -811,6 +873,8 @@ local function create_row(parent, y, columns)
 end
 
 -- Set the text of a row from a list of column texts.
+---@param labels table
+---@param texts table
 local function set_row(labels, texts)
     for i = 1, #labels do
         local fs = labels[i]
@@ -822,6 +886,7 @@ local function set_row(labels, texts)
 end
 
 -- Hide every label of a row (an unused table row).
+---@param labels table
 local function hide_row(labels)
     for i = 1, #labels do
         local fs = labels[i]
@@ -830,6 +895,7 @@ local function hide_row(labels)
 end
 
 -- Show every label of a row.
+---@param labels table
 local function show_row(labels)
     for i = 1, #labels do
         local fs = labels[i]
@@ -838,6 +904,14 @@ local function show_row(labels)
 end
 
 -- A clickable label (a Button with a FontString on it).
+---@param parent table
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param text string
+---@param onclick fun()
+---@return table
 local function make_button(parent, x, y, width, height, text, onclick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, height)
@@ -854,7 +928,10 @@ local function make_button(parent, x, y, width, height, text, onclick)
 end
 
 -- The sparkline colour of an accuracy.
+---@param accuracy table|string|number|boolean|nil
+---@return number[]
 local function spark_color(accuracy)
+    ---@cast accuracy number
     if accuracy >= SPARK_HIGH_BAND then return SPARK_COLOR_HIGH end
     if accuracy >= SPARK_MID_BAND then return SPARK_COLOR_MID end
     return SPARK_COLOR_LOW
@@ -862,6 +939,8 @@ end
 
 -- The sparkline bar (and its top marker) for one session. The textures are pooled and
 -- reused across refreshes.
+---@param index number
+---@return table
 function ui.spark_bar(index)
     local bars = ui.spark_bars
     if not bars[index] then
@@ -873,6 +952,7 @@ end
 
 -- Build the stats frame. It is created on the first open and hidden afterwards, so
 -- nothing of it is ever visible unless the player asks for it.
+---@param ST table
 function ui.build_frame(ST)
     if ui.frame then return ui.frame end
 
@@ -1018,6 +1098,7 @@ end
 
 -- The scopes the stats frame can show: every class that has data, plus the account
 -- scope. The frame's scope is one of them.
+---@param ST table
 function ui.frame_scopes(ST)
     local scopes = {}
     for _, key in ipairs(ui.class_keys_with_data(ST)) do
@@ -1029,6 +1110,7 @@ end
 
 -- The scope the frame currently shows. It starts on the player's own class when that
 -- class has data, then on the first class that has data, then on the account scope.
+---@param ST table
 function ui.frame_scope(ST)
     local scopes = ui.frame_scopes(ST)
     if #scopes == 0 then return account_scope() end
@@ -1040,6 +1122,7 @@ function ui.frame_scope(ST)
 end
 
 -- Move the frame to the next scope.
+---@param ST table
 function ui.cycle_scope(ST)
     local scopes = ui.frame_scopes(ST)
     if #scopes <= 1 then return end
@@ -1058,6 +1141,9 @@ function ui.cycle_scope(ST)
 end
 
 -- The scope label: the pretty class name, or "All classes" for the account scope.
+---@param ST table
+---@param scope_key string
+---@return string
 function ui.scope_label(ST, scope_key)
     if scope_key == account_scope() then return "All classes" end
     local current = ui.current_class_key(ST)
@@ -1071,6 +1157,7 @@ function ui.scope_label(ST, scope_key)
 end
 
 -- Draw the sparkline: one bar per session, oldest left, newest right.
+---@param model table
 function ui.render_sparkline(model)
     if not ui.spark then return end
     local history = model.history
@@ -1110,6 +1197,7 @@ function ui.render_sparkline(model)
 end
 
 -- Redraw the stats frame from the live data.
+---@param ST table
 function ui.refresh_frame(ST)
     local frame = ui.frame
     if not frame then return end
@@ -1216,6 +1304,7 @@ end
 
 -- Lay out the history rows for the current offset. The list is newest first, and the
 -- offset is the index (1-based) of the first visible row in that order.
+---@param model table
 function ui.render_history_rows(model)
     if type(model) ~= "table" then return end
     local history = model.history
@@ -1271,6 +1360,7 @@ end
 
 -- Scroll the history list by a wheel delta (positive scrolls up, towards the older
 -- sessions). The offset is clamped to the list.
+---@param delta number
 function ui.scroll_history(delta)
     local step = num(delta, 0)
     if step == 0 then return end
@@ -1280,6 +1370,7 @@ function ui.scroll_history(delta)
 end
 
 -- Open the stats frame (building it on the first open).
+---@param ST table
 function ui.open_frame(ST)
     local frame = ui.build_frame(ST)
     if not frame then return false end
@@ -1302,12 +1393,14 @@ function ui.open_frame(ST)
 end
 
 -- Close the stats frame.
+---@param ST table
 function ui.close_frame(ST)
     if ui.frame then ui.frame:Hide() end
     ui.frame_open = false
 end
 
 -- Toggle the stats frame.
+---@param ST table
 function ui.toggle_frame(ST)
     if ui.is_open(ST) then
         ui.close_frame(ST)
@@ -1317,6 +1410,7 @@ function ui.toggle_frame(ST)
 end
 
 -- Is the stats frame open?
+---@param ST table
 function ui.is_open(ST)
     return ui.frame_open == true
 end

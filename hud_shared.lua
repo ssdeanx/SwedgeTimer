@@ -21,6 +21,10 @@ local max = math.max
 -- Lazily build the native countdown binding for an icon. Failure is latched
 -- per icon (text_binding_failed): a client that cannot build it keeps the
 -- manual text path and simply shows no fabricated text.
+---@param icon table
+---@param api table
+---@param tick number
+---@return table?
 function shared.prepare_text_binding(icon, api, tick)
     if icon.text_binding ~= nil then
         return icon.text_binding
@@ -57,6 +61,13 @@ end
 -- The warn colour without reading the number: the binding evaluates this
 -- curve against the (possibly secret-valued) remaining duration natively.
 -- `key` is the caller's change guard (nil = always try once via text_curve_set).
+---@param binding table
+---@param icon table
+---@param api table
+---@param warn_seconds number
+---@param warn_color table
+---@param normal_color table
+---@param key? table|string|number|boolean
 function shared.update_text_color_curve(binding, icon, api, warn_seconds, warn_color, normal_color, key)
     if type(api) ~= "table" or type(api.create_duration_text_color_curve) ~= "function" then
         return
@@ -86,6 +97,7 @@ function shared.update_text_color_curve(binding, icon, api, warn_seconds, warn_c
     end
 end
 
+---@param icon table
 function shared.release_text_binding(icon)
     if icon.text_binding ~= nil and icon.text_binding_owned then
         pcall(icon.text_binding.Disable, icon.text_binding)
@@ -98,10 +110,12 @@ function shared.release_text_binding(icon)
 end
 
 -- House 1px text shadow (outline=none legibility fallback, v2.3.0 text pass).
+---@param text table?
 function shared.apply_text_shadow(text)
     if text == nil then
         return
     end
+    ---@cast text table
     if type(text.SetShadowColor) == "function" then
         pcall(text.SetShadowColor, text, 0, 0, 0, 1)
     end
@@ -110,6 +124,7 @@ function shared.apply_text_shadow(text)
     end
 end
 
+---@param icon table
 function shared.suppress_external_cd_text(icon)
     if icon.cooldown.SetHideCountdownNumbers then
         icon.cooldown:SetHideCountdownNumbers(true)
@@ -123,6 +138,9 @@ function shared.suppress_external_cd_text(icon)
 end
 
 -- Border colour with change latch (identical in Utility/Class Tools).
+---@param icon table
+---@param color table
+---@param fallback? table
 function shared.set_border_color(icon, color, fallback)
     local borders = icon.borders
     if not borders then
@@ -139,6 +157,14 @@ function shared.set_border_color(icon, color, fallback)
     end
 end
 
+---@param icon table
+---@param obj DurationObject|table?
+---@param show_text boolean
+---@param api table
+---@param tick number
+---@param warn_seconds number
+---@param warn_color table
+---@param normal_color table
 function shared.apply_native_duration_object(icon, obj, show_text, api, tick, warn_seconds, warn_color, normal_color)
     if obj == nil or type(icon.cooldown.SetCooldownFromDurationObject) ~= "function" then
         return false
@@ -167,6 +193,8 @@ function shared.apply_native_duration_object(icon, obj, show_text, api, tick, wa
     return true
 end
 
+---@param icon table
+---@param border_size number?
 function shared.layout_icon_borders(icon, border_size)
     local b = max(0, floor(border_size or 1))
     local borders = icon.borders
@@ -211,6 +239,9 @@ end
 -- clients without canaccessallvalues a plain number is readable by definition
 -- (no value is ever secret there); with the probe present, pcall it and treat
 -- any refusal as unreadable. Shared by the two side-HUD cooldown fallbacks.
+---@param api table
+---@param canaccessallvalues_fn function?
+---@param start? number
 function shared.start_readable(api, canaccessallvalues_fn, start)
     if start == nil then
         return true
@@ -233,8 +264,14 @@ function shared.start_readable(api, canaccessallvalues_fn, start)
     return type(start) == "number"
 end
 
+---@param frame table|Frame|nil
+---@param api table?
 function shared.hud_save_position(frame, api)
-    if type(frame) ~= "table" or type(frame.GetCenter) ~= "function" then
+    if type(frame) ~= "table" then
+        return nil, nil
+    end
+    ---@cast frame table
+    if type(frame.GetCenter) ~= "function" then
         return nil, nil
     end
     local cx, cy = frame:GetCenter()

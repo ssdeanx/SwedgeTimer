@@ -4,8 +4,6 @@
 -- NOTE: the second chunk vararg (st) is deliberately unbound: this preset file only
 -- defines ST tables and reads LSM; it never touches the st utils table.
 local addon_name = ...
----@class ST: AceAddon-3.0
----@field valid_anchor_points table
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 
@@ -139,13 +137,14 @@ function ST:construct_latency_settings_table()
             step = 1,
             get = "getter",
             set = "latency_setter",
+            ---@param panel table
             disabled = function(panel)
                 local db = panel.db.profile
                 -- AceDB '**' trap: rawget so a missing key returns nil (widget disabled)
                 -- without materialising a defaults row on the profile.
                 local mode = nil
                 if type(db) == "table" then
-                    mode = rawget(db, "gcd_marker_offset_mode")
+                    mode = rawget(db, "gcd_marker_offset_mode") --[[@as string?]]
                 end
                 local is_fixed = mode == "Fixed"
                 local is_calibrated = mode == "Calibrated"

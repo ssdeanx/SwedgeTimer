@@ -52,6 +52,8 @@ local label_cache = {}
 -- Registers the message label for a site segment. The label is the text the site
 -- announcements are built from: "<label> error in <site> (isolated): <err>" and
 -- "<label> <site> quarantined for this session after repeated errors.".
+---@param segment string
+---@param label string
 function st.guard.label(segment, label)
     labels[tostring(segment)] = tostring(label)
     -- A site resolved before this registration cached the fallback label: drop the
@@ -64,6 +66,7 @@ end
 -- counted and still announced.
 local DEFAULT_LABEL = "Update"
 
+---@param site string
 local function label_for(site)
     local cached = label_cache[site]
     if cached then
@@ -78,6 +81,7 @@ end
 
 -- The counter table every site has always used, on the owner. The name and the fields
 -- are read by /st diag and by the suites - they stay exactly as they were.
+---@param owner table
 local function error_table(owner)
     local errors = owner.bar_hook_errors
     if type(errors) ~= "table" then
@@ -109,6 +113,8 @@ end
 
 -- The addon's chat path: the owner's own Print. A missing Print is not an error - the
 -- failure is still counted, it just has no chat line.
+---@param owner table
+---@param message string
 local function announce(owner, message)
     if type(owner) == "table" and type(owner.Print) == "function" then
         owner:Print(message)
@@ -117,6 +123,9 @@ end
 
 -- Records a failure for a site: counts it, reports the first failure of the site once,
 -- and quarantines the site once it reaches the threshold.
+---@param owner table
+---@param site string?
+---@param err number|string|boolean|table|nil
 function st.guard.note(owner, site, err)
     if type(owner) ~= "table" then
         return 0
@@ -147,6 +156,9 @@ end
 -- Counts a refusal and prints its reason EVERY time. This is the user-invoked path
 -- (the practice start gate): a refusal is not a per-frame loop, so there is no
 -- once-per-site throttle here - the counter still lets /st diag show the volume.
+---@param owner table
+---@param site string?
+---@param message string
 function st.guard.refusal(owner, site, message)
     if type(owner) ~= "table" then
         return 0
@@ -168,6 +180,7 @@ end
 -- announcement throttle, and clearing it would re-print the isolated-error
 -- line on every world entry for a permanently broken site. The quarantine
 -- announcement itself still fires on each fresh quarantine (note() owns it).
+---@param owner table
 function st.guard.reset_quarantine(owner)
     if type(owner) ~= "table" then
         return
@@ -178,6 +191,9 @@ function st.guard.reset_quarantine(owner)
 end
 
 -- Is the site quarantined for this session? A quarantined site is not called again.
+---@param owner table
+---@param site string?
+---@return boolean
 function st.guard.quarantined(owner, site)
     if type(owner) ~= "table" then
         return false
@@ -196,6 +212,9 @@ end
 -- Runs a call under the contract: pcall, count, report once, quarantine. The results
 -- mirror pcall's own shape: (true, ...) on success, (false, err) on a throw and
 -- (false) for a quarantined site - the call is skipped there, and nothing is counted.
+---@param owner table
+---@param site string?
+---@param ok boolean
 local function forward(owner, site, ok, ...)
     if not ok then
         st.guard.note(owner, site, ...)
@@ -203,6 +222,9 @@ local function forward(owner, site, ok, ...)
     return ok, ...
 end
 
+---@param owner table
+---@param site string?
+---@param fn function
 function st.guard.run(owner, site, fn, ...)
     local key = tostring(site)
     if st.guard.quarantined(owner, key) then
