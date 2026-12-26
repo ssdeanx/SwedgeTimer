@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.3.4]
+
+**Verification status:** offline gate only — `bash tests/run.sh` **67 steps / 0 failed**; gate-internal luacheck **0 warnings / 0 errors in 121 files**; statement-level `wowlua_ls check .` **0 errors / 0 warnings in the addon** (one warning remains in the vendored `Libs/LibGraph-2.0`). Every new pin carries a mutation proof (the code reverted on an isolated copy makes the pin fail). **In-client behaviour remains UNCONFIRMED.**
+
+### Added
+
+- **Event-driven spell range on WoW Forever (`compat.lua`, `main.lua`, `hunter_ui.lua`):** Forever documents `C_Spell.EnableSpellRangeCheck(spellIdentifier, enable)` + `SPELL_RANGE_CHECK_UPDATE(spellIdentifier, isInRange, checksRange)` (`SpellDocumentation.lua`; Blizzard's own `CooldownViewer.lua` uses them on `origin/forever`), the spell twin of the `C_SwingTimer` range check the addon already consumes. New `api.enable_spell_range_check` (pcall'd; false when the client lacks it), probe-gated `SPELL_RANGE_CHECK_UPDATE` registration, a secret-safe payload cache (`ST:note_spell_range_payload`: every operand checked before any comparison or table key, `checksRange == false` voids), and the hunter range helper now prefers a fresh (< 0.5 s) event answer over its per-frame `IsSpellInRange` poll (`ui.arm_spell_range_checks` arms every spell the helper can probe, Forever only, re-run on target change). Every non-Forever family keeps its exact old path. Pinned in `range_source_state` (wrapper, family gate, arming dedupe, throwing client), `main_init_state` (payload recorder, registration gate) and `hunter_state` Z6 (fresh answer wins, stale/non-boolean falls back to the poll).
+- **GCD probe fallback on WoW Forever (`LibGlobalCooldown.lua`, `classes/hunter.lua`):** the GCD probe was a fixed dummy spell id that may not exist on Forever, so the ranged-bar GCD swipe (the clip warning) could never arm. `poll_gcd` now re-chooses the probe after repeated answerless polls: it adopts the first spell from `ST.HUNTER.gcd_probe_spell_ids` whose plain `isOnGCD` field says a GCD is running (deterministic list order; `isActive` is never accepted - a spell's own cooldown is not the GCD). An adopted probe is re-validated and dropped back to the shipped one when it goes silent, and the retry is one bounded re-read, not a recursive poll. The list is exactly the operator's five GCD-bearing spells (Summon Hawk incl. the confirmed buff id 1312639, Arcane Shot, Serpent Sting, Hunter's Mark, Multi-Shot) at all known ranks; Auto Shot is excluded because it has no GCD. Diag exposes `probe=<id> src=default|adopted` + `lgc_adopted`.
+- **Intl guard (`tests/wiring_check.lua`):** a new rule fails the build on any `Intl.*` outside `compat.lua`. WoW Forever 1.60.2 (`origin/forever_ptr`) tightened Intl argument secrecy from `AllowedWhenTainted` to `AllowedWhenUntainted` (25 -> 7 entries, pinned at the merge-base), so a tainted secret string argument now errors; compat is the only place a call can be pcall-guarded. Mutation-proven (an injected `Intl.FormatTime` fails the check; the tree has zero references today).
+
+### Changed
+
+- **Lint floor restored to zero (`bars.lua`, `classes/hunter.lua`, `tests/druid_state.lua`):** the hunter cadence call discards its second return (the count is not consumed; the strip reads the schedule table only) instead of binding it unused; the combo-point `set_anchor` receiver is named `anchored` instead of shadowing the outer method's `self` (behaviour identical, every call site passes the same frame); a test loop variable is renamed `_`. `luacheck .` is now **0 warnings / 0 errors**.
+- **Secret-guard annotations and guards (`compat.lua`, `hunter_ui.lua`, `main.lua`):** `api.is_secret`, hunter_ui's `value_readable` and main.lua's `is_readable_positive_number` carry `@secret-guard` so the WoW-aware linter narrows through them (docs/wowlua-ls `Custom guards`); the two hunter cast-identity compares use the documented inline suppression with a written reason (the readability guard already returned); `option_tables.lua` reads `ST.practice_ui` with `rawget` (no undefined-field warning). Runtime behaviour is unchanged; `wowlua_ls check .` is clean for the addon.
+
+### Fixed
+
+- **Stale gate numbers in the 2.3.3 notes:** the 2.3.3 release line recorded luacheck **3 warnings** in 121 files; the shipped tree measures **0** (and the README badge claimed WoW Forever **1.60.1 Ready** while the 1.60.2 PTR is the next patch). Docs corrected; no code change.
+
+### Verified for WoW Forever 1.60.2 (no code change)
+
+- `origin/forever` 1.60.1 (71542) vs `origin/forever_ptr` 1.60.2 (71567), diffed from the actual 1.60.2 commit (the branches diverged). The SwingTimer API is byte-identical on both: `C_SwingTimer.IsTargetWithinSwingRange`, `EnableRangeCheck`, `PLAYER_SWING`, `PLAYER_SWING_RANGE_UPDATE`, `PlayerSwingType`. Removed in 1.60.2 and unused by the addon: `C_Minimap.UpdateMouseoverAtPoint`, `C_Bank.ShouldUsePlayerBagsInBank`, `NAVIGATION_FRAME_DESTROYED`. The only tightening that could bite tainted addon code is `Intl` (guarded above).
+
 ## [2.3.3]
 
 **Verification status:** offline gate only — `bash tests/run.sh` **67 steps / 0 failed**; gate-internal luacheck **3 warnings / 0 errors in 121 files**. The three changed areas each carry a mutation proof (the fix reverted on an isolated copy makes its pin fail). **In-client behaviour remains UNCONFIRMED.**

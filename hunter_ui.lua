@@ -49,6 +49,9 @@ local api = st.api
 -- without the global, and conflates absent with secret).
 local canaccessvalue_local = canaccessvalue
 local canaccessallvalues_local = canaccessallvalues
+---@secret-guard v accessible
+---@param v any
+---@return boolean
 local function value_readable(v)
     if v == nil then return false end
     if type(api) == "table" and type(api.is_secret) == "function" then
@@ -1058,7 +1061,15 @@ local function read_live_cast()
         or (name ~= nil and not value_readable(name)) then
         return nil
     end
-    if spell_id == AUTO_SHOT_ID or name == auto_name then
+    -- The identity compares below are safe: the block above already returned
+    -- unless value_readable() proved the id and name readable (the linter cannot
+    -- narrow through that custom guard, so it is told here).
+    ---@diagnostic disable-next-line: secret-comparison
+    if spell_id == AUTO_SHOT_ID then
+        return nil
+    end
+    ---@diagnostic disable-next-line: secret-comparison
+    if name == auto_name then
         return nil
     end
     if type(cast_start) ~= "number" or type(cast_end) ~= "number" or cast_end <= cast_start then
@@ -1084,7 +1095,15 @@ local function read_secret_cast()
     -- duration object still drives the bar.
     local readable_name, readable_id
     if raw_spell_id ~= nil and raw_name ~= nil and all_readable(raw_spell_id, raw_name) then
-        if raw_spell_id == AUTO_SHOT_ID or raw_name == auto_name then
+        -- all_readable() above already proved both readable; the linter cannot
+        -- narrow through that custom guard, so it is told here (same pattern as
+        -- read_live_cast).
+        ---@diagnostic disable-next-line: secret-comparison
+        if raw_spell_id == AUTO_SHOT_ID then
+            return nil
+        end
+        ---@diagnostic disable-next-line: secret-comparison
+        if raw_name == auto_name then
             return nil
         end
         readable_name, readable_id = raw_name, raw_spell_id
@@ -1578,8 +1597,35 @@ end
 -- One range probe. A nil answer means the client could not answer the query form,
 -- not that the target is out of range; on a name family that is exactly when the
 -- approved id fallback is tried before the state is called unknown.
+-- Freshness window for a SPELL_RANGE_CHECK_UPDATE answer: the client signals on every
+-- crossing, so a just-signalled answer IS the current one; past this window the poll
+-- resumes (the same 0.5 s discipline as main.lua's SWING_RANGE_CACHE_SECONDS).
+local SPELL_RANGE_CACHE_SECONDS = 0.5
 local function probe_in_range(token, fallback_id)
+    -- A fresh SPELL_RANGE_CHECK_UPDATE answer for the same spell wins over the poll: it is
+    -- the client's own edge signal (Forever arms it through C_Spell.EnableSpellRangeCheck,
+    -- see ui.arm_spell_range_checks). The cache is main.lua's, so this module only reads
+    -- it, and an unknown spell / stale entry / absent cache falls straight through to the
+    -- existing IsSpellInRange probe - never a guessed band.
     local answer
+    if token ~= nil then
+        local ST = ui.owner
+        local cache = ST and ST.spell_range_cache
+        if type(cache) == "table" then
+            local entry = cache[token]
+            if type(entry) == "table" and type(entry.in_range) == "boolean"
+                and type(entry.at) == "number" and type(api.get_time) == "function" then
+                local ok, now = pcall(api.get_time)
+                if ok and type(now) == "number" and now >= entry.at
+                    and (now - entry.at) <= SPELL_RANGE_CACHE_SECONDS then
+                    answer = entry.in_range
+                end
+            end
+        end
+    end
+    if answer ~= nil then
+        return answer
+    end
     if token ~= nil then
         answer = api.IsSpellInRange(token, "target")
     end
@@ -3056,6 +3102,44 @@ function ui.on_bar_update(self, hand)
     if hand == "ranged" then
         ui.update(self)
     end
+end
+
+-- Arm the client's spell range check for the spells the range helper probes (Forever
+-- only, through C_Spell.EnableSpellRangeCheck - see compat's api.enable_spell_range_check).
+-- Until now the helper polled IsSpellInRange every frame; with the check armed the client
+-- dispatches SPELL_RANGE_CHECK_UPDATE on each crossing, main.lua caches the answer and
+-- probe_in_range prefers it. Idempotent, so it can be re-run whenever target/equipment
+-- state changes; on every other family compat returns false and this is a no-op. The
+-- armed set is a superset of the polled set (every token the helper can probe, plus the
+-- id fallbacks), so a weapon change can only make the helper probe a spell that is
+-- already armed - the extra armed spells are harmless (the client simply announces
+-- crossings for spells the helper does not read yet).
+function ui.arm_spell_range_checks()
+    if st.family ~= "FOREVER" then
+        return 0
+    end
+    if type(api.enable_spell_range_check) ~= "function" then
+        return 0
+    end
+    local armed = 0
+    local identifiers = {
+        ui.auto_shot_token, AUTO_SHOT_ID,
+        ui.raptor_token, RAPTOR_STRIKE_ID,
+        ui.wing_clip_token, WING_CLIP_ID,
+        SNIPER_SHOT_ID, SNIPER_SHOT_FALLBACK_ID,
+        SCATTER_SHOT_ID,
+    }
+    local seen = {}
+    for i = 1, #identifiers do
+        local identifier = identifiers[i]
+        if identifier ~= nil and not seen[identifier] then
+            seen[identifier] = true
+            if api.enable_spell_range_check(identifier, true) then
+                armed = armed + 1
+            end
+        end
+    end
+    return armed
 end
 
 if st.debug then st.utils.print_msg('-- Parsed hunter_ui.lua module correctly') end

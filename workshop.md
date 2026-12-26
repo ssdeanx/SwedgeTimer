@@ -241,3 +241,22 @@ hardest, written for a desk that has never seen this tree:
 25. **A tainted register is not a pcall error.** `pcall(frame.RegisterEvent, frame, "COMBAT_LOG_EVENT_UNFILTERED")` cannot catch `ADDON_ACTION_FORBIDDEN` on Mainline-code clients — the taint block fires the forbidden event, it does not raise a Lua error. Gate the registration by family (`not st.is_mainline`) instead of probing + pcall. (Forever HUD event frame, 2026-11-05.)
 26. **A secret duration object is the readable cooldown.** `C_Spell.GetSpellCooldownDuration` carries no `SecretWhenCooldownsRestricted` while `GetSpellCooldown` does; `HasSecretValues()==false` is the gate, and only then are `GetRemainingDuration`/`GetTotalDuration`/`GetStartTime` trusted. A readable zero clears the restricted verdict — zero is "not on cooldown", not unknown. (Forever compat, 2026-11-05, operator probe `true false`.)
 27. **A wrong id in a shared ladder hides a learned spell.** Sniper `14266`, Demo Shout `11549-11551`, Searing `10587`, Claw `9823/9827`, Crusader `21183`, Consecration `20142`, Bloodthrill `1282733` each answered for the wrong spell. Rank tables come from the client's own Forever DB (`/forever/search?q=<name>` listview), never from a max-level table or another client. (Forever rank wave, 2026-11-05.)
+
+28. **Never put a raw client builtin guard in shared code when a compat wrapper exists.**
+    `canaccessvalue` exists on era/anniversary/forever (FrameScriptDocumentation.lua on
+    all three), but the addon's own `api.is_secret` is the one wrapper that is present on
+    every family and can be annotated (`@secret-guard`) for the linter. A lint fix that
+    adds a bare builtin to shared code is a behaviour change in disguise - and an
+    unguarded `canaccessvalue` call crashed the classic sandboxes once. (2026-12-23.)
+
+## session log
+
+- **2026-12-23 (Forever 1.60.2 prep, 2.3.4):** audited `origin/forever` (1.60.1, 71542)
+  vs `origin/forever_ptr` (1.60.2, 71567) from the actual 1.60.2 commit - SwingTimer API
+  byte-identical, only `Intl.*` argument secrecy tightened (guarded by a new
+  `wiring_check` rule). Added event-driven spell range (`C_Spell.EnableSpellRangeCheck`
+  + `SPELL_RANGE_CHECK_UPDATE` cache the hunter helper reads) and the Forever GCD probe
+  fallback (`LibGlobalCooldown` re-chooses the probe from
+  `ST.HUNTER.gcd_probe_spell_ids` when the dummy answers nothing; Auto Shot excluded, it
+  has no GCD). Lint floor back to 0 via `@secret-guard` annotations. Version 2.3.4 in the
+  TOC + `main.lua`; gate 67/0. In-client proof owed (hands-up HU-46).

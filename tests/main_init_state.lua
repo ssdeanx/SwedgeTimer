@@ -3437,6 +3437,45 @@ do
     eq(T.target_change_refreshes, refreshes_before + 1,
         "target change: a pre-init signal refreshes nothing")
     T.interfaces_are_initialised = true
+
+    -- Spell range payload cache (C_Spell.EnableSpellRangeCheck ->
+    -- SPELL_RANGE_CHECK_UPDATE): the same secret-before-compare discipline, keyed by
+    -- the spell identifier the hunter probes.
+    T.spell_range_cache = {}
+    T:note_spell_range_payload(75, true, true)
+    eq(T.spell_range_cache[75].in_range, true, "spell payload: a plain answer is cached")
+    F.clock = F.clock + 1
+    T:note_spell_range_payload(75, false, true)
+    eq(T.spell_range_cache[75].in_range, false,
+        "spell payload: a newer answer replaces the older one")
+    T:note_spell_range_payload(75, true, false)
+    eq(T.spell_range_cache[75], nil,
+        "spell payload: checksRange=false voids the cached answer")
+    T:note_spell_range_payload({}, true, true)
+    eq(next(T.spell_range_cache), nil,
+        "spell payload: a table (non number/string) identifier stores nothing")
+    -- A secret is proven PER OPERAND (a blanket "everything is secret" spy would
+    -- let one operand's check mask the other's): only the marked NUMBER is secret -
+    -- a real secret still answers type() == "number", so the marker must be a
+    -- number too (a table would be rejected by the type guard, proving nothing).
+    local SECRET_MARK = 987654
+    local real_is_secret2 = b.st.api.is_secret
+    b.st.api.is_secret = function(v) return v == SECRET_MARK end
+    T:note_spell_range_payload(SECRET_MARK, true, true)
+    eq(next(T.spell_range_cache), nil, "spell payload: a secret identifier stores nothing")
+    T:note_spell_range_payload(75, SECRET_MARK, true)
+    eq(next(T.spell_range_cache), nil, "spell payload: a secret in-range value stores nothing")
+    b.st.api.is_secret = real_is_secret2
+    T:note_spell_range_payload(75, true, true)
+    eq(T.spell_range_cache[75].in_range, true,
+        "spell payload: a clean payload stores after the secret cases")
+    T.spell_range_cache = {}
+
+    -- Pre-init, the handler is a no-op.
+    T.interfaces_are_initialised = false
+    T:SPELL_RANGE_CHECK_UPDATE("SPELL_RANGE_CHECK_UPDATE", 75, true, true)
+    eq(next(T.spell_range_cache), nil, "spell payload: a pre-init signal caches nothing")
+    T.interfaces_are_initialised = true
 end
 
 do
@@ -3451,6 +3490,8 @@ do
         "target-changed gate: a valid event registers")
     check(b.sb.events["PLAYER_SWING_RANGE_UPDATE"] == nil,
         "target-changed gate: an invalid swing-range event does not register")
+    check(b.sb.events["SPELL_RANGE_CHECK_UPDATE"] == nil,
+        "target-changed gate: an invalid spell-range event does not register")
 
     local b2 = build()
     b2.env.C_EventUtils = { IsEventValid = function() return false end }
@@ -3469,6 +3510,8 @@ do
         "event probe: SPELLS_CHANGED registers when the probe cannot answer")
     check(b3.sb.events["PLAYER_TARGET_CHANGED"] == nil,
         "event probe: PLAYER_TARGET_CHANGED stays unregistered when the probe cannot answer")
+    check(b3.sb.events["SPELL_RANGE_CHECK_UPDATE"] == nil,
+        "event probe: SPELL_RANGE_CHECK_UPDATE stays unregistered when the probe cannot answer")
 end
 
 --=========================================================================================

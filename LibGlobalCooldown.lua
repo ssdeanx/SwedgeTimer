@@ -73,6 +73,15 @@ local GetTime = GetTime
 local GetShapeshiftForm = api.GetShapeshiftForm
 -- Spell id whose cooldown reading mirrors the global cooldown (family-specific).
 local gcd_probe_spell_id = st.gcd_probe_spell_id
+-- Forever probe fallback state: the adopted spell id (nil until one is adopted) and
+-- how many Forever polls in a row answered nothing for the current probe. Read by
+-- diag.lua's gcd line (probe=<id> src=default|adopted).
+lib.gcd_probe_spell_id = gcd_probe_spell_id
+lib.gcd_probe_source = "default"
+local gcd_probe_misses = 0
+-- Adopt after this many consecutive answerless polls: a GCD spell answers on the first
+-- SPELL_UPDATE_COOLDOWN it causes, so the margin only absorbs a state-readability race.
+local GCD_PROBE_ADOPT_AFTER_MISSES = 2
 local math = math
 local select = select
 local UnitClass = UnitClass
@@ -120,6 +129,7 @@ lib.gcd_diag = {
     object_nil = 0,
     cleared = 0,
     replaced = 0,
+    probe_adopted = 0,
 }
 
 local function note_gcd_diag(key)
@@ -129,6 +139,56 @@ local function note_gcd_diag(key)
     end
     local value = counters[key]
     counters[key] = (type(value) == "number" and value or 0) + 1
+end
+
+-- Candidate spells for the Forever probe fallback: a spell with no cooldown of its own
+-- whose cooldown reading mirrors the GCD. Collected at POLL time from the hunter class's
+-- published list, because this library loads in the TOC before the hunter modules - the
+-- early Forever polls after login simply find no candidates and keep the shipped probe.
+-- The list is iterated in its published order (deterministic), so the same client state
+-- always adopts the same spell. Auto Shot is deliberately absent: it has no GCD
+-- (operator, 2026-12-23), so it can never mirror one.
+local function gcd_probe_candidates()
+    local candidates = {}
+    local seen = {}
+    local hunter = st.HUNTER
+    if type(hunter) == "table" and type(hunter.gcd_probe_spell_ids) == "table" then
+        for _, identifier in ipairs(hunter.gcd_probe_spell_ids) do
+            if identifier ~= nil and not seen[identifier] then
+                seen[identifier] = true
+                candidates[#candidates + 1] = identifier
+            end
+        end
+    end
+    return candidates
+end
+
+-- Forever only: when the current probe answers nothing for a few polls but a candidate
+-- really carries a GCD, adopt it. An adopted probe is NOT trusted forever: when it goes
+-- silent for the same streak again the adoption is dropped and the shipped probe (or the
+-- next answering candidate) takes over, so a rank learn or weapon change cannot strand
+-- the GCD until /reload. Returns true when the probe changed.
+local function maybe_adopt_gcd_probe()
+    if st.family ~= "FOREVER" or type(api.get_spell_cooldown_state) ~= "function" then
+        return false
+    end
+    local candidates = gcd_probe_candidates()
+    for i = 1, #candidates do
+        local identifier = candidates[i]
+        if identifier ~= gcd_probe_spell_id then
+            local ok, on_gcd = pcall(api.get_spell_cooldown_state, identifier)
+            -- isOnGCD only (never isActive): a spell's own cooldown is not the GCD.
+            if ok and on_gcd == true then
+                gcd_probe_spell_id = identifier
+                lib.gcd_probe_spell_id = identifier
+                lib.gcd_probe_source = "adopted"
+                gcd_probe_misses = 0
+                note_gcd_diag("probe_adopted")
+                return true
+            end
+        end
+    end
+    return false
 end
 
 -- Containers for predicted GCD info
@@ -238,6 +298,7 @@ function lib:poll_gcd()
             end
         end
         if on_gcd == true or active == true then
+            gcd_probe_misses = 0
             note_gcd_diag("on_gcd_true")
             -- The handle is stored with NO HasSecretValues gate: api.get_spell_cooldown_duration
             -- returns the object's own probe answer as a second return, deliberately ignored
@@ -269,8 +330,38 @@ function lib:poll_gcd()
             end
             return
         end
-        -- The client says no GCD is running: release the object channel so the next GCD
-        -- reports its own start.
+        -- The client says no GCD is running for the current probe. It may simply not
+        -- exist on this client (a fixed dummy id), so after a couple of silent polls
+        -- the probe is re-chosen: a stale adopted probe is dropped back to the shipped
+        -- one, otherwise a candidate that really carries the GCD is adopted.
+        gcd_probe_misses = gcd_probe_misses + 1
+        if gcd_probe_misses >= GCD_PROBE_ADOPT_AFTER_MISSES then
+            gcd_probe_misses = 0
+            if self.gcd_probe_adopted then
+                gcd_probe_spell_id = st.gcd_probe_spell_id
+                lib.gcd_probe_spell_id = gcd_probe_spell_id
+                lib.gcd_probe_source = "default"
+                self.gcd_probe_adopted = nil
+            elseif maybe_adopt_gcd_probe() then
+                self.gcd_probe_adopted = true
+                -- One bounded re-read with the new probe - never a recursive poll; the
+                -- next SPELL_UPDATE_COOLDOWN carries it anyway.
+                local ok_state, retry_on_gcd =
+                    pcall(api.get_spell_cooldown_state, gcd_probe_spell_id)
+                if ok_state and retry_on_gcd == true then
+                    local ok_obj, retry_object = pcall(api.get_spell_cooldown_duration,
+                        gcd_probe_spell_id, false)
+                    if ok_obj and retry_object ~= nil then
+                        note_gcd_diag("stored")
+                        self.gcd_object = retry_object
+                        self.gcd_on_gcd = true
+                        self:Fire(self.GCD_OBJECT_STARTED, retry_object, true)
+                        return
+                    end
+                end
+            end
+        end
+        -- Release the object channel so the next GCD reports its own start.
         self:clear_gcd_object()
     end
     local time_started, duration_reported, _, _, restricted = GetSpellCooldown(gcd_probe_spell_id)

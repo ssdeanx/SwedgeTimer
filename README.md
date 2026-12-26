@@ -5,7 +5,7 @@
 
 ![hunter](https://media.forgecdn.net/attachments/2203/260/hunter-png.png)
 
-<p style="text-align:center;">![Status](<https://img.shields.io/badge/Status-Feature Complete-brightgreen?style=for-the-badge>) ![WoW Forever](<https://img.shields.io/badge/WoW Forever-1.60.1 Ready-blueviolet?style=for-the-badge>) ![Classic Support](<https://img.shields.io/badge/Classic-Era | SoD | TBC | Wrath-blue?style=for-the-badge>) ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)</p>
+<p style="text-align:center;">![Status](<https://img.shields.io/badge/Status-Feature Complete-brightgreen?style=for-the-badge>) ![WoW Forever](<https://img.shields.io/badge/WoW Forever-1.60.x Ready-blueviolet?style=for-the-badge>) ![Classic Support](<https://img.shields.io/badge/Classic-Era | SoD | TBC | Wrath-blue?style=for-the-badge>) ![License](https://img.shields.io/badge/License-MIT-orange?style=for-the-badge)</p>
 
 ---
 
@@ -29,7 +29,12 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.3.3
+## 🚀 What's New in v2.3.4
+
+> **<span style="color:#ffd700">Event-driven spell range, a working GCD probe, and a WoW Forever 1.60.2 pre-check!</span>** SwedgeTimer v2.3.4 adopts WoW Forever's `C_Spell.EnableSpellRangeCheck` + `SPELL_RANGE_CHECK_UPDATE` so the hunter range strip follows the client's own range edges instead of polling every frame, and the GCD probe self-heals: when the fixed dummy probe answers nothing, the addon adopts a real GCD-bearing hunter spell (Summon Hawk, Arcane Shot, Serpent Sting, Hunter's Mark, Multi-Shot - Auto Shot has no GCD), so the ranged bar's GCD swipe can actually arm and warn you before you clip. The Int guard now fails the build on any `Intl.*` call outside compat (Forever 1.60.2 tightened Intl argument secrecy), and the task was audited against `origin/forever` vs `origin/forever_ptr`: the SwingTimer API is unchanged. Offline verification: `bash tests/run.sh` **67 steps / 0 failed**, `wowlua_ls check .` clean for the addon.
+> **In-client validation pending:** the Forever GCD swipe and the spell-range events are offline-verified only; one Forever session with `/st diag` (`probe=<id> src=`, `lgc_adopted=`, `lgc_on_gcd=`) remains the close.
+
+## 🚀 Previous Release — What's New in v2.3.3
 
 > **<span style="color:#ffd700">Hawk timers that survive combat, and a leaner aura stack!</span>** SwedgeTimer v2.3.3 fixes the two Summon Hawk guardian icons on the Main HUD: they are addon-tracked from the cast recorder, so both hawks keep their own countdowns while active instead of being repainted by the shared ability cooldown when WoW Forever hides cooldowns in combat. The separate flask/elixir long-buff aura row is removed - auras are for important short buffs, debuffs and procs only, and long maintains live on the class HUDs (Water Shield's duration moved to the shaman Class Tools row beside Lightning Shield; Righteous Fury now ships ON in the Class Tools row on every family (with a one-time migration for existing Forever profiles) and Feign Death stays on the Utility HUD). The third aura row no longer stacks above your bars and overlaps your character.
 > **In-client validation pending:** the v2.3.3 behaviour change is offline-verified only; the Forever in-client pass (hawk timers through a fight, no third aura row on a flask) remains owed. Offline verification: `bash tests/run.sh` **67 steps / 0 failed**, with mutation proofs on every new pin.

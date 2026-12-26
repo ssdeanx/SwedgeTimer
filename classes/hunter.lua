@@ -589,6 +589,30 @@ local SERPENT_STING_NAME = "Serpent Sting"
 -- Exported so the practice layer and the pins can read the sourced ranks.
 ST.HUNTER.SERPENT_STING_IDS = serpent_sting_ids
 
+-- GCD-bearing hunter spells for LibGlobalCooldown's probe fallback: the operator's five
+-- spells (2026-12-23) with ALL their known ranks, from the tables above (Summon Hawk,
+-- Arcane Shot, Serpent Sting, Multi-Shot) plus Hunter's Mark's rank ladder and the hawk
+-- buff id the operator confirmed (1312639). A GCD spell has no cooldown of its own, so
+-- every rank is a valid candidate and whichever rank the client knows answers the GCD.
+-- Auto Shot is not here: it has no GCD. The lib adopts the first one that reports
+-- isOnGCD == true.
+-- Built in its own prototype: the rank expansion inline pushed the class body over
+-- the local-count guard (tests/toc_check.lua, 190-locals ceiling).
+local function collect_gcd_probe_ids()
+    local ids = {
+        1312639, -- Summon Hawk buff (operator-confirmed wowhead Forever id)
+    }
+    for id in pairs(summon_hawk_ids) do ids[#ids + 1] = id end
+    for id in pairs(arcane_shot_ids) do ids[#ids + 1] = id end
+    for id in pairs(serpent_sting_ids) do ids[#ids + 1] = id end
+    for id in pairs(multi_shot_ids) do ids[#ids + 1] = id end
+    for _, rank in ipairs({ 1130, 14323, 14324, 14325 }) do -- Hunter's Mark ranks
+        ids[#ids + 1] = rank
+    end
+    return ids
+end
+ST.HUNTER.gcd_probe_spell_ids = collect_gcd_probe_ids()
+
 -- Feign Death (5384; reference SuperSwingTimer_State.lua:893, and the vendored
 -- LibClassicSwingTimerAPI's own reset_swing_spells[5384] block) and Readiness (23989;
 -- reference SuperSwingTimer_Constants.lua:181, wowhead TBC spell page). Both drive
@@ -6798,9 +6822,9 @@ ST.HUNTER.practice_panel = {
                 anchor = resolved
             end
         end
-        local out, count = st.practice.timeline_cadence(nil, rotation, anchor, now, horizon,
-            module.PRACTICE_GCD_SECONDS, module.PRACTICE_CYCLE_SECONDS)
-        return out
+        -- The count is not consumed here: the strip reads the schedule table only.
+        return (st.practice.timeline_cadence(nil, rotation, anchor, now, horizon,
+            module.PRACTICE_GCD_SECONDS, module.PRACTICE_CYCLE_SECONDS))
     end,
     timeline_title = "Rotation cadence",
     scenario_key = function() return ST.HUNTER.get_practice_scenario_key() end,
