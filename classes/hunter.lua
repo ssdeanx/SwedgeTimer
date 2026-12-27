@@ -6,7 +6,7 @@ local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 st.class_loaders = st.class_loaders or {}
 st.class_loaders["HUNTER"] = function()
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 local get_tab = st.utils.convert_lookup_table
 
 -- TBC Anniversary (classic_anniversary) and Wrath/Titanforge (classic_titan) spell-
@@ -24,6 +24,7 @@ local get_tab = st.utils.convert_lookup_table
 -- working): 75 Auto Shot, 2974 Wing Clip, 2973 Raptor Strike, 2643 Multi-Shot,
 -- 19434 Aimed Shot, 34120 Steady Shot, 34026 Kill Command, 19574 Bestial
 -- Wrath, 3045 Rapid Fire, 23989 Readiness, 34074 Aspect of the Viper.
+---@param spell_id number|string|nil
 local function spell_token(spell_id)
     if spell_id == nil then
         return nil
@@ -44,6 +45,7 @@ end
 -- On non-Era clients (TBC Anniversary, Titanforge, Forever, etc.): localized name first,
 -- with numeric id as the approved fallback. Fail-visible: an unknown/unanswered state
 -- allows the spell, while a confirmed not_known gate withholds the ability.
+---@param spell_id number|string|nil
 local function is_hunter_spell_known(spell_id)
     if spell_id == nil then
         return false
@@ -111,6 +113,7 @@ end
 -- shares one name, so one read covers the family); an entry whose name the client
 -- cannot resolve yet contributes its numeric id instead (HU-34 fallback - a cold
 -- cache still probes, never a silently empty list).
+---@param id_table table
 local function queue_tokens(id_table)
     local tokens, seen = {}, {}
     if st.family == "ERA" then
@@ -155,6 +158,7 @@ end
 -- not spend a client query per id per frame, so they read through here.
 local shot_cast_names = {}
 
+---@param id_table table
 local function shot_names_for(id_table)
     local cached = shot_cast_names[id_table]
     if cached ~= nil then
@@ -181,6 +185,9 @@ end
 -- without an id (older classic payloads, compat.lua) matches through the client's
 -- own localized names for that rank table. Nil token or cold cache reads false,
 -- never a guess.
+---@param id_table table
+---@param spell_id number|string|nil
+---@param cast_name string?
 local function is_hunter_live_cast(id_table, spell_id, cast_name)
     if spell_id ~= nil and id_table[spell_id] ~= nil then
         return true
@@ -200,6 +207,8 @@ end
 -- localized names for R1 name-carrying payloads). Declared beside the other
 -- matchers because its callers (FAILED_QUIET, SUCCEEDED, INTERRUPTED/FAILED)
 -- all precede the old site in source order. Logic unchanged.
+---@param token number|string|nil
+---@param id_table table
 local function is_hunter_queued_melee_token(token, id_table)
     if token == nil then
         return false
@@ -227,6 +236,7 @@ end
 -- stand-in / a pre-init sandbox answers nothing), and `now` is the api.get_time()
 -- domain the engine's expiration stamps live in, so an expired cycle is not live even
 -- while the bar's 0.5 s full-delay has not flipped is_full yet.
+---@param self ST
 local function hunter_mainhand_cycle_live(self)
     if self.in_combat ~= true then
         return false
@@ -633,6 +643,7 @@ local READINESS_NAME_EN = "Readiness"
 -- payload matches exactly as before), then the client's localized name plus
 -- the English fallback (a name-carrying payload with no id). Never a guess:
 -- a cold book and an unknown token both read false.
+---@param token number|string|nil
 local function is_feign_death_token(token)
     if token == FEIGN_DEATH_ID then
         return true
@@ -646,6 +657,7 @@ local function is_feign_death_token(token)
     return token == api.GetSpellInfo(FEIGN_DEATH_ID)
 end
 
+---@param token number|string|nil
 local function is_readiness_token(token)
     if token == READINESS_ID then
         return true
@@ -758,6 +770,7 @@ local utility_current = {}
 -- lane's ROGUE_SPELL_RETRY and classes/druid.lua RANK_RESOLVE_RETRY).
 local RANK_RESOLVE_RETRY = 5.0
 -- Per rank table: the latched verdict - an id (resolved) or false (absent, final).
+---@type table<table, number|false>
 local rank_resolved = {}
 -- Per rank table: the time of the next allowed retry after an "unresolved" verdict.
 local rank_retry_at = {}
@@ -766,6 +779,7 @@ local rank_retry_at = {}
 local pending_ranks = {}
 
 -- Adds a rank table to the retry set (an "unresolved" verdict asked it again later).
+---@param ids table
 local function pending_rank_add(ids)
     for i = 1, #pending_ranks do
         if pending_ranks[i] == ids then
@@ -776,6 +790,7 @@ local function pending_rank_add(ids)
 end
 
 -- Drops a rank table from the retry set (its verdict is now latched).
+---@param ids table
 local function pending_rank_drop(ids)
     for i = #pending_ranks, 1, -1 do
         if pending_ranks[i] == ids then
@@ -787,6 +802,8 @@ end
 -- Resolves the highest rank of a spell family that exists on the running client.
 -- Returns the id, or nil when the client has not confirmed one (an absent family, or a
 -- client that could not answer yet - never a guessed id, never a throw).
+---@param ids table
+---@return number?
 local function resolve_rank(ids)
     local cached = rank_resolved[ids]
     if cached ~= nil then
@@ -859,6 +876,7 @@ local hunter_window = st.hunter_window
 -- is byte-identical; a user calibration flows into the window, clip and dedupe
 -- consumers below with no new option. hunter_window.should_restart floors its dedupe
 -- window at 0.25 s, so a missing reading changes nothing.
+---@param self ST
 local function world_latency_seconds(self)
     if type(self) ~= "table" then
         return 0
@@ -911,6 +929,7 @@ end
 -- `casting` is true), so the residual is documented in
 -- bench/cross_client_engine_2026-10-25.md (CORRECTION) and the lib stays untouched.
 -- Forever's swing_source has no cast-reset branch and Retail runs the inert stand-in.
+---@return table?
 local function swing_player_unit()
     -- The engine unit table, cached after the first successful lookup. `getUnit` is the
     -- library's own accessor (main.lua registers callbacks on the same object); it is
@@ -945,6 +964,8 @@ end
 -- spell-id source), plus Auto Shot's numeric id and its localized-name fallback (an
 -- older payload can carry no id). The merged lookup is built once on the class table so
 -- the tick path stays a hash read; it is not a file-scope local (Lua 5.1 local ceiling).
+---@param spell_id number|string|nil
+---@param cast_name string?
 local function is_hunter_ranged_shot(spell_id, cast_name)
     local ids = ST.HUNTER.ranged_shot_ids
     if ids == nil then
@@ -987,6 +1008,10 @@ end
 -- exactly what the lib's SUCCEEDED branch tests, and the lib recomputes it at every
 -- START, so the arm only ever covers the cast it was made on. Shared by the event and
 -- tick arms; the unit is passed in so neither path pays a second lookup.
+---@param self ST
+---@param unit table?
+---@param spell_id number|string|nil
+---@param cast_name string?
 function ST.HUNTER.arm_shot_melee_reset_guard(self, unit, spell_id, cast_name)
     if self.swing_engine ~= "vendored-lib" then
         return false
@@ -1002,6 +1027,7 @@ function ST.HUNTER.arm_shot_melee_reset_guard(self, unit, spell_id, cast_name)
     return true
 end
 
+---@param self ST
 function ST.HUNTER.suppress_shot_melee_reset(self)
     -- Tick arm, before the hand gate: this decides what the ENGINE will do at cast
     -- completion, not what a frame paints. Idle cost is the engine compare plus
@@ -1037,6 +1063,8 @@ ST.HUNTER.AUTO_REPEAT_REFRESH_INTERVAL = 0.25
 
 -- Returns true when the cached reading CHANGED (the caller opens/closes the bar), nil
 -- when the throttled call skipped, false when it probed without a change.
+---@param self ST
+---@param force boolean
 function ST.HUNTER.refresh_auto_repeat(self, force)
     local ranged = self.ranged
     if type(ranged) ~= "table" then
@@ -1063,6 +1091,7 @@ function ST.HUNTER.refresh_auto_repeat(self, force)
     return changed
 end
 
+---@param self ST
 function ST.HUNTER.on_cooldown_update(self)
     -- SPELL_UPDATE_COOLDOWN: keep the ranged cycle length in sync with the live Auto
     -- Shot cooldown (reference SyncRangedTimerSpeed, State.lua:697-710). A valid
@@ -1151,6 +1180,8 @@ function ST.HUNTER.on_cooldown_update(self)
     end
 end
 
+---@param self ST
+---@param is_start boolean
 function ST.HUNTER.on_autorrepeat_event(self, is_start)
     -- START/STOP_AUTOREPEAT_SPELL for Auto Shot. Mirrors IsHunterAutoRepeatActive
     -- (State.lua:145-181): mounted hunters always read false, otherwise the client
@@ -1190,6 +1221,7 @@ function ST.HUNTER.on_autorrepeat_event(self, is_start)
     local speed = (type(ranged.speed) == "number" and ranged.speed > 0) and ranged.speed or nil
     if not speed and type(api.UnitRangedDamage) == "function" then
         local ok_dmg, dmg_speed = pcall(api.UnitRangedDamage, "player")
+        ---@cast dmg_speed number
         if ok_dmg and type(dmg_speed) == "number" and not api.is_secret(dmg_speed)
             and canaccessvalue(dmg_speed) and dmg_speed > 0 then
             speed = dmg_speed
@@ -1211,6 +1243,10 @@ function ST.HUNTER.on_autorrepeat_event(self, is_start)
     ranged.hidden_window_duration = nil
 end
 
+---@param self ST
+---@param unit_id string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.HUNTER.on_spellcast_failed_quiet(self, unit_id, cast_guid, spell_id)
     -- R1 name-carrying payloads (TBC: the name rides the guid slot when the id
     -- is absent) match through the client's own localized names, exactly like
@@ -1229,6 +1265,11 @@ function ST.HUNTER.on_spellcast_failed_quiet(self, unit_id, cast_guid, spell_id)
     end
 end
 
+---@param self ST
+---@param event string
+---@param unit string
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.HUNTER.on_spellcast_event(self, event, unit, cast_guid, spell_id)
     if unit ~= "player" or not self.interfaces_are_initialised then
         return
@@ -1276,6 +1317,10 @@ function ST.HUNTER.on_spellcast_event(self, event, unit, cast_guid, spell_id)
     end
 end
 
+---@param self ST
+---@param unit_target string?
+---@param cast_guid string?
+---@param spell_id number|string|nil
 function ST.HUNTER.on_spellcast_succeeded(self, unit_target, cast_guid, spell_id)
     -- Same R1 name-carrying rule as the quiet path above: the landed shot clears
     -- its queue tint whether the client reports the id or the localized name.
@@ -1330,6 +1375,8 @@ function ST.HUNTER.on_spellcast_succeeded(self, unit_target, cast_guid, spell_id
     ST.HUNTER.note_trap_cast(self, token)
 end
 
+---@param self ST
+---@param is_cancelled boolean
 function ST.HUNTER.on_current_spell_cast_changed(self, is_cancelled)
     -- This function detects when the player queues up a raptor strike or a
     -- steady shot and sets relevant flags for the func to set bar colors.
@@ -1394,6 +1441,7 @@ function ST.HUNTER.on_current_spell_cast_changed(self, is_cancelled)
     end
 end
 
+---@param self ST
 function ST.HUNTER.post_init(self)
     -- Flags must exist before the first spellcast/current-cast event reaches this
     -- module, otherwise a stale nil would decide the bar colour.
@@ -1460,6 +1508,7 @@ end
 -- that bar is hidden. It reads only the queue flags, the main-hand cycle, the target's
 -- GUID and the clock; NEVER self.ranged (B4: no cross-hand coupling). Idle cost is two
 -- boolean reads; the target read and the repaint happen only while a tint is queued.
+---@param self ST
 function ST.HUNTER.maintain_queue_tint(self)
     if self.raptor_strike_queued ~= true and self.steady_shot_queued ~= true then
         return
@@ -1498,6 +1547,8 @@ end
 -- thin melee stack is already pinned under the ranged bar at the moment the frame becomes
 -- visible. The per-frame tick cannot cover the Show() itself; this seam is the one point
 -- the class gets before it. Nil-safe: a flavor without hunter_ui is a no-op.
+---@param self ST
+---@param _hand string
 function ST.HUNTER.prepare_bar_show(self, _hand)
     local UI = st.hunter_ui
     if type(UI) ~= "table" or type(UI.apply_melee_stack) ~= "function" then
@@ -1523,6 +1574,8 @@ end
 -- nil-safety: an unknown target distance means "no opinion" (never a guess), practice
 -- owns the mainhand bar while a session runs (its simulated swings must stay visible),
 -- and the rule applies only to an attackable target.
+---@param self ST
+---@param hand string
 function ST.HUNTER.bar_visibility_override(self, hand)
     -- Twist Practice forces the mainhand visible; leave the whole hand set to the shared
     -- gates while a session runs.
@@ -1583,6 +1636,8 @@ function ST.HUNTER.bar_visibility_override(self, hand)
     return nil
 end
 
+---@param self ST
+---@param hand string
 function ST.HUNTER.on_bar_update(self, hand)
     -- Per-frame hunter visual driver, called from ST:onupdate_common via the generic
     -- class hook for every visible bar. The ranged tick drives the full visual set; the
@@ -1691,6 +1746,8 @@ local FOREVER_NON_CLIP_NAMES = {
 }
 local forever_non_clip_localized
 
+---@param spell_id number
+---@param cast_name string
 function ST.HUNTER.cast_does_not_clip_auto_shot(spell_id, cast_name)
     if st.family ~= "FOREVER" then
         return false
@@ -1724,6 +1781,9 @@ function ST.HUNTER.cast_does_not_clip_auto_shot(spell_id, cast_name)
     return false
 end
 
+---@param self ST
+---@param spell_id number|string|nil
+---@param cast_name string
 function ST.HUNTER.get_cast_grace(self, spell_id, cast_name)
     if not hunter_window then
         return 0.5
@@ -1753,6 +1813,7 @@ function ST.HUNTER.get_cast_grace(self, spell_id, cast_name)
     return hunter_window.STEADY_SHOT_GRACE
 end
 
+---@param self ST
 function ST.HUNTER.on_combat_exit(self)
     -- A queued Raptor Strike or Steady Shot dies with the fight. B2: the fill is
     -- repainted in this same path (the reference's ClearHunterQueueTint restores
@@ -1783,6 +1844,8 @@ function ST.HUNTER.on_combat_exit(self)
     -- must survive it (the WA is timeout-driven only); the 60 s expiry bounds it.
 end
 
+---@param self ST
+---@param hand string
 function ST.HUNTER.set_bar_color(self, hand)
     local db_class = self:get_class_table()
     if type(db_class) ~= "table" then
@@ -1796,6 +1859,7 @@ function ST.HUNTER.set_bar_color(self, hand)
         -- drawn by bars.lua, which owns unbuilt-hand visibility.
         return false
     end
+    ---@cast frame table
     if hand ~= "mainhand" then
         return false
     end
@@ -1856,6 +1920,7 @@ end
 -- Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua;
 -- "targettarget" is the stock ToT token used by Blizzard_UnitFrame TargetFrame on
 -- classic_era). In-client ToT behaviour UNCONFIRMED.
+---@param self ST
 function ST.HUNTER.get_target_warning(self)
     -- SEC-2/M1 (2026-11-06): UnitIsUnit's result is secret-capable (a compound token is
     -- always secret on an addon-restricted map), so the call goes through
@@ -1874,7 +1939,7 @@ function ST.HUNTER.get_target_warning(self)
         return false, false
     end
     local yours, restricted = api.UnitIsUnit("targettarget", "player")
-    if restricted == true then
+    if restricted then
         return yours, true
     end
     if yours == nil then
@@ -1904,6 +1969,8 @@ end
 -- lane's scope.
 ST.HUNTER.SHOT_LOG_MAX = 200
 
+---@param spell_id number|string|nil
+---@param cast_name string?
 local function is_hunter_shot_cast(spell_id, cast_name)
     return is_hunter_live_cast(steady_shot_ids, spell_id, cast_name)
         or is_hunter_live_cast(multi_shot_ids, spell_id, cast_name)
@@ -1915,6 +1982,9 @@ end
 -- unsafe; latency is the compensated-latency seconds reading kept for the buffer math
 -- (nil when the client answered nothing). Nil-safe: a non-table owner is ignored, and
 -- the log is created on first use.
+---@param self ST
+---@param clipped boolean
+---@param latency number
 function ST.HUNTER.record_shot_sample(self, clipped, latency)
     if type(self) ~= "table" then
         return
@@ -1924,6 +1994,7 @@ function ST.HUNTER.record_shot_sample(self, clipped, latency)
         log = {}
         self.hunter_shot_log = log
     end
+    ---@cast log table
     if type(latency) ~= "number" then
         latency = nil
     end
@@ -1940,6 +2011,7 @@ end
 -- Drops the log and the counters (a future fight-start hook owns the call; until then
 -- the ring simply rolls). The in-flight live-cast track is cleared too: a cast never
 -- survives the boundary its sample would be scored against.
+---@param self ST
 function ST.HUNTER.reset_shot_log(self)
     if type(self) ~= "table" then
         return
@@ -1958,6 +2030,7 @@ end
 -- finished sample is recorded. Unknown frames (no numeric remaining, no readable
 -- swing cycle) judge nothing; a cast that never produces a judged frame drops its
 -- sample rather than recording an unjudged clean.
+---@param self ST
 function ST.HUNTER.track_live_cast(self)
     if type(self) ~= "table" or not hunter_window then
         return
@@ -1982,7 +2055,11 @@ function ST.HUNTER.track_live_cast(self)
         end
         return
     end
+    ---@cast cast_name string
+    ---@cast cast_start number
+    ---@cast cast_end number
     local key = (cast_spell_id or cast_name) .. ":" .. cast_start .. ":" .. cast_end
+    ---@cast tracked table
     if type(tracked) ~= "table" or tracked.key ~= key then
         -- A judged track replaced by a new cast (chain-casting with no cast-free
         -- frame between) records first: the finished sample is never dropped.
@@ -2056,6 +2133,9 @@ ST.HUNTER.READINESS_RESET_COOLDOWNS = {
 
 -- Remaining window seconds, or nil when there is no live window (never armed,
 -- already elapsed, or an unreadable clock - never a guess).
+---@param readiness_at number
+---@param now number
+---@param window number
 function ST.HUNTER.get_readiness_window(readiness_at, now, window)
     if type(readiness_at) ~= "number" or type(now) ~= "number" then
         return nil
@@ -2064,7 +2144,7 @@ function ST.HUNTER.get_readiness_window(readiness_at, now, window)
         return nil
     end
     if type(window) ~= "number" or window ~= window then
-        window = ST.HUNTER.READINESS_DOUBLE_WINDOW
+        window = ST.HUNTER.READINESS_DOUBLE_WINDOW --[[@as number]]
     end
     local remaining = readiness_at + window - now
     if remaining <= 0 then
@@ -2082,6 +2162,8 @@ local ISS_RESCAN_INTERVAL = 0.5
 local iss_scanned_at = nil
 local iss_remaining_cache = nil
 
+---@param self ST
+---@param now number
 function ST.HUNTER.get_iss_remaining(self, now)
     now = now or api.get_time()
     if iss_scanned_at ~= nil and type(now) == "number"
@@ -2121,6 +2203,7 @@ function ST.HUNTER.is_viper_active()
         return false
     end
     local remaining = api.scan_player_aura(function(spell_id, name)
+        ---@cast spell_id number
         return viper_ids[spell_id] ~= nil
             or (VIPER_AURA_NAME ~= nil and name == VIPER_AURA_NAME)
     end)
@@ -2133,6 +2216,7 @@ end
 function ST.HUNTER.get_mana_fraction()
     local cur = api.UnitPower("player")
     local max = api.UnitPowerMax("player")
+    ---@cast max number
     if type(cur) ~= "number" or type(max) ~= "number" or max <= 0 then
         return nil
     end
@@ -2149,6 +2233,10 @@ ST.HUNTER.OOM_VIPER_FRAC = 0.05
 -- OOM Viper prompt: "VIPER" while mana is known-below the band, Viper is known
 -- but not active, and the caller passes the toggle on. Nil otherwise (unknown
 -- mana, Viper already up, Viper unknown, or toggle off - never a guess).
+---@param mana_frac number
+---@param viper_active boolean
+---@param viper_known boolean
+---@param prompt_enabled boolean
 function ST.HUNTER.get_oom_viper_prompt(mana_frac, viper_active, viper_known, prompt_enabled)
     if prompt_enabled ~= true then
         return nil
@@ -2193,6 +2281,8 @@ local LNL_RESCAN_INTERVAL = 0.5
 local lnl_scanned_at = nil
 local lnl_remaining_cache = nil
 
+---@param self ST
+---@param now number
 function ST.HUNTER.get_lnl_remaining(self, now)
     now = now or api.get_time()
     if lnl_scanned_at ~= nil and type(now) == "number"
@@ -2217,6 +2307,8 @@ end
 -- LnL trap-proc prompt: "LnL" while the window is live and the caller passes
 -- the toggle on. Nil otherwise (no window, an unreadable/NaN window, or
 -- toggle off - never a guess).
+---@param lnl_remaining number
+---@param prompt_enabled boolean
 function ST.HUNTER.get_lnl_prompt(lnl_remaining, prompt_enabled)
     if prompt_enabled ~= true then
         return nil
@@ -2301,6 +2393,7 @@ ST.HUNTER.TRAP_CLEVER_KEYS = { freezing = true, frost = true }
 -- GetSpellInfo(19239), mult = 1 + 0.15 x rank). Pure: nil/0/unknown rank reads
 -- 1.0 (no talent, never a guess).
 ST.HUNTER.CLEVER_TRAPS_BONUS = 0.15
+---@param rank number
 function ST.HUNTER.clever_traps_mult(rank)
     if type(rank) ~= "number" or rank ~= rank or rank <= 0 then
         return 1.0
@@ -2309,6 +2402,9 @@ function ST.HUNTER.clever_traps_mult(rank)
 end
 -- Active-phase length for a trap key under a (possibly unknown) Clever rank.
 -- Nil for an unknown key (never a guess); the filed CLEU lane counts this down.
+---@param trap_key string
+---@param clever_rank number?
+---@return number?
 function ST.HUNTER.get_trap_active_duration(trap_key, clever_rank)
     local base = ST.HUNTER.TRAP_ACTIVE_DURATIONS[trap_key]
     if type(base) ~= "number" then
@@ -2339,6 +2435,8 @@ local TRAP_ENGLISH_NAMES = {
 -- fallback. The Wrath family carries the WotLK Explosive rank (49067); every
 -- other family carries the classic rank (13813) - that family picks the key
 -- when the shared name matches both. A foreign name arms nothing.
+---@param token number|string|nil
+---@return string?
 local function trap_key_for_name(token)
     if type(token) ~= "string" then
         return nil
@@ -2371,8 +2469,10 @@ end
 -- on_bar_update. active_duration is stamped at cast time (Clever-adjusted under
 -- the live rank, 1.0 while the rank probe is filed) for the CLEU lane; the
 -- phase field is its plug-in point ("placed" today, "active"/"finished" filed).
+---@param self ST
+---@param spell_id number|string|nil
 function ST.HUNTER.note_trap_cast(self, spell_id)
-    if type(self) ~= "table" then
+    if type(self) ~= "table" or spell_id == nil then
         return
     end
     local key = ST.HUNTER.TRAP_SPELLS[spell_id] or trap_key_for_name(spell_id)
@@ -2393,6 +2493,7 @@ end
 -- match (api.UnitAura sanitizes them away), other hunters' traps never
 -- match (the source gate), so the worst case remains the expiry clear in
 -- update_trap below. Returns true when this scan cleared the tracker.
+---@param self ST
 function ST.HUNTER.check_trap_trigger(self)
     if type(self) ~= "table" then
         return false
@@ -2435,6 +2536,8 @@ end
 -- clock holds rather than guessing, while a malformed state clears (a state
 -- that cannot tick must not linger). A sprung trap (check_trap_trigger)
 -- clears here too, so the tracker never outlives its trigger by a tick.
+---@param self ST
+---@param now number
 function ST.HUNTER.update_trap(self, now)
     if type(self) ~= "table" then
         return
@@ -2461,6 +2564,8 @@ end
 
 -- Remaining placed seconds, or nil when no trap is live (never a guess). The
 -- trap badge reads this; the engine never does.
+---@param self ST
+---@param now number
 function ST.HUNTER.get_trap_remaining(self, now)
     if type(self) ~= "table" then
         return nil
@@ -2519,6 +2624,8 @@ ST.HUNTER.CAST_TIME_FALLBACK = {
 -- Cold-cache fallback for one shot on the running family (nil when the family never
 -- consumes the shot, or for an unknown shot key - never a guessed cast). Reads
 -- st.family live, like the gather gates below.
+---@param shot_key string
+---@return number?
 function ST.HUNTER.cast_time_fallback(shot_key)
     local shot = ST.HUNTER.CAST_TIME_FALLBACK[shot_key]
     if type(shot) ~= "table" then
@@ -2570,6 +2677,7 @@ ST.HUNTER.PRACTICE_SHOT_ORDER = { "steady", "multi", "aimed" }
 -- A shot whose icon cannot resolve is skipped: practice_start_drill refuses a
 -- drill with any unresolved key (fail-loud), so one client-unconfirmed id
 -- (Sniper's) would otherwise block the whole Forever drill from starting.
+---@return table
 function ST.HUNTER.practice_shot_order()
     if st.family == "FOREVER" then
         local full = { "sniper", "aimed", "multi" }
@@ -2589,6 +2697,8 @@ function ST.HUNTER.practice_shot_order()
 end
 
 -- Shot lookup helpers (all nil-safe; unknown keys answer nil, never a guess).
+---@param key string
+---@return number?
 function ST.HUNTER.practice_cast_time(key)
     for i = 1, #ST.HUNTER.PRACTICE_SHOTS do
         local shot = ST.HUNTER.PRACTICE_SHOTS[i]
@@ -2599,6 +2709,8 @@ function ST.HUNTER.practice_cast_time(key)
     return nil
 end
 
+---@param key string
+---@return string?
 function ST.HUNTER.practice_shot_label(key)
     for i = 1, #ST.HUNTER.PRACTICE_SHOTS do
         local shot = ST.HUNTER.PRACTICE_SHOTS[i]
@@ -2614,6 +2726,7 @@ end
 -- answered (unknown hides) or the resolver is unavailable - never a guessed id.
 -- The resolution is the class's CACHED one (the three-valued resolver above), so the
 -- drill shares the guide's verdict instead of walking the rank table a second time.
+---@param key string
 function ST.HUNTER.practice_shot_spell_id(key)
     local ids
     if key == "steady" then
@@ -2633,6 +2746,7 @@ end
 -- The registry key the UI session drives (the single verifiable consumer is the
 -- practice_ui hunter branch; the top-level Practice tab lists it through
 -- scenarios_for_class("HUNTER")).
+---@return string?
 function ST.HUNTER.get_practice_scenario_key()
     return ST.HUNTER.PRACTICE_SCENARIO_KEY
 end
@@ -2644,6 +2758,8 @@ local function hunter_drill_harness()
 end
 
 -- Fresh drill session (unbegun: no windows yet). Nil when the shell is absent.
+---@param now number
+---@param opts table
 function ST.HUNTER.practice_new_session(now, opts)
     local H = hunter_drill_harness()
     if not H then
@@ -2654,6 +2770,9 @@ end
 
 -- Begin the windows run (mirrors the paladin start_fight). False when there is
 -- nothing to begin (absent shell, malformed session, already begun).
+---@param session table
+---@param now number
+---@param opts table
 function ST.HUNTER.practice_begin_session(session, now, opts)
     local H = hunter_drill_harness()
     if not (H and type(session) == "table") then
@@ -2663,6 +2782,8 @@ function ST.HUNTER.practice_begin_session(session, now, opts)
 end
 
 -- End the windows run. False when there is nothing to end.
+---@param session table
+---@param now number
 function ST.HUNTER.practice_end_session(session, now)
     local H = hunter_drill_harness()
     if not (H and type(session) == "table") then
@@ -2674,6 +2795,9 @@ end
 -- Grade one simulated cast start (cast_time seconds) at now through the shell's
 -- exact-time hook. Returns the S/A/B/C/D/F grade, or nil when unscorable (unknown
 -- shot, idle session, absent shell - never a grade on a guess).
+---@param session table
+---@param now number
+---@param key string
 function ST.HUNTER.practice_cast(session, now, key)
     local H = hunter_drill_harness()
     if not H then
@@ -2692,6 +2816,10 @@ end
 -- Advance the drill one tick (window transitions land in out, same shape as the
 -- shell's tick). Returns out (a fresh table when the caller passes none), empty
 -- when there is nothing running.
+---@param session table
+---@param now number
+---@param elapsed number
+---@param out table
 function ST.HUNTER.practice_tick(session, now, elapsed, out)
     local H = hunter_drill_harness()
     out = (type(out) == "table") and out or {}
@@ -2706,6 +2834,8 @@ end
 
 -- Info-line status for the panel (window countdown / MOVE cue / idle). Pure
 -- readout, never a rule input: unknown reads idle, never a guess.
+---@param session table
+---@param now number
 function ST.HUNTER.practice_status(session, now)
     local H = hunter_drill_harness()
     if not (H and type(session) == "table") then
@@ -2727,6 +2857,8 @@ end
 
 -- Fight-clock elapsed for the panel (fight start to now). Nil unless a run is live
 -- on a readable clock - never a guessed number.
+---@param session table
+---@param now number
 function ST.HUNTER.practice_fight_elapsed(session, now)
     if type(session) ~= "table" or not session.active then
         return nil
@@ -2744,6 +2876,8 @@ end
 -- Carry a real-combat pause over the drill (mirror of shift_sim_times): the drill
 -- clock freezes, so every window bound and the fight start shift by the pause
 -- length and nothing lands retroactively. A non-positive or NaN shift is a no-op.
+---@param session table
+---@param shift number
 function ST.HUNTER.practice_shift_pause(session, shift)
     if type(session) ~= "table" then
         return
@@ -2805,6 +2939,11 @@ end
 -- family answers it); "ranged" is inside the hunter 35 yd checker;
 -- "out_of_range" is a known band beyond both; nil is unknown (never a guess
 -- -- the strip hides and the engine must not mistake unknown for far).
+---@param in_melee_range boolean
+---@param in_ranged_range boolean
+---@param min_range number
+---@param max_range number
+---@param in_sniper_range boolean
 function ST.HUNTER.get_weave_band(in_melee_range, in_ranged_range, min_range, max_range, in_sniper_range)
     if in_melee_range == true then
         return "melee"
@@ -2849,14 +2988,24 @@ ST.HUNTER.WEAVE_PROG_RUN_SPEED = 7
 ST.HUNTER.WEAVE_PROG_BACKPEDAL_SPEED = 4.6
 
 -- Pure: one prog step. Returns prog, dir. Never errors on any input shape.
+---@return number, number
+---@param prev number?
+---@param dir number?
+---@param speed_yds number?
+---@param delta number?
+---@param in_melee boolean?
+---@param prev_in_melee boolean?
+---@param target_moving boolean?
 function ST.HUNTER.step_weave_prog(prev, dir, speed_yds, delta, in_melee, prev_in_melee,
     target_moving)
     if type(prev) ~= "number" or prev ~= prev then
         prev = 0
     end
+    ---@cast prev number
     if dir ~= 1 and dir ~= -1 then
         dir = 1
     end
+    ---@cast dir number
     -- Re-anchor: a lib melee flip forces 0, beating the snap and the integrate below.
     if (in_melee == true or in_melee == false)
         and (prev_in_melee == true or prev_in_melee == false)
@@ -2873,6 +3022,8 @@ function ST.HUNTER.step_weave_prog(prev, dir, speed_yds, delta, in_melee, prev_i
     -- Unknown/degenerate inputs hold prev: unanswered speed, NaN/negative/infinite
     -- speed, or a missing/NaN/non-positive delta (delta 0 also covers a same-frame
     -- double tick, e.g. ranged + mainhand in one frame).
+    ---@cast speed_yds number
+    ---@cast delta number
     if type(speed_yds) ~= "number" or speed_yds ~= speed_yds or speed_yds < 0
         or speed_yds == math.huge or type(delta) ~= "number" or delta ~= delta
         or delta <= 0 then
@@ -2893,6 +3044,7 @@ end
 -- Live: advance the prog state one tick. Gated on hunter_weave_prog_enabled == true
 -- (nil = off): while off no client probe runs at all and no state is created. Nil-safe
 -- on any self shape; the clock is api.get_time() (never raw GetTime).
+---@param self ST
 function ST.HUNTER.update_weave_prog(self)
     if type(self) ~= "table" or type(self.get_class_table) ~= "function" then
         return
@@ -3051,6 +3203,7 @@ local sniper_cast_time
 -- probe runs and the publish stays false exactly as before.
 local sniper_known_latched
 local sniper_known_retry_at
+---@param now number
 local function probed_sniper_known(now)
     if sniper_current_id ~= nil then
         return true
@@ -3108,6 +3261,7 @@ local guide_unknown_reason = nil
 -- Returns remaining seconds (>= 0) and the client-reported duration, or (0, nil) when
 -- there is no real cooldown to show. A restricted (secret) timing returns (nil, nil)
 -- and records the tick unknown - never 0 = "ready".
+---@param spell number|string|nil
 local function get_guide_cooldown(spell)
     if not spell then
         return 0, nil
@@ -3319,6 +3473,7 @@ function ST.HUNTER.resolve_guide_icons()
     -- displayed as part of the Wrath set. Steady Shot keeps its pre-existing
     -- data-gated semantics (trained by every hunter); the five prompts below
     -- are the only knowledge-gated ranks.
+    ---@param ids table
     local function resolve_known(ids)
         local id = resolve_rank(ids)
         if id == nil then
@@ -3466,6 +3621,7 @@ end
 -- per pending table per backoff window, so the per-frame gather path never storms the
 -- client. The same resolution pass re-points the icons, so a late answer reaches the
 -- engine's known-flags (the prompt that was hidden while the client could not answer).
+---@param now number
 local function retry_pending_ranks(now)
     if #pending_ranks == 0 then
         return false
@@ -3484,6 +3640,8 @@ end
 -- and the id second (see the rank table above): every rank shares the name, so the
 -- name leg covers the ranks this client actually ships, and the id leg covers the
 -- three sourced ranks on the clients that answer with numeric ids.
+---@param spell_id number|string|nil
+---@param name string?
 local function serpent_debuff_matches(spell_id, name)
     if type(name) == "string" and name == SERPENT_STING_NAME then
         return true
@@ -3585,6 +3743,8 @@ end
 -- The name leg is the primary key (the TBC client resolves spells by NAME and
 -- holds only the Era ranks in its id tables); the id leg covers the clients
 -- that answer with numeric ids.
+---@param ids table
+---@param name string?
 local function utility_buff_active(ids, name)
     if type(api.scan_player_aura) ~= "function" then
         return nil
@@ -3608,6 +3768,8 @@ local function utility_buff_active(ids, name)
     return false
 end
 
+---@param ids table
+---@param name string?
 local function utility_debuff_active(ids, name)
     if type(api.scan_unit_aura) ~= "function" then
         return nil
@@ -3638,6 +3800,8 @@ end
 -- field of the frozen input set is written on every call, so no stale value can survive
 -- between ticks; nil means "the client did not answer".
 
+---@param self ST
+---@param out table
 function ST.HUNTER.gather_guide_inputs(self, out)
     local inputs = out or ST.HUNTER.guide_inputs
     -- H2 (2026-11-06): fresh per-tick restricted-read flag (the tail publishes it).
@@ -4146,9 +4310,13 @@ function ST.HUNTER.gather_guide_inputs(self, out)
     elseif st.family == "FOREVER" and unit_distance == nil
         and self.in_melee_range ~= true and self.in_ranged_range ~= true
         and type(api.IsSpellInRange) == "function" then
+        ---@param v number|boolean|nil
+        ---@return boolean
         local function probe_true(v)
             return v == true or v == 1
         end
+        ---@param v number|boolean|nil
+        ---@return boolean
         local function probe_false(v)
             return v == false or v == 0
         end
@@ -4259,6 +4427,8 @@ ST.HUNTER.ALERT_PET_URGENT_PCT = 0.20
 -- resolvers' shape); unknown retries on a 5 s backoff stamp, never per tick.
 ST.HUNTER.LONE_WOLF_SPELL_IDS = { 1310684, 415370, 409979, 415372 }
 ST.HUNTER.LONE_WOLF_RETRY_SECONDS = 5
+---@param self ST
+---@param now number
 function ST.HUNTER.lone_wolf_verdict(self, now)
     local latched = ST.HUNTER.lone_wolf_latched
     if latched == "known" or latched == "not_known" then
@@ -4298,6 +4468,8 @@ function ST.HUNTER.lone_wolf_verdict(self, now)
     return "unknown"
 end
 
+---@param self ST
+---@param now number
 function ST.HUNTER.get_alert_state(self, now)
     local transient = nil
     if self.counterattack_usable == true then
@@ -4311,7 +4483,9 @@ function ST.HUNTER.get_alert_state(self, now)
     local persistent = nil
     local db = type(self.get_class_table) == "function"
         and self:get_class_table() or nil
+    ---@cast db table
     if type(db) ~= "table" or db.hunter_pet_low_badge_enabled ~= false then
+        ---@type table?
         local ui = rawget(st, "hunter_ui")
         if type(ui) == "table" then
             local pet_state = ui.pet_low_state
@@ -4361,12 +4535,17 @@ ST.HUNTER.guide = {
                         or guide_slots_base)))),
 
     -- Live inputs: the gather above, verbatim, into the caller's reused table.
+    ---@param self ST
+    ---@param out table
+    ---@return table?
     gather = function(self, out)
         return ST.HUNTER.gather_guide_inputs(self, out)
     end,
 
     -- Pure: the frozen hunter rule matrix (st.hunter_guide in hunter_guide.lua); guarded
     -- so a flavor without that module stays inert rather than erroring.
+    ---@param inputs table
+    ---@param out table
     evaluate = function(inputs, out)
         if is_forever_guide and st.forever_guide and st.forever_guide.evaluate then
             return st.forever_guide.evaluate("HUNTER", nil, inputs, out)
@@ -4503,6 +4682,8 @@ ST.HUNTER.hud_state = {}
 -- classes/paladin.lua.
 local hud_slot_names = {}
 
+---@param slot table
+---@return string?
 local function hud_slot_name(slot)
     local name = hud_slot_names[slot.key]
     if not name then
@@ -4540,6 +4721,8 @@ local HUD_SKIP_GCD = {
 }
 
 -- The running GCD (classes/paladin.lua hud_gcd_remaining, verbatim).
+---@param self ST
+---@param now number
 local function hud_gcd_remaining(self, now)
     local g = self.gcd
     local expires = g and g.expires
@@ -4550,6 +4733,7 @@ local function hud_gcd_remaining(self, now)
     if remaining <= 0 then
         return 0, 0
     end
+    ---@cast g table
     return remaining, g.spell_length or g.duration or 1.5
 end
 
@@ -4557,6 +4741,9 @@ end
 -- reading by localized name (rank-agnostic), with the GCD echo filtered (a reading
 -- of 1.51 s or less is the running GCD, never one of these abilities' cooldowns -
 -- the class's own get_guide_cooldown rule). A missing reading means ready.
+---@param self ST
+---@param slot table
+---@param now number
 local function hud_ability_cooldown(self, slot, now)
     local name = hud_slot_name(slot)
     local id = slot.spell
@@ -4585,6 +4772,7 @@ end
 -- IsUsableSpell's second return (classes/paladin.lua hud_no_mana, verbatim):
 -- through compat's cross-client IsSpellUsable wrapper. A client with no probe
 -- reports unknown, rendered as "no tint".
+---@param slot table
 local function hud_no_mana(slot)
     local name = hud_slot_name(slot)
     local ok, _, insufficient = pcall(api.IsSpellUsable, name or spell_token(slot.spell))
@@ -4594,6 +4782,7 @@ end
 -- WA "spellInRange == 0" (classes/paladin.lua hud_out_of_range, verbatim):
 -- api.IsSpellInRange returns 0 out of range, 1/true in range, nil unknown (treated
 -- as "not out of range").
+---@param slot table
 local function hud_out_of_range(slot)
     if not (UnitExists and UnitExists("target")) then
         return false
@@ -4608,6 +4797,10 @@ end
 -- The class provider (frozen contract, hud.lua header): the paladin's ability_state
 -- mapping (hud.lua:418-453) re-expressed for the hunter slots. Kill Command glows
 -- the moment it is ready, in combat (the paladin's Avenging Wrath rule).
+---@param self ST
+---@param slot table
+---@param now number
+---@return table
 function ST.HUNTER.get_hud_state(self, slot, now)
     local s = ST.HUNTER.hud_state
     s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -4688,6 +4881,8 @@ end
 -- One reused output table: no per-tick allocation on the label tick.
 ST.HUNTER.rotation_out = {}
 
+---@param self ST
+---@return string?
 function ST.HUNTER.get_rotation_key(self)
     local guide = ST.HUNTER.guide
     local engine = st.hunter_guide
@@ -5303,9 +5498,10 @@ local scenario_cast_until = nil
 -- ONE row (the Forever Aimed Shot); every other row is engine-facing, so the
 -- panel's vocabulary is the family's WHOLE spine - and the practice strip grows
 -- with the button lines (practice_ui.lua), so no rotation row is unreachable.
+---@param family string
 function ST.HUNTER.practice_rotation_for(family)
     if type(family) ~= "string" or family == "" then
-        family = ST.HUNTER.practice_rotation_family()
+        family = ST.HUNTER.practice_rotation_family() --[[@as string]]
     end
     local rotation = ST.HUNTER.PRACTICE_ROTATIONS[family]
     if type(rotation) ~= "table" then
@@ -5334,6 +5530,7 @@ end
 -- ctx.family, with ctx.resources.family as the sibling lanes' alias) so an offline
 -- run can grade another family's rotation. It is the ENGINE's family token (the
 -- engine's family gates read st.family); nil means the running client.
+---@param ctx table
 local function practice_ctx_family(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -5354,6 +5551,9 @@ end
 -- The rotation slice a call grades: the running client's own table, unless the ctx
 -- names another family (an offline run that simulates a different client) or the
 -- caller names the rotation family outright (ctx.rotation_family).
+---@param ctx table
+---@param running_family string?
+---@return table?
 local function practice_rotation_slice(ctx, running_family)
     local named = nil
     if type(ctx) == "table" then
@@ -5378,6 +5578,8 @@ end
 -- The rotation entry of an action key (the label and the source the reason quotes).
 -- A spine row (engine = false) is skipped: the engine never emits one, so the
 -- lookup must never answer with a spine row's label.
+---@param action string
+---@return table?
 local function practice_rotation_entry(action)
     local rotation = ST.HUNTER.practice_rotation
     if type(rotation) ~= "table" then
@@ -5394,6 +5596,7 @@ end
 -- The cast input of an action: the guide's input family (the rotation entries name
 -- it; "wrath_aimed" is instant on WotLK, so it is not a cast shot). A spine row
 -- (engine = false) has no input family: the engine never plays one.
+---@param action string
 local function practice_cast_input(action)
     local rotation = ST.HUNTER.practice_rotation
     if type(rotation) == "table" then
@@ -5410,6 +5613,8 @@ end
 -- live cast time is never read: the per-client fallback table wins
 -- (ST.HUNTER.CAST_TIME_FALLBACK) and the engine's own default second. Nil for the
 -- instant shots - they occupy no cast time.
+---@param input string
+---@return number?
 local function practice_cast_seconds(input)
     local shot = PRACTICE_CAST_SHOTS[input]
     if not shot then
@@ -5433,6 +5638,7 @@ end
 -- The grace a shot's cast runs under (the hunter_window constants: the steady-shot
 -- grace for everything except Multi-Shot, whose hidden window delays the Auto Shot on
 -- overlap so it carries no grace at all).
+---@param input string
 local function practice_cast_grace(input)
     local window = st.hunter_window
     if input == "multi" then
@@ -5456,6 +5662,10 @@ end
 -- The action key is accepted as an alias. A key the map does not mention reads off
 -- cooldown (a fresh scenario has every cooldown ready); a malformed reading reads
 -- the same way (never a guess).
+---@param cooldowns table
+---@param action string
+---@param cd_key string
+---@return number?
 local function practice_cooldown(cooldowns, action, cd_key)
     if type(cooldowns) ~= "table" then
         return nil
@@ -5483,6 +5693,7 @@ end
 -- engine may use. The drill-list PRESS rides in ctx.pick (the F1 fix writes the press
 -- into every alias), and on the scenario path this class's own ctx publishes the live
 -- cast as ctx.pick. Nil when nothing was picked (never a guess).
+---@param ctx table
 local function practice_pressed(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -5507,6 +5718,9 @@ end
 -- the running rotation that is off cooldown. The engine withholds a shot that does
 -- not fit, so the drill reads the rotation itself - that is what makes the clip
 -- band reachable (a moment that is too late to start the shot).
+---@param ctx table
+---@param running_family string
+---@return string?, string?
 local function practice_due_cast_shot(ctx, running_family)
     local rotation = practice_rotation_slice(ctx, running_family)
     if type(rotation) ~= "table" then
@@ -5538,6 +5752,9 @@ end
 -- offline run that drives the drill directly).
 local prepull_clock = nil
 
+---@param ctx table
+---@param now number
+---@return number?
 local function practice_prepull_time(ctx, now)
     local pull_time = practice_pull_time(ctx)
     if pull_time ~= nil then
@@ -5564,6 +5781,8 @@ end
 
 -- The seconds until the pull (negative after it). Nil when the caller carries no pull
 -- clock (never a guess).
+---@param ctx table
+---@return number?
 practice_pull_time = function(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -5590,6 +5809,7 @@ end
 -- The harness drill this class practices (practice.lua registry): the key when the
 -- module is loaded and carries the spec, nil otherwise (unknown-hides, the same
 -- shape as the druid and shaman seams).
+---@return string?
 function ST.HUNTER.practice_scenario_key()
     local pr = st.practice
     if pr and pr.harness and pr.harness.get_scenario
@@ -5602,6 +5822,9 @@ end
 -- The scenario decision: the guide engine's own verdict for the caller's state.
 -- Returns the engine's out table, or nil when the class cannot decide (no sourced
 -- rotation for this client, no engine, an unreadable clock).
+---@param ctx table
+---@param options table?
+---@param running_family string
 local function practice_decision_inner(ctx, options, running_family)
     options = options or {}
     if type(ctx) ~= "table" then
@@ -5768,6 +5991,9 @@ end
 -- st.family changed, and a throw grades UNKNOWN here - the same rule the shared
 -- engine applies around this call (practice.lua's contract: a step that cannot
 -- answer is never a wrong action).
+---@param ctx table
+---@param options table?
+---@return table?
 local function practice_decision(ctx, options)
     local running_family = st.family
     local family = practice_ctx_family(ctx)
@@ -5806,6 +6032,9 @@ ST.HUNTER.practice_inputs = {}
 -- Both stay nil when the pull is unknown (the clock is never a guess), and a ctx
 -- that already carries its own pull clock keeps it. The clock lives on the ADDON
 -- OBJECT (the AceAddon table main.lua publishes it on), not on the namespace.
+---@param ctx table
+---@param now number
+---@return table
 local function practice_apply_pull_clock(ctx, now)
     if type(ctx) ~= "table" then
         return ctx
@@ -5826,6 +6055,9 @@ local function practice_apply_pull_clock(ctx, now)
     return ctx
 end
 
+---@param self ST
+---@param now number
+---@param last_action string
 function ST.HUNTER.practice_context(self, now, last_action)
     local ctx = {
         now = now,
@@ -5910,6 +6142,8 @@ end
 -- HOLD window (out of range, or inside the hidden Auto-Shot window) state the hold
 -- explicitly, so the engine can tell a hold (casting then is an illegal cast) from
 -- an unknown (no attempt at all). The reason is the guide's own caption.
+---@param self ST
+---@param ctx table
 function ST.HUNTER.practice_scenario_step(self, ctx)
     local out = practice_decision(ctx)
     if not out then
@@ -5993,6 +6227,9 @@ ST.HUNTER.practice_drills = {
         label = "Shot priority",
         kind = "rotation_order",
         description = "Pick the shot the rotation wants next: Kill Shot, Chimera, Explosive, Aimed, Arcane, Steady (the cooldown priority).",
+        ---@param self ST
+        ---@param ctx table
+        ---@return string?
         grade = function(self, ctx)
             -- The expected shot is the SAME decision the scenario asks for (the
             -- frozen engine over the caller's state), so the drill and the scenario
@@ -6027,6 +6264,9 @@ ST.HUNTER.practice_drills = {
         label = "The clip",
         kind = "rotation_window",
         description = "Start the shot so it fits the ranged cycle: the cast plus the latency must land before the next Auto Shot.",
+        ---@param self ST
+        ---@param ctx table
+        ---@return string?
         grade = function(self, ctx)
             local now = ctx.now
             if type(now) ~= "number" or now ~= now then
@@ -6040,6 +6280,7 @@ ST.HUNTER.practice_drills = {
             if shot == nil then
                 return nil -- no cast shot is due: this drill grades the weave
             end
+            ---@cast shot_input string
             local cast_seconds = practice_cast_seconds(shot_input)
             if cast_seconds == nil then
                 return nil
@@ -6059,6 +6300,9 @@ ST.HUNTER.practice_drills = {
         label = "Cooldown pops",
         kind = "situational",
         description = "Pop the TBC cooldowns in the sim's order: Kill Command, then Bestial Wrath, then Rapid Fire.",
+        ---@param self ST
+        ---@param ctx table
+        ---@return string?
         grade = function(self, ctx)
             if st.family ~= "TBC" then
                 return nil -- the pops are a TBC rotation (the sim's TBC APL only)
@@ -6121,6 +6365,9 @@ ST.HUNTER.practice_drills = {
         label = "The opener",
         kind = "transition",
         description = "Run the pre-pull sequence: the aspect at -20 s, then the pull opener (the Steady inside the first half second).",
+        ---@param self ST
+        ---@param ctx table
+        ---@return string?
         grade = function(self, ctx)
             local prepulls = ST.HUNTER.PRACTICE_PREPULLS[ST.HUNTER.practice_rotation_family()]
             if not prepulls then
@@ -6191,6 +6438,10 @@ PRACTICE_TBC_POP_KEYS = {
 -- The clip margin of a press: the seconds between the press and the latest safe
 -- start (the engine's own arithmetic, st.hunter_guide.cast_margin). Negative means
 -- the cast would clip the Auto Shot.
+---@param action string
+---@param cast_seconds number
+---@param ctx table
+---@param now number
 practice_clip_margin = function(action, cast_seconds, ctx, now)
     local engine = st.hunter_guide
     if not (engine and engine.cast_margin) then
@@ -6216,6 +6467,8 @@ end
 -- The session band for a run (the audit's D-H1 bands): the mis-pick count over the
 -- decisions the caller counted. Nil when the caller carries no tally (the drill then
 -- grades the single decision).
+---@param ctx table
+---@return string?
 practice_session_band = function(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -6229,6 +6482,9 @@ end
 
 -- The band lookup (the first band whose max the value fits; the open band catches
 -- the rest).
+---@param value number
+---@param bands table
+---@return string?
 practice_band = function(value, bands)
     for i = 1, #bands do
         local band = bands[i]
@@ -6396,6 +6652,7 @@ ST.HUNTER.practice_neutral_actions = {
 -- with no neutral bucket on that family is NOT offered there (it stays available
 -- on the families where it IS neutral).
 --=========================================================================================
+---@return table?
 function ST.HUNTER.practice_neutral_set()
     local published = ST.HUNTER.practice_neutral_actions
     if type(published) ~= "table" then
@@ -6418,6 +6675,7 @@ end
 -- The running family's ROTATION actions (the set the offer gate reads): the class's
 -- own published slice for the running client, read the way the panel reads it (the
 -- argument-free call - practice_ui.lua's scenario_action_order).
+---@return table
 function ST.HUNTER.practice_rotation_action_set()
     local out = {}
     local ok, entries = pcall(function() return ST.HUNTER.practice_rotation_for() end)
@@ -6436,6 +6694,7 @@ end
 -- The class's own alias table (the spellings the engine or the sim may report, mapped
 -- onto the canonical key). The hunter has none - its key space is one - so the
 -- normaliser is the identity.
+---@param key string
 function ST.HUNTER.practice_canonical_key(key)
     local aliases = ST.HUNTER.practice_action_aliases
     if type(aliases) == "table" and type(key) == "string" then
@@ -6456,6 +6715,9 @@ end
 --
 -- A family the class published no neutral bucket for offers NO common ability: the
 -- ability would be a mis-pick the moment it is pressed.
+---@param action table
+---@param neutral table
+---@param rotation table
 function ST.HUNTER.practice_common_offer_allowed(action, neutral, rotation)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return false
@@ -6647,6 +6909,7 @@ ST.HUNTER.practice_common_actions = {
 --
 -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
 -- answers nil, never an error.
+---@param action table
 function ST.HUNTER.resolve_practice_common_action(action)
     if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
         return nil
@@ -6747,6 +7010,8 @@ end
 -- How late the press landed after the expected cooldown came off cooldown (the pop
 -- drill): the caller may carry the ready time, otherwise there is no lateness to
 -- grade and the press counts as on time.
+---@param ctx table
+---@return number?
 practice_lateness = function(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -6809,6 +7074,9 @@ ST.HUNTER.practice_panel = {
         end
         return lanes
     end)(),
+    ---@param ui table
+    ---@param now number
+    ---@param horizon number
     upcoming = function(ui, now, horizon)
         local module = ST.HUNTER
         local rotation = ST.HUNTER.practice_rotation_for()
@@ -6827,16 +7095,28 @@ ST.HUNTER.practice_panel = {
             module.PRACTICE_GCD_SECONDS, module.PRACTICE_CYCLE_SECONDS))
     end,
     timeline_title = "Rotation cadence",
+    ---@return string?
     scenario_key = function() return ST.HUNTER.get_practice_scenario_key() end,
+    ---@return table?
     order = function() return ST.HUNTER.practice_shot_order() end,
+    ---@return string?
+    ---@param key string
     label = function(key) return ST.HUNTER.practice_shot_label(key) end,
+    ---@return number|string?
+    ---@param key string
     spell_id = function(key) return ST.HUNTER.practice_shot_spell_id(key) end,
+    ---@param ui table
+    ---@param now number
+    ---@return string?
     status = function(ui, now)
         if type(ST.HUNTER.practice_status) ~= "function" then
             return nil
         end
         return ST.HUNTER.practice_status(ui.hunter_session, now)
     end,
+    ---@param ui table
+    ---@param now number
+    ---@return number?
     fight_elapsed = function(ui, now)
         if type(ST.HUNTER.practice_fight_elapsed) ~= "function" then
             return nil
@@ -6844,10 +7124,17 @@ ST.HUNTER.practice_panel = {
         return ST.HUNTER.practice_fight_elapsed(ui.hunter_session, now)
     end,
     session = {
+        ---@param ui table
         running = function(ui) return ui.hunter_session ~= nil end,
+        ---@param ui table
+        ---@return boolean?
         active = function(ui)
             return ui.hunter_session and ui.hunter_session.active
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
+        ---@return boolean
         start = function(self, now, ui)
             if type(ST.HUNTER.practice_new_session) ~= "function"
                 or type(ST.HUNTER.practice_begin_session) ~= "function" then
@@ -6869,6 +7156,10 @@ ST.HUNTER.practice_panel = {
             ui.hunter_out = {}
             return true
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param elapsed number
+        ---@param ui table
         tick = function(self, now, elapsed, ui)
             local session = ui.hunter_session
             if session == nil then
@@ -6881,6 +7172,10 @@ ST.HUNTER.practice_panel = {
             end
             ui.update_fight_timer(self, now)
         end,
+        ---@param self ST
+        ---@param key string
+        ---@param ui table
+        ---@return string?
         cast = function(self, key, ui)
             local session = ui.hunter_session
             if session == nil then
@@ -6888,6 +7183,8 @@ ST.HUNTER.practice_panel = {
             end
             return ST.HUNTER.practice_cast(session, api.get_time(), key)
         end,
+        ---@param self ST
+        ---@param ui table
         stop = function(self, ui)
             local session = ui.hunter_session
             if session == nil then
@@ -6898,22 +7195,31 @@ ST.HUNTER.practice_panel = {
             end
             ui.hunter_session = nil
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
         begin = function(self, now, ui)
             if ui.hunter_session and type(ST.HUNTER.practice_begin_session) == "function" then
                 ST.HUNTER.practice_begin_session(ui.hunter_session, now)
             end
         end,
+        ---@param self ST
+        ---@param ui table
         end_session = function(self, ui)
             if ui.hunter_session and type(ST.HUNTER.practice_end_session) == "function" then
                 ST.HUNTER.practice_end_session(ui.hunter_session, api.get_time())
             end
         end,
+        ---@param self ST
+        ---@param ui table
+        ---@param shift table
         pause = function(self, ui, shift)
             if ui.hunter_session and type(ST.HUNTER.practice_shift_pause) == "function" then
                 ST.HUNTER.practice_shift_pause(ui.hunter_session, shift)
             end
         end,
         sync = function() end,
+        ---@param self ST
         clear = function(self) self:handle_bar_visibility("mainhand") end,
     },
 }

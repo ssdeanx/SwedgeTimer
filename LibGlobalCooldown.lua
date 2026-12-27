@@ -8,7 +8,7 @@ end
 
 -- Cross-client API wrappers (see compat.lua).
 local _, st = ...
-local api = st.api
+local api = st.api ---@type STApi
 
 -- See compat.lua: a restricted (secret) stat/cooldown reading must degrade to "skip this
 -- update", never to an error. Exact no-op where the probe is absent (classic clients).
@@ -31,6 +31,7 @@ local HASTE_SPELL_RATING = 20
 -- Rating reads are advisory: a client that cannot answer (a nil/out-of-range index on a
 -- vanilla client, a restricted secret value, an absent API) keeps the previous estimate
 -- instead of throwing out of an event handler. nil = "unknown", never zero.
+---@param index number
 local function read_combat_rating(index)
     local ok, value = pcall(GetCombatRating, index)
     if not ok or type(value) ~= "number" or is_secret(value) then
@@ -39,6 +40,7 @@ local function read_combat_rating(index)
     return value
 end
 
+---@param index number
 local function read_combat_rating_bonus(index)
     local ok, value = pcall(GetCombatRatingBonus, index)
     if not ok or type(value) ~= "number" or is_secret(value) then
@@ -50,6 +52,7 @@ end
 -- A plain finite number, or nil. is_secret is asked BEFORE any comparison or type() use:
 -- a secret value keeps its underlying type and raises on comparison, so the probe is the
 -- only legal question. A restricted read therefore never reaches the arithmetic below.
+---@param value number
 local function plain_number(value)
     if is_secret(value) then
         return nil
@@ -132,6 +135,7 @@ lib.gcd_diag = {
     probe_adopted = 0,
 }
 
+---@param key string
 local function note_gcd_diag(key)
     local counters = lib.gcd_diag
     if type(counters) ~= "table" then
@@ -204,6 +208,7 @@ lib.current_spell_haste = nil
 -- Paladin we'll change this to rank 1 Frostbolt to avoid AoW instant casts.
 lib.cast_time_1500ms_spell_id = 19750
 
+---@param event string?
 function lib:Fire(event, ...)
     self.callbacks:Fire(event, ...)
 end

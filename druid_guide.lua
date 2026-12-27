@@ -665,6 +665,8 @@ st.druid_guide.INNERVATE_MANA_FRACTION = 0.40
 
 -- A threshold input: the caller's number, else the frozen default. 0 is a real value
 -- (refresh only when the debuff is absent outright).
+---@param value number
+---@param default number
 local function threshold(value, default)
     if type(value) == "number" then
         return value
@@ -674,6 +676,8 @@ end
 
 -- TBC: energy affordability is a proof, never a guess: the reading must be a
 -- number that covers the cost. (NaN covers nothing: every comparison is false.)
+---@param inputs table
+---@param cost number
 local function tbc_can_spend(inputs, cost)
     local energy = inputs.energy
     return type(energy) == "number" and energy >= cost
@@ -682,6 +686,8 @@ end
 -- TBC: the Mangle affordability line: the gather's live cost when it proves
 -- one (the 2pc-T6 35), else the frozen 40. A non-number (nil, NaN-proofed by
 -- the comparison below: NaN covers nothing) never lowers the line.
+---@param inputs table
+---@return number
 local function tbc_mangle_cost(inputs)
     if type(inputs.mangle_cost) == "number" then
         return inputs.mangle_cost
@@ -692,6 +698,7 @@ end
 -- TBC: short-lived means Rip never pays back: an explicit flag, or a
 -- time-to-die inside the sim's 10 s end threshold. Anything unknown defaults to
 -- the long fight (nil is never short-lived).
+---@param inputs table
 local function tbc_target_is_short_lived(inputs)
     if inputs.target_short_lived == true then
         return true
@@ -704,6 +711,7 @@ end
 -- Wrath: execute means the Bite pays back: an explicit short-lived flag, or a
 -- time-to-die inside the last-10-seconds window. Anything unknown defaults to
 -- the long fight (nil is never execute).
+---@param inputs table
 local function wrath_target_is_execute(inputs)
     if inputs.target_short_lived == true then
         return true
@@ -716,6 +724,8 @@ end
 -- TBC: the Rip threshold: the caller's override (the future RipCP option),
 -- else the frozen 4. Clamped to 2-5 so a junk number can neither Rip on
 -- builders nor deadlock the finisher; NaN-safe (NaN is not a number).
+---@param inputs table
+---@return number
 local function tbc_rip_min_cp(inputs)
     local cp = inputs.rip_min_cp
     if type(cp) == "number" and cp == cp and cp >= 2 and cp <= 5 then
@@ -727,6 +737,8 @@ end
 -- Fight-elapsed gate (sim canRip fight clocks): a young fight withholds the
 -- 5CP Rip (pool instead). Unknown (nil, NaN, out of combat) defaults to the
 -- long fight and Rips - never a withheld finisher on unknown.
+---@param inputs table
+---@param gate number
 local function fight_is_young(inputs, gate)
     local elapsed = inputs.fight_elapsed
     return type(elapsed) == "number" and elapsed == elapsed
@@ -738,6 +750,7 @@ end
 -- The gather feeds gcd_remaining, latency (nil until its probe lands) and
 -- clearcast. A NaN or unreadable input contributes nothing, so the line
 -- degrades to the frozen 40.
+---@param inputs table
 local function wrath_tf_threshold(inputs)
     local leeway = 0
     local gcd = inputs.gcd_remaining
@@ -757,6 +770,7 @@ end
 -- SoD: the fresh Savage Roar length at the current combo points (the SOD_SR_DURATION
 -- table above, indexed 1-5; above-5 caps at 5CP). Anything unreadable answers nil -
 -- the clip math then stays dormant, never a guess.
+---@param combo_points number
 local function sod_sr_duration(combo_points)
     if type(combo_points) ~= "number" or combo_points ~= combo_points then
         return nil
@@ -779,6 +793,7 @@ end
 -- still up but expires before the fight ends, while one fresh Roar cast now would
 -- cover the end - refreshing early saves a full cast. Unknown time-to-die, an
 -- expired Roar (S3 owns that), sub-1CP or an unreadable combo count never clips.
+---@param inputs table
 local function sod_should_clip_roar(inputs)
     local sr = inputs.sr_remaining
     if type(sr) ~= "number" or sr ~= sr or sr <= 0 then
@@ -797,6 +812,7 @@ end
 
 -- Forever: the Shifting Power ceiling (sim forever underCap math): 50 normally,
 -- 40 on Clearcasting (the proc keeps filling through the GCD).
+---@param inputs table
 local function forever_sp_ceiling(inputs)
     if inputs.clearcast == true then
         return st.druid_guide.SP_ENERGY_FOREVER_CLEARCAST
@@ -811,6 +827,7 @@ end
 -- the target dies; unknown time-to-die defaults to the long fight and
 -- fishes, an explicit short-lived flag with no readable clock spends
 -- nothing). Anything unreadable hides the call, never a guessed FF.
+---@param inputs table
 local function wrath_ff_now(inputs)
     if inputs.ff_ready ~= true then
         return false
@@ -860,6 +877,7 @@ end
 -- still under the 87 line, no proc, and Rip not falling inside the second (a
 -- Rip due now outranks the wait). While true the chain pools (nil action, no
 -- hold) until FF answers. Unknown inputs never wait.
+---@param inputs table
 local function wrath_wait_for_ff(inputs)
     if inputs.clearcast == true then
         return false
@@ -894,6 +912,7 @@ end
 -- ICD ready, Shifting Power not coming inside 1 s, and nothing the rotation
 -- wants affordable after a GCD of regen. Anything unreadable hides the call,
 -- never a guessed FF.
+---@param inputs table
 local function forever_omen_fish(inputs)
     if inputs.ff_ready ~= true then
         return false
@@ -951,6 +970,7 @@ end
 -- Builders group) and the APL carries no Mangle row anywhere. SoD shares the
 -- Era token but proves Mangle through its rune (sod_runes), so it is not a
 -- Mangle-less client.
+---@param inputs table
 local function druid_client_has_mangle(inputs)
     if inputs.family == "FOREVER" then
         return false
@@ -977,6 +997,8 @@ end
 --                   cat rotation's
 -- The APL order against the Innervate row is the caller's business (the Cat
 -- Form row sits above the Innervate on SoD and Forever and below it on Era).
+---@param inputs table
+---@param form number?
 local function druid_cat_form_wanted(inputs, form)
     if inputs.feral_spec ~= true then
         return false
@@ -1004,6 +1026,8 @@ end
 -- Feral Faerie Fire is off cooldown and the player has a target. Unknown hides:
 -- an unreadable debuff (the walk has not answered), an unreadable cooldown or a
 -- missing target never prompts.
+---@param inputs table
+---@param form number?
 local function druid_ff_upkeep_wanted(inputs, form)
     if inputs.family ~= "TBC" then
         -- The Era APL carries the row; the SoD APL has no Faerie Fire row at all
@@ -1047,6 +1071,7 @@ end
 -- is proven absent and the fight is younger than the APL's own window (90 s - the
 -- buff lasts three minutes, so casting it early covers the fight). The SoD shares
 -- the Era token and has no Leader of the Pack row.
+---@param inputs table
 local function druid_lop_wanted(inputs)
     if inputs.family ~= "ERA" or inputs.sod_runes == true then
         return false
@@ -1069,6 +1094,8 @@ end
 -- (the bear rules own it) and the Era row is a caster row (outside the cat form),
 -- while the SoD row (the same family token plus the runes) and the Forever row are
 -- cat rows.
+---@param inputs table
+---@param form number?
 local function druid_innervate_wanted(inputs, form)
     if inputs.innervate_ready ~= true then
         return false
@@ -1097,6 +1124,8 @@ end
 
 -- Pure: one engine tick. Reads `inputs`, writes the frozen display fields into the
 -- caller-owned `out` table and returns it. See the module header for the rule matrix.
+---@param inputs table
+---@param out table
 function st.druid_guide.evaluate(inputs, out)
     inputs = inputs or {}
     if type(out) ~= "table" then

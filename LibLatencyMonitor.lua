@@ -8,7 +8,7 @@ end
 
 -- Cross-client API wrappers (see compat.lua).
 local _, st = ...
-local api = st.api
+local api = st.api ---@type STApi
 
 local CreateFrame = CreateFrame
 local C_Timer = C_Timer
@@ -69,6 +69,7 @@ function lib:latency_checker()
     C_Timer.After(self.update_interval_s, function() self:latency_checker() end)
 end
 
+---@param interval number
 function lib:set_check_interval(interval)
     if type(interval) == "number" then
         self.update_interval_s = interval

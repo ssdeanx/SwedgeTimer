@@ -645,6 +645,9 @@ st.rogue_guide.BUILDER_GATED_FAMILIES = {
 -- candidate is always allowed; a gated candidate needs its family row and must
 -- not be the SoD client (the "SOD" token, or the ERA token behind the
 -- sod_envenom latch). An unknown family answers false - never a guess.
+---@param name string
+---@param family string
+---@param sod_envenom boolean?
 function st.rogue_guide.builder_candidate_allowed(name, family, sod_envenom)
     if type(name) ~= "string" then
         return false
@@ -700,13 +703,23 @@ st.rogue_guide.TTD_SAMPLE_SECONDS = 0.25
 -- every later sample smooths. Anything unreadable (missing/non-number/NaN hp,
 -- a non-positive dt) returns nil, which the caller reads as "drop the baseline
 -- and re-seed" - a poisoned sample must never linger in the EMA.
+---@param ema number?
+---@param hp number
+---@param prev_hp number?
+---@param dt number
+---@param alpha number?
+---@return number?
 function st.rogue_guide.update_hp_velocity(ema, hp, prev_hp, dt, alpha)
     if type(hp) ~= "number" or type(prev_hp) ~= "number"
         or hp ~= hp or prev_hp ~= prev_hp
         or type(dt) ~= "number" or dt <= 0 or dt ~= dt then
         return nil
     end
+    ---@cast hp number
+    ---@cast prev_hp number
+    ---@cast dt number
     local weight = alpha
+    ---@cast weight number
     if type(weight) ~= "number" or weight <= 0 or weight > 1 or weight ~= weight then
         weight = st.rogue_guide.TTD_EMA_ALPHA
     end
@@ -717,6 +730,7 @@ function st.rogue_guide.update_hp_velocity(ema, hp, prev_hp, dt, alpha)
     if type(ema) ~= "number" or ema ~= ema then
         return velocity
     end
+    ---@cast ema number
     return weight * velocity + (1 - weight) * ema
 end
 
@@ -724,7 +738,12 @@ end
 -- hp / velocity while the velocity is a positive number (a zero/negative
 -- velocity has no finite crossing). Unreadable or NaN inputs read nil - the
 -- caller treats that as unknown, never as an estimate.
+---@param hp number
+---@param hp_velocity number?
+---@return number?
 function st.rogue_guide.get_time_to_die(hp, hp_velocity)
+    ---@cast hp number
+    ---@cast hp_velocity number
     if type(hp) ~= "number" or type(hp_velocity) ~= "number"
         or hp ~= hp or hp_velocity ~= hp_velocity or hp_velocity <= 0 then
         return nil
@@ -733,12 +752,16 @@ function st.rogue_guide.get_time_to_die(hp, hp_velocity)
 end
 
 -- Numeric and usable: the NaN-safe number check every rule below funnels through.
+---@param x number|string|boolean|table|nil
+---@return boolean
+---@type-narrows 1 "number"
 local function is_num(x)
     return type(x) == "number" and x == x
 end
 
 -- Pooling band for a family token (nil for RETAIL / unknown: no tick line there,
 -- so pool_verdict stays silent instead of guessing).
+---@param family string
 function st.rogue_guide.band_for(family)
     return st.rogue_guide.POOL_BANDS[family]
 end
@@ -748,6 +771,10 @@ end
 -- nil (no band for this client, or an unusable energy read - never a guess).
 -- tick_in unknown degrades to "pool": pooling wastes nothing by itself, while a
 -- timed spend without a clock would be a guess.
+---@param energy number
+---@param tick_in number?
+---@param band table?
+---@param max_energy number?
 function st.rogue_guide.pool_verdict(energy, tick_in, band, max_energy)
     if not is_num(energy) then
         return nil
@@ -761,6 +788,7 @@ function st.rogue_guide.pool_verdict(energy, tick_in, band, max_energy)
     if not is_num(max_energy) then
         max_energy = st.rogue_guide.MAX_ENERGY_DEFAULT
     end
+    ---@cast max_energy number
     if energy >= max_energy then
         return "spend"
     end
@@ -782,6 +810,10 @@ end
 -- Rupture-vs-Eviscerate decider on a NUMERIC TTD input: "rupture",
 -- "eviscerate", or nil (unknown TTD or CP below the planned-finisher line -
 -- never a guessed finisher; the dying-target any-CP dump lives in evaluate).
+---@param cp number?
+---@param ttd number?
+---@param rupture_remains number?
+---@param opts table?
 function st.rogue_guide.finisher_for_ttd(cp, ttd, rupture_remains, opts)
     opts = opts or {}
     local min_cp = opts.min_cp
@@ -821,6 +853,7 @@ end
 -- 2-4CP (UNCONFIRMED), out-of-range, nil/NaN CP never guess and never
 -- interpolate; the flat RUPTURE_MIN_TTD_* floors still govern every verdict
 -- (no sim rule consumes RUPTURE_DURATION_BY_CP yet — W-M2 filed follow-up).
+---@param cp number?
 function st.rogue_guide.rupture_duration_for_cp(cp)
     if not is_num(cp) then
         return nil
@@ -835,6 +868,9 @@ end
 -- Per-client Envenom verdict: "envenom" or nil. Reads ONLY its family's rule
 -- table (unknown family never prompts). args is the caller-owned inputs table;
 -- band is the resolved pooling band (for the Wrath cap exception).
+---@param family string
+---@param args table
+---@param band table?
 function st.rogue_guide.envenom_verdict(family, args, band)
     args = args or {}
     local rule = st.rogue_guide.ENVENOM_RULES[family]
@@ -951,6 +987,10 @@ end
 -- falloff inside the window; nil otherwise (a nil clock never prompts - H4).
 -- deadly_stacks rides the call shape for the provider but is intentionally
 -- unread: a running falloff clock already proves stacks exist.
+---@param deadly_stacks number?
+---@param deadly_remaining number?
+---@param shiv_ready boolean?
+---@param window number?
 function st.rogue_guide.shiv_verdict(deadly_stacks, deadly_remaining, shiv_ready, window)
     if shiv_ready ~= true then
         return nil
@@ -958,6 +998,7 @@ function st.rogue_guide.shiv_verdict(deadly_stacks, deadly_remaining, shiv_ready
     if not is_num(window) then
         window = st.rogue_guide.SHIV_REFRESH_DEFAULT
     end
+    ---@cast window number
     if deadly_remaining == nil then
         return nil
     end
@@ -973,6 +1014,8 @@ end
 -- Shiv family gate (audit T-G4): true when the family prompts Shiv at all and
 -- the TBC Mutilate/CP gates pass. ERA carries no rows (ungated); an unknown
 -- Mutilate (nil) never withholds; an unknown CP hides (never a guessed Shiv).
+---@param family string
+---@param args table
 function st.rogue_guide.shiv_family_ok(family, args)
     args = args or {}
     if st.rogue_guide.SHIV_FAMILIES[family] ~= true then
@@ -994,6 +1037,9 @@ end
 
 -- EA-duty refresh verdict: "expose" while on duty and the armor clock is missing
 -- (nil prompts, like the druid rip/rake nil rule) or inside the window.
+---@param ea_duty boolean?
+---@param ea_remains number?
+---@param window number?
 function st.rogue_guide.ea_verdict(ea_duty, ea_remains, window)
     if ea_duty ~= true then
         return nil
@@ -1001,6 +1047,7 @@ function st.rogue_guide.ea_verdict(ea_duty, ea_remains, window)
     if not is_num(window) then
         window = st.rogue_guide.EA_REFRESH_DEFAULT
     end
+    ---@cast window number
     if ea_remains == nil then
         return "expose"
     end
@@ -1025,8 +1072,13 @@ end
 --     waitUntil hold — neither a builder nor a finisher).
 -- A missing EA belongs to rule 1 (nil prompts); NaN anywhere, no duty, no
 -- minimum row, no band line, or off-window EA all read nil (unknown-hides).
+---@param family string
+---@param args table
+---@param band table?
+---@param ea_window number?
 function st.rogue_guide.ea_wait_verdict(family, args, band, ea_window)
     args = args or {}
+    ---@cast args table
     if args.ea_duty ~= true then
         return nil
     end
@@ -1096,6 +1148,10 @@ end
 -- true, evaluate withholds the shipped spender set (snd, dying dump, planned
 -- finisher); Expose, builders, Tea and AR stay live exactly like the sim.
 -- Off duty, off family, or a NaN clock reads false (unknown-hides).
+---@param family string
+---@param ea_duty boolean?
+---@param ea_remains number
+---@param ea_window number?
 function st.rogue_guide.ea_lockout_active(family, ea_duty, ea_remains, ea_window)
     if st.rogue_guide.EA_LOCKOUT_FAMILIES[family] ~= true then
         return false
@@ -1109,6 +1165,7 @@ function st.rogue_guide.ea_lockout_active(family, ea_duty, ea_remains, ea_window
     if not is_num(ea_window) then
         ea_window = st.rogue_guide.EA_REFRESH_DEFAULT
     end
+    ---@cast ea_window number
     if ea_remains == nil then
         return true
     end
@@ -1123,6 +1180,8 @@ end
 -- (nil — an upkeep gap, like the druid rip/rake nil rule) or inside the
 -- family refresh window. A non-number clock hides (H4); families without a
 -- refresh row (unknown/RETAIL) never prompt.
+---@param family string
+---@param args table
 function st.rogue_guide.snd_verdict(family, args)
     args = args or {}
     if args.snd_usable ~= true then
@@ -1166,6 +1225,8 @@ end
 -- family's refresh window (the wowsims wotlk APL refreshes it at <= 1 s
 -- remaining: ui/rogue/apls/mutilate.apl.json). A non-number clock hides (H4);
 -- a family without a row (every family but WRATH) never prompts.
+---@param family string
+---@param args table
 function st.rogue_guide.hfb_verdict(family, args)
     args = args or {}
     if st.rogue_guide.HFB_FAMILIES[family] ~= true then
@@ -1199,6 +1260,8 @@ end
 -- tick inside 1 s (classic tick-gated AR), FOREVER needs SnD riding.
 -- Families without an energy row (unknown/RETAIL) never prompt (filed with
 -- the retail sim).
+---@param family string
+---@param args table
 function st.rogue_guide.ar_verdict(family, args)
     args = args or {}
     if args.ar_ready ~= true then
@@ -1245,6 +1308,8 @@ st.rogue_guide.BF_FAMILIES = {
 -- Blade Flurry verdict: "bf" when the cooldown is proven ready with SnD
 -- riding — and, while on EA duty, with EA healthy (the TBC "with SnD+EA
 -- active" line; the EA rule itself fires first when EA is actually due).
+---@param family string
+---@param args table
 function st.rogue_guide.bf_verdict(family, args)
     args = args or {}
     if args.bf_ready ~= true then
@@ -1283,6 +1348,8 @@ st.rogue_guide.CB_MIN_CP_BY_FAMILY = {
 -- proven ready with SnD riding. The Forever EA-lockout suppression rides in
 -- evaluate (open_rules: the lockout suppresses Cold Blood); AR-buff
 -- sequencing needs APL-literal order — filed.
+---@param family string
+---@param args table
 function st.rogue_guide.cb_verdict(family, args)
     args = args or {}
     if st.rogue_guide.CB_FAMILIES[family] ~= true then
@@ -1304,6 +1371,9 @@ function st.rogue_guide.cb_verdict(family, args)
 end
 
 -- Thistle-Tea deficit cue: "tea" when the item is usable and energy proves low.
+---@param tea_ready boolean?
+---@param energy_now number?
+---@param energy_max number?
 function st.rogue_guide.tea_verdict(tea_ready, energy_now, energy_max)
     if tea_ready ~= true then
         return nil
@@ -1314,6 +1384,7 @@ function st.rogue_guide.tea_verdict(tea_ready, energy_now, energy_max)
     if not is_num(energy_max) then
         energy_max = st.rogue_guide.TEA_ENERGY_MAX_DEFAULT
     end
+    ---@cast energy_max number
     if energy_now <= energy_max then
         return "tea"
     end
@@ -1354,6 +1425,8 @@ st.rogue_guide.VANISH_FAMILIES = {
 --          Slice and Dice not about to fall. That row rides the FOREVER
 --          OPENER CLUSTER (forever_opener_verdict), which owns the APL's row
 --          order - so this arm stays silent for that family.
+---@param family string
+---@param args table
 function st.rogue_guide.vanish_verdict(family, args)
     args = args or {}
     if st.rogue_guide.VANISH_FAMILIES[family] ~= true then
@@ -1412,6 +1485,8 @@ st.rogue_guide.FOREVER_SND_FALL_IMMINENT = 2
 -- The Forever opener cluster's verdict: the first row whose APL condition
 -- holds, in the APL's own order. nil when no row is due (or when the family is
 -- not Forever).
+---@param family string
+---@param args table
 function st.rogue_guide.forever_opener_verdict(family, args)
     args = args or {}
     if st.rogue_guide.FOREVER_OPENER_FAMILIES[family] ~= true then
@@ -1456,6 +1531,8 @@ st.rogue_guide.PREMEDITATION_FAMILIES = {
     FOREVER = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.premeditation_verdict(family, args)
     args = args or {}
     if st.rogue_guide.PREMEDITATION_FAMILIES[family] ~= true then
@@ -1477,6 +1554,8 @@ st.rogue_guide.VENOM_FAMILIES = {
     FOREVER = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.venom_verdict(family, args)
     args = args or {}
     if st.rogue_guide.VENOM_FAMILIES[family] ~= true then
@@ -1501,6 +1580,8 @@ st.rogue_guide.POISONED_KNIFE_FAMILIES = {
     SOD = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.poisoned_knife_verdict(family, args)
     args = args or {}
     if st.rogue_guide.POISONED_KNIFE_FAMILIES[family] ~= true then
@@ -1527,6 +1608,8 @@ st.rogue_guide.TRICKS_FAMILIES = {
     WRATH = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.tricks_verdict(family, args)
     args = args or {}
     if st.rogue_guide.TRICKS_FAMILIES[family] ~= true then
@@ -1546,6 +1629,8 @@ st.rogue_guide.KILLING_SPREE_FAMILIES = {
     WRATH = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.killing_spree_verdict(family, args)
     args = args or {}
     if st.rogue_guide.KILLING_SPREE_FAMILIES[family] ~= true then
@@ -1572,6 +1657,10 @@ st.rogue_guide.FOREVER_PAIRED_POP_FAMILIES = {
 -- the pops hide rather than guess.
 st.rogue_guide.FOREVER_PAIRED_POP_AR_CD = 114
 
+---@param family string
+---@param args table
+---@param ready_key string
+---@param action string
 function st.rogue_guide.forever_paired_pop_verdict(family, args, ready_key, action)
     args = args or {}
     if st.rogue_guide.FOREVER_PAIRED_POP_FAMILIES[family] ~= true then
@@ -1605,6 +1694,8 @@ st.rogue_guide.GNOME_EUREKA_FAMILIES = {
     FOREVER = true,
 }
 
+---@param family string
+---@param args table
 function st.rogue_guide.gnome_eureka_verdict(family, args)
     args = args or {}
     if st.rogue_guide.GNOME_EUREKA_FAMILIES[family] ~= true then
@@ -1637,6 +1728,7 @@ end
 -- https://www.tbcguides.gg/rogue-ui/). Pure count predicate so the provider
 -- (classes/rogue.lua count_stacked_offensives) stays testable here; the
 -- counted set (AR + BF) is UNCONFIRMED beyond Sno's list (competitor_gaps R3).
+---@param active_count number
 function st.rogue_guide.stacked_glow(active_count)
     if not is_num(active_count) then
         return nil
@@ -1651,6 +1743,7 @@ end
 -- explicit M6 bit is set - e.g. the secret regime makes the auras unreadable), so no
 -- rule below may emit a verdict. The provider owns the inputs_unknown bit (M6 pattern);
 -- this is the pure half the provider calls.
+---@param inputs table
 function st.rogue_guide.is_unknown(inputs)
     if type(inputs) ~= "table" then
         return true
@@ -1664,11 +1757,16 @@ end
 -- Pure: one engine tick. Reads `inputs`, writes the frozen display fields into
 -- the caller-owned `out` table and returns it. See the module header for the
 -- rule matrix.
+---@param inputs table?
+---@param out table?
+---@return table
 function st.rogue_guide.evaluate(inputs, out)
     inputs = inputs or {}
+    ---@cast inputs table
     if type(out) ~= "table" then
         out = {}
     end
+    ---@cast out table
 
     local action
     local hold = false
@@ -1979,6 +2077,7 @@ st.rogue_guide.OPENER_RANK = {
 -- The rank of an action in the opener order, or nil when the action is not part of
 -- it (an unknown key never ranks - it is not "the wrong order", it is not an opener
 -- step at all).
+---@param action string
 function st.rogue_guide.opener_rank(action)
     if type(action) ~= "string" then
         return nil
@@ -2009,6 +2108,7 @@ st.rogue_guide.GCD_SECONDS = 1.5
 -- The per-CP Slice and Dice duration (audit R-02 / F0-H1): the sourced rows only
 -- ([9,12,15,18,21] s for CP 1-5, the classic/TBC slice_and_dice.go). A CP without a
 -- sourced row reads nil - never interpolated, never guessed.
+---@param cp number?
 function st.rogue_guide.snd_duration_for_cp(cp)
     if not is_num(cp) then
         return nil
@@ -2024,7 +2124,9 @@ end
 -- D-R2): the planned finisher's CP line, the dying-target dump's CP line and the
 -- TTD at/below which a fresh finisher cannot pay. Every value comes from the
 -- engine's own tables, so a tuning pass moves the drill and the guide together.
+---@param family string?
 function st.rogue_guide.family_floors(family)
+    ---@cast family string
     local floors = {}
     local finisher = st.rogue_guide.FINISHER_MIN_CP_BY_FAMILY[family]
     if is_num(finisher) then
@@ -2114,6 +2216,8 @@ st.rogue_guide.practice_out = {}
 
 -- Pure: the practice ctx's resource bag (an empty table when the ctx carries none,
 -- so a reader never has to nil-check).
+---@param ctx table
+---@return table
 function st.rogue_guide.get_practice_resources(ctx)
     if type(ctx) == "table" and type(ctx.resources) == "table" then
         return ctx.resources
@@ -2124,6 +2228,7 @@ end
 -- Pure: the family the practice run is on: ctx.resources.family when the
 -- simulator states one, else the client's own family (st.family) - the same
 -- family token the engine's own gates read.
+---@param ctx table
 function st.rogue_guide.get_practice_family(ctx)
     local family = st.rogue_guide.get_practice_resources(ctx).family
     if type(family) ~= "string" or family == "" then
@@ -2138,6 +2243,7 @@ end
 -- Pure: the action under test. The contract's ctx names it last_action; "action",
 -- "pick", "pressed" and "choice" are accepted as aliases so the shared engine can
 -- name it either way. A non-string or an empty string reads as "nothing cast".
+---@param ctx table
 function st.rogue_guide.get_practice_pick(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -2155,6 +2261,7 @@ end
 
 -- Pure: a number the ctx carries, under any of the given names (the first one
 -- that answers wins). nil when none of them is a usable number.
+---@param ctx table
 function st.rogue_guide.practice_number(ctx, ...)
     if type(ctx) ~= "table" then
         return nil
@@ -2178,6 +2285,7 @@ end
 
 -- Pure: a boolean the ctx carries, under any of the given names (the first one that
 -- answers wins). nil when none of them is a boolean.
+---@param ctx table
 function st.rogue_guide.practice_flag(ctx, ...)
     if type(ctx) ~= "table" then
         return nil
@@ -2202,6 +2310,8 @@ end
 -- Pure: write the frozen input set from a practice ctx into the caller's table.
 -- Every field this function owns is written on every call (nil when the ctx does
 -- not carry it), so a reused table never keeps a stale value.
+---@param ctx table
+---@param out table
 function st.rogue_guide.build_practice_inputs(ctx, out)
     local guide = st.rogue_guide
     out = out or {}
@@ -2243,6 +2353,9 @@ end
 
 -- Pure: the engine's verdict for a practice ctx. Returns the out table (the frozen
 -- display fields) and the inputs it was built from.
+---@param ctx table
+---@param out table?
+---@return table, table
 function st.rogue_guide.practice_expected(ctx, out)
     local guide = st.rogue_guide
     local inputs = guide.build_practice_inputs(ctx, guide.practice_inputs)
@@ -2279,6 +2392,7 @@ st.rogue_guide.PRACTICE_REASONS = {
 }
 
 -- Pure: the short reason line for a verdict.
+---@param res table
 function st.rogue_guide.practice_reason(res)
     local action = res and res.action
     if type(action) ~= "string" or action == "" then
@@ -2297,6 +2411,8 @@ end
 -- a wrong action. (The audit's S-R calls a cast during a POOL an illegal cast,
 -- but the shipped engine can only compare an EXPECTED ACTION: a nil expected
 -- reads as UNKNOWN, so a hold must never become a guessed action key - filed.)
+---@param ctx table
+---@param out table?
 function st.rogue_guide.practice_step(ctx, out)
     local guide = st.rogue_guide
     if not (guide and guide.evaluate) then
@@ -2328,6 +2444,7 @@ end
 -- class module's job - it owns the session counters.
 st.rogue_guide.PRACTICE_DRILL_PRIORITY = "rogue_finisher_order"
 
+---@param ctx table
 function st.rogue_guide.grade_finisher_order(ctx)
     local guide = st.rogue_guide
     if not (guide and guide.evaluate) then
@@ -2368,6 +2485,7 @@ st.rogue_guide.PRACTICE_FINISHERS = {
     envenom = true,
 }
 
+---@param ctx table
 function st.rogue_guide.grade_cp_finish(ctx)
     local guide = st.rogue_guide
     if not (guide and guide.evaluate) then
@@ -2433,6 +2551,7 @@ end
 -- over the window D, down for longer than the debuff's own length F.
 st.rogue_guide.PRACTICE_DRILL_SND_UPKEEP = "rogue_snd_upkeep"
 
+---@param ctx table
 function st.rogue_guide.grade_snd_upkeep(ctx)
     local guide = st.rogue_guide
     if type(ctx) ~= "table" then
@@ -2517,6 +2636,7 @@ end
 -- B, three C, the step far too late (or a due step skipped) D, the wrong order F.
 st.rogue_guide.PRACTICE_DRILL_OPENER = "rogue_opener"
 
+---@param ctx table
 function st.rogue_guide.grade_opener(ctx)
     local guide = st.rogue_guide
     if not (guide and guide.evaluate) then

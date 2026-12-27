@@ -13,6 +13,7 @@ st.addon_name = st.addon_name or addon_name
 local D = {}
 st.dashboard = D
 
+---@alias STDashValue boolean|number|string|table
 local WHITE8X8 = "Interface\\Buttons\\WHITE8X8"
 local LOGO_TEXTURE_PATH = "Interface\\AddOns\\SwedgeTimer\\Logo.tga"
 
@@ -29,6 +30,7 @@ local CLASS_ICON_TEXTURE = {
     DRUID   = "Interface\\Icons\\classicon_druid",
 }
 
+---@param class_token string
 local function class_icon_texture(class_token)
     if type(class_token) ~= "string" then
         return nil
@@ -85,6 +87,7 @@ local slider_seq = 0
 local function get_addon()
     local ace = LibStub and LibStub("AceAddon-3.0", true)
     if type(ace) == "table" then
+        ---@type function?
         local get_addon_fn = rawget(ace, "GetAddon")
         if type(get_addon_fn) == "function" then
             local ok, addon = pcall(get_addon_fn, ace, addon_name, true)
@@ -96,6 +99,8 @@ local function get_addon()
     return nil
 end
 
+---@param ST? table
+---@return table?
 local function get_class_db(ST)
     if not ST or type(ST) ~= "table" or type(ST.get_class_table) ~= "function" then
         return nil
@@ -107,6 +112,9 @@ local function get_class_db(ST)
     return nil
 end
 
+---@param ST? table
+---@param hand string
+---@return table?
 local function get_hand_db(ST, hand)
     if not ST or type(ST) ~= "table" or type(ST.get_hand_table) ~= "function" then
         return nil
@@ -118,6 +126,8 @@ local function get_hand_db(ST, hand)
     return nil
 end
 
+---@param ST? table
+---@return table?
 local function get_profile(ST)
     if not ST or type(ST) ~= "table" or type(ST.db) ~= "table" or type(ST.db.profile) ~= "table" then
         return nil
@@ -129,6 +139,8 @@ local function family_label()
     return FAMILY_LABELS[st.family] or tostring(st.family or "Unknown")
 end
 
+---@param tex table?
+---@param c table?
 local function set_tex_color(tex, c)
     if not tex or type(c) ~= "table" then
         return
@@ -148,6 +160,9 @@ local function set_tex_color(tex, c)
     end
 end
 
+---@param frame table?
+---@param nextBg? table
+---@param nextBorder? table
 local function set_flat_colors(frame, nextBg, nextBorder)
     if not frame then return end
     if nextBg and frame._flatBg then
@@ -160,6 +175,9 @@ local function set_flat_colors(frame, nextBg, nextBorder)
     end
 end
 
+---@param frame table?
+---@param bg? table
+---@param border? table
 local function paint_flat_box(frame, bg, border)
     if not frame then
         return
@@ -207,7 +225,11 @@ local function paint_flat_box(frame, bg, border)
     end
 end
 
+---@param frame table?
+---@param title? string
+---@param text? string
 local function show_hover_tooltip(frame, title, text)
+    ---@type table?
     local tt = rawget(_G, "GameTooltip")
     if not tt or not frame or not text or text == "" then
         return
@@ -226,12 +248,18 @@ local function show_hover_tooltip(frame, title, text)
 end
 
 local function hide_hover_tooltip()
+    ---@type table?
     local tt = rawget(_G, "GameTooltip")
     if tt and type(tt.Hide) == "function" then
         pcall(tt.Hide, tt)
     end
 end
 
+---@param frame table?
+---@param title? string
+---@param text? string
+---@param on_enter_extra? fun(self: table)
+---@param on_leave_extra? fun(self: table)
 local function attach_tooltip(frame, title, text, on_enter_extra, on_leave_extra)
     if not frame then return end
     frame._tip_title = title
@@ -257,6 +285,15 @@ local ACTION_STYLES = {
     plain   = { bg = DASH_THEME.cardBg,          hover = DASH_THEME.cardHoverBg,     border = DASH_THEME.borderSubtle },
 }
 
+---@param parent table
+---@param w number
+---@param h number
+---@param label string
+---@param style_name string
+---@param on_click? fun(self: table)
+---@param tip_title? string
+---@param tip_text? string
+---@return table
 local function create_action_btn(parent, w, h, label, style_name, on_click, tip_title, tip_text)
     local st_style = ACTION_STYLES[style_name] or ACTION_STYLES.plain
     local btn = CreateFrame("Button", nil, parent)
@@ -280,6 +317,14 @@ local function create_action_btn(parent, w, h, label, style_name, on_click, tip_
     return btn
 end
 
+---@param parent table
+---@param w number
+---@param title_text string
+---@param desc_text? string
+---@param getter fun(): boolean?
+---@param setter fun(v: boolean)
+---@param tip_text? string
+---@return table
 local function create_toggle_card(parent, w, title_text, desc_text, getter, setter, tip_text)
     local card = CreateFrame("Button", nil, parent)
     card:SetSize(w, 44)
@@ -341,6 +386,8 @@ end
 -- spells resolve through compat's family-normalised GetSpellInfo third return.
 -- Every read is pcall'd and secret-checked (a secret texture id raises on use);
 -- nil renders the placeholder swatch. No st.api (test fixtures) -> nil.
+---@param slot table?
+---@return number|string?
 local function dashboard_slot_icon(slot)
     if type(slot) ~= "table" then
         return nil
@@ -348,10 +395,12 @@ local function dashboard_slot_icon(slot)
     if type(slot.texture) == "string" and slot.texture ~= "" then
         return slot.texture
     end
-    local api = st and st.api
+    local api = st and st.api ---@type STApi?
     if type(api) ~= "table" then
         return nil
     end
+    ---@param v table|string|number|boolean|nil
+    ---@return boolean
     local function is_secret(v)
         return type(api.is_secret) == "function" and api.is_secret(v) == true
     end
@@ -395,6 +444,8 @@ local function dashboard_slot_icon(slot)
         end
         return nil
     end
+    ---@param query number|string|nil
+    ---@return number|string?
     local function try_icon(query)
         if query == nil or query == "" then
             return nil
@@ -430,6 +481,15 @@ end
 -- indicator replaced by the ability's own icon (24px, zoom-cropped like every
 -- HUD icon). The icon resolver runs on every Sync, so late spell resolution
 -- (rogue ids filled after post_init) and trinket swaps land without a rebuild.
+---@param parent table
+---@param w number
+---@param title_text string
+---@param desc_text? string
+---@param getter fun(): boolean?
+---@param setter fun(v: boolean)
+---@param tip_text? string
+---@param icon_resolver fun(): number|string|nil
+---@return table
 local function create_ability_toggle_card(parent, w, title_text, desc_text, getter, setter, tip_text, icon_resolver)
     local card = CreateFrame("Button", nil, parent)
     card:SetSize(w, 44)
@@ -507,6 +567,14 @@ end
 -- anchor their first row to the DESC (so the band never overlaps the row) and
 -- the next section to the last row/desc exactly like the old bare FontString
 -- headers did. Paint-only: placer offsets stay in the callers.
+---@param parent table
+---@param anchor table
+---@param y_off number
+---@param title_text string
+---@param desc_text? string
+---@param width? number
+---@param anchor_point? string
+---@return table, FontString
 local function create_section_header(parent, anchor, y_off, title_text, desc_text, width, anchor_point)
     local band = CreateFrame("Frame", nil, parent)
     band:SetPoint("TOPLEFT", anchor, anchor_point or "BOTTOMLEFT", 0, y_off)
@@ -547,6 +615,18 @@ local function create_section_header(parent, anchor, y_off, title_text, desc_tex
     return band, desc
 end
 
+---@param parent table
+---@param w number
+---@param title_text string
+---@param min_v number
+---@param max_v number
+---@param step_v number
+---@param unit_fmt? string
+---@param getter fun(): number
+---@param setter fun(v: number)
+---@param tip_text? string
+---@param default_v? number
+---@return table
 local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, unit_fmt, getter, setter, tip_text, default_v)
     slider_seq = slider_seq + 1
     local card = CreateFrame("Frame", nil, parent)
@@ -568,6 +648,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     val_edit:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -5)
     if type(val_edit.SetAutoFocus) == "function" then val_edit:SetAutoFocus(false) end
     if type(val_edit.SetMaxLetters) == "function" then val_edit:SetMaxLetters(12) end
+    ---@type table?
     local val_font = rawget(_G, "GameFontHighlightSmall")
     if type(val_edit.SetFontObject) == "function" and val_font ~= nil then
         val_edit:SetFontObject(val_font)
@@ -619,6 +700,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
         sl:SetThumbTexture(thumb)
     end
 
+    ---@param v number
     local function snap_value(v)
         local snapped = math.floor(((v - min_v) / step_v) + 0.5) * step_v + min_v
         if snapped < min_v then snapped = min_v end
@@ -626,6 +708,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
         return snapped
     end
 
+    ---@param v number
     local function update_visual(v)
         local snapped = snap_value(v)
         if type(fill.SetValue) == "function" then fill:SetValue(snapped) end
@@ -634,7 +717,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
             val_edit:SetText(string.format(unit_fmt or "%d", snapped))
         end
         if reset_dot then
-            if math.abs(snapped - default_v) > 0.000001 then
+            if math.abs(snapped - (default_v or 0)) > 0.000001 then
                 if type(reset_dot.Show) == "function" then reset_dot:Show() end
             else
                 if type(reset_dot.Hide) == "function" then reset_dot:Hide() end
@@ -645,6 +728,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     -- Shared commit path for wheel / reset / typed entry: move the thumb
     -- under the _syncing guard (so OnValueChanged does not double-write),
     -- then write through the setter exactly once.
+    ---@param v number
     local function commit_value(v)
         local snapped = snap_value(v)
         sl._syncing = true
@@ -698,6 +782,7 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     if type(sl.EnableMouseWheel) == "function" then sl:EnableMouseWheel(true) end
     sl:SetScript("OnMouseWheel", function(_, delta)
         if type(delta) ~= "number" or delta == 0 then return end
+        ---@type function?
         local shift_fn = rawget(_G, "IsShiftKeyDown")
         local mult = (type(shift_fn) == "function" and shift_fn() == true) and 5 or 1
         local cur = tonumber(getter()) or min_v
@@ -731,6 +816,8 @@ local function create_slider_card(parent, w, title_text, min_v, max_v, step_v, u
     return card
 end
 
+---@param c table
+---@return number, number, number, number
 local function db_color_to_rgb(c)
     if type(c) ~= "table" then return 1, 1, 1, 1 end
     local r = tonumber(c[1]) or 255
@@ -743,7 +830,10 @@ local function db_color_to_rgb(c)
     return r, g, b, a
 end
 
+---@param cur_color table
+---@param on_changed fun(color: number[])
 local function open_color_picker(cur_color, on_changed)
+    ---@type table?
     local cpf = rawget(_G, "ColorPickerFrame")
     if not cpf then return end
     local orig_r, orig_g, orig_b, orig_a = db_color_to_rgb(cur_color)
@@ -773,6 +863,14 @@ local function open_color_picker(cur_color, on_changed)
     end
 end
 
+---@param parent table
+---@param w number
+---@param title_text string
+---@param desc_text? string
+---@param getter fun(): table?
+---@param setter fun(v: table)
+---@param tip_text? string
+---@return table
 local function create_color_swatch_card(parent, w, title_text, desc_text, getter, setter, tip_text)
     local card = CreateFrame("Button", nil, parent)
     card:SetSize(w, 44)
@@ -802,7 +900,7 @@ local function create_color_swatch_card(parent, w, title_text, desc_text, getter
     hex_txt:SetPoint("RIGHT", card, "RIGHT", -12, 0)
 
     function card:Sync()
-        local r, g, b, a = db_color_to_rgb(getter())
+        local r, g, b, a = db_color_to_rgb(getter() or {})
         swatch:SetVertexColor(r, g, b, a)
         hex_txt:SetText(string.format("|cff9ba3ae#%02X%02X%02X|r",
             math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5)))
@@ -813,7 +911,7 @@ local function create_color_swatch_card(parent, w, title_text, desc_text, getter
         function(self) set_flat_colors(self, DASH_THEME.cardBg, DASH_THEME.borderSubtle) end)
 
     card:SetScript("OnClick", function(self)
-        open_color_picker(getter(), function(new_col)
+        open_color_picker(getter() or {}, function(new_col)
             setter(new_col)
             self:Sync()
             if dash_frame and dash_frame.RefreshAll then
@@ -825,6 +923,14 @@ local function create_color_swatch_card(parent, w, title_text, desc_text, getter
     return card
 end
 
+---@param parent table
+---@param w number
+---@param label_text string
+---@param choices table
+---@param getter fun(): string?
+---@param setter fun(v: string)
+---@param tip_text? string
+---@return table
 local function create_cycle_card(parent, w, label_text, choices, getter, setter, tip_text)
     local card = CreateFrame("Button", nil, parent)
     card:SetSize(w, 44)
@@ -839,6 +945,8 @@ local function create_cycle_card(parent, w, label_text, choices, getter, setter,
     val_txt:SetPoint("RIGHT", card, "RIGHT", -12, 0)
     card.val_txt = val_txt
 
+    ---@param v string?
+    ---@return string?
     local function find_label(v)
         for i = 1, #choices do
             if choices[i].value == v then
@@ -849,7 +957,7 @@ local function create_cycle_card(parent, w, label_text, choices, getter, setter,
     end
 
     function card:Sync()
-        val_txt:SetText("|cffe836ff" .. find_label(getter()) .. "|r")
+        val_txt:SetText("|cffe836ff" .. (find_label(getter()) or "") .. "|r")
     end
 
     attach_tooltip(card, label_text, tip_text,
@@ -878,6 +986,9 @@ end
 -- LSM-backed cycle choices (textures/fonts/sounds): the AceConfig widgets read
 -- LSM:HashTable(<mediatype>) at build time; the dashboard mirrors that with a
 -- static fallback so a missing LSM (or an offline sandbox) still cycles safely.
+---@param mediatype string
+---@param fallback table
+---@return table
 local function lsm_choices(mediatype, fallback)
     local choices = {}
     local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
@@ -898,6 +1009,9 @@ local function lsm_choices(mediatype, fallback)
     return choices
 end
 
+---@param parent table
+---@param w number
+---@return table
 local function create_scroll_page(parent, w)
     local sf = CreateFrame("ScrollFrame", nil, parent)
     sf:SetAllPoints(parent)
@@ -925,6 +1039,7 @@ local function create_scroll_page(parent, w)
     return sf
 end
 
+---@param ST? table
 local function refresh_bars_ui(ST)
     if type(ST) ~= "table" then return end
     if type(ST.set_bar_visibilities) == "function" then
@@ -949,6 +1064,7 @@ local function refresh_bars_ui(ST)
     end
 end
 
+---@param ST? table
 local function refresh_hud_ui(ST)
     if type(ST) ~= "table" then return end
     if st.hud and type(st.hud.apply_settings) == "function" then
@@ -971,6 +1087,8 @@ local function refresh_hud_ui(ST)
     end
 end
 
+---@param ST? table
+---@param preset_key string
 local function apply_hud_preset(ST, preset_key)
     local cls = ST and ST.player_class
     local db = get_class_db(ST)
@@ -1017,6 +1135,8 @@ local function apply_hud_preset(ST, preset_key)
     return true
 end
 
+---@param ST? table
+---@param theme_key string
 local function apply_bar_theme_preset(ST, theme_key)
     -- The preset table is ST.THEME_PRESETS (config_presets.lua); a lowercase
     -- read here silently no-opped every Overview theme button.
@@ -1048,8 +1168,11 @@ end
 -- OnUpdate in create_dashboard). Exposed for the offline pins.
 D.DIAG_PANE_INTERVAL = 0.5
 
+---@param ST? table
+---@return string
 function D.build_diag_text(ST)
     ST = ST or get_addon()
+    ---@cast ST table
     local ver = (ST and ST.addon_version) or "?"
     local cls = (ST and ST.player_class) or "?"
     local eng = (ST and ST.swing_engine) or "?"
@@ -1087,6 +1210,8 @@ local function open_ace_options()
     end
 end
 
+---@param ST? table
+---@return string
 local function primary_hand_for(ST)
     if ST and ST.player_class == "HUNTER" then
         return "ranged"
@@ -1094,9 +1219,15 @@ local function primary_hand_for(ST)
     return "mainhand"
 end
 
+---@param frame table
+---@param p table
+---@param CARD_W number
+---@param refresh_hooks table
 local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     local sync_list = {}
     local edit_hand = nil -- nil = primary_hand_for(cur)
+    ---@param cur table?
+    ---@return string
     local function target_hand(cur)
         return edit_hand or primary_hand_for(cur)
     end
@@ -1105,70 +1236,100 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "Main Hand Swing Bar",
             desc = "Primary weapon swing bar.",
             tip = "Enable or disable the primary main-hand swing timer bar.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, "mainhand"); return h and h.enabled == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, "mainhand"); if h then h.enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Off Hand Swing Bar",
             desc = "Secondary melee weapon swing bar when dual-wielding.",
             tip = "Enable or disable the off-hand swing timer bar.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, "offhand"); return h and h.enabled == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, "offhand"); if h then h.enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Ranged / Auto Shot Bar",
             desc = "Ranged weapon / wand / Auto Shot swing timer.",
             tip = "Enable or disable the ranged / Auto Shot / Wand swing bar.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, "ranged"); return h and h.enabled == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, "ranged"); if h then h.enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Power Bar",
             desc = "Primary resource bar under the swing bars.",
             tip = "Show or hide the primary-resource bar (power_bar_enabled; nil reads as on).",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.power_bar_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Power Bar Value Text",
             desc = "Numeric resource value on the power bar.",
             tip = "Show or hide the numeric power value inside the resource bar.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.power_bar_text_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_text_enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Spell Cost Segment",
             desc = "Power the current cast will consume.",
             tip = "Show how much power the current cast will consume, as a segment of the power bar (a live cast wins over the queued-ability preview). Paints nothing outside casts/queues.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.power_bar_costseg_enabled == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.power_bar_costseg_enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Stance / Seal / Shield Icon",
             desc = "Left-side active stance/form/seal icon.",
             tip = "Show or hide the left-side active stance, seal, form, or shield icon.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.stance_icon_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.stance_icon_enabled = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Enemy Swing Bar",
             desc = "Track target NPC/player melee swing (profile setting).",
             tip = "Show or hide the enemy swing timer bar. This is the profile-level enemy_swing_enabled switch enemy_swing.lua reads (classic-line only).",
+            ---@param cur table?
             get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.enemy_swing_enabled == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) if cur and cur.db and cur.db.profile then cur.db.profile.enemy_swing_enabled = v end end,
         },
         {
             title = "GCD Underlay",
             desc = "Show global cooldown fill on bar.",
             tip = "Render the global cooldown progress underlay on the primary swing bar.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and h.show_gcd_underlay == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, primary_hand_for(cur)); if h then h.show_gcd_underlay = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "GCD Markers",
             desc = "Show 1.5s / 1.0s GCD tick lines.",
             tip = "Show GCD marker ticks relative to the end of your swing.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and (h.gcd1a_marker_enabled == true or h.gcd1b_marker_enabled == true) end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v)
                 local h = get_hand_db(cur, primary_hand_for(cur))
                 if h then
@@ -1182,30 +1343,41 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "Latency Deadzone",
             desc = "Shaded latency region at swing end.",
             tip = "Show the latency deadzone marker on the primary swing bar.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and h.enable_deadzone == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, primary_hand_for(cur)); if h then h.enable_deadzone = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Dim Out-of-Range",
             desc = "Fade bar when target is out of range.",
             tip = "Automatically dim the swing bar when your target is out of weapon range.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and h.dim_oor == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, primary_hand_for(cur)); if h then h.dim_oor = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Require Target In-Range",
             desc = "Hide bar when target is out of range.",
             tip = "Only show the swing bar while your target is within attack range.",
+            ---@param cur table?
             get = function(cur) local h = get_hand_db(cur, primary_hand_for(cur)); return h and h.require_in_range == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local h = get_hand_db(cur, primary_hand_for(cur)); if h then h.require_in_range = v; refresh_bars_ui(cur) end end,
         },
         {
             title = "Ranged Distance Bar",
             desc = "Standalone range bar (hunter: off by shipped migration).",
             tip = "Show the standalone ranged-distance bar. An explicit pick wins; with none saved, your class's shipped default applies (hunter default ON in presets, migrated OFF for existing hunter profiles).",
+            ---@param cur table?
             get = function(cur)
                 local d = get_class_db(cur)
                 if not d then return false end
+                ---@type boolean?
                 local v = rawget(d, "weave_range_enabled")
                 if v ~= nil then return v == true end
                 if cur and type(cur.weave_range_default_enabled) == "function" and cur.player_class then
@@ -1213,6 +1385,8 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
                 end
                 return false
             end,
+            ---@param cur ST
+            ---@param v boolean
             set = function(cur, v)
                 local d = get_class_db(cur)
                 if d then
@@ -1228,7 +1402,10 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "Hide Blizzard Swing Timer",
             desc = "Suppress default client swing bar (WoW Forever).",
             tip = "Hide Blizzard's built-in swing timer on WoW Forever. This is the profile-level hide_blizzard_swing_timer switch main.lua applies.",
+            ---@param cur table?
             get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.hide_blizzard_swing_timer == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v)
                 if cur and cur.db and cur.db.profile then
                     cur.db.profile.hide_blizzard_swing_timer = v
@@ -1242,14 +1419,20 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "Class Module Enabled",
             desc = "Master switch for this class's features.",
             tip = "Enable or disable SwedgeTimer features for your active class (class_enabled). The profile-wide Addon Enabled switch on Overview is separate.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.class_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.class_enabled = v; refresh_bars_ui(cur); refresh_hud_ui(cur) end end,
         },
         {
             title = "Talent Spec 1",
             desc = "Show bars under Talent Spec 1.",
             tip = "Gate the swing bars to Talent Specialization 1 (picking one spec clears the other, like the options panel).",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.enable_spec1 == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v)
                 local d = get_class_db(cur)
                 if d then
@@ -1263,7 +1446,10 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             title = "Talent Spec 2",
             desc = "Show bars under Talent Spec 2.",
             tip = "Gate the swing bars to Talent Specialization 2 (picking one spec clears the other, like the options panel).",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.enable_spec2 == true end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v)
                 local d = get_class_db(cur)
                 if d then
@@ -1473,6 +1659,8 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         "Per-hand tuning for the swing bar selected above.", CARD_W)
     local tune_row = 0
     local last_tune = nil
+    ---@param card table
+    ---@return table
     local function tune_place(card)
         tune_row = tune_row + 1
         local col = (tune_row - 1) % 2
@@ -1482,6 +1670,11 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         last_tune = card
         return card
     end
+    ---@param title string
+    ---@param desc string
+    ---@param key string
+    ---@param tip? string
+    ---@return table
     local function tune_toggle(title, desc, key, tip)
         return tune_place(create_toggle_card(p, half_w, title, desc,
             function()
@@ -1496,6 +1689,12 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end,
             tip))
     end
+    ---@param title string
+    ---@param key string
+    ---@param choices table
+    ---@param fallback string
+    ---@param tip? string
+    ---@return table
     local function tune_cycle(title, key, choices, fallback, tip)
         return tune_place(create_cycle_card(p, half_w, title, choices,
             function()
@@ -1558,6 +1757,17 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     tune_cycle("Bar Text Font", "text_font",
         lsm_choices("font", { { value = "Expressway", label = "Expressway" }, { value = "Friz Quadrata TT", label = "Friz Quadrata TT" } }),
         "Expressway", "Font of the swing bar texts.")
+    ---@param title string
+    ---@param key string
+    ---@param min_v number
+    ---@param max_v number
+    ---@param step_v number
+    ---@param fmt string
+    ---@param fallback number
+    ---@param tip? string
+    ---@param to_display? fun(v: number): number
+    ---@param from_display? fun(v: number): number
+    ---@return table
     local function tune_slider(title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display)
         return tune_place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
             function()
@@ -1590,6 +1800,10 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         function(v) return v * 100 end, function(v) return v / 100 end)
     tune_slider("GCD 1.0s Marker Height", "gcd1b_marker_fractional_height", 1, 100, 1, "%d%%", 0.25, "Height of the 1.0s GCD marker as a percent of the bar.",
         function(v) return v * 100 end, function(v) return v / 100 end)
+    ---@param title string
+    ---@param desc string
+    ---@param key string
+    ---@return table
     local function tune_color(title, desc, key)
         return tune_place(create_color_swatch_card(p, half_w, title, desc,
             function()
@@ -1617,6 +1831,8 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         "|cffe836ffGlobal|r |cffffffffLatency, Strata & Class Module|r",
         "Profile-wide latency, frame strata and class-module settings.", CARD_W)
     local glob_row = 0
+    ---@param card table
+    ---@return table
     local function glob_place(card)
         glob_row = glob_row + 1
         local col = (glob_row - 1) % 2
@@ -1625,9 +1841,12 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         sync_list[#sync_list + 1] = card
         return card
     end
+    ---@param cur table?
+    ---@return table?
     local function profile_db(cur)
         return cur and cur.db and cur.db.profile or nil
     end
+    ---@param cur table?
     local function refresh_latency(cur)
         if cur then
             if type(cur.set_adjusted_latencies) == "function" then pcall(cur.set_adjusted_latencies, cur) end
@@ -1635,6 +1854,7 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
         end
         refresh_bars_ui(cur)
     end
+    ---@param cur table?
     local function refresh_strata(cur)
         if cur and type(cur.configure_frame_strata) == "function" then
             for _, hn in ipairs({ "mainhand", "offhand", "ranged" }) do
@@ -1642,6 +1862,13 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end
         end
     end
+    ---@param title string
+    ---@param key string
+    ---@param choices table
+    ---@param fallback string
+    ---@param tip? string
+    ---@param on_set? fun(cur: table?)
+    ---@return table
     local function glob_cycle(title, key, choices, fallback, tip, on_set)
         return glob_place(create_cycle_card(p, half_w, title, choices,
             function()
@@ -1658,6 +1885,18 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
             end,
             tip))
     end
+    ---@param title string
+    ---@param key string
+    ---@param min_v number
+    ---@param max_v number
+    ---@param step_v number
+    ---@param fmt string
+    ---@param fallback number
+    ---@param tip? string
+    ---@param to_display? fun(v: number): number
+    ---@param from_display? fun(v: number): number
+    ---@param on_set? fun(cur: table?)
+    ---@return table
     local function glob_slider(title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display, on_set)
         return glob_place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
             function()
@@ -1710,6 +1949,10 @@ local function build_bars_page(frame, p, CARD_W, refresh_hooks)
     end
 end
 
+---@param frame table
+---@param p table
+---@param CARD_W number
+---@param refresh_hooks table
 local function build_appearance_page(frame, p, CARD_W, refresh_hooks)
     local sync_list = {}
 
@@ -2014,6 +2257,11 @@ local function build_appearance_page(frame, p, CARD_W, refresh_hooks)
     end
 end
 
+---@param frame table
+---@param p table
+---@param CARD_W number
+---@param refresh_hooks table
+---@param ST? table
 local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     local sync_list = {}
     local specs = {
@@ -2021,49 +2269,70 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             title = "Main Cooldown HUD",
             desc = "Main cooldown & rotation icon row.",
             tip = "Toggle the Main Cooldown HUD.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.hud_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.hud_enabled = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Left Trap / Tools Bar",
             desc = "Traps, totems, shouts, or seals.",
             tip = "Toggle the left-side Class Tools / Trap / Totem bar.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.class_tools_hud_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.class_tools_hud_enabled = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Right Utility Cooldown Bar",
             desc = "Defensives, interrupts & racials.",
             tip = "Toggle the right-side Utility Cooldown grid.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.utility_hud_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.utility_hud_enabled = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Buffs / Procs Row",
             desc = "Centered player buffs & procs.",
             tip = "Toggle the centered Buffs/Procs aura row above your bar.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.aura_icons_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.aura_icons_enabled = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Target Debuffs Row",
             desc = "Own-caster debuffs on target.",
             tip = "Toggle the centered Target Debuffs aura row.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.aura_icons_show_debuffs ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.aura_icons_show_debuffs = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Pandemic Border Glow",
             desc = "Class-colour border in the refresh window.",
             tip = "Class-colour border while an aura is in its pandemic (carry-over) window — the last-refresh zone. Duration text also takes class colour in the final 4s. Read when aura icons are created, so reload to re-apply.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.aura_icons_pandemic_glow ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.aura_icons_pandemic_glow = v; refresh_hud_ui(cur) end end,
         },
         {
             title = "Zoomed / Borderless Icons",
             desc = "Trim inner icon borders on HUD.",
             tip = "Crop Blizzard's outer icon edge on the Main Cooldown HUD.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.hud_zoom ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.hud_zoom = v; refresh_hud_ui(cur) end end,
         },
     }
@@ -2346,6 +2615,8 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     local total_slot_rows = 0
     local section_anchor = orient_cycle
 
+    ---@param fetch fun(): table?
+    ---@return table
     local function safe_slot_list(fetch)
         local ok, list = pcall(fetch)
         if ok and type(list) == "table" then
@@ -2355,6 +2626,14 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     end
 
     local header_count = 0
+    ---@param header_text string
+    ---@param slots table?
+    ---@param prefix string
+    ---@param nil_means_on? boolean
+    ---@param desc_text? string
+    ---@param tip_suffix string
+    ---@param section_desc? string
+    ---@return number
     local function ability_section(header_text, slots, prefix, nil_means_on, desc_text, tip_suffix, section_desc)
         local _, hdr = create_section_header(p, section_anchor, -10, header_text, section_desc, CARD_W)
         header_count = header_count + 1
@@ -2461,6 +2740,9 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     -- exactly. Frame positions (x/y) stay with Design Mode drag.
     local extra_rows = 0
     local extra_anchor = section_anchor
+    ---@param text string
+    ---@param section_desc? string
+    ---@return fun(card: table): table
     local function begin_section(text, section_desc)
         local _, hdr = create_section_header(p, extra_anchor, -14, text, section_desc, CARD_W)
         header_count = header_count + 1
@@ -2479,6 +2761,13 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             return card
         end
     end
+    ---@param place fun(card: table): table
+    ---@param title string
+    ---@param desc string
+    ---@param key string
+    ---@param nil_means_on? boolean
+    ---@param tip? string
+    ---@return table
     local function style_toggle(place, title, desc, key, nil_means_on, tip)
         return place(create_toggle_card(p, half_w, title, desc,
             function()
@@ -2495,6 +2784,13 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             end,
             tip))
     end
+    ---@param place fun(card: table): table
+    ---@param title string
+    ---@param key string
+    ---@param cycle_choices table
+    ---@param fallback string
+    ---@param tip? string
+    ---@return table
     local function style_cycle(place, title, key, cycle_choices, fallback, tip)
         return place(create_cycle_card(p, half_w, title, cycle_choices,
             function()
@@ -2509,6 +2805,18 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             end,
             tip))
     end
+    ---@param place fun(card: table): table
+    ---@param title string
+    ---@param key string
+    ---@param min_v number
+    ---@param max_v number
+    ---@param step_v number
+    ---@param fmt string
+    ---@param fallback number
+    ---@param tip? string
+    ---@param to_display? fun(v: number): number
+    ---@param from_display? fun(v: number): number
+    ---@return table
     local function style_slider(place, title, key, min_v, max_v, step_v, fmt, fallback, tip, to_display, from_display)
         return place(create_slider_card(p, half_w, title, min_v, max_v, step_v, fmt,
             function()
@@ -2528,6 +2836,11 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
             end,
             tip, to_display and to_display(fallback) or fallback))
     end
+    ---@param place fun(card: table): table
+    ---@param title string
+    ---@param desc string
+    ---@param key string
+    ---@return table
     local function style_color(place, title, desc, key)
         return place(create_color_swatch_card(p, half_w, title, desc,
             function()
@@ -2649,11 +2962,17 @@ local function build_hud_page(frame, p, CARD_W, refresh_hooks, ST)
     end
 end
 
+---@param frame table
+---@param p table
+---@param CARD_W number
+---@param refresh_hooks table
+---@param ST? table
 local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
     local sync_list = {}
     local half_w = math.floor((CARD_W - 10) / 2)
     local active_cls = (ST and ST.player_class) or "WARRIOR"
 
+    ---@param cur table?
     local function refresh_class_ui(cur)
         refresh_hud_ui(cur)
         refresh_bars_ui(cur)
@@ -2667,21 +2986,30 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             title = "Enable Next-Action Guide",
             desc = "Show on-screen rotation prompt.",
             tip = "Enable or disable the Next-Action Guide icon frame.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.nextaction_enabled ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.nextaction_enabled = v; refresh_class_ui(cur) end end,
         },
         {
             title = "Lock Guide Frame",
             desc = "Click-through when locked.",
             tip = "Unlock to drag the Next-Action Guide frame; lock to prevent accidental clicks.",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.nextaction_locked ~= false end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.nextaction_locked = v; refresh_class_ui(cur) end end,
         },
         {
             title = "Always Show Guide",
             desc = "Show out of combat as well.",
             tip = "Toggle between Always visible (on) and In Combat only (off).",
+            ---@param cur table?
             get = function(cur) local d = get_class_db(cur); return d and d.nextaction_visibility_key == "always" end,
+            ---@param cur table?
+            ---@param v boolean
             set = function(cur, v) local d = get_class_db(cur); if d then d.nextaction_visibility_key = v and "always" or "in_combat"; refresh_class_ui(cur) end end,
         },
     }
@@ -2759,7 +3087,10 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "cd_icons_enabled",            title = "Seal Cooldown Icons",   desc = "Standalone CD icons.",         tip = "Show the standalone seal cooldown icons." },
             { key = "jotc_bar_enabled",            title = "Judgement of the Crusader Bar", desc = "JotC mini-bar on target.", tip = "Show the Judgement of the Crusader mini-bar (off by default; the Forever aura row tracks JotC)." },
             { key = "cast_bar_enabled",            title = "Cast Bar",            desc = "Hammer of Wrath progress.", tip = "Show the generic cast bar (opt-in for Paladin: ships OFF; only Hammer of Wrath is a timed rotation cast).",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "reseal_marker_enabled",       title = "Reseal Marker",         desc = "Reseal timing marker.",        tip = "Show the reseal timing marker on the swing bar." },
             { key = "twist_score_enabled",         title = "Twist Score Badge",     desc = "Hit-rate badge in combat.",    tip = "Show the twist hit-rate badge while in combat." },
@@ -2780,30 +3111,48 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "proc_alerts_enabled",           title = "Proc Alerts",          desc = "Center-screen proc alerts.",   tip = "Show the center-screen proc-alert group (missing imbue). Off hides the whole group." },
             { key = "proc_alert_sound_enabled",      title = "Proc Alert Sound",     desc = "Sound on proc-alert entry.",   tip = "Play a short sound when a proc alert first appears. Off by default." },
             { key = "cast_bar_enabled",              title = "Cast Bar",            desc = "Lightning Bolt / Chain Lightning progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting (ships ON for Shaman).",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_shaman_spell_positions",   title = "Spell Weave Positions", desc = "Cast position markers.",      tip = "Show spell-weave position markers (needs Spell Weaving Assist)." },
             { key = "show_shaman_stormstrike_bar",   title = "Stormstrike Bar",      desc = "Stormstrike cooldown bar.",    tip = "Show the Stormstrike cooldown bar." },
             { key = "show_shaman_wf_hold_tint",      title = "Windfury Hold Tint",   desc = "Hold-for-WF tint.",            tip = "Tint the bar while holding for the Windfury proc." },
             { key = "weave_family_LB", title = "Weave: Lightning Bolt", desc = "Track LB breakpoints.",
                 tip = "Track Lightning Bolt weave breakpoints.",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.LB ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.LB = v and true or false; refresh_class_ui(cur) end end },
             { key = "weave_family_CL", title = "Weave: Chain Lightning", desc = "Track CL breakpoints.",
                 tip = "Track Chain Lightning weave breakpoints.",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.CL ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.CL = v and true or false; refresh_class_ui(cur) end end },
             { key = "weave_family_HW", title = "Weave: Healing Wave", desc = "Track HW breakpoints.",
                 tip = "Track Healing Wave weave breakpoints.",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.HW ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.HW = v and true or false; refresh_class_ui(cur) end end },
             { key = "weave_family_LHW", title = "Weave: Lesser Healing Wave", desc = "Track LHW breakpoints.",
                 tip = "Track Lesser Healing Wave weave breakpoints.",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.LHW ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.LHW = v and true or false; refresh_class_ui(cur) end end },
             { key = "weave_family_CH", title = "Weave: Chain Heal", desc = "Track CH breakpoints.",
                 tip = "Track Chain Heal weave breakpoints.",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); if type(d) ~= "table" then return false end; local f = d.weave_families; if type(f) ~= "table" then return true end; return f.CH ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.weave_families = d.weave_families or {}; d.weave_families.CH = v and true or false; refresh_class_ui(cur) end end },
         },
         DRUID = {
@@ -2814,6 +3163,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_druid_rake_bar",     title = "Rake Target Bar",     desc = "Track Rake bleed.",            tip = "Show the target Rake bleed duration bar." },
             { key = "combo_points_enabled",    title = "Combo Points",        desc = "Show combo points in Cat Form.",
                 tip = "Show the combo-point widget (Cat Form). Ships ON; the class resolver also honours the legacy show_druid_pips key on profiles that predate combo_points_enabled.",
+                ---@param cur table?
                 get = function(cur)
                     local d = get_class_db(cur)
                     local m = cur and cur.player_class and cur[cur.player_class]
@@ -2822,6 +3172,8 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                     end
                     return d and d.combo_points_enabled ~= false
                 end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v)
                     local d = get_class_db(cur)
                     if d then d.combo_points_enabled = v; refresh_class_ui(cur) end
@@ -2838,7 +3190,10 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "show_druid_maul_badge",   title = "Maul Badge",            desc = "Queued Maul badge.",           tip = "Show the queued Maul badge." },
             { key = "show_druid_omen_glow",    title = "Omen of Clarity Glow",  desc = "Omen proc glow.",              tip = "Glow the bar on Omen of Clarity procs." },
             { key = "cast_bar_enabled",        title = "Cast Bar",            desc = "Wrath / Starfire / Hurricane progress.", tip = "Show the generic cast bar with spell icon, name and progress while casting or channeling (ships ON for Druid).",
+                ---@param cur table?
                 get = function(cur) local d = get_class_db(cur); local prof = get_profile(cur); return d and d.class_enabled ~= false and (prof == nil or prof.enabled ~= false) and d.cast_bar_enabled ~= false or false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) local d = get_class_db(cur); if d then d.cast_bar_enabled = v; refresh_class_ui(cur) end end },
             { key = "show_druid_shred_countdown", title = "Shred Countdown",     desc = "Shred window countdown.",      tip = "Show the Shred window countdown." },
             { key = "show_druid_ttd_readout",  title = "Time-To-Die Readout",   desc = "TTD text readout.",            tip = "Show the time-to-die readout in Cat Form." },
@@ -2854,6 +3209,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
             { key = "rogue_ea_duty",           title = "Expose Armor Duty",   desc = "Guide maintains EA.",          tip = "Tell the Next-Action Guide to prioritize Expose Armor upkeep." },
             { key = "combo_points_enabled",    title = "Combo Points",        desc = "Show combo points on target.",
                 tip = "Show the combo-point widget. Ships ON.",
+                ---@param cur table?
                 get = function(cur)
                     local d = get_class_db(cur)
                     local m = cur and cur.player_class and cur[cur.player_class]
@@ -2862,6 +3218,8 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                     end
                     return d and d.combo_points_enabled ~= false
                 end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v)
                     local d = get_class_db(cur)
                     if d then d.combo_points_enabled = v; refresh_class_ui(cur) end
@@ -3218,6 +3576,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
     else
         for i = 1, #cls_list do
             local sp = cls_list[i]
+            ---@return boolean?
             local function get_value()
                 local cur = frame.ST or get_addon()
                 if type(sp.get) == "function" then
@@ -3226,6 +3585,7 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
                 local d = get_class_db(cur)
                 return d and d[sp.key] == true
             end
+            ---@param v boolean
             local function set_value(v)
                 local cur = frame.ST or get_addon()
                 if type(sp.set) == "function" then
@@ -3350,6 +3710,10 @@ local function build_class_page(frame, p, CARD_W, refresh_hooks, ST)
     end
 end
 
+---@param frame table
+---@param p table
+---@param CARD_W number
+---@param refresh_hooks table
 local function build_design_page(frame, p, CARD_W, refresh_hooks)
     local sync_list = {}
     local half_w = math.floor((CARD_W - 10) / 2)
@@ -3515,6 +3879,10 @@ local function build_design_page(frame, p, CARD_W, refresh_hooks)
 
     -- Result colors are stored 0-1 (practice_ui feeds them straight to
     -- SetTextColor); the dashboard picker produces 0-255, so convert on write.
+    ---@param title string
+    ---@param desc string
+    ---@param key string
+    ---@return table
     local function practice_color(title, desc, key)
         return create_color_swatch_card(p, half_w, title, desc,
             function()
@@ -3606,6 +3974,7 @@ local WN_TAG_COLORS = {
     PERF = "|cffffb020PERF|r",
 }
 
+---@param ST? table
 local function create_whats_new_popup(ST)
     local releases = (st.whats_new and st.whats_new.releases) or {}
     local POP_W, POP_H = 660, 540
@@ -3631,6 +4000,7 @@ local function create_whats_new_popup(ST)
     frame:Hide()
     frame.ST = ST
 
+    ---@type table?
     local ui_special = rawget(_G, "UISpecialFrames")
     if type(ui_special) == "table" then
         ui_special[#ui_special + 1] = "SwedgeTimerWhatsNewFrame"
@@ -3784,6 +4154,7 @@ local function create_whats_new_popup(ST)
         if type(auto_box.SetChecked) == "function" then auto_box:SetChecked(on) end
     end
 
+    ---@param release table
     local function render(release)
         if type(release) ~= "table" then return end
         hero_head:SetText("|cffe836ff" .. tostring(release.headline or "") .. "|r")
@@ -3831,6 +4202,7 @@ local function create_whats_new_popup(ST)
     return frame
 end
 
+---@return table?
 function D.get_whats_new_frame()
     return wn_frame
 end
@@ -3839,6 +4211,8 @@ end
 -- whats_new.lua version gate (toggle off or already-seen => false); force
 -- (footer button / /st whatsnew) bypasses the gate. The seen version is
 -- stamped before the frame shows. Returns true when shown.
+---@param ST? table
+---@param force? boolean
 function D.show_whats_new(ST, force)
     ST = ST or get_addon()
     if not ST then
@@ -3876,6 +4250,7 @@ function D.show_whats_new(ST, force)
     return true
 end
 
+---@param ST? table
 function D.hide_whats_new(ST)
     if not wn_frame then
         return false
@@ -3889,6 +4264,7 @@ function D.hide_whats_new(ST)
     if cur and type(cur.animate_frame) == "function" then
         started = cur:animate_frame(wn_frame, "fadeOutDown", {
             duration = 0.16, distance = 14,
+            ---@param f table
             onFinished = function(f)
                 if f and f._wn_hiding then
                     f._wn_hiding = false
@@ -3904,6 +4280,7 @@ function D.hide_whats_new(ST)
     return true
 end
 
+---@param ST table
 local function create_dashboard(ST)
     local WIN_W, WIN_H = 880, 610
     local SIDEBAR_W = 168
@@ -3937,6 +4314,7 @@ local function create_dashboard(ST)
     paint_flat_box(frame, DASH_THEME.windowBg, DASH_THEME.borderCrimson)
     frame:Hide()
 
+    ---@type table?
     local ui_special = rawget(_G, "UISpecialFrames")
     if type(ui_special) == "table" then
         ui_special[#ui_special + 1] = "SwedgeTimerDashboard"
@@ -4062,6 +4440,7 @@ local function create_dashboard(ST)
 
     local SCROLL_TABS = { bars = true, appearance = true, hud = true, class = true, design = true }
 
+    ---@param tab_key string?
     local function select_tab(tab_key)
         active_tab = tab_key
         for k, page in pairs(pages) do
@@ -4210,7 +4589,10 @@ local function create_dashboard(ST)
             {
                 label = "Addon Enabled",
                 tip = "Master switch for SwedgeTimer on this profile.",
+                ---@param cur table?
                 get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.enabled ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v)
                     if cur and cur.db and cur.db.profile then
                         cur.db.profile.enabled = v
@@ -4222,7 +4604,10 @@ local function create_dashboard(ST)
             {
                 label = "Welcome Message",
                 tip = "Show SwedgeTimer version banner in chat on login.",
+                ---@param cur table?
                 get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.welcome_message ~= false end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v)
                     if cur and cur.db and cur.db.profile then
                         cur.db.profile.welcome_message = v
@@ -4232,7 +4617,10 @@ local function create_dashboard(ST)
             {
                 label = "Tick Counters",
                 tip = "Enable diagnostic swing/event tick counters (profile diag_tick_counters; diag.lua decides the gate at init, so it applies on reload).",
+                ---@param cur table?
                 get = function(cur) return cur and cur.db and cur.db.profile and cur.db.profile.diag_tick_counters == true end,
+                ---@param cur table?
+                ---@param v boolean
                 set = function(cur, v) if cur and cur.db and cur.db.profile then cur.db.profile.diag_tick_counters = v end end,
             },
         }
@@ -4368,6 +4756,7 @@ local function create_dashboard(ST)
         if type(edit.SetAutoFocus) == "function" then
             pcall(edit.SetAutoFocus, edit, false)
         end
+        ---@type table?
         local font_obj = rawget(_G, "GameFontHighlightSmall")
         if type(edit.SetFontObject) == "function" and font_obj ~= nil then
             pcall(edit.SetFontObject, edit, font_obj)
@@ -4397,6 +4786,7 @@ local function create_dashboard(ST)
             select_all_diag()
         end)
 
+        ---@param cur_override? table
         local function rebuild_diag(cur_override)
             local cur = cur_override or frame.ST or get_addon()
             local function apply()
@@ -4568,12 +4958,16 @@ local function create_dashboard(ST)
     return frame
 end
 
+---@return table?
 function D.get_frame()
     return dash_frame
 end
 
+---@param ST? table
+---@param tab? string
 function D.show(ST, tab)
     ST = ST or get_addon()
+    ---@cast ST table
     if not dash_frame then
         dash_frame = create_dashboard(ST)
     else
@@ -4603,6 +4997,7 @@ end
 -- translate/alpha. Falls back to instant Hide() whenever the door cannot
 -- animate (no lib, reduced motion, no anchor). Returns true when the frame
 -- was shown (hide started), false otherwise.
+---@param ST? table
 function D.hide(ST)
     if not dash_frame then
         return false
@@ -4616,6 +5011,7 @@ function D.hide(ST)
     if cur and type(cur.animate_frame) == "function" then
         started = cur:animate_frame(dash_frame, "fadeOutDown", {
             duration = 0.16, distance = 12,
+            ---@param f table
             onFinished = function(f)
                 if f and f._dash_hiding then
                     f._dash_hiding = false
@@ -4631,6 +5027,8 @@ function D.hide(ST)
     return true
 end
 
+---@param ST? table
+---@param tab? string
 function D.toggle(ST, tab)
     if dash_frame and dash_frame:IsShown() then
         D.hide(ST)
@@ -4640,6 +5038,7 @@ function D.toggle(ST, tab)
     return true
 end
 
+---@param tab string?
 function D.select_tab(tab)
     if dash_frame and dash_frame.select_tab then
         dash_frame.select_tab(tab)
@@ -4648,6 +5047,7 @@ function D.select_tab(tab)
     end
 end
 
+---@param ST? table
 function D.refresh(ST)
     if dash_frame and dash_frame.RefreshAll then
         dash_frame.ST = ST or dash_frame.ST

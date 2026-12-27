@@ -23,29 +23,6 @@ local LCG = LibStub("LibCustomGlow-1.0")
 local floor = math.floor
 local max = math.max
 local format = string.format
----@class ST: AceAddon-3.0
----@field get_hand_table fun(self: ST, hand: string): table
----@field get_class_table fun(self: ST): table
----@field get_profile_table fun(self: ST): table
----@field has_hand fun(self: ST, hand: string): boolean
----@field iter_hands fun(self: ST): function
----@field defaults table
----@field zones table
----@field bar_text_lookup table
----@field class_bar_hook_class string?
----@field class_bar_hook_site string?
----@field options_table_name string
----@field player_class string
----@field target_min_range any
----@field target_max_range any
----@field db table
----@field latency table
----@field gcd table
----@field gcd_diag table?
----@field is_cat_or_bear boolean
----@field convert_color fun(self: ST, t: table, new_alpha: number?): number, number, number, number
----@field animate_frame fun(self: ST, frame: Frame, name: string, opts: table?): boolean
----@field bar_entry_fade fun(self: ST, hand: string): boolean
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LWIN = LibStub("LibWindow-1.1")
 
@@ -59,6 +36,7 @@ local LWIN = LibStub("LibWindow-1.1")
 local FALLBACK_STATUSBAR_KEY = "Minimalist"
 local CLIENT_WHITE_PIXEL = "Interface\\Buttons\\WHITE8X8"
 
+---@param key string
 local function fetch_statusbar_texture(key)
     local ok, texture = pcall(LSM.Fetch, LSM, 'statusbar', key)
     if not ok or texture == nil then
@@ -84,6 +62,7 @@ ST.ranged = {}
 --=========================================================================================
 -- Intialisation func (called once relevant libs are loaded once per hand)
 --=========================================================================================
+---@param hand string
 function ST:init_visuals_template(hand)
     -- Get the relevant db table.
     local db = self:get_hand_table(hand)
@@ -251,6 +230,7 @@ end
 -- half), every getter and per-hand consumer below treats "not built" exactly like
 -- a disabled bar: no show, no update, no text, no error.
 --=========================================================================================
+---@param hand string
 function ST:bar_is_built(hand)
     -- Built-state is the full frame chain (never the option/weapon gate, which
     -- ensure_bar owns): init-built hands read true, a hand whose frames were
@@ -260,6 +240,7 @@ function ST:bar_is_built(hand)
     return self:get_visuals_frame(hand) ~= nil
 end
 
+---@param hand string
 function ST:ensure_bar(hand)
     -- One idempotent constructor for a hand's frames. The gate is exactly
     -- db.enabled AND (mainhand OR has_weapon); mainhand.has_weapon is
@@ -288,6 +269,7 @@ end
 -- Bar configuration functions (called on frame inits and setting changes)
 -- These all operate on a given hand.
 ------------------------------------------------------------------------------------
+---@param hand string
 function ST:configure_draw_layers(hand)
     if not self:bar_is_built(hand) then
         return
@@ -342,6 +324,10 @@ function ST:melee_pair_height()
     return height
 end
 
+---@param hand string
+---@param width_override? number
+---@param height_override? number
+---@return number?, number?
 function ST:hand_bar_size(hand, width_override, height_override)
     local db = self:get_hand_table(hand)
     if type(db) ~= "table" then
@@ -431,6 +417,7 @@ ST.RANGED_PLACEMENT_GAP = 2
 -- being refused. nil only when the row is missing or its y/height is unreadable: the
 -- anchor point is never guessed, because every point LibWindow can save has a defined
 -- vertical edge.
+---@param hand string
 function ST:saved_row_extent(hand)
     local db = self:get_hand_table(hand)
     if type(db) ~= "table" then
@@ -474,7 +461,12 @@ ST.RANGED_PLACEMENT_HANDS_FLAG = "ranged_placement_hands"
 -- on: a disabled hand has no frames and no fill (HU-22 lazy bars), so reserving its stale
 -- row would push the ranged bar above empty space. `~= false` is deliberate - a profile
 -- saved before the key existed has no value there and keeps the old reserved-row reading.
+---@param hand string?
 function ST:hand_row_is_reserved(hand)
+    if hand == nil then
+        return false
+    end
+    ---@cast hand string
     local db = self:get_hand_table(hand)
     return type(db) == "table" and db.enabled ~= false
 end
@@ -539,6 +531,7 @@ function ST:melee_reserved_band()
     -- and a reserved slot cannot start colliding when the bar is switched back on.
     local gap = ST.RANGED_PLACEMENT_GAP
     local power_height = 14
+    ---@type table?
     local pb = rawget(st, "power_bar")
     if type(pb) == "table" then
         if tonumber(pb.GAP) ~= nil then
@@ -556,6 +549,10 @@ end
 
 -- Does a row (top, bottom) intersect a band (band_top, band_bottom)? Touching edges do not
 -- intersect; only a real overlap counts, so a row parked exactly one gap away is left alone.
+---@param row_top number?
+---@param row_bottom number?
+---@param band_top number?
+---@param band_bottom number?
 function ST:row_intersects_band(row_top, row_bottom, band_top, band_bottom)
     if type(row_top) ~= "number" or type(row_bottom) ~= "number" then
         return false
@@ -604,6 +601,7 @@ end
 -- would make the rule dead exactly as production runs it. The class row itself is only
 -- trusted when the shipped defaults name it (a real class); an unsupported class answers
 -- "unknown" instead of writing a phantom row.
+---@param profile table?
 function ST:migrate_ranged_placement(profile)
     if type(profile) ~= "table" then
         return "unknown"
@@ -613,6 +611,7 @@ function ST:migrate_ranged_placement(profile)
     if type(profile_defaults) ~= "table" or type(profile_defaults[self.player_class]) ~= "table" then
         return "unknown"
     end
+    ---@type table?
     local class_row = rawget(profile, self.player_class)
     if type(class_row) ~= "table" then
         return "unknown"
@@ -651,6 +650,7 @@ function ST:migrate_ranged_placement(profile)
     -- rawget: a plain read of a missing hand row would CREATE a defaults table through the
     -- class row's '**' metatable (AceDB-3.0.lua:88-107) and persist it. A ranged-owning
     -- class always has the row, because the shipped defaults name it.
+    ---@type table?
     local ranged = rawget(class_row, "ranged")
     if type(ranged) ~= "table" then
         return "unknown"
@@ -725,6 +725,9 @@ function ST:migrate_ranged_placement(profile)
     return "moved"
 end
 
+---@param hand string
+---@param width_override? number
+---@param height_override? number
 function ST:configure_bar_size_and_positions(hand, width_override, height_override)
     if not self:bar_is_built(hand) then
         return
@@ -734,6 +737,8 @@ function ST:configure_bar_size_and_positions(hand, width_override, height_overri
         return
     end
     local bar_width, bar_height = self:hand_bar_size(hand, width_override, height_override)
+    ---@cast bar_width number
+    ---@cast bar_height number
 
     -- First set the anchor frame and bar frames
     -- to the full size in the settings, and restore their
@@ -835,6 +840,7 @@ function ST:configure_bar_size_and_positions(hand, width_override, height_overri
     end
 end
 
+---@param hand string
 function ST:configure_frame_strata(hand)
     if not self:bar_is_built(hand) then
         return
@@ -855,6 +861,7 @@ function ST:configure_frame_strata(hand)
     end
 end
 
+---@param hand string
 function ST:configure_bar_appearances(hand)
     if not self:bar_is_built(hand) then
         return
@@ -877,6 +884,7 @@ function ST:configure_bar_appearances(hand)
     self:set_bar_color(hand)
 end
 
+---@param hand string
 function ST:configure_gcd_markers(hand)
     if not self:bar_is_built(hand) then
         return
@@ -901,6 +909,7 @@ function ST:configure_gcd_markers(hand)
     end
 end
 
+---@param hand string
 function ST:configure_deadzone(hand)
     if not self:bar_is_built(hand) then
         return
@@ -922,6 +931,7 @@ function ST:configure_deadzone(hand)
     )
 end
 
+---@param hand string
 function ST:configure_texts(hand)
     if not self:bar_is_built(hand) then
         return
@@ -940,6 +950,8 @@ function ST:configure_texts(hand)
     }
 	local opt_string = outlines[db.text_outline_key]
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
 
     -------------------------------------
     -- Left text
@@ -1008,6 +1020,7 @@ function ST:configure_texts(hand)
     end
 end
 
+---@param hand string
 function ST:configure_bar_outline(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1037,6 +1050,7 @@ function ST:configure_bar_outline(hand)
     end
 end
 
+---@param hand string
 function ST:configure_gcd_underlay(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1063,6 +1077,8 @@ end
 --=========================================================================================
 -- Property funcs
 --=========================================================================================
+---@param hand string
+---@return number?, number?
 function ST:get_bar_visuals_width_and_height(hand)
     local state = self[hand]
     if type(state) ~= "table" then
@@ -1071,6 +1087,8 @@ function ST:get_bar_visuals_width_and_height(hand)
     return state.vf_width, state.vf_height
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_anchor_frame(hand)
     local state = self[hand]
     if type(state) ~= "table" then
@@ -1079,6 +1097,8 @@ function ST:get_anchor_frame(hand)
     return state.anchor_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_hiding_anchor_frame(hand)
     local anchor = self:get_anchor_frame(hand)
     if anchor == nil then
@@ -1087,6 +1107,8 @@ function ST:get_hiding_anchor_frame(hand)
     return anchor.hiding_anchor_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_visuals_frame(hand)
     local anchor = self:get_anchor_frame(hand)
     if anchor == nil or anchor.bar_frame == nil then
@@ -1095,6 +1117,8 @@ function ST:get_visuals_frame(hand)
     return anchor.bar_frame.visuals_frame
 end
 
+---@param hand string
+---@return Frame?
 function ST:get_bar_frame(hand)
     local anchor = self:get_anchor_frame(hand)
     if anchor == nil then
@@ -1118,6 +1142,7 @@ end
 -- so the fade cannot fight the dim. Suppressed entirely while design mode
 -- is active (frames are being dragged/measured there). Nil-safe: an
 -- unbuilt hand, a missing door or a throwing design probe reads false.
+---@param hand string
 function ST:bar_entry_fade(hand)
     local dm = st.designmode
     if dm and type(dm.is_active) == "function" and dm.is_active() == true then
@@ -1155,6 +1180,9 @@ end
 -- zone through the guarded dispatcher below (H2): a throwing zone cannot freeze the
 -- bar, and the first throw per zone is reported once.
 --=========================================================================================
+---@param zone_id string
+---@param draw_fn fun(ctx: table): nil?
+---@param priority? number
 function ST:register_zone(zone_id, draw_fn, priority)
     if type(zone_id) ~= "string" or zone_id == "" then
         return nil, "zone_id must be a non-empty string"
@@ -1179,6 +1207,7 @@ function ST:register_zone(zone_id, draw_fn, priority)
     }
 
     -- Ascending priority, stable by registration seq. Slots shift; the list stays dense.
+    ---@param e table
     local function insert(e)
         local list = zones.list
         local at = zones.count
@@ -1221,6 +1250,8 @@ function ST:register_zone(zone_id, draw_fn, priority)
         zones.by_id[zone_id] = nil
         return true
     end
+    ---@param _ table
+    ---@param p number?
     function handle.set_priority(_, p)
         if not zones.by_id[zone_id] then return false end
         local np = tonumber(p)
@@ -1253,6 +1284,8 @@ st.guard.label("zone", "Bar update")
 st.guard.label("class", "Bar update")
 st.guard.label("ldb", "Bar update")
 
+---@param hand string
+---@param t number?
 function ST:update_zones(hand, t)
     if not self:bar_is_built(hand) then
         return
@@ -1269,6 +1302,8 @@ function ST:update_zones(hand, t)
         return
     end
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
     ctx.hand = hand
     ctx.frame = self:get_visuals_frame(hand)
     ctx.state = state
@@ -1286,6 +1321,8 @@ end
 --=========================================================================================
 -- OnUpdate funcs
 --=========================================================================================
+---@param hand string
+---@param elapsed number
 function ST:onupdate_common(hand, elapsed)
     if not self:bar_is_built(hand) then
         -- No frames (HU-22 lazy rule): behave exactly like a disabled bar -
@@ -1340,6 +1377,8 @@ function ST:onupdate_common(hand, elapsed)
 
     local progress = d.current_progress or 0
     local w, h = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
+    ---@cast h number
     -- Displayed progress (2026-12-12, hunter spark pass): ONE smoothed fraction drives
     -- BOTH the fill and the spark anchor, so the spark can never detach from the fill's
     -- leading edge. The 2026-12-12 spark-only smoothing left the fill raw: on any
@@ -1620,14 +1659,17 @@ function ST:onupdate_common(hand, elapsed)
     end
 end
 
+---@param elapsed number
 ST.mainhand.onupdate = function(elapsed)
     ST:onupdate_common("mainhand", elapsed)
 end
 
+---@param elapsed number
 ST.offhand.onupdate = function(elapsed)
     ST:onupdate_common("offhand", elapsed)
 end
 
+---@param elapsed number
 ST.ranged.onupdate = function(elapsed)
     ST:onupdate_common("ranged", elapsed)
 end
@@ -1655,12 +1697,14 @@ function ST:on_gcd_length_change()
     end
 end
 
+---@param hand string
 function ST:on_attack_speed_change(hand)
     self:set_deadzone_width(hand)
     self:set_bar_texts(hand)
     self:set_gcd_marker_positions(hand)
 end
 
+---@param hand string
 function ST:on_bar_active(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1687,6 +1731,7 @@ function ST:on_bar_active(hand)
     end
 end
 
+---@param hand string
 function ST:on_bar_inactive(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1721,6 +1766,7 @@ function ST:on_bar_inactive(hand)
 end
 
 -- Tactile visual feedback pulse (visual brainstorm item 2)
+---@param hand string
 function ST:trigger_swing_flash(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1764,6 +1810,7 @@ local function gcd_diag_table(owner)
     return counters
 end
 
+---@param key string
 function ST:note_gcd_diag(key)
     local counters = gcd_diag_table(self)
     local value = counters[key]
@@ -1788,6 +1835,8 @@ end
 -- (hud.lua acquire_cooldown_object), and a secret-valued object is exactly what this sink
 -- exists to evaluate natively. Returns true only when the sink accepted the handle (so the
 -- frame may be shown).
+---@param hand string
+---@param object table?
 function ST:set_gcd_object_underlay(hand, object)
     if object == nil then
         return false
@@ -1822,7 +1871,12 @@ function ST:set_gcd_object_underlay(hand, object)
     return ok == true
 end
 
+---@param hand string
+---@param timer_width number?
+---@param progress number?
 function ST:set_gcd_width(hand, timer_width, progress)
+    ---@cast timer_width number
+    ---@cast progress number
     if not self:bar_is_built(hand) then
         return
     end
@@ -1836,6 +1890,7 @@ function ST:set_gcd_width(hand, timer_width, progress)
     -- if gcd would go over the end of the bar, instead use the swing timer
     -- bar progress to evalute texture coords and gcd bar width
     local w = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
     if gcd_progress > 1 then
         local gcd_width = w - timer_width
         frame.gcd_bar:SetWidth(max(1, gcd_width))
@@ -1856,6 +1911,8 @@ function ST:set_gcd_width(hand, timer_width, progress)
     frame.gcd_bar:SetPoint("TOPLEFT", timer_width, 0)
 end
 
+---@param hand string
+---@param marker string
 function ST:get_gcd_marker_duration(hand, marker)
     local db = self:get_hand_table(hand)
     if not db or not self.gcd then return 0 end
@@ -1883,6 +1940,7 @@ function ST:get_gcd_marker_duration(hand, marker)
     return 0
 end
 
+---@param hand string
 function ST:set_gcd_marker_positions(hand)
     if not self:bar_is_built(hand) then
         return
@@ -1906,6 +1964,10 @@ function ST:set_gcd_marker_positions(hand)
     end
 
     local w, h = self:get_bar_visuals_width_and_height(hand)
+
+    ---@cast w number
+
+    ---@cast h number
 
     -- Only process if enabled
     if db_hand.gcd1a_marker_enabled then
@@ -1954,6 +2016,7 @@ function ST:set_gcd_marker_positions(hand)
     end
 end
 
+---@param hand string
 function ST:needs_range_string(hand)
     local db = self:get_hand_table(hand)
     if not db then return false end
@@ -1967,6 +2030,11 @@ function ST:needs_range_string(hand)
     return false
 end
 
+---@param font_string table
+---@param enabled boolean
+---@param hide_inactive boolean
+---@param is_full boolean
+---@param text string
 local function update_bar_text_slot(font_string, enabled, hide_inactive, is_full, text)
     if not font_string then
         return
@@ -1988,6 +2056,8 @@ local function update_bar_text_slot(font_string, enabled, hide_inactive, is_full
     end
 end
 
+---@param hand string
+---@param now? number
 function ST:set_bar_texts(hand, now)
     if not self:bar_is_built(hand) then
         return
@@ -2021,6 +2091,7 @@ function ST:set_bar_texts(hand, now)
     if type(t) ~= "number" then
         t = st.api.get_time()
     end
+    ---@cast t number
     local speed = hand_tab.speed
     local ends_at = hand_tab.ends_at
     local timer = type(ends_at) == "number" and max(0, ends_at - t) or nil
@@ -2074,6 +2145,7 @@ function ST:set_bar_texts(hand, now)
         lookup[db.right_text_key])
 end
 
+---@param hand string
 function ST:set_deadzone_width(hand)
     if not self:bar_is_built(hand) then
         return
@@ -2097,6 +2169,7 @@ function ST:set_deadzone_width(hand)
     local scale_factor = (db_shared and db_shared.deadzone_scale_factor) or 1.0
     local frac = ((latency_ms / 1000) / speed) * scale_factor
     local w = self:get_bar_visuals_width_and_height(hand)
+    ---@cast w number
     frame:SetWidth(max(1, frac * w))
 
     -- Determine if to show or hide.
@@ -2111,6 +2184,8 @@ function ST:set_deadzone_width(hand)
     frame:Show()
 end
 
+---@param hand string
+---@param color_table? table
 function ST:set_bar_color(hand, color_table)
     if not self:bar_is_built(hand) then
         return
@@ -2169,6 +2244,8 @@ local PIPS_GLOW_THICKNESS = 1
 
 local pips_serial = 0
 
+---@param parent table
+---@param opts? table
 function ST:new_pips(parent, opts)
     if type(parent) ~= "table" or type(parent.CreateTexture) ~= "function" then
         return nil
@@ -2234,6 +2311,7 @@ function ST:new_pips(parent, opts)
         end
     end
 
+    ---@param n number
     local function pips_set(n)
         n = floor((tonumber(n) or 0) + 0.5)
         if n < 0 then n = 0 elseif n > count then n = count end
@@ -2249,6 +2327,7 @@ function ST:new_pips(parent, opts)
         glow_update()
     end
 
+    ---@param on boolean
     local function pips_glow(on)
         state.glow = on == true
         glow_update()
@@ -2256,7 +2335,11 @@ function ST:new_pips(parent, opts)
 
     -- The contract is called colon-style (pips:set(3) / pips:glow_full(true)), so the
     -- attached methods drop the self argument; the inner helpers stay (n) / (on).
+    ---@param _ table
+    ---@param n number
     frame.set = function(_, n) pips_set(n) end
+    ---@param _ table
+    ---@param on boolean
     frame.glow_full = function(_, on) pips_glow(on) end
 
     pips_set(0)
@@ -2371,6 +2454,8 @@ ST.COMBO_POINT_STYLES = {
 ST.COMBO_POINT_STYLE_DEFAULT = "segments"
 ST.COMBO_POINT_COUNT = 5
 
+---@param parent table
+---@param opts? table
 function ST:new_combo_points(parent, opts)
     if type(parent) ~= "table" or type(parent.CreateTexture) ~= "function" then
         return nil
@@ -2388,6 +2473,8 @@ function ST:new_combo_points(parent, opts)
     if gap < 0 then gap = 0 end
     local total_w = count * size + (count - 1) * gap
 
+    ---@param style string|number|nil
+    ---@return string
     local function normalize_style(style)
         if style == "pips" or style == "segments" or style == "bar" then
             return style
@@ -2395,8 +2482,10 @@ function ST:new_combo_points(parent, opts)
         return ST.COMBO_POINT_STYLE_DEFAULT
     end
 
+    ---@param value table|string|number|boolean|nil
+    ---@return boolean
     local function value_is_secret(value)
-        local api = st.api
+        local api = st.api ---@type STApi
         if api and type(api.is_secret) == "function" then
             local ok, answer = pcall(api.is_secret, value)
             if ok and answer == true then
@@ -2412,6 +2501,8 @@ function ST:new_combo_points(parent, opts)
     if type(self.convert_color) == "function" then
         local ok, r, g, b, a = pcall(self.convert_color, self, opts.color or PIPS_COLOR)
         if ok and type(r) == "number" then
+            ---@cast g number
+            ---@cast b number
             fill_r, fill_g, fill_b, fill_a = r, g, b, a or 1
         end
     end
@@ -2419,6 +2510,8 @@ function ST:new_combo_points(parent, opts)
     if opts.empty_color and type(self.convert_color) == "function" then
         local ok, r, g, b, a = pcall(self.convert_color, self, opts.empty_color)
         if ok and type(r) == "number" then
+            ---@cast g number
+            ---@cast b number
             empty_r, empty_g, empty_b, empty_a = r, g, b, a or PIPS_EMPTY_ALPHA
         end
     end
@@ -2439,6 +2532,12 @@ function ST:new_combo_points(parent, opts)
     -- Dot form with an explicit receiver name: every call site passes this same
     -- frame (colon-call convention), and `anchored` avoids shadowing the outer
     -- method's `self` (the ST addon object).
+    ---@param anchored table
+    ---@param point_name? string
+    ---@param relative? table
+    ---@param anchor_rel_point? string
+    ---@param xx? number
+    ---@param yy? number
     function frame.set_anchor(anchored, point_name, relative, anchor_rel_point, xx, yy)
         point_name = point_name or "BOTTOMLEFT"
         relative = relative or parent
@@ -2606,6 +2705,7 @@ function ST:new_combo_points(parent, opts)
 
     -- Readable paint: n is a proven Lua number (the caller number-guards and the
     -- secret probe passed), so arithmetic here is the sanctioned readable path.
+    ---@param n number?
     local function paint_readable(n)
         n = floor((n --[[@as number]]) + 0.5)
         if n < 0 then n = 0 elseif n > count then n = count end
@@ -2655,11 +2755,14 @@ function ST:new_combo_points(parent, opts)
     -- contract. NO comparison, division or format touches a restricted value; the
     -- ranges are constants. For the pips style a restricted/secret value is the
     -- unknown face instead (pips arithmetic is the banned pattern there).
+    ---@param value table|string|number|boolean|nil
+    ---@param restricted? boolean
     local function paint_raw(value, restricted)
         if value == nil then
             paint_unknown()
             return
         end
+        ---@cast value number
         if state.style == "pips" then
             if restricted == true or type(value) ~= "number" or value_is_secret(value) then
                 paint_unknown()
@@ -2702,6 +2805,7 @@ function ST:new_combo_points(parent, opts)
         glow_stop()
     end
 
+    ---@param n number?
     local function paint_readable_or_unknown(n)
         if type(n) ~= "number" or value_is_secret(n) then
             paint_unknown()
@@ -2710,6 +2814,7 @@ function ST:new_combo_points(parent, opts)
         end
     end
 
+    ---@param style string
     local function show_only(style)
         local show_pips = style == "pips"
         for i = 1, count do
@@ -2725,6 +2830,7 @@ function ST:new_combo_points(parent, opts)
         end
     end
 
+    ---@param style string?
     local function set_style(style)
         -- S7 latch (audit228 polish): both class drivers call set_style every
         -- tick before painting the value. A same-style call must not repaint:
@@ -2757,11 +2863,23 @@ function ST:new_combo_points(parent, opts)
     frame.combo_restricted = false
     frame.combo_count = nil
 
+    ---@param _ table
+    ---@param n number?
     frame.set = function(_, n) paint_readable_or_unknown(n) end
+    ---@param _ table
+    ---@param n number?
     frame.set_readable = function(_, n) paint_readable_or_unknown(n) end
+    ---@param _ table
+    ---@param value table|string|number|boolean|nil
+    ---@param restricted boolean?
     frame.set_raw = function(_, value, restricted) paint_raw(value, restricted) end
+    ---@param _ table
     frame.set_unknown = function(_) paint_unknown() end
+    ---@param _ table
+    ---@param style string?
     frame.set_style = function(_, style) set_style(style) end
+    ---@param _ table
+    ---@param on boolean
     frame.glow_full = function(_, on)
         state.glow_on = on == true
         glow_update()

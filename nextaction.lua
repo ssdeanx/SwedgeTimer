@@ -228,6 +228,8 @@ st.nextaction.exorcism_target_types = {
 -- Pure: GCD duration from the base cast time in seconds, clamped to [1.0, 1.5]
 -- (archived rotation.lua:91-111, where the cast time came from the flash-heal spell;
 -- nil -> base 1.5).
+---@param base_cast_seconds number?
+---@return number
 function st.nextaction.get_gcd_duration(base_cast_seconds)
     local gcd = 1.5
     if type(base_cast_seconds) == "number" then
@@ -243,10 +245,13 @@ end
 
 -- Pure: haste amount = base GCD (1.5) minus the current GCD, floored at 0
 -- (archived rotation.lua:114-119).
+---@param gcd number?
+---@return number
 function st.nextaction.get_haste_amount(gcd)
     if type(gcd) ~= "number" then
         gcd = 1.5
     end
+    ---@cast gcd number
     local haste = 1.5 - gcd
     if haste < 0 then
         haste = 0
@@ -258,13 +263,18 @@ end
 -- and their order are verbatim from the archived rotation.lua:140-172; attack speed
 -- defaults to 3.0 and the GCD to 1.5. Returns nil when no threshold matches (the
 -- archive's cache and live reads are dropped here).
+---@param attack_speed number?
+---@param gcd number?
+---@return string?
 function st.nextaction.calculate_rotation(attack_speed, gcd)
     if type(attack_speed) ~= "number" then
         attack_speed = 3.0
     end
+    ---@cast attack_speed number
     if type(gcd) ~= "number" then
         gcd = 1.5
     end
+    ---@cast gcd number
     local haste = st.nextaction.get_haste_amount(gcd)
 
     local rotation = nil
@@ -304,6 +314,10 @@ end
 -- remaining — the freshness rule: a Command seal whose tracked expiry is nil reads as
 -- fresh, an expiry at or inside 1 s reads as "none" (the archive treated practice-mode
 -- seals as never expiring; that is the caller's concern here).
+---@param has_soc boolean?
+---@param has_sob boolean?
+---@param soc_remaining_seconds number?
+---@return string
 function st.nextaction.get_seal_state(has_soc, has_sob, soc_remaining_seconds)
     if has_sob then
         return "sob"
@@ -321,10 +335,13 @@ end
 -- swing. "optimal" at/above the 3.8 best-proc-rate speed, "slow" down to the
 -- 3.0 twist floor, "fast" below it (twists poorly). Non-numbers default to
 -- 3.0 like calculate_rotation. Label only: rotation selection is untouched.
+---@param attack_speed number?
+---@return string
 function st.nextaction.classify_twist_weapon(attack_speed)
     if type(attack_speed) ~= "number" then
         attack_speed = 3.0
     end
+    ---@cast attack_speed number
     if attack_speed >= st.nextaction.TBC_TWIST_BEST_SPEED then
         return "optimal"
     elseif attack_speed >= st.nextaction.TBC_TWIST_MIN_SPEED then
@@ -336,6 +353,10 @@ end
 -- Pure: the swing's landmark name from its three relative offsets, the ladder the
 -- decision tree branches on. Module scope on purpose: evaluate() runs on the 20 Hz hot
 -- path and must not allocate a closure per call.
+---@param rel_div number
+---@param rel_gap number
+---@param rel_swing number
+---@return string
 local function where_is_swing_at(rel_div, rel_gap, rel_swing)
     if rel_div < 0 and rel_gap < 0 and rel_swing < 0 then
         return "swing ready"
@@ -442,6 +463,9 @@ st.nextaction.SOD_TEMPLAR_WAIT_SECONDS = 1
 -- scaled by LUST_TWIST_WINDOW_SCALE and floored at 0.
 st.nextaction.LUST_TWIST_WINDOW_SCALE = 0.6
 
+---@param window_seconds number?
+---@param lust_active boolean?
+---@return number?
 function st.nextaction.apply_lust_window(window_seconds, lust_active)
     if type(window_seconds) ~= "number" then
         return window_seconds
@@ -459,11 +483,16 @@ end
 -- Pure: one engine tick (archived nextaction.lua:186-465, compute() minus
 -- practice/editmode/UI). Reads `inputs`, writes into the caller-owned `out` table and
 -- returns it. See the module header for the input/output contract.
+---@param inputs table?
+---@param out table?
+---@return table
 function st.nextaction.evaluate(inputs, out)
     inputs = inputs or {}
+    ---@cast inputs table
     if type(out) ~= "table" then
         out = {}
     end
+    ---@cast out table
 
     if st.family == "RETAIL" then
         -- Retail (12.x): no live swing exists (see the header), so the tree
@@ -1010,6 +1039,8 @@ st.nextaction.FCFS_ORDERS = {
     prot = FCFS_ORDER_PROT,
 }
 
+---@param mode string?
+---@return table?
 function st.nextaction.fcfs_order(mode)
     if type(mode) ~= "string" then
         return nil
@@ -1018,6 +1049,8 @@ function st.nextaction.fcfs_order(mode)
 end
 
 -- Pure: known cooldown (nil / 999 sentinel means the spell is unavailable here).
+---@param remaining number?
+---@return boolean
 local function fcfs_known(remaining)
     return remaining ~= nil and remaining < 999
 end
@@ -1026,6 +1059,10 @@ end
 -- tested separately so the nothing-ready fallback can wait on a known ability.
 -- New SoD-variant branches (sod_stack / sod_shock / sod_wrath) only fire on
 -- those modes; "wrath" and "sod" (Exodin) run bit-identically below.
+---@param mode string
+---@param key string
+---@param inputs table
+---@return boolean
 local function fcfs_eligible(mode, key, inputs)
     if key == "rf" then
         -- Righteous Fury: must be known and buff missing from player
@@ -1252,6 +1289,9 @@ end
 
 -- Pure: the remaining time of one priority key for the readiness test. Every
 -- caller gates on fcfs_eligible first, so this only ever returns a number.
+---@param key string
+---@param inputs table
+---@return number
 local function fcfs_remaining(key, inputs)
     if key == "rf" then
         return 0
@@ -1286,17 +1326,22 @@ local function fcfs_remaining(key, inputs)
     elseif key == "am" then
         return inputs.am_remaining
     end
-    return nil
+    return 0
 end
 
 -- Pure: one FCFS tick. Reads `inputs`, writes into the caller-owned `out` table
 -- and returns it (no per-call allocation: the order tables are module-level,
 -- the walk is index-based). See the block above for the contract.
+---@param inputs table?
+---@param out table?
+---@return table
 function st.nextaction.evaluate_fcfs(inputs, out)
     inputs = inputs or {}
+    ---@cast inputs table
     if type(out) ~= "table" then
         out = {}
     end
+    ---@cast out table
 
     local mode = inputs.fcfs_mode
     local order = nil
@@ -1366,6 +1411,7 @@ function st.nextaction.evaluate_fcfs(inputs, out)
     -- (primary role UNCONFIRMED for p8: SoR per P5/P7 predecessors vs SoM per
     -- P7 2H) is FILED in the gather (classes/paladin.lua) — this engine only
     -- carries the 1.5 s threshold constant for that lane.
+    ---@param v number|string|boolean|table|nil
     local function num_or_nil(v)
         if type(v) == "number" and v == v then
             return v

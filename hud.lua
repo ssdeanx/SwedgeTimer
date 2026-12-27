@@ -98,7 +98,7 @@ local LSM = LibStub("LibSharedMedia-3.0")
 ---@type LibCustomGlow
 local LCG = LibStub("LibCustomGlow-1.0")
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 local hud_shared = st.hud_shared
 
 st.hud = st.hud or {}
@@ -145,6 +145,7 @@ local LAYOUT_KEYS = {
 -- undefined-global reads annotation-safe). It degrades silently when absent - the HUD
 -- must work without it. The inventory and combat-log reads go through compat's api.*
 -- wrappers (the cross-client contract), never through raw client globals here.
+---@type function?
 local unit_guid = rawget(_G, "UnitGUID")
 
 -- Trinket item id -> proc buff spell id (and internal cooldown seconds where the item
@@ -231,6 +232,11 @@ local HUD_HIDDEN_STATE = { hidden = true }
 -- Provider call shape kept explicit for the wiring_check dispatcher
 -- (`mod.get_hud_state(` is the dynamic call site); the shared guard (st.guard.run)
 -- wraps this helper.
+---@param mod table
+---@param self table
+---@param slot table
+---@param now number
+---@return table?
 local function call_hud_provider(mod, self, slot, now)
     if st.family == "FOREVER" then
         -- The Forever guide owns every slot it lists. A nil from its provider is an
@@ -252,6 +258,7 @@ local PREVIEW_STATE = {} -- one reused state table for the design-mode sample
 --=========================================================================================
 -- The icon texture for a spell id through compat's GetSpellInfo (both the classic
 -- icon-path and the Mainline icon-id shapes), nil when unresolved.
+---@param spell_id number|string|nil
 local function spell_icon(spell_id)
     if not spell_id then
         return nil
@@ -274,6 +281,8 @@ end
 
 -- The db value when it looks like a colour table, else the fallback: the visuals must
 -- survive a malformed profile.
+---@param db_value table|number|string|nil
+---@param fallback table
 local function color_or(db_value, fallback)
     if type(db_value) == "table" then
         return db_value
@@ -286,6 +295,8 @@ end
 --=========================================================================================
 -- True when the HUD can render `slot`: a table with a non-empty key, a known kind, an
 -- icon source and - for "spell" kind - a class provider to fill its state.
+---@param slot table
+---@param has_provider boolean
 function HUD.validate_slot(slot, has_provider)
     if type(slot) ~= "table" then
         return false
@@ -311,6 +322,7 @@ end
 -- SEC-13: the tracker is a plain table shared across ticks. A secret left in it by a
 -- poisoned wrapper/state is dropped before any field is compared (a secret raises on
 -- comparison); the record is then re-read from the client.
+---@param t table
 local function trinket_record_is_poisoned(t)
     local probe = api.is_secret
     if type(probe) ~= "function" then
@@ -320,6 +332,7 @@ local function trinket_record_is_poisoned(t)
         or probe(t.proc_expires) or probe(t.proc_duration) or probe(t.icd_expires)
 end
 
+---@param inv_slot number
 function HUD.read_trinket(inv_slot)
     local t = HUD.trinkets[inv_slot]
     if not t then
@@ -351,6 +364,7 @@ end
 -- No early break (compat R2): nil is simply no match at this index, so a
 -- restricted row above the buff never hides the proc; the 40-row cap bounds
 -- the walk. J1 (hunter-proctor-fixes): nil-guard + cap is the contract.
+---@param t table
 local function scan_trinket_proc(t)
     t.proc_expires, t.proc_duration = nil, nil
     if not t.buff then
@@ -391,6 +405,7 @@ end
 -- equipped on-use trinket's HUD slot silently disappear on Forever. nil = unknown (keep
 -- the slot in the restricted face); true = readable on-use; false = readable passive.
 -- A client with no cooldown reader at all keeps the historical false (inert, not unknown).
+---@param inv_slot number
 local function trinket_has_on_use(inv_slot)
     if type(api.GetInventoryItemCooldown) ~= "function" then
         return false
@@ -413,8 +428,17 @@ end
 -- reuses the tick's cooldown read so trinket_state makes one live call per tick;
 -- icon_should_show probes on its own (layout only). use_restricted is that same read's
 -- fourth return; a readable proc/ICD stamp wins over an unknown on-use timing.
+---@param t table?
+---@param inv_slot number
+---@param use_enable? number|boolean
+---@param use_restricted? boolean
+---@return boolean?
 function HUD.trinket_usable(t, inv_slot, use_enable, use_restricted)
-    if type(t) ~= "table" or t.item == nil then
+    if type(t) ~= "table" then
+        return false
+    end
+    ---@cast t table
+    if t.item == nil then
         return false
     end
     -- SEC-13: a secret field cannot be branched on. Unknown -> nil (keep the restricted
@@ -443,6 +467,10 @@ end
 
 -- CLEU: the proc landing starts the trinket's internal cooldown (archive 174-184).
 -- Strictly optional: see the header.
+---@param self table
+---@param dest_guid string?
+---@param spell_id number|string?
+---@param now? number
 function HUD.on_aura_applied(self, dest_guid, spell_id, now)
     local probe = api.is_secret
     if type(probe) == "function" and (probe(dest_guid) or probe(spell_id)) then
@@ -469,8 +497,11 @@ end
 
 -- One CLEU payload, unpacked exactly like the archive (line 248): SPELL_AURA_APPLIED
 -- carries the destination guid 8th and the spell id 12th.
+---@param self table
 function HUD.on_combat_log_event(self)
     local _, subevent, _, _, _, _, _, dest_guid, _, _, _, spell_id = api.CombatLogGetCurrentEventInfo()
+    ---@cast dest_guid string?
+    ---@cast spell_id number|string|nil
     if subevent == "SPELL_AURA_APPLIED" then
         HUD.on_aura_applied(self, dest_guid, spell_id)
     end
@@ -480,6 +511,9 @@ end
 -- cooldown > idle. An on-use trinket starts its cooldown the moment it is pressed, so
 -- that is what its icon counts; a proc trinket shows its buff while up, then its
 -- internal cooldown as a reversed swipe. The state table is reused (no allocation).
+---@param self table
+---@param slot table
+---@param now number
 function HUD.trinket_state(self, slot, now)
     local s = TRINKET_STATE
     s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -542,6 +576,8 @@ function HUD.trinket_state(self, slot, now)
         and (use_duration or 0) > 1.5
         and ((use_start or 0) + (use_duration or 0)) > now
     if on_use_cd then
+        ---@cast use_start number
+        ---@cast use_duration number
         s.start, s.duration = use_start, use_duration
         s.remaining = use_start + use_duration - now
         s.text_remaining = s.remaining
@@ -572,15 +608,23 @@ end
 -- the classic client font. Every SetFont runs pcall-guarded: a missing font
 -- degrades to the next fallback, never out of the HUD build.
 local FONT_FALLBACK_PATH = "Fonts\\FRIZQT__.TTF"
+---@param text table?
+---@param db table?
 local function apply_font(text, db)
-    if type(text) ~= "table" or type(text.SetFont) ~= "function" then
+    if type(text) ~= "table" then
+        return
+    end
+    ---@cast text table
+    if type(text.SetFont) ~= "function" then
         return
     end
     if type(db) ~= "table" then
         db = {}
     end
+    ---@cast db table
     local outline = OUTLINE_MAP[db.hud_text_outline] or "OUTLINE"
     local size = db.hud_text_size or 16
+    ---@type string?
     local std = rawget(_G, "STANDARD_TEXT_FONT") or FONT_FALLBACK_PATH
     local path
     if type(LSM) == "table" and type(LSM.Fetch) == "function" and type(db.hud_font) == "string" then
@@ -608,6 +652,10 @@ local function apply_font(text, db)
     end
 end
 
+---@param parent table
+---@param slot table
+---@param index number
+---@param db table?
 local function create_icon(parent, slot, index, db)
     local f = CreateFrame("Frame", addon_name .. "HudIcon" .. index, parent)
     f.slot = slot
@@ -710,6 +758,7 @@ end
 
 -- One renderable icon per valid descriptor; invalid ones (unusable kind, no icon
 -- source, no provider for a spell slot) are skipped. Returns true when the HUD exists.
+---@param self table
 function HUD.create(self)
     local is_forever = st.family == "FOREVER"
     local class_module = ST and ST[self.player_class or ""]
@@ -835,6 +884,7 @@ function HUD.build_event_frame()
     end)
     frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ---@type table?
     local utils = rawget(_G, "C_EventUtils")
     local valid = not st.is_mainline
     if valid and type(utils) == "table" and type(utils.IsEventValid) == "function" then
@@ -884,6 +934,7 @@ end
 -- Init (called from a class module's post_init; also retried per-frame after a
 -- lockdown deferral)
 --=========================================================================================
+---@param self table
 function HUD.init(self)
     self = self or ST
     if HUD.frame or HUD.inert then
@@ -900,6 +951,7 @@ function HUD.init(self)
     HUD.ensure_created(self)
 end
 
+---@param self table
 function HUD.ensure_created(self)
     if HUD.frame then
         return true
@@ -917,6 +969,8 @@ function HUD.ensure_created(self)
     return HUD.create(self or HUD.owner or ST)
 end
 
+---@param self table
+---@param hand string
 function HUD.on_bar_update(self, hand)
     -- Called from a class module's per-frame hook: retries a creation deferred by
     -- lockdown, and picks layout changes up between the driver's ticks. The row
@@ -940,6 +994,7 @@ end
 --=========================================================================================
 -- Visibility (archive 265-289)
 --=========================================================================================
+---@param self table
 function HUD.should_show(self)
     local db = self:get_class_table()
     if self.db and self.db.profile and self.db.profile.enabled == false then
@@ -975,6 +1030,9 @@ end
 
 -- True when this icon's slot should be drawn: its toggle is on, and an occupied
 -- trinket slot is shown only outside design mode (the WA hides an empty one).
+---@param self table
+---@param icon table
+---@param designing boolean
 function HUD.icon_should_show(self, icon, designing)
     local db = self:get_class_table()
     -- rawget: a missing toggle key must answer nil (ON by convention), never
@@ -1010,6 +1068,8 @@ HUD.known_names = HUD.known_names or {}
 -- data, falling back to the id on a cold book (never nil). Nil when the slot
 -- carries no spell at all (an unresolved rogue slot) - the caller then defers
 -- to the provider's own verdict.
+---@param slot table
+---@return number|string|nil, number|string|nil
 local function hud_known_query(slot)
     local spell = slot and slot.spell or nil
     if spell == nil then
@@ -1060,6 +1120,7 @@ end
 -- could not answer the question (fail-visible). Only a confirmed "not_known"
 -- hides the icon (leveling: the spell is not in the book yet). A slot without
 -- a query, or a client without a knowledge probe, shows (never a guess).
+---@param slot table
 local function compute_spell_known(slot)
     if type(slot) ~= "table" then
         return true
@@ -1122,6 +1183,9 @@ end
 -- clock reads per tick); the optional argument keeps direct callers (tests/other modules)
 -- byte-compatible. A caller-supplied secret time still fails closed through plain_time
 -- and the final probe below.
+---@param slot table
+---@param now number?
+---@return boolean?
 function HUD.spell_known_allows(slot, now)
     if slot == nil or slot.inv_slot ~= nil then
         return true
@@ -1171,6 +1235,9 @@ end
 --=========================================================================================
 -- Icon size that makes `count` icons with `spacing` between them exactly as wide as the
 -- mainhand bar's visible outline.
+---@param self table
+---@param count number
+---@param spacing number
 function HUD.matched_icon_size(self, count, spacing)
     local db_hand = self:get_hand_table("mainhand") or {}
     local outline = db_hand.border_width or 0
@@ -1182,6 +1249,9 @@ end
 -- (a dead spell, runeless-Era Mangle) draws nothing and reserves no row width.
 -- icon.wanted is toggle-level (set by apply_settings / refresh_layout_cache);
 -- icon.last_hidden is liveness-level (observed by update_display).
+---@param icon table
+---@param designing boolean
+---@return boolean
 local function icon_effective(icon, designing)
     if designing then
         return icon.wanted == true
@@ -1189,6 +1259,7 @@ local function icon_effective(icon, designing)
     return icon.wanted and icon.last_hidden ~= true
 end
 
+---@param self table
 function HUD.apply_settings(self)
     self = self or ST
     if not HUD.frame and type(HUD.ensure_created) == "function" then
@@ -1305,6 +1376,7 @@ end
 -- pending branch applies it (through apply_settings, which reads the same
 -- icon_effective liveness) once combat lifts. Creation stays lockdown-gated in
 -- ensure_created.
+---@param self table
 function HUD.reflow_row(self)
     self = self or ST
     local frame = HUD.frame
@@ -1366,6 +1438,7 @@ end
 --=========================================================================================
 -- Settings-change detection (options, drags, trinket occupancy)
 --=========================================================================================
+---@param self table
 function HUD.refresh_layout_cache(self)
     local db = self:get_class_table()
     local cache = HUD.layout_cache
@@ -1384,6 +1457,7 @@ function HUD.refresh_layout_cache(self)
     end
 end
 
+---@param self table
 function HUD.layout_changed(self)
     local db = self:get_class_table()
     local cache = HUD.layout_cache
@@ -1411,6 +1485,7 @@ end
 
 -- Positions are stored as float-safe offsets from UIParent's centre; the frame is
 -- scaled, so the maths converts through the scale (the guide's drag maths).
+---@param self table
 function HUD.save_position(self)
     self = self or ST
     local frame = HUD.frame
@@ -1439,6 +1514,7 @@ end
 --=========================================================================================
 -- Per-icon state -> visuals (archive 368-415)
 --=========================================================================================
+---@param r number
 function HUD.format_time(r)
     if r < WARN_SECONDS then
         return string.format("%.1f", r)
@@ -1459,6 +1535,8 @@ end
 -- The spell a slot's cooldown belongs to: the descriptor's optional override first (frozen
 -- slot contract), then the slot's own spell. Trinket slots have no duration-object API on
 -- this client (bench/forever_hud_api_2026-11-08.md §7) and are never object-painted.
+---@param icon table
+---@return number?
 function HUD.cooldown_spell(icon)
     local slot = icon and icon.slot
     if type(slot) ~= "table" or slot.inv_slot ~= nil then
@@ -1484,6 +1562,7 @@ end
 -- (object, on_gcd, active); the state fields are nil when the client cannot answer. Only the
 -- non-secret handle and the NeverSecret isOnGCD/isActive fields leave the client - the
 -- object's own values are never read.
+---@param icon table
 local function acquire_cooldown_object(icon)
     local spell = HUD.cooldown_spell(icon)
     if spell == nil then
@@ -1505,6 +1584,8 @@ end
 
 -- Lazily build the native countdown binding for an icon. Failure is latched: a client that
 -- cannot build it keeps the object swipe and simply shows no fabricated text.
+---@param icon table
+---@return table?
 local function prepare_text_binding(icon)
     return hud_shared.prepare_text_binding(icon, api, TICK)
 end
@@ -1512,6 +1593,10 @@ end
 -- The warn colour without reading the number: the binding evaluates this curve against the
 -- (possibly secret-valued) remaining duration natively. Rebuilt only when the db colours
 -- change; a build that cannot create the curve keeps the plain text colour.
+---@param self table
+---@param icon table
+---@param db table
+---@param binding table
 local function update_text_color_curve(self, icon, db, binding)
     local warn_color = color_or(db.hud_text_warn_color, TEXT_WARN_COLOR_FALLBACK)
     local normal_color = color_or(db.hud_text_color, TEXT_COLOR_FALLBACK)
@@ -1523,11 +1608,16 @@ end
 
 -- Give the countdown text back to the numeric path: disable the native updates and drop the
 -- cached text state so the numeric branch re-applies its own string and colour.
+---@param icon table
 local function release_text_binding(icon)
     hud_shared.release_text_binding(icon)
     icon.text_color = nil
 end
 
+---@param self table
+---@param icon table
+---@param s table
+---@param now number
 function HUD.paint(self, icon, s, now)
     -- SEC-13 (2026-11-08): a secret value may not be branched on - even `== true` raises.
     -- api.is_secret (issecretvalue) is the only legal question, and it is an exact no-op on
@@ -1834,6 +1924,9 @@ end
 -- on looping clocks, so the swipes and numbers run while the row is being positioned.
 -- Paladin slot keys keep the archive's samples; an unknown slot returns nil so the
 -- caller renders its live state instead.
+---@param self table
+---@param slot table
+---@param now number
 function HUD.preview_state(self, slot, now)
     local s = PREVIEW_STATE
     s.remaining, s.duration, s.start, s.reverse = nil, nil, nil, nil
@@ -1890,11 +1983,14 @@ local STATE_CUE_FIELDS = { "reverse", "desaturate", "restricted", "usable", "in_
     "glow", "count", "texture", "recorder" }
 local SAFE_STATE = {}
 
+---@param s table?
+---@return table?
 local function scrub_secret_state(s)
     local probe = api.is_secret
     if type(probe) ~= "function" or type(s) ~= "table" then
         return s
     end
+    ---@cast s table
     local dirty = probe(s.hidden) and true or false
     if not dirty then
         for i = 1, #STATE_NUMBER_FIELDS do
@@ -1951,6 +2047,7 @@ end
 --=========================================================================================
 -- Per-frame update (archive 525-568), called from the driver frame
 --=========================================================================================
+---@param self table
 function HUD.update_display(self)
     self = self or ST
     local frame = HUD.frame
@@ -2066,6 +2163,8 @@ function HUD.update_display(self)
     end
 end
 
+---@param self table
+---@param elapsed number?
 function HUD.on_update(self, elapsed)
     self = self or ST
     local frame = HUD.frame

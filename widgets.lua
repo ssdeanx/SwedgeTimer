@@ -21,7 +21,9 @@ st.widgets = st.widgets or {}
 
 -- Optional client globals (captured at load, the hud.lua convention): both degrade to a
 -- silent no-op when absent.
+---@type function?
 local play_sound_file = rawget(_G, "PlaySoundFile")
+---@type function?
 local stop_sound = rawget(_G, "StopSound")
 
 -- The addon object is created later in the load order (main.lua); resolved lazily and
@@ -60,9 +62,10 @@ local function sound_channel()
         -- absent instead of materialising a defaults row on a live profile.
         local class_db = type(ST.player_class) == "string"
             and rawget(profile, ST.player_class) or nil
+        ---@type string?
         local channel = type(class_db) == "table" and rawget(class_db, "sound_channel") or nil
         if type(channel) ~= "string" then
-            channel = rawget(profile, "sound_channel")
+            channel = rawget(profile, "sound_channel") --[[@as string?]]
         end
         if type(channel) == "string" then
             return channel
@@ -73,6 +76,8 @@ end
 
 -- One upvalue of a function by name, through the standard Lua debug API; nil when the
 -- API or the name is absent. pcall-guarded: probing must never raise.
+---@param func table
+---@param name string
 local function find_upvalue(func, name)
     -- Through _G: the debug library is absent on some clients (and is a plain global,
     -- not a declared one), so it is probed rather than referenced.
@@ -100,6 +105,8 @@ end
 -- single authoritative table instead of duplicating the 69 paths here. The
 -- "TadaFanfare" spot-check rejects any wrong table. Delete this bridge once the class
 -- module publishes the map (the lookup above prefers it).
+---@param ST ST?
+---@return table?
 local function recover_class_sound_map(ST)
     local class = ST and ST.player_class and ST[ST.player_class]
     if type(class) ~= "table" then
@@ -159,6 +166,7 @@ end
 -- Preview the sound registered under `key` (keys of the map / the option's values).
 -- Silent no-op when the key, the map or PlaySoundFile is missing. This is the widget's
 -- public entry point (the hover handler below uses it).
+---@param key string
 function st.widgets.preview_sound(key)
     if not play_sound_file then
         return
@@ -181,6 +189,7 @@ function st.widgets.preview_sound(key)
 end
 
 -- The hover handler the widget attaches to every list entry (archive 36-53).
+---@param item table
 local function item_on_enter(item)
     local value = item.userdata and item.userdata.value
     st.widgets.preview_sound(value)
@@ -226,6 +235,10 @@ do
 
         -- Hook every list item's hover after the list is (re)built.
         local orig_SetList = widget.SetList
+        ---@param self table
+        ---@param list table
+        ---@param order string
+        ---@param itemType table
         widget.SetList = function(self, list, order, itemType)
             orig_SetList(self, list, order, itemType)
             if self.pullout and self.pullout.items then

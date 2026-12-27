@@ -127,6 +127,8 @@ end
 
 -- Defaults for the reset paths: the current class's defaults, then the shared class
 -- defaults (the `**` chain config.lua assembles).
+---@param key string
+---@return boolean|number|string|table|nil
 local function class_default(key)
     local cls = ST.defaults and ST.defaults.profile and ST.defaults.profile[ST.player_class]
     if cls then
@@ -142,6 +144,9 @@ local function class_default(key)
 end
 
 -- Hand-level defaults: the class's hand table, then its `**` (ST.bar_defaults).
+---@param hand string
+---@param key string
+---@return boolean|number|string|table|nil
 local function hand_default(hand, key)
     local cls = ST.defaults and ST.defaults.profile and ST.defaults.profile[ST.player_class]
     if cls then
@@ -162,6 +167,7 @@ end
 -- offset from UIParent's centre in UIParent units - the domain the elements' own db keys
 -- and apply functions already use.
 --=========================================================================================
+---@param frame table
 local function centre_offsets(frame)
     local s = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
     local cx, cy = frame:GetCenter()
@@ -172,11 +178,13 @@ local function centre_offsets(frame)
     return cx * s - ux, cy * s - uy
 end
 
+---@param frame table
 local function screen_size(frame)
     local s = (frame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
     return (frame:GetWidth() or 0) * s, (frame:GetHeight() or 0) * s
 end
 
+---@param frame table
 local function screen_rect(frame)
     local l, r, t, b = frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom()
     if not (l and r and t and b) then
@@ -201,6 +209,9 @@ end
 
 -- Move a target frame's centre to the given offsets through the same SetPoint pattern
 -- its own apply path uses (offset divided by the frame's scale).
+---@param frame table
+---@param x number
+---@param y number
 local function move_centre(frame, x, y)
     local s = frame:GetScale() or 1
     if s <= 0 then
@@ -213,6 +224,7 @@ end
 --=========================================================================================
 -- Chrome: the layer (veil + grid), the centre guides, the overlays
 --=========================================================================================
+---@param i number
 local function grid_line(i)
     local t = grid_lines[i]
     if not t then
@@ -231,6 +243,10 @@ local function draw_grid()
     local h = UIParent:GetHeight() or 768
     local cx, cy = w / 2, h / 2
     local n = 0
+    ---@param vertical boolean
+    ---@param offset number
+    ---@param major boolean
+    ---@param axis? boolean
     local function put(vertical, offset, major, axis)
         n = n + 1
         local t = grid_line(n)
@@ -277,6 +293,7 @@ end
 -- An options window counts as open while this addon's AceConfig floating dialog is
 -- shown, or while the Classic Interface Options window (which hosts the AddToBlizOptions
 -- embed) is shown. Every read is nil-safe: a missing global or library reports "closed".
+---@return boolean
 local function options_window_open()
     -- Read through _G: the global is a client-provided frame, and a direct reference is
     -- an undefined-global for the analyzer on clients whose frame is named/loaded
@@ -378,6 +395,8 @@ local function ensure_guides()
 end
 
 -- gx / gy: the vertical / horizontal guide line offsets to light (nil hides that line).
+---@param gx number?
+---@param gy number?
 local function show_guides(gx, gy)
     if not guides then
         if not (gx or gy) then return end
@@ -403,6 +422,8 @@ end
 -- (grab offset captured on drag start), so moving the target never feeds back into the
 -- cursor position and the overlays are free to ride their targets.
 --=========================================================================================
+---@param o table
+---@param hot boolean
 local function overlay_paint(o, hot)
     local a_fill = hot and 0.14 or 0.06
     if o.dragging then a_fill = 0 end -- see the element itself while placing it
@@ -417,6 +438,11 @@ end
 -- Candidate guide lines: every OTHER shown element's box lines within reach, filled into
 -- the module's reusable lists (design.lua reuses the slot tables, so the tick does not
 -- allocate once the slots exist). Registered snap templates offer their cells' lines too.
+---@param o table
+---@param l number
+---@param r number
+---@param t number
+---@param b number
 local function collect_lines(o, l, r, t, b)
     local lines_x, lines_y = DM.lines_x, DM.lines_y
     local nx, ny = 0, 0
@@ -457,6 +483,7 @@ end
 
 local drag_tick -- forward declaration
 
+---@param i number
 local function make_overlay(i)
     -- Split in two frames: the INPUT button (drag/click/tooltip) lives at the
     -- FULLSCREEN strata, below the options panel, so it can never swallow the panel's
@@ -561,6 +588,7 @@ end
 -- While dragging: the desired centre is the grab offset plus the cursor travel; align /
 -- grid / centre-force come from design.lua. The snapped result moves the real frame
 -- live and the active guide lines are drawn.
+---@param self table
 drag_tick = function(self)
     if not self.dragging then return end
     local f = self.target
@@ -599,10 +627,15 @@ drag_tick = function(self)
         end
     end
     show_guides(gx, gy)
+    ---@cast sx number
+    ---@cast sy number
     move_centre(f, sx, sy)
     self.live_x, self.live_y = sx, sy
 end
 
+---@param o table
+---@param desc table
+---@param frame table?
 local function attach(o, desc, frame)
     o.desc, o.target = desc, frame
     local box = frame
@@ -641,6 +674,8 @@ local function attach(o, desc, frame)
     overlay_paint(o, false)
 end
 
+---@param desc table
+---@return table?
 local function element_frame(desc)
     local okc, frame = pcall(desc.get_frame)
     if not okc then
@@ -649,6 +684,7 @@ local function element_frame(desc)
     return frame
 end
 
+---@param desc table
 local function element_available(desc)
     if type(desc.available) ~= "function" then
         return true
@@ -690,6 +726,7 @@ end
 --=========================================================================================
 DM.registry = DM.registry or D.new_registry()
 
+---@param desc table
 local function register(desc)
     local norm, err = DM.registry:register(desc)
     if not norm then
@@ -703,6 +740,7 @@ end
 -- shared descriptors below. The shared registry therefore never names a class;
 -- an inactive class simply has no elements in it. Returns the normalised
 -- descriptor, or nil (with the module's own one-line notice) when it is invalid.
+---@param desc table
 function DM.register_element(desc)
     return register(desc)
 end
@@ -711,15 +749,19 @@ end
 -- (the module's own save/restore path), so its x/y/point/scale keys stay authoritative.
 local HAND_TITLES = { mainhand = "Mainhand bar", offhand = "Offhand bar", ranged = "Ranged bar" }
 
+---@param hand string
 local function bar_descriptor(hand)
     return {
         key = "bar_" .. hand,
         title = HAND_TITLES[hand] or (hand .. " bar"),
+        ---@return table?
         get_frame = function()
             if not ST.interfaces_are_initialised then return nil end
             local hand_tbl = ST[hand]
             return hand_tbl and hand_tbl.anchor_frame
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local frame = ST[hand] and ST[hand].anchor_frame
             if not frame then return end
@@ -744,6 +786,7 @@ local function bar_descriptor(hand)
         end,
         lock = {
             get = function() return ST:get_class_table().timers_locked ~= false end,
+            ---@param locked boolean
             set = function(locked)
                 ST:get_class_table().timers_locked = locked
                 if locked then
@@ -776,6 +819,8 @@ register({
         end
         return st.hud and st.hud.frame
     end,
+    ---@param x number
+    ---@param y number
     save = function(x, y)
         local hdb = db()
         hdb.hud_x = floor(x + 0.5)
@@ -790,6 +835,7 @@ register({
     end,
     lock = {
         get = function() return db().hud_locked ~= false end,
+        ---@param locked boolean
         set = function(locked)
             db().hud_locked = locked
             if st.hud then st.hud.apply_settings(ST) end
@@ -804,6 +850,8 @@ register({
     key = "rottext",
     title = "Rotation label",
     get_frame = function() return st.rotation_text and st.rotation_text.frame end,
+    ---@param x number
+    ---@param y number
     save = function(x, y)
         local frame = st.rotation_text and st.rotation_text.frame
         if not frame then return end
@@ -828,6 +876,7 @@ register({
     end,
     lock = {
         get = function() return db().rotation_label_locked ~= false end,
+        ---@param locked boolean
         set = function(locked)
             db().rotation_label_locked = locked
             if st.rotation_text then st.rotation_text.apply_settings(ST) end
@@ -841,6 +890,8 @@ register({
     key = "nag",
     title = "Next action guide",
     get_frame = function() return st.nextaction_ui and st.nextaction_ui.frame end,
+    ---@param x number
+    ---@param y number
     save = function(x, y)
         local ndb = db()
         ndb.nextaction_x = floor(x + 0.5)
@@ -855,6 +906,7 @@ register({
     end,
     lock = {
         get = function() return db().nextaction_locked ~= false end,
+        ---@param locked boolean
         set = function(locked)
             db().nextaction_locked = locked
             if st.nextaction_ui then st.nextaction_ui.apply_settings(ST) end
@@ -869,6 +921,8 @@ register({
     title = "Practice panel",
     available = function() return st.practice_ui ~= nil and st.practice_ui.is_active() == true end,
     get_frame = function() return st.practice_ui and st.practice_ui.panel end,
+    ---@param x number
+    ---@param y number
     save = function(x, y)
         local panel = st.practice_ui and st.practice_ui.panel
         if not panel then return end
@@ -892,6 +946,7 @@ register({
 -- paladin JotC mini-bar, the CD icon group, the enemy swing bar) are
 -- deliberately NOT separate targets: they are children of the bar frame and
 -- move with the bar overlay.
+---@param key string
 local function practice_delegate(key)
     local pui = st.practice_ui
     local targets = pui and pui.design_targets
@@ -907,10 +962,13 @@ local function practice_delegate(key)
     return nil
 end
 
+---@param key string
+---@param title string
 local function practice_descriptor(key, title)
     return {
         key = key,
         title = title,
+        ---@return table?
         get_frame = function()
             local d = practice_delegate(key)
             if d then
@@ -931,6 +989,8 @@ local function practice_descriptor(key, title)
             end
             return false
         end,
+        ---@param x number
+        ---@param y number
         save = function(x, y)
             local d = practice_delegate(key)
             if d and d.save then
@@ -962,6 +1022,7 @@ register(practice_descriptor("practice_warrior_report", "Warrior Execute report"
 --=========================================================================================
 DM.templates = DM.templates or { list = {}, by_id = {}, count = 0 }
 
+---@param t table
 function DM.register_template(t)
     local norm, err = D.normalise_template(t)
     if not norm then
@@ -980,6 +1041,7 @@ function DM.register_template(t)
     return norm
 end
 
+---@param id string
 function DM.unregister_template(id)
     local tpls = DM.templates
     local tpl = tpls.by_id[id]
@@ -1029,13 +1091,18 @@ end
 
 -- The bars have no per-frame "designing" preview in this build, so design mode shows the
 -- class's bars directly and hands them back to the normal visibility logic on exit.
+---@param on boolean
 local function set_bars_designing(on)
     if not ST.interfaces_are_initialised then return end
     for hand in ST:iter_hands() do
         if ST[hand] and ST[hand].anchor_frame then
             if on then
-                ST:get_bar_frame(hand):Show()
-                ST:get_hiding_anchor_frame(hand):Show()
+                local bar_frame = ST:get_bar_frame(hand)
+                ---@cast bar_frame Frame
+                bar_frame:Show()
+                local hiding_frame = ST:get_hiding_anchor_frame(hand)
+                ---@cast hiding_frame Frame
+                hiding_frame:Show()
             else
                 ST:handle_bar_visibility(hand)
             end
@@ -1129,6 +1196,7 @@ function DM.is_locked()
     return drag_locked
 end
 
+---@param v boolean
 function DM.set_locked(v)
     drag_locked = v and true or false
     if control and control.lock_btn then
@@ -1174,6 +1242,7 @@ end
 
 -- The teardown is decorative + db lock flags only (no protected calls), which is what
 -- lets the combat path close design mode while the client is in lockdown.
+---@param quiet? boolean
 function DM.stop(quiet)
     if not active then return false end
     active = false
@@ -1202,6 +1271,7 @@ function DM.stop(quiet)
     return true
 end
 
+---@param quiet? boolean
 function DM.exit(quiet)
     if not active then
         if not quiet then ST:Print("Design mode is already off.") end

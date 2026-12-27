@@ -103,7 +103,7 @@ local LSM = LibStub("LibSharedMedia-3.0")
 ---@type LibCustomGlow
 local LCG = LibStub("LibCustomGlow-1.0")
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 
 st.nextaction_ui = st.nextaction_ui or {}
 local ui = st.nextaction_ui
@@ -135,6 +135,7 @@ local HOLD_CIRCLE_SIZE = 40
 -- The class module's ST.<CLASS>.guide table, or nil. Read at init and on every tick;
 -- the reader never allocates. A class without a guide table (or a module without the
 -- two contract functions) leaves the whole UI inert: no frame ever exists.
+---@param self table
 function ui.get_provider(self)
     local class_module = self[self.player_class or ""]
     local guide = class_module and class_module.guide
@@ -149,6 +150,8 @@ end
 -- Icon helpers (archive create_wa_icon; icons come from compat's GetSpellInfo so both
 -- the classic icon-path and the Mainline icon-id shapes work)
 --=========================================================================================
+---@param spell_id number|string|nil
+---@return number|string?
 local function get_spell_icon(spell_id)
     if not spell_id then
         return nil
@@ -158,6 +161,10 @@ end
 
 -- WA icon zoom crops zoom/2 off each texture edge; keepAspectRatio additionally
 -- narrows the horizontal range for non-square icons (center crop).
+---@param tex table
+---@param zoom? number
+---@param aspect_width? number
+---@param aspect_height? number
 local function set_icon_texcoords(tex, zoom, aspect_width, aspect_height)
     local crop = (zoom or 0) / 2
     local left, right, top, bottom = crop, 1 - crop, crop, 1 - crop
@@ -171,6 +178,12 @@ end
 
 -- One WA-style icon: full texture, "Blizzard Dialog" border, optional inverse
 -- cooldown swipe. Created at alpha 0; visibility is driven by the fade system.
+---@param parent table
+---@param name_suffix string
+---@param width number
+---@param height number
+---@param spell_id number|string|nil
+---@param opts? table
 local function create_wa_icon(parent, name_suffix, width, height, spell_id, opts)
     opts = opts or {}
     local icon = CreateFrame("Frame", addon_name .. "NextAction" .. name_suffix, parent)
@@ -220,6 +233,8 @@ end
 -- One slot's icon from its descriptor (see the optional display fields in the header):
 -- a plain centred icon by default, with an optional overlay icon (the twist composite)
 -- and an optional caption fontstring (the filler icons).
+---@param frame table
+---@param slot table
 local function build_slot_icon(frame, slot)
     local size = slot.size
     local width = (size and size[1]) or BASE_ICON_SIZE
@@ -267,12 +282,16 @@ end
 --=========================================================================================
 local fade_elements = {}
 
+---@param frame table
+---@param instant? boolean
 local function register_fade(frame, instant)
     local el = { frame = frame, current = 0, target = 0, instant = instant }
     fade_elements[#fade_elements + 1] = el
     return el
 end
 
+---@param el table
+---@param target number
 local function set_fade_target(el, target)
     el.target = target
     if el.instant and el.current ~= target then
@@ -281,6 +300,7 @@ local function set_fade_target(el, target)
     end
 end
 
+---@param elapsed number
 local function animate(elapsed)
     local step = elapsed / FADE_DURATION
     for i = 1, #fade_elements do
@@ -299,6 +319,7 @@ end
 --=========================================================================================
 -- Frame construction (archive geometry; practice and edit-mode couplings removed)
 --=========================================================================================
+---@param self table
 function ui.init(self)
     if ui.frame then
         return
@@ -447,6 +468,7 @@ end
 --=========================================================================================
 -- One hand's swing state counts as live when the engine is reporting a real cycle
 -- (a zero/absent speed or a full bar is a stopped or never-started hand).
+---@param d table?
 local function has_live_swing(d)
     return d ~= nil and d.speed ~= nil and d.speed > 0
         and d.ends_at ~= nil and d.start ~= nil and d.is_full ~= true
@@ -457,6 +479,7 @@ end
 -- NOT an st.is_mainline gate: the Forever client is Mainline-code but must show the
 -- guide, and the Retail stand-in never reports a swing start, so the swing state keeps
 -- it hidden there.
+---@param self table
 function ui.should_show(self)
     if not ui.get_provider(self) then
         return false
@@ -490,6 +513,9 @@ end
 -- Applies a started-or-updated cooldown swipe once per cooldown, following the
 -- codebase's cooldown_set flag pattern (archive rule). An upward jump in remaining
 -- means a new cooldown started without an observed gap (e.g. a spell-queued recast).
+---@param icon table
+---@param remaining number
+---@param full_duration? number
 local function set_icon_cooldown(icon, remaining, full_duration)
     remaining = remaining or 0
     if remaining > (icon.cooldown_prev or 0) + 0.1 then
@@ -498,6 +524,7 @@ local function set_icon_cooldown(icon, remaining, full_duration)
     icon.cooldown_prev = remaining
     if remaining > 0 then
         if not icon.cooldown_set then
+            ---@cast full_duration number
             icon.cooldown:SetCooldown(api.get_time() - (full_duration - remaining), full_duration)
             icon.cooldown_set = true
         end
@@ -518,6 +545,9 @@ end
 -- is the length LibClassicDurations reported for this aura (Era/TBC only) or nil, in
 -- which case the slot's own swipe_duration applies — identical behaviour on every
 -- family where the library does not load.
+---@param icon table
+---@param expires number?
+---@param full_duration? number
 local function set_seal_icon_cooldown(icon, expires, full_duration)
     local remaining = 0
     if expires and expires > 0 then
@@ -531,6 +561,9 @@ end
 
 -- Rotation text (the provider's pattern key resolved through its display map) and
 -- the static "Next action:" label.
+---@param self table
+---@param provider table
+---@param inputs table
 local function update_texts(self, provider, inputs)
     local frame = ui.frame
     local db = self:get_class_table()
@@ -554,6 +587,8 @@ end
 -- the icon). The check is dynamic: training a rank from a trainer or spending a talent
 -- immediately allows the slot on the next tick without requiring a reload.
 --=========================================================================================
+---@param slot table
+---@return number|string|nil, number|string|nil
 local function nextaction_known_query(slot)
     local spell = slot and (slot.spell_id or slot.spell) or nil
     if spell == nil then
@@ -582,6 +617,7 @@ end
 -- Forever-only gate (the Forever guide slots carry their rank ids): a slot whose
 -- spell the client CONFIRMS is not learned yet draws nothing. Every other family,
 -- slots without a spell query, and a client that cannot answer keep the icon.
+---@param slot table
 local function slot_known_allows(slot)
     if st.family ~= "FOREVER" or type(slot) ~= "table" then
         return true
@@ -616,6 +652,10 @@ ui.slot_known_allows = slot_known_allows
 -- the provider's slot keys; each one maps to that slot's icon. out.inputs_unknown
 -- (M6) suppresses every advice target and paints the label as "…": the provider has
 -- told us its core timing reads are unusable, so showing an action would be a guess.
+---@param self table
+---@param provider table
+---@param inputs table
+---@param out table
 local function display_active(self, provider, inputs, out)
     local frame = ui.frame
     local db = self:get_class_table()
@@ -759,6 +799,9 @@ end
 -- Idle: no active guidance (reachable only with the "always" visibility key). The
 -- archive shows the seal opener dimmed (the paladin slot declares idle_alpha 0.5),
 -- with no swipes or glow. Unlearned slots draw nothing (leveling).
+---@param self table
+---@param provider table
+---@param inputs table
 local function display_idle(self, provider, inputs)
     local frame = ui.frame
     local icons = ui.icons
@@ -826,6 +869,8 @@ st.guard.label("nextaction", "Next action")
 --=========================================================================================
 -- Per-frame update (driven by the class hook and by the frame's own OnUpdate)
 --=========================================================================================
+---@param self table
+---@param frame_elapsed? number
 function ui.update(self, frame_elapsed)
     local frame = ui.frame
     if not frame then
@@ -919,6 +964,8 @@ function ui.update(self, frame_elapsed)
     end
 end
 
+---@param self table
+---@param hand string
 function ui.on_bar_update(self, hand)
     -- Drive from whichever hand the class actually swings: melee classes fire on the
     -- mainhand tick, and the hunter at range only ever has a ranged cycle (its class
@@ -935,6 +982,7 @@ end
 --=========================================================================================
 -- Re-reads settings and applies them to the live frame; used at init and by the
 -- options panel (call with or without the addon instance).
+---@param self table
 function ui.apply_settings(self)
     self = self or ST
     local frame = ui.frame

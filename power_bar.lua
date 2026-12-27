@@ -165,6 +165,9 @@ pb.COSTSEG_WARN_COLOR = { 0.50, 0.08, 0.08, 0.95 }
 
 -- Fill fraction in [0, 1], or nil when either value is not a usable number or the
 -- maximum is not positive (unknown is not "empty").
+---@param value number?
+---@param max_value number?
+---@return number?
 function pb.fraction(value, max_value)
     local current = tonumber(value)
     local maximum = tonumber(max_value)
@@ -180,6 +183,8 @@ function pb.fraction(value, max_value)
     return current / maximum
 end
 
+---@param power_type number?
+---@return number[]
 function pb.color_for(power_type)
     if power_type == pb.POWER_MANA then return pb.COLOR_MANA end
     if power_type == pb.POWER_RAGE then return pb.COLOR_RAGE end
@@ -191,6 +196,8 @@ end
 
 -- Whole-number label: power is reported as an integer, but a float reading is
 -- rounded rather than truncated (the same rule the swing bar texts use).
+---@param value number?
+---@return string?
 function pb.format_value(value)
     local number = tonumber(value)
     if number == nil then
@@ -204,6 +211,9 @@ end
 
 -- Nil-safe enable rule: only an explicit false turns the bar off; the profile and
 -- class master switches also gate it. A sandbox without either table is off.
+---@param class_db table?
+---@param profile_db table?
+---@return boolean
 function pb.enabled_for(class_db, profile_db)
     if type(class_db) ~= "table" then
         return false
@@ -220,6 +230,10 @@ end
 -- Which bar row owns the bar: the offhand when the class uses one (the bottom-most
 -- melee row), else the mainhand, else the ranged row when both melee rows are disabled.
 -- nil when none is available - the caller hides.
+---@param mainhand_available boolean
+---@param offhand_available boolean
+---@param ranged_available boolean
+---@return string?
 function pb.anchor_choice(mainhand_available, offhand_available, ranged_available)
     if offhand_available == true then
         return "offhand"
@@ -235,6 +249,8 @@ end
 
 -- Clamp the configured height into the shipped range; a nil/garbage value reads the
 -- shipped default height (pb.DEFAULT_HEIGHT).
+---@param class_db table?
+---@return number
 function pb.height_for(class_db)
     local height = class_db and tonumber(class_db.power_bar_height)
     if height == nil then
@@ -253,6 +269,8 @@ end
 -- track. Keeping the inset means the fraction the StatusBar paints is
 -- fraction * (width - 2 * BAR_PADDING) - exactly the pixel width the old SetWidth path
 -- computed - so the visible geometry does not change with the secret-safe widget.
+---@param width number
+---@param height number
 function pb.fill_dimensions(width, height)
     local track_width = tonumber(width) or pb.DEFAULT_WIDTH
     local track_height = tonumber(height) or pb.DEFAULT_HEIGHT
@@ -272,6 +290,8 @@ end
 -- via config_presets.lua with dashboard + options toggles; the reverse-fill
 -- geometry remains UNCONFIRMED in-client until the P-geo probe passes on
 -- Forever (bench/audit228_castcost §7 phase i).
+---@param class_db table?
+---@return boolean
 function pb.costseg_enabled_for(class_db)
     return type(class_db) == "table" and class_db.power_bar_costseg_enabled == true
 end
@@ -280,6 +300,9 @@ end
 -- unaffordable, otherwise a ghost tint (the power colour lightened halfway to
 -- white, cached per type so the paint latch can compare table identity).
 -- Arithmetic here touches only the module's own plain colour constants.
+---@param power_type number
+---@param insufficient boolean?
+---@return number[]
 function pb.costseg_color_for(power_type, insufficient)
     if insufficient == true then
         return pb.COSTSEG_WARN_COLOR
@@ -313,10 +336,15 @@ end
 -- divides or formats it. A type match with no numeric (or secret-opaque) cost
 -- hides rather than falling through to a later entry: one spell, one primary
 -- cost.
+---@param costs table
+---@param power_type number?
+---@param secret_fn fun(value: table|string|number|boolean|nil): boolean
+---@return table?
 function pb.select_cost_entry(costs, power_type, secret_fn)
     if type(costs) ~= "table" then
         return nil
     end
+    ---@param value number
     local function secret(value)
         if type(secret_fn) == "function" then
             return secret_fn(value) == true
@@ -366,6 +394,9 @@ end
 -- this test: the offhand row owns the bottom slot for as long as the class can use an
 -- offhand, so an idle (hidden) offhand keeps the power bar where the offhand appears
 -- instead of letting the bar hop between the hands every time the offhand idles out.
+---@param ST table
+---@param hand string
+---@return table?
 local function usable_hand_frame(ST, hand)
     local state = ST and ST[hand]
     local anchor = state and state.anchor_frame
@@ -378,6 +409,8 @@ local function usable_hand_frame(ST, hand)
     return anchor
 end
 
+---@param ST table
+---@return table?, string?
 local function choose_anchor(ST)
     -- Resolve each hand's enabled row ONCE per poll (the bar_is_enabled reads are
     -- the only cost; no screen-rect or visibility query).
@@ -405,8 +438,9 @@ end
 -- Fail-closed secret probe for every value the cost segment touches: compat's
 -- api.is_secret already refuses-to-answer => secret; a missing probe (classic
 -- clients, sandboxes) is the documented no-secret no-op. type()/== nil only.
+---@param value table|string|number|boolean|nil
 local function is_secret_value(value)
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) == "table" and type(api.is_secret) == "function" then
         local ok, answer = pcall(api.is_secret, value)
         if not ok then
@@ -447,6 +481,8 @@ end
 -- resize or the hunter melee stack follows with no re-point (the owning frame is the
 -- same frame; its rect change is already reflected by the client). Strata/level are
 -- changed out of combat (a non-secure frame, but the profile pass owns those fields).
+---@param ST table
+---@param anchor table
 local function layout(ST, anchor)
     local frame = pb.frame
     if type(ST) ~= "table" then
@@ -523,6 +559,7 @@ end
 -- insufficientPower bool (compat degrades a secret answer to nil = default
 -- ghost tint); current power is never read here. Any missing piece hides the
 -- segment and leaves the base bar untouched.
+---@param state table
 local function paint_costseg(state)
     local frame = pb.frame
     if frame == nil or frame.costseg == nil then
@@ -537,7 +574,7 @@ local function paint_costseg(state)
         hide_costseg()
         return
     end
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) ~= "table" or type(api.GetSpellPowerCost) ~= "function" then
         hide_costseg()
         return
@@ -573,6 +610,7 @@ local function paint_costseg(state)
     -- enum (present on every supported client, classic_era included);
     -- rawget so a client without the table passes nil (the API default,
     -- Immediate) instead of indexing a missing Enum.
+    ---@type table?
     local enum = rawget(_G, "Enum")
     local sb_interpolation = enum and enum.StatusBarInterpolation
     local immediate = nil
@@ -597,6 +635,7 @@ end
 -- divides or formats it - that is what the sanctioned sinks accept (SetMinMaxValues/
 -- SetValue: AllowedWhenTainted, BarValue aspect; SetText: AllowedWhenTainted, Text
 -- aspect). The colour is a constant palette entry keyed by the (non-secret) power type.
+---@param state table
 local function paint(state)
     local frame = pb.frame
     if frame == nil then
@@ -674,6 +713,9 @@ end
 -- shared st.power_bar_preview latch the warrior/druid queued hooks publish
 -- (phase ii-a). A preview stamped for another class is ignored, so a stale
 -- latch can never paint for a class that did not queue it. Read-only.
+---@param state table
+---@param api table
+---@param ST table
 local function resolve_cost_query(state, api, ST)
     local latch = pb.cast_query
     if type(latch) == "number" and not is_secret_value(latch) then
@@ -714,6 +756,7 @@ end
 -- A restricted (secret) reading is a PAINTED state: restricted=true, the raw values, and
 -- why=nil. It is never compared, divided or formatted - only handed to the StatusBar and
 -- the font string, whose bindings do the rendering.
+---@param ST table
 function pb.resolve(ST)
     local state = { why = nil }
     if pb.frame == nil then
@@ -738,7 +781,7 @@ function pb.resolve(ST)
     end
     state.anchor = anchor
     state.anchor_hand = anchor_hand
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) ~= "table" or type(api.UnitPowerType) ~= "function"
         or type(api.GetPlayerPower) ~= "function" then
         state.why = "no-api"
@@ -769,6 +812,7 @@ function pb.resolve(ST)
         return state
     end
     state.restricted = false
+    ---@cast max_value number
     if type(value) ~= "number" or type(max_value) ~= "number" or max_value <= 0 then
         state.why = "no-value"
         return state
@@ -788,6 +832,8 @@ end
 -- One refresh: gate settings, pick the owning bar, read the primary power through
 -- compat, then lay out and paint. Every genuinely unknown path hides; a restricted read
 -- is painted.
+---@param ST table
+---@param now? number
 function pb.update(ST, now)
     if pb.frame == nil then
         return
@@ -808,6 +854,7 @@ end
 
 -- Options call this after an appearance change so the fill/height repaint now
 -- rather than at the next driver tick.
+---@param ST table
 function pb.refresh(ST)
     if pb.frame == nil then
         return false
@@ -827,6 +874,7 @@ end
 -- stays armed, keeps the last paint, skips the body for a backoff window
 -- (10 s doubling to 60 s) and retries. The old shape removed the OnUpdate and
 -- hid the bar for the rest of the session.
+---@param ST table
 function pb.poll(ST)
     local now
     if st.api and type(st.api.get_time) == "function" then
@@ -898,7 +946,10 @@ local CAST_EVENTS = {
     "UNIT_SPELLCAST_CHANNEL_STOP",
 }
 
+---@param frame table
+---@param ST table
 local function register_events(frame, ST)
+    ---@param event string
     local function register_one(event)
         local valid = true
         if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
@@ -949,6 +1000,7 @@ end
 
 -- Build the bar, the driver and the event frame once. Called from main.lua's
 -- post_init after the swing bars are built and shown.
+---@param ST table
 function pb.init(ST)
     if pb.ready then
         return true

@@ -47,13 +47,18 @@ D.MIN_GRID = 8        -- archive EM.grid_step(): steps below 8 are treated as of
 --=========================================================================================
 -- Numbers
 --=========================================================================================
+---@return boolean
+---@type-narrows 1 "number"
+---@param v number|string|boolean|table|nil
 function D.is_number(v)
     return type(v) == "number"
 end
 
 -- The half-pixel the archive drops elements at when no grid (or no snap) is wanted
 -- (editmode.lua:276). nil for a non-number.
+---@param v number?
 function D.round_half(v)
+    ---@cast v number
     if not D.is_number(v) then return nil end
     return floor(v * 2 + 0.5) / 2
 end
@@ -61,7 +66,13 @@ end
 -- Quantise a centre so one of its edges lands on the grid (archive EM.snap 287 / 294):
 -- the edge is moved to the nearest grid line and the centre follows by the same delta,
 -- then the result is half-rounded. `step` nil / < MIN_GRID = no grid.
+---@param centre number?
+---@param edge number?
+---@param step number?
 function D.grid_centre(centre, edge, step)
+    ---@cast centre number
+    ---@cast edge number
+    ---@cast step number
     if not (D.is_number(centre) and D.is_number(edge)) then return nil end
     if not D.is_number(step) or step < D.MIN_GRID then
         return D.round_half(centre)
@@ -71,7 +82,11 @@ end
 
 -- Nearest grid multiple to a value when there is no edge to hang the quantisation on
 -- (a degenerate box); falls back to half-pixel rounding without a grid.
+---@param v number?
+---@param step number?
 function D.round_grid(v, step)
+    ---@cast v number
+    ---@cast step number
     if not D.is_number(v) then return nil end
     if not D.is_number(step) or step < D.MIN_GRID then
         return D.round_half(v)
@@ -81,7 +96,15 @@ end
 
 -- The gap between two intervals, zero when they overlap (archive alignment_lines 202-203:
 -- `max(0, l - mr, ml - r)`). nil when any input is missing.
+---@param a1 number?
+---@param a2 number?
+---@param b1 number?
+---@param b2 number?
 function D.interval_gap(a1, a2, b1, b2)
+    ---@cast a1 number
+    ---@cast a2 number
+    ---@cast b1 number
+    ---@cast b2 number
     if not (D.is_number(a1) and D.is_number(a2) and D.is_number(b1) and D.is_number(b2)) then
         return nil
     end
@@ -93,7 +116,13 @@ end
 --=========================================================================================
 -- Keep (or create) the slot `i` of a line list. The table is reused across calls, so a
 -- hot caller never allocates once its slots exist.
+---@param list table
+---@param i number
+---@param v number?
+---@param kind string
+---@param border number
 local function put(list, i, v, kind, border)
+    ---@cast v number
     local ln = list[i]
     if ln then
         ln.v, ln.kind, ln.border = v, kind, border
@@ -107,6 +136,9 @@ end
 -- their high edge (or the reverse) the two drawn borders overlap by the thinner one, so
 -- 2 px + 2 px reads as one 2 px line instead of a 4 px band. Same-kind lines and centres
 -- meet exactly.
+---@param mine table
+---@param cand table
+---@return number?
 function D.target_for(mine, cand)
     local overlap = min(mine.border or 0, cand.border or 0)
     if overlap > 0 then
@@ -120,7 +152,16 @@ end
 -- `n_mine` entries of `mine` and `n_lines` entries of `lines`. Returns the delta to apply
 -- and the line value hit (nil, nil when nothing is close enough). Ties keep the first hit
 -- (the archive's strict less-than), and the magnet is inclusive.
+---@param mine table
+---@param n_mine number?
+---@param lines table
+---@param n_lines number?
+---@param magnet number?
+---@return number?, number?
 function D.nearest(mine, n_mine, lines, n_lines, magnet)
+    ---@cast n_mine number
+    ---@cast n_lines number
+    ---@cast magnet number
     magnet = magnet or D.DEFAULT_MAGNET
     n_mine = n_mine or #mine
     n_lines = n_lines or #lines
@@ -140,7 +181,13 @@ end
 
 -- The screen centre (offset 0) attracts the box's centre line only (archive EM.align
 -- 260-263 calls nearest({mx[3]}, {xs[1]}) - the centre, never an edge).
+---@param mine table
+---@param n_mine number?
+---@param magnet number?
+---@return number?, number?
 function D.centre_magnet(mine, n_mine, magnet)
+    ---@cast n_mine number
+    ---@cast magnet number
     magnet = magnet or D.DEFAULT_MAGNET
     n_mine = n_mine or #mine
     local best_d
@@ -159,7 +206,19 @@ end
 -- Fill (or create) the box's own line list: left/bottom low edges, right/top high edges
 -- and the centre (archive EM.align 257-258). `mine_x`/`mine_y` are reusable scratch
 -- tables for hot callers; both are returned, or nil when the box is not fully known.
+---@param l number?
+---@param r number?
+---@param t number?
+---@param b number?
+---@param border number?
+---@param mine_x table?
+---@param mine_y table?
 function D.box_lines(l, r, t, b, border, mine_x, mine_y)
+    ---@cast l number
+    ---@cast r number
+    ---@cast t number
+    ---@cast b number
+    ---@cast border number
     if not (D.is_number(l) and D.is_number(r) and D.is_number(t) and D.is_number(b)) then
         return nil
     end
@@ -181,7 +240,33 @@ end
 -- lines_x/lines_y starting after the `nx`/`ny` already there, in the archive's order
 -- (lo, hi, mid), and returns the new counts. Slots are reused; a slot table is created
 -- only the first time.
+---@param lines_x table
+---@param nx number?
+---@param lines_y table
+---@param ny number?
+---@param l number?
+---@param r number?
+---@param t number?
+---@param b number?
+---@param border number?
+---@param mine_l number?
+---@param mine_r number?
+---@param mine_t number?
+---@param mine_b number?
+---@param reach number?
 function D.offer_lines(lines_x, nx, lines_y, ny, l, r, t, b, border, mine_l, mine_r, mine_t, mine_b, reach)
+    ---@cast mine_l number
+    ---@cast mine_r number
+    ---@cast mine_t number
+    ---@cast mine_b number
+    ---@cast nx number
+    ---@cast ny number
+    ---@cast l number
+    ---@cast r number
+    ---@cast t number
+    ---@cast b number
+    ---@cast border number
+    ---@cast reach number
     nx = nx or 0
     ny = ny or 0
     if not (D.is_number(l) and D.is_number(r) and D.is_number(t) and D.is_number(b)) then
@@ -209,7 +294,17 @@ end
 -- line; the smaller absolute delta wins, with the centre winning ties. Returns dx, dy
 -- (nil = free on that axis) and the guide lines that are active, gx, gy (the line value
 -- hit, in the same offsets-from-centre domain).
+---@param mine_x table
+---@param mine_y table
+---@param lines_x table
+---@param nx number?
+---@param lines_y table
+---@param ny number?
+---@param magnet number?
 function D.align(mine_x, mine_y, lines_x, nx, lines_y, ny, magnet)
+    ---@cast nx number
+    ---@cast ny number
+    ---@cast magnet number
     magnet = magnet or D.DEFAULT_MAGNET
     local dx, gx = D.centre_magnet(mine_x, #mine_x, magnet)
     local dx2, gx2 = D.nearest(mine_x, #mine_x, lines_x, nx, magnet)
@@ -226,7 +321,33 @@ end
 -- quantises its centre. `x`/`y` are the desired centre offsets; `l`/`r`/`t`/`b` the
 -- box's edges at that centre. Returns sx, sy and the guide lines active at the snap
 -- (gx/gy, nil when free on that axis - the grid and half-pixel cases report nothing).
+---@param x number?
+---@param y number?
+---@param l number?
+---@param r number?
+---@param t number?
+---@param b number?
+---@param lines_x table
+---@param nx number?
+---@param lines_y table
+---@param ny number?
+---@param magnet number?
+---@param grid number?
+---@param border number?
+---@param mine_x table?
+---@param mine_y table?
 function D.snap(x, y, l, r, t, b, lines_x, nx, lines_y, ny, magnet, grid, border, mine_x, mine_y)
+    ---@cast x number
+    ---@cast y number
+    ---@cast l number
+    ---@cast r number
+    ---@cast t number
+    ---@cast b number
+    ---@cast nx number
+    ---@cast ny number
+    ---@cast magnet number
+    ---@cast grid number
+    ---@cast border number
     if not (D.is_number(x) and D.is_number(y)) then return nil end
     magnet = magnet or D.DEFAULT_MAGNET
     local dx, dy, gx, gy
@@ -257,14 +378,25 @@ end
 
 -- Centre-force: while the modifier is held the element lands exactly on the screen
 -- centre on both axes (the archive's centre-magnet taken to its exact conclusion).
+---@param x number?
+---@param y number?
+---@param active boolean?
 function D.centre_force(x, y, active)
+    ---@cast x number
+    ---@cast y number
     if not active then return x, y end
     return 0, 0
 end
 
 -- Whether the offsets count as centred on the screen within the magnet (archive
 -- EM.centred 300-302); false for a non-number input.
+---@param x number?
+---@param y number?
+---@param magnet number?
 function D.centred(x, y, magnet)
+    ---@cast x number
+    ---@cast y number
+    ---@cast magnet number
     if not (D.is_number(x) and D.is_number(y)) then return false, false end
     magnet = magnet or D.DEFAULT_MAGNET
     return abs(x) <= magnet, abs(y) <= magnet
@@ -279,6 +411,12 @@ end
 -- offsets-from-centre domain as every other helper here. Each cell is { l, r, t, b }.
 -- nil for degenerate input (non-number size/origin, count below 1, non-number gap).
 -- Used both for widget geometry (the pips row) and for design-mode templates.
+---@param count number
+---@param size number
+---@param gap number
+---@param x number
+---@param y number
+---@param axis string?
 function D.row_boxes(count, size, gap, x, y, axis)
     if not (D.is_number(count) and D.is_number(size) and D.is_number(x) and D.is_number(y)) then
         return nil
@@ -325,6 +463,7 @@ end
 --              module's own lock seam, temporarily overridden while design mode runs
 -- Extra fields are kept by the shallow copy. `normalise_descriptor` returns a copy (the
 -- input is never mutated) or nil plus a clear error message.
+---@param desc table
 function D.normalise_descriptor(desc)
     if type(desc) ~= "table" then
         return nil, "descriptor must be a table"
@@ -377,6 +516,7 @@ end
 -- nil, error; keys must be unique. list/count are the ordered storage; each() walks it.
 function D.new_registry()
     local reg = { list = {}, by_key = {}, count = 0 }
+    ---@param desc table
     function reg:register(desc)
         local norm, err = D.normalise_descriptor(desc)
         if not norm then
@@ -417,6 +557,7 @@ end
 --   border     optional number / function() -> the cells' drawn edge thickness (the
 --              abutting-border rule)
 -- Extra fields are kept by the shallow copy; the callbacks are never called here.
+---@param t table?
 function D.normalise_template(t)
     if type(t) ~= "table" then
         return nil, "template must be a table"

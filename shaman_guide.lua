@@ -628,6 +628,10 @@ st.shaman_guide.FILLER_SHOCK_FROST = "FROST"
 --   fight_elapsed  seconds since combat start (the gather's fight stamp)
 --   searing_down   the fire slot affirmatively holds no Searing (the gather's reader)
 --   sod_observed   the MW rune was observed (the SoD latch on the ERA token)
+---@param family string
+---@param fight_elapsed number
+---@param searing_down boolean?
+---@param sod_observed boolean?
 function st.shaman_guide.get_searing_upkeep_due(family, fight_elapsed, searing_down, sod_observed)
     if searing_down ~= true then
         return false
@@ -660,6 +664,9 @@ end
 --   family      the client family token
 --   remaining   the earth-slot clock (0 = the slot is empty, nil = unknown)
 --   mw_observed the SoD MW-rune latch on the ERA token
+---@param family string
+---@param remaining number
+---@param mw_observed boolean?
 function st.shaman_guide.get_strength_of_earth_due(family, remaining, mw_observed)
     if type(remaining) ~= "number" then
         return false
@@ -683,6 +690,8 @@ end
 -- slot clock - on TBC the water slot carries Mana Spring (the SoD and Forever
 -- Mana Spring rows are PRE-PULL rows, HU-12). An unreadable slot feeds nil and
 -- never prompts.
+---@param family string
+---@param remaining number
 function st.shaman_guide.get_mana_spring_due(family, remaining)
     if family ~= "TBC" then
         return false
@@ -704,6 +713,8 @@ end
 -- Lightning Shield spell).
 --   family      the client family token
 --   mw_observed the SoD MW-rune latch on the ERA token (true = the SoD build)
+---@param family string
+---@param mw_observed boolean
 function st.shaman_guide.get_lightningshield_family_gate(family, mw_observed)
     if family == "WRATH" or family == "FOREVER" then
         return true
@@ -720,6 +731,7 @@ end
 -- gather states the choice from the player's own option (the shaman's
 -- guide_filler_shock key), and a nil choice reads as the APL's default (Earth
 -- Shock).
+---@param inputs table
 local function uses_frost_shock_filler(inputs)
     return st.family == "TBC"
         and inputs.filler_shock == st.shaman_guide.FILLER_SHOCK_FROST
@@ -728,6 +740,7 @@ end
 -- "Off cooldown": nothing left to wait for. gather filters the GCD echo before the
 -- inputs reach this module, so a positive value is a real cooldown. NaN reads as
 -- ready (NaN > 0 is false), matching the historical Stormstrike treatment.
+---@param remaining number
 local function is_off_cooldown(remaining)
     return not (type(remaining) == "number" and remaining > 0)
 end
@@ -737,6 +750,7 @@ end
 -- numeric (nil/NaN never hold), and the ICD must be live (> 0): an elapsed ICD is no
 -- reason to wait. swing_remaining <= 0 (the swing is landing now) also presses: the
 -- next tick re-evaluates against the fresh swing.
+---@param inputs table
 local function should_delay_stormstrike(inputs)
     local wf = inputs.windfury_icd_remaining
     local swing = inputs.swing_remaining
@@ -750,6 +764,7 @@ end
 -- its own family. Wrath, Forever and every other family (including a nil offline
 -- family) never gate. Unknown age (nil/NaN) prompts as before, so every caller
 -- that predates the input keeps the exact old behaviour.
+---@param inputs table
 local function fs_fight_too_young(inputs)
     local gated = st.family == "TBC"
         or (st.family == "ERA" and inputs.flameshock_allowed == true)
@@ -763,6 +778,8 @@ end
 
 -- Pure: one engine tick. Reads `inputs`, writes the frozen display fields into the
 -- caller-owned `out` table and returns it. See the module header for the rule matrix.
+---@param inputs table
+---@param out table
 function st.shaman_guide.evaluate(inputs, out)
     inputs = inputs or {}
     if type(out) ~= "table" then
@@ -1143,6 +1160,8 @@ st.shaman_guide.practice_out = {}
 
 -- Pure: the practice ctx's resource bag (an empty table when the ctx carries none,
 -- so a reader never has to nil-check).
+---@param ctx table
+---@return table
 function st.shaman_guide.get_practice_resources(ctx)
     if type(ctx) == "table" and type(ctx.resources) == "table" then
         return ctx.resources
@@ -1153,6 +1172,8 @@ end
 -- Pure: the family the practice run is on: ctx.resources.family when the simulator
 -- states one, else the client's own family (st.family) - the same family token the
 -- engine's own gates read.
+---@param ctx table
+---@return string
 function st.shaman_guide.get_practice_family(ctx)
     local family = st.shaman_guide.get_practice_resources(ctx).family
     if type(family) ~= "string" or family == "" then
@@ -1164,6 +1185,7 @@ end
 -- Pure: the action under test. The contract's ctx names it last_action; "action",
 -- "pick", "pressed" and "choice" are accepted as aliases so the shared engine can
 -- name it either way. A non-string or an empty string reads as "nothing cast".
+---@param ctx table
 function st.shaman_guide.get_practice_pick(ctx)
     if type(ctx) ~= "table" then
         return nil
@@ -1182,6 +1204,8 @@ end
 -- Pure: write the frozen input set from a practice ctx into the caller's table.
 -- Every field this function owns is written on every call (nil when the ctx does
 -- not carry it), so a reused table never keeps a stale value.
+---@param ctx table
+---@param out table
 function st.shaman_guide.build_practice_inputs(ctx, out)
     local guide = st.shaman_guide
     out = out or {}
@@ -1231,6 +1255,8 @@ end
 
 -- Pure: the engine's verdict for a practice ctx. Returns the out table (the frozen
 -- display fields) and the inputs it was built from.
+---@param ctx table
+---@param out table
 function st.shaman_guide.practice_expected(ctx, out)
     local guide = st.shaman_guide
     local inputs = guide.build_practice_inputs(ctx, guide.practice_inputs)
@@ -1239,6 +1265,8 @@ function st.shaman_guide.practice_expected(ctx, out)
 end
 
 -- Pure: the short reason line for a verdict.
+---@param res table
+---@param inputs table
 function st.shaman_guide.practice_reason(res, inputs)
     local action = res and res.action
     if action == "weave" then
@@ -1256,6 +1284,8 @@ end
 -- nil means "cannot decide": an idle engine (no action), a hold (RIDE while a cast
 -- is in flight, WAIT while the Stormstrike is fished) or a missing guide module. The
 -- engine grades such a step UNKNOWN - it never records a wrong action.
+---@param ctx table
+---@param out table
 function st.shaman_guide.practice_step(ctx, out)
     local guide = st.shaman_guide
     if not (guide and guide.evaluate) then
@@ -1274,6 +1304,9 @@ end
 -- Pure: band a value against a band table (the same shape the shared engine's
 -- H.grade_band uses: the first band whose max the value fits wins, the open band
 -- is the fallback).
+---@param value number
+---@param bands table
+---@return string?
 function st.shaman_guide.band_grade(value, bands)
     if type(bands) ~= "table" then
         return nil
@@ -1306,6 +1339,7 @@ end
 -- judge, and D-S3 owns the Stormstrike hold.
 st.shaman_guide.PRACTICE_DRILL_PRIORITY = "shaman_enh_priority"
 
+---@param ctx table
 function st.shaman_guide.grade_enh_priority(ctx)
     local guide = st.shaman_guide
     if not (guide and guide.evaluate) then
@@ -1368,6 +1402,8 @@ st.shaman_guide.MW_STACK_FLOOR_DEFAULT = 5
 -- Pure: the Maelstrom stack floor for a family. The SoD case is the ERA token plus
 -- the observed MW rune (the SoD latch, bench/lessons.md); an Era-base client never
 -- observes the rune, so its floor is the MW5 instant (it has no weave at all).
+---@param family string
+---@param mw_observed boolean?
 function st.shaman_guide.get_mw_stack_floor(family, mw_observed)
     if family == "ERA" then
         if mw_observed == true then
@@ -1383,6 +1419,9 @@ end
 
 -- Pure: the weave marker fraction through weave.lua's model; nil when weave.lua is
 -- absent or the cast time is unresolvable (never a marker on a guess).
+---@param duration number
+---@param cast number
+---@param latency number
 function st.shaman_guide.get_weave_marker(duration, cast, latency)
     local weave = st.weave
     if not (weave and weave.get_marker_fraction) then
@@ -1392,6 +1431,10 @@ function st.shaman_guide.get_weave_marker(duration, cast, latency)
 end
 
 -- Pure: the clip amount through weave.lua's model; nil when weave.lua is absent.
+---@param now number
+---@param latency number
+---@param cast number
+---@param swing_ends_at number
 function st.shaman_guide.get_weave_clip(now, latency, cast, swing_ends_at)
     local weave = st.weave
     if not (weave and weave.get_clip_amount) then
@@ -1400,6 +1443,8 @@ function st.shaman_guide.get_weave_clip(now, latency, cast, swing_ends_at)
     return weave.get_clip_amount(now, latency, cast, swing_ends_at)
 end
 
+---@param ctx table
+---@return string?
 function st.shaman_guide.grade_mw_weave(ctx)
     local guide = st.shaman_guide
     local res = guide.get_practice_resources(ctx)
@@ -1474,6 +1519,8 @@ st.shaman_guide.SS_HOLD_LATENESS_BANDS = {
     { grade = "D" },
 }
 
+---@param ctx table
+---@return string?
 function st.shaman_guide.grade_stormstrike_hold(ctx)
     local guide = st.shaman_guide
     local res = guide.get_practice_resources(ctx)
@@ -1564,6 +1611,8 @@ st.shaman_guide.TOTEM_LATENESS_BANDS = {
 -- The due upkeep slot for a practice ctx: the air slot first (the sim's priority -
 -- Windfury before Grace of Air), then the fire slot (Magma before Searing, the
 -- TBC sim's order). nil when nothing is due.
+---@param ctx table
+---@param inputs table
 function st.shaman_guide.get_totem_upkeep_due(ctx, inputs)
     local guide = st.shaman_guide
     inputs = inputs or guide.build_practice_inputs(ctx, guide.practice_inputs)
@@ -1601,6 +1650,8 @@ function st.shaman_guide.get_totem_upkeep_due(ctx, inputs)
     return nil
 end
 
+---@param ctx table
+---@return string?
 function st.shaman_guide.grade_totem_upkeep(ctx)
     local guide = st.shaman_guide
     local res = guide.get_practice_resources(ctx)

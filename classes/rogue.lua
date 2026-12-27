@@ -80,7 +80,7 @@ local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 st.class_loaders = st.class_loaders or {}
 st.class_loaders["ROGUE"] = function()
 -- Cross-client API wrappers (see compat.lua).
-local api = st.api
+local api = st.api ---@type STApi
 
 -- Cross-client probes (compat.lua) ---------------------------------------------------------
 -- Every client read this module needs - item info/count/cooldown, weapon-enchant
@@ -220,6 +220,10 @@ local GUIDE_SPELL_NAMES = {
 -- client that will never answer is probed at a bounded rate.
 ST.ROGUE.spell_cache = {}
 
+---@param key string
+---@param name string?
+---@param now number
+---@return table?
 local function resolve_named_spell(key, name, now)
 	local cached = ST.ROGUE.spell_cache[key]
 	if type(cached) == "table" then
@@ -259,6 +263,8 @@ end
 -- every other family passes the numeric id. Uses the shared compat helper when
 -- present; the inline family branch is the fallback so the module never depends on
 -- load order.
+---@param entry table
+---@return number|string|nil
 local function rogue_query(entry)
 	if type(entry) ~= "table" then
 		return nil
@@ -311,6 +317,7 @@ local resolve_builder_entry
 -- Name-vs-id rule (operator 2026-10-19): slots store the family-correct query
 -- (name on TBC, id elsewhere) so the icon reads via GetSpellInfo never use a bare
 -- id on TBC and never a bare name lookup on Era.
+---@param self ST
 function ST.ROGUE.apply_spell_ids(self)
 	local now = api.get_time()
 	local pending = false
@@ -360,6 +367,11 @@ end
 -- can ride a name-carrying/id-less Anniversary row, so the family no longer
 -- picks one shape; the two describe the same resolved spell, so matching both
 -- is behavior-neutral where the old branch matched.
+---@param unit string
+---@param filter string
+---@param wanted_id number?
+---@param wanted_name string?
+---@param now number
 local function find_unit_aura(unit, filter, wanted_id, wanted_name, now)
 	for index = 1, ROGUE_AURA_SCAN_LIMIT do
 		local name, _, count, _, duration, expiration, _, _, _, spell_id =
@@ -390,6 +402,8 @@ end
 
 -- Secret-regime observability (M5): cached per tick because every HUD slot asks. The
 -- probe itself is compat's (nil on every classic client - the exact no-op).
+---@param self ST
+---@param now number
 local function auras_may_be_secret(self, now)
 	if self.rogue_secret_at == now then
 		return self.rogue_secret_value == true
@@ -409,10 +423,14 @@ end
 -- Name-vs-id rule (operator 2026-10-19 for TBC, 2026-10-25 for Titanforge): the
 -- query is the English name on TBC Anniversary and Wrath/Titanforge, the numeric id
 -- elsewhere (callers pass rogue_query(entry)).
+---@param self ST
+---@param query number|string|nil
+---@param now number
 local function spell_cooldown(self, query, now)
 	if type(query) ~= "number" and type(query) ~= "string" then
 		return nil
 	end
+	---@cast query number|string
 	-- H2 (2026-11-06): read the shared restricted-aware helper. A restricted (secret)
 	-- timing is UNKNOWN, never 0 = "ready": nil is returned and the tick records the
 	-- flag, so the gather can publish inputs_unknown (the display suppression path).
@@ -438,6 +456,10 @@ end
 -- client does not know the spell or the read is unusable, so the engine's arm
 -- hides (unknown-hides: no advice beats wrong advice). The name resolution is
 -- the house way (the TBC client answers by NAME, the other clients by ID).
+---@param self ST
+---@param key string
+---@param name string
+---@param now number
 local function utility_ready(self, key, name, now)
 	local entry = resolve_named_spell(key, name, now)
 	if not entry then
@@ -464,6 +486,9 @@ end
 -- name-carrying/id-less Anniversary row still lands the read; a cold spell
 -- cache reads id-only and retries the name next call.
 local utility_aura_names = {}
+---@param unit string
+---@param filter string
+---@param spell_id number
 local function utility_aura_present(unit, filter, spell_id)
 	if type(api.scan_unit_aura) ~= "function" then
 		return nil
@@ -515,6 +540,9 @@ end
 -- api.get_time() domain, all alert_group.lua's bar arithmetic ever touches; a
 -- clockless tick stamps nothing (fail-closed, never a guessed deadline).
 ST.ROGUE.RIPOSTE_ALERT_WINDOW = 5
+---@param self ST
+---@param usable_now boolean?
+---@param now number
 function ST.ROGUE.update_riposte_alert(self, usable_now, now)
 	if usable_now == true then
 		if self.rogue_riposte_usable_prev ~= true and type(now) == "number" then
@@ -547,10 +575,13 @@ local ROGUE_ENERGY_POWER_TYPE = (Enum and Enum.PowerType and Enum.PowerType.Ener
 -- the matching power type). A restricted (secret) value, a client without the
 -- energy type, and a table with no energy entry all read nil (unknown - the
 -- engine never compares the energy against a guess).
+---@param costs table|string|nil
+---@return number?
 local function energy_cost_of(costs)
 	if type(costs) ~= "table" or ROGUE_ENERGY_POWER_TYPE == nil then
 		return nil
 	end
+	---@cast costs table
 	for i = 1, #costs do
 		local info = costs[i]
 		if type(info) == "table" and info.type == ROGUE_ENERGY_POWER_TYPE then
@@ -574,6 +605,7 @@ local function tea_item_count()
 	return count
 end
 
+---@param now number
 local function tea_item_cooldown(now)
 	local start_time, duration = api.GetItemCooldown("Thistle Tea")
 	if type(start_time) ~= "number" or type(duration) ~= "number"
@@ -602,6 +634,7 @@ local function bandage_item_count()
 	return count
 end
 
+---@param now number
 local function bandage_item_cooldown(now)
 	local start_time, duration = api.GetItemCooldown(ROGUE_BANDAGE_ITEM)
 	if type(start_time) ~= "number" or type(duration) ~= "number"
@@ -619,6 +652,8 @@ end
 -- when its own hud_show_<key> toggle reads exactly true (nil = off). The HUD
 -- treats a nil toggle as wanted, so this provider-level hide is the
 -- no-default-visible gate for slots the options pass has no widget for yet.
+---@param self ST
+---@param key string
 local function shortcd_wanted(self, key)
 	local db = self:get_class_table()
 	if type(db) ~= "table" then
@@ -633,6 +668,8 @@ end
 -- the provider already tracks (AR + BF auras); trinket/pot/drum buffs are NOT
 -- counted (HUD-served or no probe) - the counted set is UNCONFIRMED beyond
 -- Sno's list. Secret-regime unknown reads count as inactive (never a guess).
+---@param self ST
+---@param now number
 local function count_stacked_offensives(self, now)
 	local count = 0
 	for _, key in ipairs({ "ar", "bf" }) do
@@ -654,10 +691,12 @@ end
 -- 7 the item's SUBTYPE string, whichever probe answered (C_Item names them itemType /
 -- itemSubType, the classic global names them class / subclass) - so the names below are
 -- the normalised ones.
+---@param item_id number?
 local function item_subclass(item_id)
 	if type(item_id) ~= "number" then
 		return nil
 	end
+	---@cast item_id number
 	local _, _, _, _, _, item_type, item_sub_type = api.GetItemInfo(item_id)
 	if type(item_type) ~= "string" then
 		return nil
@@ -666,6 +705,7 @@ local function item_subclass(item_id)
 end
 
 -- Bar geometry (width/height) from bars.lua, nil-safe for a caller without the helper.
+---@param self ST
 local function bar_geometry(self)
 	if type(self.get_bar_visuals_width_and_height) ~= "function" then
 		return nil, nil
@@ -689,6 +729,7 @@ end
 -- allows the candidate: the gate is an extra safety, never the only one, because
 -- the candidate names are still resolved through the client's own spell data (an
 -- unknown name falls through to the next candidate).
+---@param name string
 local function builder_candidate_allowed(name)
 	local engine = st.rogue_guide
 	if not (engine and type(engine.builder_candidate_allowed) == "function") then
@@ -702,6 +743,8 @@ end
 -- negative cache in resolve_named_spell bounds re-probes while a candidate is
 -- unanswered (a rune learned later resolves on the retry pass while any slot
 -- stays pending).
+---@param now number
+---@return table?
 function resolve_builder_entry(now)
 	for i = 1, #BUILDER_CANDIDATE_NAMES do
 		local name = BUILDER_CANDIDATE_NAMES[i]
@@ -734,11 +777,16 @@ end
 -- ambiguous tick is hidden, never guessed). tick_gain is the expected grant for
 -- the current haste regime (20, or 40 while Adrenaline Rush rides — the
 -- provider proves the regime in sample_energy_tick; anything else is a guess).
+---@param self ST
+---@param now number
+---@param energy number
+---@param max_energy number
+---@param tick_gain number
 function ST.ROGUE.update_energy_tick(self, now, energy, max_energy, tick_gain)
 	local period = ST.ROGUE.TICK_PERIOD
 	local tolerance = ST.ROGUE.TICK_GAIN_TOLERANCE
 	if type(tick_gain) ~= "number" or tick_gain <= 0 or tick_gain ~= tick_gain then
-		tick_gain = ST.ROGUE.TICK_ENERGY
+		tick_gain = ST.ROGUE.TICK_ENERGY --[[@as number]]
 	end
 	if type(now) ~= "number" or type(energy) ~= "number"
 		or now ~= now or energy ~= energy then
@@ -824,12 +872,15 @@ end
 -- (AR buff riding or not — F2 residual), feeds the predictor and stores the
 -- result for the visuals/gather. Both the guide gather and the per-frame visuals call
 -- this; a second call in the same frame sees a zero delta and is a no-op for the phase.
+---@param self ST
+---@param now number
 function ST.ROGUE.sample_energy_tick(self, now)
 	local energy = api.UnitPower("player", 3)
 	local max_energy = api.UnitPowerMax("player", 3)
 	if type(energy) ~= "number" then
 		energy = nil
 	end
+	---@cast max_energy number
 	if type(max_energy) ~= "number" or max_energy <= 0 then
 		max_energy = nil
 	end
@@ -860,6 +911,8 @@ end
 -- must never feed Rupture-vs-Eviscerate - there is deliberately no code path that reads it.
 ST.ROGUE.TTD_PROVENANCE = "own-ema"
 
+---@param self ST
+---@param now number
 function ST.ROGUE.get_time_to_die(self, now)
 	local rg = st.rogue_guide
 	if type(rg) ~= "table" or type(now) ~= "number" then
@@ -882,6 +935,7 @@ function ST.ROGUE.get_time_to_die(self, now)
 		self.rogue_ttd_velocity = nil
 	end
 	local hp = api.UnitHealth("target")
+	---@cast hp number
 	if type(hp) ~= "number" or hp <= 0 then
 		-- Unreadable (a secret value degrades to nil in compat) or dead: no estimate,
 		-- and the WHOLE baseline drops so a revived/repulled target cannot diff against
@@ -922,6 +976,8 @@ end
 -- classic client), and when it is explicitly true the reading is marked unknown. For the
 -- rogue the same regime can hide SnD/Rupture/EA/stack rows, so the latch both documents
 -- the unknown and feeds the guide's provider-owned inputs_unknown bit.
+---@param self ST
+---@param now number
 function ST.ROGUE.update_lust_state(self, now)
 	if type(now) ~= "number" then
 		self.rogue_lust_at = nil
@@ -995,6 +1051,9 @@ ST.ROGUE.guide = {
 	},
 
 	-- Live inputs: the caller-owned reused table (or the module's own), no allocation.
+	---@param self ST
+	---@param out table
+	---@return table?
 	gather = function(self, out)
 		return ST.ROGUE.gather_guide_inputs(self, out)
 	end,
@@ -1003,6 +1062,8 @@ ST.ROGUE.guide = {
 	-- table is reused. The provider owns the unknown bit (M6): the engine's verdict is
 	-- threaded through, and an explicit inputs_unknown suppresses all advice - POOL and
 	-- NOW both come from the labels/engine text, never from a guess.
+	---@param inputs table
+	---@param out table
 	evaluate = function(inputs, out)
 		if type(out) ~= "table" then
 			out = {}
@@ -1064,6 +1125,8 @@ ST.ROGUE.guide = {
 -- One reused input table: no per-frame allocations on the guide tick.
 ST.ROGUE.guide_inputs = {}
 
+---@param self ST
+---@param out table
 function ST.ROGUE.gather_guide_inputs(self, out)
 	local rg = st.rogue_guide
 	local inputs = out or ST.ROGUE.guide_inputs
@@ -1521,6 +1584,7 @@ ST.ROGUE.HUD_SLOTS = {
 -- (frozen contract), so this allocates nothing per tick.
 ST.ROGUE.hud_state = {}
 
+---@param s table
 local function hud_clear_state(s)
 	-- Every contract field is cleared on every call: nil means "not reported", and a
 	-- reused table must never leak the previous slot's/tick's value. cooldown_object /
@@ -1536,6 +1600,12 @@ end
 -- Aura-backed slot (player buff or target debuff): an active aura wins; a genuinely
 -- absent one greys the icon; an absent reading under the secret regime is unknown
 -- (hidden), never "missing".
+---@param s table
+---@param self ST
+---@param entry table
+---@param unit string
+---@param filter string
+---@param now number
 local function hud_aura_state(s, self, entry, unit, filter, now)
 	local found, remaining, duration = find_unit_aura(unit, filter, entry.id, entry.name, now)
 	if not found then
@@ -1557,6 +1627,10 @@ end
 
 -- Ability-cooldown slot: swipe + countdown while running, greyed; the provider reports
 -- usability so the HUD's resource tint can fire (rogue energy backs Kick, say).
+---@param s table
+---@param self ST
+---@param entry table
+---@param now number
 local function hud_cooldown_state(s, self, entry, now)
 	local remaining, duration = spell_cooldown(self, rogue_query(entry), now)
 	if remaining then
@@ -1579,6 +1653,8 @@ end
 local HUD_SKIP_GCD = {}
 
 -- The running GCD (classes/paladin.lua hud_gcd_remaining, verbatim).
+---@param self ST
+---@param now number
 local function hud_gcd_remaining(self, now)
 	local g = self.gcd
 	local expires = g and g.expires
@@ -1589,6 +1665,7 @@ local function hud_gcd_remaining(self, now)
 	if remaining <= 0 then
 		return 0, 0
 	end
+	---@cast g table
 	return remaining, g.spell_length or g.duration or 1.5
 end
 
@@ -1596,6 +1673,10 @@ end
 -- swipe fills only when nothing else paints (no real cooldown, no live aura,
 -- not hidden). A running cooldown or aura short-circuits first (the bar
 -- precedent: on_cd wins, the GCD only covers the ready state).
+---@param s table
+---@param self ST
+---@param key string
+---@param now number
 local function hud_borrow_gcd(s, self, key, now)
 	if s.hidden or HUD_SKIP_GCD[key] then
 		return s
@@ -1627,6 +1708,10 @@ local function hud_borrow_gcd(s, self, key, now)
 	return s
 end
 
+---@param self ST
+---@param slot table
+---@param now number
+---@return table
 function ST.ROGUE.get_hud_state(self, slot, now)
 	local s = ST.ROGUE.hud_state
 	hud_clear_state(s)
@@ -1831,10 +1916,12 @@ end
 -- Lua arithmetic (Forever UnitPower(4) is SecretWhenUnitPowerRestricted --
 -- bench/buildout228_combo_points_2026-12-13.md Step 1).
 --=========================================================================================
+---@param db table
 function ST.ROGUE.combo_points_enabled(db)
 	if type(db) ~= "table" then
 		return false
 	end
+	---@type boolean?
 	local new_key = rawget(db, "combo_points_enabled")
 	if new_key ~= nil then
 		return new_key ~= false
@@ -1842,6 +1929,8 @@ function ST.ROGUE.combo_points_enabled(db)
 	return true
 end
 
+---@param self ST
+---@return table?
 function ST.ROGUE.combo_points_anchor(self)
 	if type(self.get_anchor_frame) == "function" then
 		local ok, anchor = pcall(self.get_anchor_frame, self, "mainhand")
@@ -1860,6 +1949,9 @@ end
 -- the shipped BOTTOMLEFT -18 geometry. Shared by creation and the live
 -- re-point in update_combo_points so toggling the power bar later moves the
 -- row instead of leaving stale geometry until reload.
+---@param self ST
+---@param db table
+---@return string, table?, string, number, number
 function ST.ROGUE.combo_points_layout(self, db)
 	local anchor = ST.ROGUE.combo_points_anchor(self)
 	local pb = type(self.power_bar) == "table" and self.power_bar or nil
@@ -1867,7 +1959,9 @@ function ST.ROGUE.combo_points_layout(self, db)
 		-- rawget shape on purpose: the options census test scans this file for
 		-- class-table key reads and would register the addon root's profile
 		-- field as a phantom class key needing a widget + shipped default.
+		---@type table?
 		local root_db = type(self) == "table" and rawget(self, "db") or nil
+		---@type table?
 		local profile_db = type(root_db) == "table" and rawget(root_db, "profile") or nil
 		local pb_ok, pb_on = pcall(pb.enabled_for, db, profile_db)
 		if pb_ok and pb_on == true then
@@ -1877,6 +1971,7 @@ function ST.ROGUE.combo_points_layout(self, db)
 	return "BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, -18
 end
 
+---@param self ST
 function ST.ROGUE.ensure_combo_points(self)
 	ST.ROGUE.ensure_combo_driver(self)
 	local widget = self.combo_points_widget
@@ -1927,6 +2022,8 @@ function ST.ROGUE.ensure_combo_points(self)
 	return widget
 end
 
+---@param self ST
+---@return table?
 function ST.ROGUE.update_combo_points(self)
 	local db = nil
 	if type(self.get_class_table) == "function" then
@@ -1990,6 +2087,8 @@ function ST.ROGUE.update_combo_points(self)
 	return widget
 end
 
+---@param self ST
+---@return table?
 function ST.ROGUE.combo_points_tick(self)
 	if st.guard and type(st.guard.run) == "function" then
 		st.guard.run(self, "rogue:combo_points", function(owner)
@@ -2003,6 +2102,7 @@ end
 -- Own never-hidden driver (stance_icon pattern): UNIT_POWER events carry the
 -- discrete builder/finisher changes; the 0.1 s OnUpdate failsafe only bounds a
 -- missed event (10 Hz worst case, no per-frame cost while idle).
+---@param self ST
 function ST.ROGUE.ensure_combo_driver(self)
 	if self.combo_points_driver ~= nil then
 		return self.combo_points_driver
@@ -2055,6 +2155,7 @@ end
 -- The mainhand visuals frame (bars.lua's frame) carries every rogue widget. They are
 -- thin textures/texts rather than frames, like the shaman/druid tracker widgets.
 -- Combo points are the exception: anchor-parented with their own driver (above).
+---@param self ST
 function ST.ROGUE.setup_rogue_visuals(self)
 	-- Combo points: anchor-parented, own driver; creation is idempotent and
 	-- retried by the driver tick, so it runs even when vf is not ready yet.
@@ -2140,6 +2241,8 @@ end
 
 -- The post-MH window: true while the mainhand swing landed inside
 -- [SS_WINDOW_START, SS_WINDOW_END] seconds ago. Unknown swing shape reads false.
+---@param self ST
+---@param now number
 local function in_post_mh_window(self, now)
 	local d = self.mainhand
 	if type(d) ~= "table" or d.engine_dead or d.is_full then
@@ -2177,6 +2280,7 @@ local function poison_hand_states()
 	return mh_detail, oh_detail
 end
 
+---@param detail table
 local function poison_expiry_suffix(detail)
 	if type(detail.timeLeftMs) == "number" and detail.timeLeftMs > 0 then
 		if detail.timeLeftMs >= 60000 then
@@ -2197,6 +2301,10 @@ end
 -- charge count ("MH x17"). A present poison with neither readable stays
 -- silent, so the presence-only fallback is unchanged. Unknown never claims
 -- a missing poison.
+---@param mh_detail table?
+---@param oh_detail table?
+---@param mh_item number?
+---@param oh_item number?
 local function poison_reminder_text(mh_detail, oh_detail, mh_item, oh_item)
 	local missing_mh = type(mh_detail) == "table" and mh_detail.present == false
 		and type(mh_item) == "number"
@@ -2206,6 +2314,9 @@ local function poison_reminder_text(mh_detail, oh_detail, mh_item, oh_item)
 		return "no poison: MH + OH"
 	end
 	local parts = {}
+	---@param detail table?
+	---@param missing boolean?
+	---@param hand string
 	local function hand_part(detail, missing, hand)
 		if missing then
 			return "no poison: " .. hand
@@ -2229,7 +2340,15 @@ local function poison_reminder_text(mh_detail, oh_detail, mh_item, oh_item)
 end
 
 -- One position/size pass for a band texture on the mainhand bar.
+---@param band table
+---@param vf table
+---@param width number?
+---@param height number?
+---@param x number?
 local function draw_window_band(band, vf, width, height, x)
+	---@cast width number
+	---@cast height number
+	---@cast x number
 	band:ClearAllPoints()
 	band:SetPoint("BOTTOMLEFT", vf, "BOTTOMLEFT", x, 0)
 	band:SetWidth(math.max(2, width))
@@ -2237,6 +2356,7 @@ local function draw_window_band(band, vf, width, height, x)
 	band:Show()
 end
 
+---@param self ST
 function ST.ROGUE.update_rogue_visuals(self)
 	local vf = self.get_visuals_frame and self:get_visuals_frame("mainhand")
 	if not vf or not vf.rogue_tick_spark then
@@ -2266,26 +2386,33 @@ function ST.ROGUE.update_rogue_visuals(self)
 		spark:Hide()
 	else
 		local tick_in = self.rogue_tick_in
-		if type(tick_in) ~= "number" or type(w) ~= "number" or w <= 0
-			or type(h) ~= "number" or h <= 0 then
-			-- An unknown tick hides the spark (H4) - never a guessed position.
+		if type(tick_in) ~= "number" or type(w) ~= "number" then
+			spark:Hide()
+		elseif type(h) ~= "number" then
 			spark:Hide()
 		else
-			local fraction = 1 - (tick_in / ST.ROGUE.TICK_PERIOD)
-			if fraction < 0 then
-				fraction = 0
-			elseif fraction > 1 then
-				fraction = 1
+			---@cast w number
+			---@cast h number
+			if w <= 0 or h <= 0 then
+				-- An unknown tick hides the spark (H4) - never a guessed position.
+				spark:Hide()
+			else
+				local fraction = 1 - (tick_in / ST.ROGUE.TICK_PERIOD)
+				if fraction < 0 then
+					fraction = 0
+				elseif fraction > 1 then
+					fraction = 1
+				end
+				local colour = db.rogue_energy_tick_color or ROGUE_ENERGY_TICK_FALLBACK_COLOR
+				if self.rogue_energy_color_applied ~= colour then
+					self.rogue_energy_color_applied = colour
+					spark:SetVertexColor(self:convert_color(colour))
+				end
+				spark:ClearAllPoints()
+				spark:SetPoint("BOTTOMLEFT", vf, "BOTTOMLEFT", fraction * w, 0)
+				spark:SetHeight(h)
+				spark:Show()
 			end
-			local colour = db.rogue_energy_tick_color or ROGUE_ENERGY_TICK_FALLBACK_COLOR
-			if self.rogue_energy_color_applied ~= colour then
-				self.rogue_energy_color_applied = colour
-				spark:SetVertexColor(self:convert_color(colour))
-			end
-			spark:ClearAllPoints()
-			spark:SetPoint("BOTTOMLEFT", vf, "BOTTOMLEFT", fraction * w, 0)
-			spark:SetHeight(h)
-			spark:Show()
 		end
 	end
 
@@ -2409,6 +2536,8 @@ end
 -- absent on an equipped weapon only) and stay false/nil while
 -- show_rogue_poison_cue is off, so the alert can never widen that shipped-off
 -- opt-in. Unknown (nil tri-state) publishes nothing: never fake-missing.
+---@param self ST
+---@param now number
 function ST.ROGUE.get_alert_state(self, now)
 	local transient = nil
 	local until_at = self.rogue_riposte_alert_until
@@ -2447,6 +2576,7 @@ end
 --=========================================================================================
 -- Lifecycle + per-frame hook
 --=========================================================================================
+---@param self ST
 function ST.ROGUE.post_init(self)
 	-- SoD latch: ERA family + the SoD-only Envenom rune known (strict == true;
 	-- nil/false reads Era-base). Frozen here like the warrior spec/rune probes -
@@ -2491,6 +2621,8 @@ function ST.ROGUE.post_init(self)
 	end
 end
 
+---@param self ST
+---@param hand string
 function ST.ROGUE.on_bar_update(self, hand)
 	-- Called from ST:onupdate_common via the generic class hook. Deliberately cheap
 	-- and nil-safe, and never gated on st.is_mainline - swing activity decides (the
@@ -2543,6 +2675,7 @@ function ST.ROGUE.on_bar_update(self, hand)
 	end
 end
 
+---@param self ST
 function ST.ROGUE.on_combat_exit(self)
 	-- The mainhand record belongs to the swing engine: never clear, copy or re-stamp it
 	-- here (G4). The rogue's own per-frame visuals hide themselves when the window
@@ -2571,6 +2704,7 @@ end
 -- Every entry degrades to nil/0/false when the practice modules are absent (a
 -- flavor without them), never an error; nothing here shows without the explicit
 -- toggle (opt-in, no default-visible change).
+---@param self ST
 function ST.ROGUE.practice_sync(self)
 	return 0
 end
@@ -2601,6 +2735,8 @@ end
 -- `now`. Returns the session, or nil when the drill is unavailable. The run
 -- itself begins through practice_begin_session (the Start Fight button
 -- re-begins the same session object).
+---@param now number
+---@param opts table
 function ST.ROGUE.new_practice_session(now, opts)
 	local pr = st.practice
 	if not (pr and pr.harness and pr.harness.new_session) then
@@ -2614,6 +2750,8 @@ end
 
 -- Start an SS-after-swing drill run (Era sword timing: strike 0.1-0.2 s after the
 -- mainhand swing lands). Same create-only contract as the pool drill.
+---@param now number
+---@param opts table
 function ST.ROGUE.new_ss_session(now, opts)
 	local pr = st.practice
 	if not (pr and pr.harness and pr.harness.new_session) then
@@ -2628,6 +2766,8 @@ end
 -- Begin (or re-begin) a drill run at `now`: fires the harness windows for the
 -- session the constructors above created. The Start Fight button re-begins the
 -- live session through this entry. False on an unavailable drill module.
+---@param session table
+---@param now number
 function ST.ROGUE.practice_begin_session(session, now)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.begin_session) then
@@ -2637,6 +2777,10 @@ function ST.ROGUE.practice_begin_session(session, now)
 end
 
 -- Run one drill tick through the harness (drives the drill clock).
+---@param session table
+---@param now number
+---@param elapsed number
+---@param out table
 function ST.ROGUE.tick_practice_session(session, now, elapsed, out)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.tick_session) then
@@ -2650,6 +2794,10 @@ end
 -- grades the offset from the tick marker, counts the spend and records the
 -- attempt on the session score. Returns the grade (S..F) or nil when the spend
 -- cannot be scored (unknown tick reads never guess).
+---@param session table
+---@param now number
+---@param start_fraction number
+---@param clip_amount number
 function ST.ROGUE.practice_spend(session, now, start_fraction, clip_amount)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.scenario_event
@@ -2670,6 +2818,9 @@ end
 -- Grade one Sinister Strike at `now`: offset is the seconds between the mainhand
 -- swing landing and the strike start. Same record-on-score contract; an
 -- unreadable swing record grades nil, never a guessed window.
+---@param session table
+---@param now number
+---@param offset number
 function ST.ROGUE.practice_ss(session, now, offset)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.scenario_event
@@ -2714,6 +2865,7 @@ local PRACTICE_CAST_NAMES = {
 
 -- The panel label for a drill key, or nil for an unknown key (the icon builder
 -- skips unknown keys instead of drawing a guessed icon).
+---@param key string
 function ST.ROGUE.practice_cast_label(key)
 	return PRACTICE_CAST_NAMES[key]
 end
@@ -2729,6 +2881,7 @@ local PRACTICE_CAST_ICONS = {
 	ss = "Sinister Strike",
 }
 
+---@param key string
 function ST.ROGUE.practice_cast_spell_id(key)
 	return PRACTICE_CAST_ICONS[key]
 end
@@ -2739,6 +2892,10 @@ end
 -- cycle the cast lands; the SS cast grades the seconds since the drill swing
 -- landed. Returns the grade (S..F) or nil when the cast cannot be scored
 -- (unknown reads never guess; unknown keys never score).
+---@param drill table
+---@param now number
+---@param key string
+---@return string?
 function ST.ROGUE.practice_cast(drill, now, key)
 	if type(drill) ~= "table" or type(now) ~= "number" then
 		return nil
@@ -2767,6 +2924,8 @@ end
 
 -- Info-line readout for the drill panel: the live tick countdown (same line,
 -- drill readout). "--" when the drill clock cannot be read, never a guess.
+---@param drill table
+---@param now number
 function ST.ROGUE.practice_status(drill, now)
 	local tick = type(drill) == "table" and drill.tick or nil
 	if type(tick) ~= "table" or type(tick.interval) ~= "number"
@@ -2780,6 +2939,8 @@ end
 
 -- Seconds since the drill run began (the panel fight clock), or nil without a
 -- begun session. Read-only: never allocates or begins anything.
+---@param session table
+---@param now number
 function ST.ROGUE.practice_fight_elapsed(session, now)
 	if type(session) ~= "table" or type(session.started_at) ~= "number"
 		or type(now) ~= "number" then
@@ -2798,6 +2959,8 @@ end
 -- Carry the drill clocks over the real-combat pause (the shared session freezes
 -- while ST.in_combat; on resume every future drill deadline shifts by the pause
 -- so nothing lands retroactively). Nil-safe: missing clocks stay missing.
+---@param drill table
+---@param shift number
 function ST.ROGUE.practice_shift_pause(drill, shift)
 	if type(drill) ~= "table" or type(shift) ~= "number" or shift <= 0 then
 		return
@@ -2818,6 +2981,8 @@ function ST.ROGUE.practice_shift_pause(drill, shift)
 end
 
 -- End a drill run (stops the harness session). Safe on an ended or nil session.
+---@param session table
+---@param now number
 function ST.ROGUE.end_practice_session(session, now)
 	local pr = st.practice
 	if not (session and pr and pr.harness and pr.harness.end_session) then
@@ -2841,6 +3006,8 @@ end
 -- One reused output table: no per-tick allocation on the label tick.
 ST.ROGUE.rotation_out = {}
 
+---@param self ST
+---@return string?
 function ST.ROGUE.get_rotation_key(self)
 	local guide = ST.ROGUE.guide
 	local engine = st.rogue_guide
@@ -3345,6 +3512,7 @@ ST.ROGUE.practice_rotation = {
 -- The rotation family the running client plays: "SOD" on the ERA token with the
 -- SoD-only Envenom rune known (the provider's frozen SoD latch), else the
 -- compat family.
+---@return string?
 function ST.ROGUE.practice_rotation_family()
 	if st.family == "ERA" and ST.rogue_is_sod == true then
 		return "SOD"
@@ -3367,6 +3535,7 @@ end
 -- filed row (its read does not exist yet) - is a button that can never be the
 -- right answer. The builder rows and the filed rows stay in
 -- ST.ROGUE.practice_rotation as the cited APL spine.
+---@param family string
 function ST.ROGUE.practice_rotation_for(family)
 	local out = {}
 	local want = family
@@ -3531,6 +3700,7 @@ ST.ROGUE.practice_neutral_actions = {
 -- with no neutral bucket on that family is NOT offered there (it stays available
 -- on the families where it IS neutral).
 --=========================================================================================
+---@return table?
 function ST.ROGUE.practice_neutral_set()
 	local published = ST.ROGUE.practice_neutral_actions
 	if type(published) ~= "table" then
@@ -3553,6 +3723,7 @@ end
 -- The running family's ROTATION actions (the set the offer gate reads): the class's
 -- own published slice for the running client, read the way the panel reads it (the
 -- argument-free call - practice_ui.lua's scenario_action_order).
+---@return table
 function ST.ROGUE.practice_rotation_action_set()
 	local out = {}
 	local ok, entries = pcall(function() return ST.ROGUE.practice_rotation_for() end)
@@ -3571,6 +3742,7 @@ end
 -- The class's own alias table (the spellings the engine or the sim may report, mapped
 -- onto the canonical key). The rogue has none - its key space is one - so the
 -- normaliser is the identity.
+---@param key string
 function ST.ROGUE.practice_canonical_key(key)
 	local aliases = ST.ROGUE.practice_action_aliases
 	if type(aliases) == "table" and type(key) == "string" then
@@ -3591,6 +3763,9 @@ end
 --
 -- A family the class published no neutral bucket for offers NO common ability: the
 -- ability would be a mis-pick the moment it is pressed.
+---@param action table
+---@param neutral table
+---@param rotation table
 function ST.ROGUE.practice_common_offer_allowed(action, neutral, rotation)
 	if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
 		return false
@@ -3727,6 +3902,7 @@ ST.ROGUE.practice_common_actions = {
 --
 -- Nil-safe throughout: a malformed entry, a missing api or a throwing client read
 -- answers nil, never an error.
+---@param action table
 function ST.ROGUE.resolve_practice_common_action(action)
 	if type(action) ~= "table" or type(action.key) ~= "string" or action.key == "" then
 		return nil
@@ -3878,6 +4054,9 @@ ST.ROGUE.practice_prepulls = {
 -- Both stay nil when the pull is unknown (the clock is never a guess), and a ctx
 -- that already carries its own pull clock keeps it. The clock lives on the ADDON
 -- OBJECT (the AceAddon table main.lua publishes it on), not on the namespace.
+---@param ctx table
+---@param now number
+---@return table
 local function practice_apply_pull_clock(ctx, now)
 	if type(ctx) ~= "table" then
 		return ctx
@@ -3904,6 +4083,9 @@ end
 -- the same numbers the guide reads (the audit's §4.5 "the input writer must use
 -- the engine's own frozen input names"). A read the client cannot answer stays
 -- nil (unknown - the engine stays silent instead of guessing).
+---@param self ST
+---@param now number
+---@param last_action string
 function ST.ROGUE.practice_context(self, now, last_action)
 	local ctx = {
 		now = now,
@@ -3971,6 +4153,8 @@ ST.ROGUE.practice_gathered = {}
 -- hold, so the step states it explicitly: casting during the pool is an illegal
 -- cast, and doing nothing is correct. A step that names neither an action nor a
 -- hold stays UNKNOWN.
+---@param self ST
+---@param ctx table
 function ST.ROGUE.practice_scenario_step(self, ctx)
 	local guide = st.rogue_guide
 	if not (guide and guide.practice_step) then
@@ -4009,6 +4193,7 @@ end
 -- The mis-pick bands (the audit's D-R1, [DESIGN] grading policy): no mis-pick S,
 -- one A, two B, three C, four or five D, more than five F. Over the spec's
 -- ten-decision sample the bands land exactly on the audit's table.
+---@param mistakes number
 local function practice_band(mistakes)
 	if type(mistakes) ~= "number" then
 		return nil
@@ -4037,6 +4222,9 @@ local practice_drill_sessions = 0
 local PRACTICE_DRILL_SESSION_CAP = 64
 
 -- The session identity the counters hang off (nil = no session to key on).
+---@param self ST
+---@param ctx table
+---@return table?
 local function practice_drill_session(self, ctx)
 	if type(ctx) == "table" then
 		if ctx.session ~= nil then
@@ -4054,6 +4242,10 @@ end
 
 -- The running counters for one drill: the mistakes, the decisions and the store
 -- entry (nil when the engine owns the counters).
+---@param self ST
+---@param ctx table
+---@param drill_key string
+---@return number?, number?, table?
 local function practice_drill_counters(self, ctx, drill_key)
 	if type(ctx) == "table" then
 		local mistakes = ctx.mistakes
@@ -4107,6 +4299,10 @@ end
 
 -- Record one decision and return the band. ok = the player pressed what the
 -- rotation wanted.
+---@param self ST
+---@param ctx table
+---@param drill_key string
+---@param ok boolean
 local function practice_grade_band(self, ctx, drill_key, ok)
 	local mistakes, decisions, entry = practice_drill_counters(self, ctx, drill_key)
 	if entry then
@@ -4136,6 +4332,8 @@ ST.ROGUE.practice_drills = {
 		label = "The finisher order",
 		kind = "rotation_order",
 		description = "Pick the rotation's next action: Expose duty, Slice and Dice, Hunger for Blood, Shiv, Envenom, the dying-target dump, the planned finisher, the offensive cooldowns, Thistle Tea.",
+		---@param self ST
+		---@param ctx table
 		grade = function(self, ctx)
 			local guide = st.rogue_guide
 			if not (guide and guide.grade_finisher_order) then
@@ -4156,6 +4354,8 @@ ST.ROGUE.practice_drills = {
 		label = "The combo-point decision",
 		kind = "situational",
 		description = "Commit the finisher at the family's combo-point floor - never below it on a healthy target, and never late on a dying one.",
+		---@param self ST
+		---@param ctx table
 		grade = function(self, ctx)
 			local guide = st.rogue_guide
 			if not (guide and guide.grade_cp_finish) then
@@ -4170,6 +4370,8 @@ ST.ROGUE.practice_drills = {
 		label = "The debuff upkeep",
 		kind = "rotation_window",
 		description = "Keep Slice and Dice up: refresh it inside the family's own window and never build over a dead debuff.",
+		---@param self ST
+		---@param ctx table
 		grade = function(self, ctx)
 			local guide = st.rogue_guide
 			if not (guide and guide.grade_snd_upkeep) then
@@ -4185,6 +4387,8 @@ ST.ROGUE.practice_drills = {
 		label = "The opener",
 		kind = "transition",
 		description = "Open the fight in order: the prepull cooldown, the upkeep, the builder and the first finisher - on time.",
+		---@param self ST
+		---@param ctx table
 		grade = function(self, ctx)
 			local guide = st.rogue_guide
 			if not (guide and guide.grade_opener) then
@@ -4233,10 +4437,19 @@ ST.ROGUE.practice_panel = {
         scenario = "rogue_rotation",
         drills = { "rogue_energy_pool", "rogue_ss_window" },
     },
+    ---@return string?
     scenario_key = function() return ST.ROGUE.practice_scenario_key() end,
+    ---@return table?
     order = function() return ST.ROGUE.practice_cast_order() end,
+    ---@return string?
+    ---@param key string
     label = function(key) return ST.ROGUE.practice_cast_label(key) end,
+    ---@return number|string?
+    ---@param key string
     spell_id = function(key) return ST.ROGUE.practice_cast_spell_id(key) end,
+    ---@param ui table
+    ---@param now number
+    ---@return string?
     status = function(ui, now)
         if type(ST.ROGUE.practice_status) ~= "function" then
             return nil
@@ -4246,6 +4459,9 @@ ST.ROGUE.practice_panel = {
             swing = ui.rogue_swing,
         }, now)
     end,
+    ---@param ui table
+    ---@param now number
+    ---@return number?
     fight_elapsed = function(ui, now)
         if type(ST.ROGUE.practice_fight_elapsed) ~= "function" then
             return nil
@@ -4253,10 +4469,18 @@ ST.ROGUE.practice_panel = {
         return ST.ROGUE.practice_fight_elapsed(ui.rogue_session, now)
     end,
     session = {
+        ---@param ui table
         running = function(ui) return ui.rogue_session ~= nil end,
+        ---@param ui table
+        ---@return boolean?
         active = function(ui)
             return ui.rogue_session and ui.rogue_session.active
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
+        ---@param ctx table
+        ---@return boolean
         start = function(self, now, ui, ctx)
             if type(ST.ROGUE.new_practice_session) ~= "function"
                 or type(ST.ROGUE.new_ss_session) ~= "function"
@@ -4312,6 +4536,10 @@ ST.ROGUE.practice_panel = {
             ui.base_speed = duration
             return true
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param elapsed number
+        ---@param ui table
         tick = function(self, now, elapsed, ui)
             local session = ui.rogue_session
             if session == nil then
@@ -4341,6 +4569,10 @@ ST.ROGUE.practice_panel = {
             ui.update_fight_timer(self, now)
             ui.sync_to_addon(self)
         end,
+        ---@param self ST
+        ---@param key string
+        ---@param ui table
+        ---@return string?
         cast = function(self, key, ui)
             if ui.rogue_session == nil then
                 return nil
@@ -4353,6 +4585,8 @@ ST.ROGUE.practice_panel = {
             }
             return ST.ROGUE.practice_cast(drill, api.get_time(), key)
         end,
+        ---@param self ST
+        ---@param ui table
         stop = function(self, ui)
             local now = api.get_time()
             if ui.rogue_session and type(ST.ROGUE.end_practice_session) == "function" then
@@ -4366,6 +4600,9 @@ ST.ROGUE.practice_panel = {
             ui.rogue_tick = nil
             ui.rogue_swing = nil
         end,
+        ---@param self ST
+        ---@param now number
+        ---@param ui table
         begin = function(self, now, ui)
             if ui.rogue_session and type(ST.ROGUE.practice_begin_session) == "function" then
                 ST.ROGUE.practice_begin_session(ui.rogue_session, now)
@@ -4374,6 +4611,8 @@ ST.ROGUE.practice_panel = {
                 ST.ROGUE.practice_begin_session(ui.rogue_ss_session, now)
             end
         end,
+        ---@param self ST
+        ---@param ui table
         end_session = function(self, ui)
             local now = api.get_time()
             if ui.rogue_session and type(ST.ROGUE.end_practice_session) == "function" then
@@ -4383,6 +4622,9 @@ ST.ROGUE.practice_panel = {
                 ST.ROGUE.end_practice_session(ui.rogue_ss_session, now)
             end
         end,
+        ---@param self ST
+        ---@param ui table
+        ---@param shift table
         pause = function(self, ui, shift)
             if type(ST.ROGUE.practice_shift_pause) == "function" then
                 ST.ROGUE.practice_shift_pause({
@@ -4391,6 +4633,8 @@ ST.ROGUE.practice_panel = {
                 }, shift)
             end
         end,
+        ---@param self ST
+        ---@param ui table
         sync = function(self, ui)
             local swing = ui.rogue_swing
             local session = ui.rogue_session
@@ -4418,6 +4662,8 @@ ST.ROGUE.practice_panel = {
             end
             self:show_bar("mainhand")
         end,
+        ---@param self ST
+        ---@param ui table
         clear = function(self, ui)
             local now = api.get_time()
             local d = self.mainhand

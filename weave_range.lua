@@ -170,6 +170,9 @@ wr.RECOVERY_MAX_SECONDS = 60
 -- learned Sniper edge collapses onto the Auto edge, so the span is unchanged
 -- there); an unknown or lowercase token falls back to the shared 30 yd band
 -- (never a player-visible guess: it is the documented non-hunter default).
+---@param class_token string?
+---@param edges table?
+---@return number
 function wr.far_yards_for(class_token, edges)
     if class_token == "HUNTER" then
         local sniper = type(edges) == "table" and tonumber(edges.sniper_max) or nil
@@ -184,6 +187,9 @@ end
 -- The Auto Shot edge for a class token: the bound the swing tier may claim
 -- (a swing answer cannot see past the Auto edge, Sniper band included).
 -- HUNTER gets the learned Auto edge when readable, else the 35 yd default.
+---@param class_token string?
+---@param edges table?
+---@return number
 function wr.auto_yards_for(class_token, edges)
     if class_token == "HUNTER" then
         local auto = type(edges) == "table" and tonumber(edges.auto_max) or nil
@@ -201,6 +207,9 @@ end
 -- falls back to this ladder; both implement the same DB2 band (melee,
 -- deadzone, sweet spot, ranged, sniper_only, out) and both are pinned by
 -- truth-table tests. nil for a non-number reading (unknown, never out).
+---@param distance number|string?
+---@param edges table?
+---@return string?
 function wr.zone_for_yards(distance, edges)
     local yards = tonumber(distance)
     if yards == nil then
@@ -236,6 +245,8 @@ end
 -- widget) reads: explicit saved true/false wins, nil falls back to that same helper - so
 -- the runtime gate and the settings UI can never disagree. A flavor/sandbox without the
 -- helper reads "no default": the bar stays off rather than inventing a class.
+---@param ST ST?
+---@return boolean
 function wr.class_default_on(ST)
     if ST ~= nil and type(ST.weave_range_default_enabled) == "function" then
         return ST.weave_range_default_enabled(ST.player_class) == true
@@ -245,6 +256,10 @@ end
 
 -- The one nil-safe enable rule (see the header). Pure: takes the two settings tables and
 -- the class's resolved default, so the frame driver and the tests share one decision.
+---@param class_db table?
+---@param profile_db table?
+---@param default_on boolean?
+---@return boolean
 function wr.enabled_for(class_db, profile_db, default_on)
     if type(class_db) ~= "table" then
         return false
@@ -268,6 +283,10 @@ end
 -- Fill fraction in [0, 1] from a point distance, or nil when the distance is unknown.
 -- 1 at near_yards or closer, 0 at far_yards or farther, linear in between. nil (never 0)
 -- for an unknown distance: the caller hides instead of painting a real-looking empty bar.
+---@param distance number?
+---@param near_yards number
+---@param far_yards number
+---@return number?
 function wr.fill_fraction(distance, near_yards, far_yards)
     local yards = tonumber(distance)
     if yards == nil then
@@ -291,6 +310,10 @@ function wr.fill_fraction(distance, near_yards, far_yards)
 end
 
 -- The state word's key: "melee", "in_range" or "out"; nil for an unknown distance.
+---@param distance number?
+---@param near_yards number
+---@param far_yards number
+---@return string?
 function wr.range_state(distance, near_yards, far_yards)
     local frac = wr.fill_fraction(distance, near_yards, far_yards)
     if frac == nil then
@@ -309,6 +332,8 @@ function wr.range_state(distance, near_yards, far_yards)
 end
 
 -- The state word shown beside the yards. Unknown keys read nil (the caller hides).
+---@param state string?
+---@return string?
 function wr.state_label(state)
     if state == "melee" then
         return "MELEE"
@@ -332,6 +357,8 @@ function wr.state_label(state)
 end
 
 -- The fill colour for a state key, as the 0-1 tuple the texture calls take.
+---@param state string?
+---@return number[]
 function wr.state_color(state)
     if state == "melee" then
         return wr.MELEE_COLOR
@@ -351,6 +378,8 @@ end
 -- The yards label ("12 yd"), rounded to the nearest whole yard: a continuous reading has
 -- sub-yard precision, and nearest is the most faithful whole-yard claim. nil when the
 -- distance is not a number (unknown).
+---@param distance number?
+---@return string?
 function wr.format_yards(distance)
     local yards = tonumber(distance)
     if yards == nil then
@@ -360,6 +389,10 @@ function wr.format_yards(distance)
 end
 
 -- The full label: "12 yd  IN RANGE" (two spaces, ASCII only). nil when unknown.
+---@param distance number?
+---@param near_yards number
+---@param far_yards number
+---@return string?
 function wr.label(distance, near_yards, far_yards)
     local yards = wr.format_yards(distance)
     if yards == nil then
@@ -381,6 +414,11 @@ end
 -- spans. Without edges the historical shapes hold. Sweet spot prints no
 -- numbers: a probe-tier sweet reading proves only its conjunction, never
 -- the exact-tier yard window.
+---@param state string?
+---@param near_yards number
+---@param far_yards number
+---@param edges table?
+---@return string?
 function wr.band_label(state, near_yards, far_yards, edges)
     local near = tonumber(near_yards) or wr.NEAR_YARDS
     local far = tonumber(far_yards) or wr.FAR_YARDS
@@ -419,6 +457,8 @@ end
 
 -- The band-marker fill fraction (see BAND_IN_RANGE_FRACTION): 1 melee, 0.5 in range,
 -- 0 out. nil for an unknown band key.
+---@param state string?
+---@return number?
 function wr.band_fraction(state)
     if state == "melee" then
         return 1
@@ -442,8 +482,10 @@ end
 -- Frame driver (WoW-facing; reached only through init()/poll())
 --=========================================================================================
 
+---@param value table|string|number|boolean|nil
+---@return boolean
 local function is_secret(value)
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) ~= "table" or type(api.is_secret) ~= "function" then
         return false
     end
@@ -454,6 +496,8 @@ local function is_secret(value)
     return secret == true
 end
 
+---@param value table|string|number|boolean|nil
+---@return number?
 local function plain_number(value)
     if type(value) ~= "number" or is_secret(value) then
         return nil
@@ -464,6 +508,8 @@ local function plain_number(value)
     return value
 end
 
+---@param value table|string|number|boolean|nil
+---@return boolean?
 local function plain_bool(value)
     if is_secret(value) then
         return nil
@@ -480,6 +526,8 @@ end
 -- The frame to hang the bar below: the power bar when it is shown (the row directly
 -- under the bottom-most melee bar), else the lowest visible melee bar, else nil (the
 -- driver centres on UIParent). Reads every ref once per layout pass.
+---@param ST ST?
+---@return table?
 local function bottom_anchor(ST)
     local pb = st.power_bar
     local power = pb and pb.frame
@@ -537,7 +585,7 @@ end
 -- ranged false = beyond it; melee false with no ranged answer = outside melee only
 -- ("out_melee": the far bound is unknowable, so only the near bound is claimed).
 function wr.swing_band()
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) ~= "table" or type(api.is_target_in_swing_range) ~= "function" then
         return nil
     end
@@ -564,7 +612,7 @@ end
 -- check answers true/false (or 1/0 via compat) and the bar paints the band instead of the
 -- grey unknown face.
 function wr.spell_band()
-    local api = st.api
+    local api = st.api ---@type STApi
     if type(api) ~= "table" or type(api.IsSpellInRange) ~= "function" then
         return nil
     end
@@ -586,6 +634,10 @@ function wr.spell_band()
             return band
         end
     end
+    ---@param token number|string?
+    ---@param fallback_name string?
+    ---@param fallback_id number?
+    ---@return boolean?
     local function probe(token, fallback_name, fallback_id)
         local answer
         if token ~= nil then
@@ -638,6 +690,8 @@ end
 
 -- Builds the hidden bar frame and the never-hidden driver frame. Called once from
 -- main.lua's post_init. A no-op in a sandbox with no UIParent/CreateFrame.
+---@param ST ST
+---@return boolean
 function wr.init(ST)
     if wr.frame or wr.inert then
         return wr.frame ~= nil
@@ -668,6 +722,7 @@ function wr.init(ST)
 
     local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     if type(text.SetFont) == "function" then
+        ---@type string?
         local global_font = rawget(_G, "STANDARD_TEXT_FONT")
         local font_file = (type(global_font) == "string" and global_font ~= "")
             and global_font or wr.TEXT_FONT
@@ -732,6 +787,8 @@ end
 
 -- One layout pass: pick the bottom anchor, size to it, clamp to the screen. Runs only
 -- when one of those inputs reports a change (plus a 1 s re-clamp), never per frame.
+---@param ST ST
+---@param now number?
 local function layout(ST, now)
     local frame = wr.frame
     local bar = bottom_anchor(ST)
@@ -744,8 +801,9 @@ local function layout(ST, now)
         end
     end
     local safe_now = plain_number(now)
+    local clamp_at = wr.clamp_at
     local clamp_due = safe_now ~= nil
-        and (type(wr.clamp_at) ~= "number" or safe_now >= wr.clamp_at)
+        and (type(clamp_at) ~= "number" or safe_now >= (clamp_at or 0))
     local changed = bar ~= wr.anchor or width ~= wr.width
     if not changed and not clamp_due then
         return
@@ -803,6 +861,8 @@ end
 -- One refresh: gate on the settings, read the one distance source, paint the fill, the
 -- colour and the label. Hides whenever anything is missing instead of drawing a guess -
 -- EXCEPT the explicit unknown-distance face (B-5), which stays visible by design.
+---@param ST ST
+---@param now number?
 function wr.update(ST, now)
     local frame = wr.frame
     if not frame then
@@ -999,6 +1059,7 @@ end
 -- The old shape removed the OnUpdate and hid the bar for the rest of the session.
 wr.QUARANTINE_ROWS = 25
 
+---@param ST ST
 function wr.poll(ST)
     local now
     if st.api and type(st.api.get_time) == "function" then
@@ -1056,6 +1117,8 @@ end
 -- bad-reading / class-off / profile-off / settings-off / no-class, and src is the tier
 -- that answered (exact = UnitDistance, swing = C_SwingTimer band, none = unknown face).
 -- Read-only and nil-safe: the diag path must never be the thing that throws.
+---@param ST ST
+---@return string
 function wr.diagnostic_text(ST)
     local enabled = "?"
     if type(ST) == "table" and type(ST.get_class_table) == "function" then
@@ -1074,6 +1137,7 @@ function wr.diagnostic_text(ST)
         if not ok_default then
             default_on = false
         end
+        ---@cast default_on boolean
         enabled = wr.enabled_for(class_db, profile_db, default_on) and "on" or "off"
     end
     local shown = "no"

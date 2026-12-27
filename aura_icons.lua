@@ -73,6 +73,7 @@ local A = st.aura_icons
 -- aura-container globals, then (at init) the CreateFrame probe itself. On a non-Forever
 -- client the first check answers false before any aura API is reachable, which is the
 -- operator's hard requirement ("the aura thing should be wow forever only").
+---@param name string
 local function global_table(name)
 	local ok, value = pcall(rawget, _G, name)
 	if not ok then
@@ -162,6 +163,7 @@ A.HUNTER_RESERVE_BASE = 22
 A.HUNTER_CAST_HEIGHT_MIN = 6
 A.HUNTER_CAST_HEIGHT_MAX = 40
 A.HUNTER_CAST_HEIGHT_DEFAULT = 15
+---@param db table?
 function A.hunter_idle_reserve(db)
 	local height = A.HUNTER_CAST_HEIGHT_DEFAULT
 	local raw = type(db) == "table" and db.hunter_cast_bar_height or nil
@@ -582,6 +584,8 @@ A.RACIAL = {
 --=========================================================================================
 -- Small helpers (no WoW API except where named)
 --=========================================================================================
+---@param list table?
+---@return number[]
 local function copy_list(list)
 	local out = {}
 	if type(list) ~= "table" then
@@ -597,6 +601,9 @@ local function copy_list(list)
 end
 
 -- In-place unique append (numbers only), the reference's AppendUnique semantics.
+---@param target number[]
+---@param values table?
+---@return number[]
 local function append_unique(target, values)
 	if type(values) ~= "table" then
 		return target
@@ -616,8 +623,10 @@ local function append_unique(target, values)
 end
 
 -- Never upper-case/index a value the client could have made secret.
+---@param value table|string|number|boolean|nil
+---@return boolean
 local function is_secret(value)
-	local api = st.api
+	local api = st.api ---@type STApi
 	if type(api) ~= "table" or type(api.is_secret) ~= "function" then
 		return false
 	end
@@ -628,6 +637,8 @@ local function is_secret(value)
 	return secret == true
 end
 
+---@param token table|string|number|boolean|nil
+---@return string?
 local function plain_upper(token)
 	if type(token) ~= "string" or is_secret(token) then
 		return nil
@@ -640,7 +651,7 @@ local function plain_upper(token)
 end
 
 local function now_seconds()
-	local api = st.api
+	local api = st.api ---@type STApi
 	if type(api) ~= "table" or type(api.get_time) ~= "function" then
 		return nil
 	end
@@ -652,6 +663,7 @@ local function now_seconds()
 end
 
 local function in_combat()
+	---@type function?
 	local lockdown = rawget(_G, "InCombatLockdown")
 	if type(lockdown) ~= "function" then
 		return false
@@ -660,8 +672,14 @@ local function in_combat()
 	return ok and combat == true
 end
 
+---@param ST ST?
+---@return table?
 local function class_db(ST)
-	if type(ST) ~= "table" or type(ST.get_class_table) ~= "function" then
+	if type(ST) ~= "table" then
+		return nil
+	end
+	---@cast ST ST
+	if type(ST.get_class_table) ~= "function" then
 		return nil
 	end
 	local ok, db = pcall(ST.get_class_table, ST)
@@ -671,6 +689,8 @@ local function class_db(ST)
 	return nil
 end
 
+---@param ST ST?
+---@return table?
 local function profile_table(ST)
 	ST = ST or A.state.addon
 	if type(ST) ~= "table" then
@@ -694,6 +714,8 @@ end
 -- ~= false animates; absent db/profile animates). Read at registration time
 -- only: buttons already created keep their groups until reload, and buttons
 -- created while it is off stay unanimated until reload (Study B lane i1).
+---@param ST ST?
+---@return boolean
 function A.ui_animation_enabled(ST)
 	local profile = profile_table(ST)
 	if profile == nil then
@@ -704,6 +726,7 @@ function A.ui_animation_enabled(ST)
 	return rawget(profile, "animate_ui") ~= false
 end
 
+---@param message string
 local function announce(message)
 	local utils = st.utils
 	if type(utils) == "table" and type(utils.print_msg) == "function" then
@@ -714,6 +737,8 @@ end
 --=========================================================================================
 -- Option resolution (nil = shipped default, == false disables)
 --=========================================================================================
+---@param db table?
+---@return boolean
 function A.option_enabled(db)
 	if type(db) ~= "table" then
 		return A.DEFAULTS.enabled == true
@@ -721,6 +746,8 @@ function A.option_enabled(db)
 	return db.aura_icons_enabled ~= false
 end
 
+---@param db table?
+---@return boolean
 function A.option_debuffs(db)
 	if type(db) ~= "table" then
 		return A.DEFAULTS.show_debuffs == true
@@ -733,6 +760,8 @@ end
 -- entry-fade creation-time caveat. Shipped ON: preset true (shared aura
 -- block in config_presets.lua) with dashboard + options toggles; keys ship
 -- nil-safe in the class_db, like the aura toggles.
+---@param db table?
+---@return boolean
 function A.option_pandemic_glow(db)
 	if type(db) ~= "table" then
 		return true
@@ -740,6 +769,11 @@ function A.option_pandemic_glow(db)
 	return db.aura_icons_pandemic_glow ~= false
 end
 
+---@param value table|number|string|nil
+---@param fallback number
+---@param minimum number
+---@param maximum number
+---@return number
 local function clamped_number(value, fallback, minimum, maximum)
 	local number = tonumber(value)
 	if number == nil then
@@ -755,21 +789,29 @@ local function clamped_number(value, fallback, minimum, maximum)
 	return number
 end
 
+---@param db table?
+---@return number
 function A.option_size(db)
 	local value = type(db) == "table" and db.aura_icons_size or nil
 	return clamped_number(value, A.DEFAULTS.size, 12, 48)
 end
 
+---@param db table?
+---@return number
 function A.option_height(db)
 	local value = type(db) == "table" and db.aura_icons_height or nil
 	return clamped_number(value, A.DEFAULTS.height, 12, 48)
 end
 
+---@param db table?
+---@return number
 function A.option_spacing(db)
 	local value = type(db) == "table" and db.aura_icons_spacing or nil
 	return clamped_number(value, A.DEFAULTS.spacing, 0, 12)
 end
 
+---@param db table?
+---@return string
 function A.option_grow(db)
 	local value = type(db) == "table" and db.aura_icons_grow or nil
 	if value == "left" then
@@ -781,6 +823,8 @@ end
 --=========================================================================================
 -- Pure list builders (unit-tested without a frame)
 --=========================================================================================
+---@param list table?
+---@return table<number, boolean>
 function A.spell_set(list)
 	local set = {}
 	if type(list) ~= "table" then
@@ -795,6 +839,8 @@ function A.spell_set(list)
 	return set
 end
 
+---@param token table|string|number|boolean|nil
+---@return number[]
 function A.racial_ids(token)
 	if type(token) ~= "string" or is_secret(token) then
 		return {}
@@ -808,6 +854,10 @@ end
 
 -- Build the buff row's includeSpellIDs list: class list + shared + the player's race.
 -- Returns a NEW list; the class/shared/racial tables are never mutated.
+---@param class_token table|string|number|boolean|nil
+---@param race_token table|string|number|boolean|nil
+---@param race_localized table|string|number|boolean|nil
+---@return number[]
 function A.build_buff_list(class_token, race_token, race_localized)
 	local class = plain_upper(class_token)
 	local base = class and A.BUFFS[class] or nil
@@ -822,6 +872,8 @@ function A.build_buff_list(class_token, race_token, race_localized)
 	return list
 end
 
+---@param class_token table|string|number|boolean|nil
+---@return number[]
 function A.build_debuff_list(class_token)
 	local class = plain_upper(class_token)
 	local base = class and A.DEBUFFS[class] or nil
@@ -829,7 +881,9 @@ function A.build_debuff_list(class_token)
 end
 
 -- UnitRace returns (localizedName, raceFile). Read both, never index a secret token.
+---@return string?, string?
 function A.player_race_tokens()
+	---@type function?
 	local read = rawget(_G, "UnitRace")
 	if type(read) ~= "function" then
 		return nil, nil
@@ -860,6 +914,7 @@ end
 --=========================================================================================
 -- Plain-geometry helpers: the swing bars are addon frames, their geometry is plain
 --=========================================================================================
+---@param frame table
 local function frame_is_shown(frame)
 	if frame == nil or type(frame.IsShown) ~= "function" then
 		return false
@@ -870,6 +925,8 @@ local function frame_is_shown(frame)
 	return ok and shown == true
 end
 
+---@param frame table
+---@return number?
 local function frame_top(frame)
 	if frame == nil or type(frame.GetTop) ~= "function" then
 		return nil
@@ -902,6 +959,7 @@ local function current_grow()
 	return A.option_grow(class_db(A.state.addon))
 end
 
+---@param button table
 local function add_border(button)
 	local edges = {
 		{ "TOPLEFT", "TOPRIGHT", true },
@@ -924,6 +982,7 @@ local function add_border(button)
 end
 
 local function font_path()
+	---@type string?
 	local global_font = rawget(_G, "STANDARD_TEXT_FONT")
 	if type(global_font) == "string" and global_font ~= "" then
 		return global_font
@@ -938,7 +997,7 @@ end
 -- callers fall back to LOW_TIME_FALLBACK_COLOR. Reads only our own plain
 -- class token, never aura data.
 local function class_color_floats()
-	local api = st.api
+	local api = st.api ---@type STApi
 	if type(api) ~= "table" or type(api.get_class_color) ~= "function" then
 		return nil
 	end
@@ -975,6 +1034,7 @@ local function duration_color_curve()
 	end
 	local ok, curve = pcall(function()
 		local c = curve_util.CreateColorCurve()
+		---@type function?
 		local create_color = rawget(_G, "CreateColor")
 		if type(create_color) == "function" and type(c.AddPoint) == "function" then
 			-- Low-time points (0 s .. the absolute 4 s threshold) carry the
@@ -1011,6 +1071,8 @@ end
 -- leaves the button styled exactly as before, with no animation.
 -- This only runs from style_button, which the Forever-only module gate makes
 -- unreachable on every classic family.
+---@param button table
+---@param icon table?
 local function register_entry_animation(button, icon)
 	if icon == nil or type(A.state.entry_animations) ~= "table" then
 		return false
@@ -1063,6 +1125,7 @@ end
 -- Probe-gated and pcall-isolated like register_entry_animation; clear-first
 -- plus the per-button weak-key flag keep re-styles idempotent. Reachable
 -- only from style_button, hence Forever-only by the module gate.
+---@param button table
 local function register_pandemic_glow(button)
 	if type(A.state.pandemic_regions) ~= "table" then
 		return false
@@ -1118,6 +1181,9 @@ end
 -- The client calls this once per aura button it creates (through securecallfunction, with
 -- the button's object table). Nothing here reads aura data: the icon, duration text,
 -- stacks and bar are all written by the client's own binding afterwards.
+---@param button table
+---@param with_bar boolean
+---@param with_cooldown boolean
 local function style_button(button, with_bar, with_cooldown)
 	if type(button) ~= "table" then
 		return
@@ -1245,6 +1311,7 @@ local function style_button(button, with_bar, with_cooldown)
 			end
 			bar:SetMinMaxValues(0, 1)
 			bar:SetValue(0)
+			---@type table?
 			local enum = rawget(_G, "Enum")
 			local timer_direction = type(enum) == "table" and type(enum.StatusBarTimerDirection) == "table"
 				and enum.StatusBarTimerDirection.RemainingTime or nil
@@ -1260,6 +1327,7 @@ end
 --=========================================================================================
 -- Container construction
 --=========================================================================================
+---@param name string
 local function create_container(name)
 	if type(CreateFrame) ~= "function" or UIParent == nil then
 		return nil
@@ -1275,6 +1343,8 @@ local function create_container(name)
 	return nil
 end
 
+---@param container table
+---@param key string
 local function has_group(container, key)
 	if type(container.HasAuraGroup) ~= "function" then
 		return false
@@ -1283,7 +1353,11 @@ local function has_group(container, key)
 	return ok and has == true
 end
 
+---@param name string
+---@param fallback number
+---@return number
 local function flow_direction(name, fallback)
+	---@type table?
 	local anchor_util = rawget(_G, "AnchorUtil")
 	if type(anchor_util) == "table" and type(anchor_util.FlowDirection) == "table" then
 		local value = anchor_util.FlowDirection[name]
@@ -1294,6 +1368,9 @@ local function flow_direction(name, fallback)
 	return fallback
 end
 
+---@param container table?
+---@param grow string
+---@return boolean
 local function apply_flow(container, grow)
 	if container == nil then
 		return false
@@ -1310,6 +1387,8 @@ local function apply_flow(container, grow)
 	return ok_point and ok_grow
 end
 
+---@param row_key string
+---@param list table
 local function group_options(row_key, list)
 	local row = A.ROWS[row_key]
 	if row == nil then
@@ -1328,6 +1407,7 @@ local function group_options(row_key, list)
 		candidateFilters = candidate_filters,
 		maxFrameCount = math.min(#list, A.MAX_FRAMES),
 		layout = { elementWidth = width, elementHeight = height, elementSpacing = spacing },
+		---@param button table
 		initializeFrame = function(button)
 			style_button(button, row.with_bar, row.with_cooldown)
 		end,
@@ -1339,6 +1419,11 @@ end
 -- The client's frame provider allocates a batch of buttons up-front; a layout change has to
 -- resize the ones that already exist (the group layout only positions them). The count is
 -- derived from aura frames and can be secret - skip it, never compare it.
+---@param container table?
+---@param group_key string
+---@param width number
+---@param height number
+---@return boolean
 local function resize_group_frames(container, group_key, width, height)
 	if container == nil or type(container.GetAuraGroupFrameCount) ~= "function" then
 		return true
@@ -1360,6 +1445,9 @@ local function resize_group_frames(container, group_key, width, height)
 	return ok_all
 end
 
+---@param row_key string
+---@param want boolean
+---@return boolean
 local function set_shown(row_key, want)
 	local state = A.state.rows[row_key]
 	if state == nil then
@@ -1383,6 +1471,10 @@ local function set_shown(row_key, want)
 	return ok
 end
 
+---@param container table?
+---@param bar table
+---@param offset number
+---@return boolean
 local function set_row_point(container, bar, offset)
 	if container == nil then
 		return true
@@ -1410,6 +1502,7 @@ end
 --=========================================================================================
 
 -- Push the wanted icon layout to every existing row; returns true when nothing was due.
+---@param ST ST?
 local function sync_layout(ST)
 	local width = A.option_size(class_db(ST))
 	local height = A.option_height(class_db(ST))
@@ -1483,6 +1576,8 @@ end
 --=========================================================================================
 -- Row construction (resumable: a failed attempt retries the same frame, never a latch)
 --=========================================================================================
+---@param ST table
+---@param row_key string
 local function build_row(ST, row_key)
 	local row = A.ROWS and A.ROWS[row_key] or nil
 	if type(row) ~= "table" then
@@ -1549,6 +1644,7 @@ local function build_row(ST, row_key)
 	return true, state.created == true, false
 end
 
+---@param container table?
 local function refresh_container_auras(container)
 	if container == nil then
 		return
@@ -1582,6 +1678,9 @@ local STANDARD_ANCHOR_ORDER = { "mainhand", "offhand", "ranged" }
 -- always-shown anchor frame (same geometry band). It does NOT read IsShown: the
 -- activity gate shows/hides the bar every cycle, and a row that followed it would
 -- hop between hands each time (operator report 2026-12-16: auras jumping).
+---@param ST table
+---@param hand table
+---@return table?
 local function hand_stable_frame(ST, hand)
 	local ok_bar, bar = pcall(ST.get_bar_frame, ST, hand)
 	if ok_bar and bar ~= nil then
@@ -1593,6 +1692,8 @@ local function hand_stable_frame(ST, hand)
 	end
 	return nil
 end
+---@param ST table
+---@return table?, number?
 local function topmost_hunter_widget(ST)
 	local ui = (type(ST) == "table" and ST.hunter_ui) or st.hunter_ui
 	if type(ui) ~= "table" then
@@ -1617,6 +1718,8 @@ local function topmost_hunter_widget(ST)
 	return best, best_top
 end
 
+---@param ST table
+---@return table?, number?
 function A.topmost_visible_bar(ST)
 	if type(ST) ~= "table" or type(ST.iter_hands) ~= "function"
 		or type(ST.get_bar_frame) ~= "function" then
@@ -1653,6 +1756,8 @@ end
 -- is the operator's 2026-11-14 report: the aura rows vanished whenever no bar was shown.
 -- Hand preference: the hunter stack hangs under its ranged bar, every other class anchors
 -- above its mainhand.
+---@param ST table
+---@return table?, number?
 function A.static_anchor(ST)
 	if type(ST) ~= "table" or type(ST.get_anchor_frame) ~= "function" then
 		return nil, nil
@@ -1671,6 +1776,8 @@ function A.static_anchor(ST)
 	return nil, nil
 end
 
+---@param ST table
+---@param force boolean
 function A.anchor(ST, force)
 	if A.state.ready ~= true then
 		return false
@@ -1789,6 +1896,7 @@ local function hawk_badge_hide()
 	return false
 end
 
+---@param _ST table
 local function hawk_talent_known(_ST)
 	if A.state.hawk_talent == true then
 		return true
@@ -1796,7 +1904,7 @@ local function hawk_talent_known(_ST)
 	if A.state.hawk_talent == false and A.state.hawk_talent_state == "not_known" then
 		return false
 	end
-	local api = st.api
+	local api = st.api ---@type STApi
 	if type(api) ~= "table" then
 		A.state.hawk_talent, A.state.hawk_talent_state = false, "unknown"
 		return false
@@ -1828,6 +1936,8 @@ local function hawk_talent_known(_ST)
 	return verdict
 end
 
+---@param ST table
+---@return table?
 local function ensure_hawk_badge(ST)
 	if A.state.hawk_badge ~= nil then
 		return A.state.hawk_badge
@@ -1873,6 +1983,8 @@ local function ensure_hawk_badge(ST)
 		-- v2.3.0 text pass: sibling aura texts are OUTLINE + 1px shadow + white;
 		-- the badge text shipped flags=nil with no shadow/colour, so it washed
 		-- out over bright icons/glow. Guarded like every sibling setter.
+		---@param text FontString
+		---@return table?
 		local function style_badge_text(text)
 			if type(text.SetFont) == "function" then
 				pcall(text.SetFont, text, font_path(), A.COUNT_FONT_SIZE, "OUTLINE")
@@ -1905,6 +2017,8 @@ end
 -- relative points only, so no (possibly secret) container geometry is ever
 -- measured. Re-seats only when grow, size, spacing or the container changes
 -- (the sync_layout latch pattern); the badge follows the container's anchor.
+---@param ST table
+---@param badge table
 local function seat_hawk_badge(ST, badge)
 	local container = A.state.rows.buffs.container
 	if container == nil then
@@ -1934,6 +2048,8 @@ local function seat_hawk_badge(ST, badge)
 	return ok
 end
 
+---@param ST ST?
+---@param now number?
 function A.update_hawk_badge(ST, now)
 	ST = ST or A.state.addon
 	if A.available ~= true or type(ST) ~= "table" then
@@ -1967,7 +2083,7 @@ function A.update_hawk_badge(ST, now)
 	end
 	local icon = badge._hawk_icon_value
 	if icon == nil then
-		local api = st.api
+		local api = st.api ---@type STApi
 		if type(api) == "table" and type(api.GetSpellInfo) == "function" then
 			local ok_icon, _, _, resolved = pcall(api.GetSpellInfo, A.HAWK_SPELL_ID)
 			if ok_icon and (type(resolved) == "string" or type(resolved) == "number")
@@ -2024,6 +2140,7 @@ end
 --=========================================================================================
 -- Init and lifecycle
 --=========================================================================================
+---@param ST table
 function A.retry_create(ST)
 	local now = now_seconds()
 	if type(now) == "number" and type(A.state.next_retry) == "number" and now < A.state.next_retry then
@@ -2065,6 +2182,7 @@ local function race_rebuild_pending()
 end
 A.race_rebuild_pending = race_rebuild_pending
 
+---@param ST table
 local function rebuild_lists_for_race(ST)
 	if not race_rebuild_pending() then
 		return false
@@ -2105,6 +2223,7 @@ local function rebuild_lists_for_race(ST)
 	return true
 end
 
+---@param ST table
 function A.init(ST)
 	if A.available ~= true or A.state.inert == true then
 		return false
@@ -2201,6 +2320,7 @@ function A.init(ST)
 	return true
 end
 
+---@param ST table
 function A.maintain(ST)
 	ST = ST or A.state.addon
 	if A.available ~= true or A.state.inert == true then
@@ -2216,6 +2336,7 @@ function A.maintain(ST)
 	A.update_hawk_badge(ST)
 end
 
+---@param ST table
 function A.apply_settings(ST)
 	if A.available ~= true or A.state.inert == true then
 		return false
@@ -2229,6 +2350,7 @@ function A.apply_settings(ST)
 	return true
 end
 
+---@param elapsed number
 function A.on_update(elapsed)
 	if A.available ~= true or A.state.inert == true then
 		return
@@ -2256,6 +2378,7 @@ function A.on_update(elapsed)
 	end
 end
 
+---@param event string
 function A.on_event(event)
 	if event ~= "PLAYER_ENTERING_WORLD" then
 		return
@@ -2276,7 +2399,9 @@ end
 -- Diagnostics (a later /st diag lane can print these; nothing here is required to render)
 --=========================================================================================
 function A.aura_data_secret()
+	---@type table?
 	local secrets = rawget(_G, "C_Secrets")
+	---@cast secrets table
 	if type(secrets) ~= "table" or type(secrets.ShouldAurasBeSecret) ~= "function" then
 		return nil
 	end

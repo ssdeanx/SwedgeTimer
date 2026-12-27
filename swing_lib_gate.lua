@@ -35,6 +35,7 @@ local GATE_MINOR = 1000000
 -- Classic Era, TBC Anniversary and Wrath. Mirrors compat.lua's family detection (the
 -- gate loads before compat, so it reads the same globals directly).
 local function classic_line_client()
+    ---@type number?
     local project = rawget(_G, "WOW_PROJECT_ID")
     if project ~= nil then
         return project == rawget(_G, "WOW_PROJECT_CLASSIC")
@@ -43,6 +44,7 @@ local function classic_line_client()
     end
     -- Legacy/private clients without WOW_PROJECT_ID: mirror compat's interface fallback.
     -- 16000+ is WoW Forever (it shares the 1.x major) and is NOT classic-line.
+    ---@type function?
     local get_build_info = rawget(_G, "GetBuildInfo")
     if type(get_build_info) == "function" then
         local ok, _, _, _, toc = pcall(get_build_info)

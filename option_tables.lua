@@ -7,67 +7,13 @@
 -- class options.
 ------------------------------------------------------------------------------------
 local addon_name, st = ...
----@class ST: AceAddon-3.0
----@field opts_table table
----@field opts_funcs table
----@field set_adjusted_latencies fun(self: ST)
----@field set_gcd_times_before_swing_seconds fun(self: ST)
----@field iter_hands fun(self: ST):fun():string
----@field get_class_hands fun(self: ST):string[]
----@field generic_iter fun(self: ST, hands: any):any
----@field set_deadzone_width fun(self: ST, hand: any)
----@field set_gcd_marker_positions fun(self: ST, hand: any)
----@field configure_texts fun(self: ST, hand: any)
----@field configure_bar_size_and_positions fun(self: ST, hand: any, width_override?: number, height_override?: number)
----@field configure_bar_appearances fun(self: ST, hand: any)
----@field configure_bar_outline fun(self: ST, hand: any)
----@field configure_gcd_markers fun(self: ST, hand: any)
----@field configure_deadzone fun(self: ST, hand: any)
----@field set_bar_color fun(self: ST, hand: any, color_table?: any)
----@field configure_frame_strata fun(self: ST, hand: any)
----@field lock_frames fun(self: ST)
----@field unlock_frames fun(self: ST)
----@field get_profile_table fun(self: ST):table
----@field get_class_table fun(self: ST):table
----@field get_hand_table fun(self: ST, hand: any):table
----@field convert_color fun(self: ST, color_table: any):any
----@field convert_color_up fun(self: ST, color_table: any):any
----@field determine_form_visibility_flag fun(self: ST)
----@field handle_bar_visibility fun(self: ST, hand: any)
----@field get_anchor_frame fun(self: ST, hand: any):any
----@field valid_anchor_points table
----@field bar_appearance_preset table
----@field fonts_table_preset table
----@field deadzone_settings_table table
----@field gcd_underlay_preset table
----@field gcd_markers_preset table
----@field gcd_marker_modes table
----@field show_bar_opts table
----@field show_bar_conditions table
----@field show_bar_conditions_sorting table
----@field build_preset_options_tables fun(self: ST)
----@field apply_blizzard_swing_timer_visibility fun(self: ST)
----@field weave_range_default_enabled fun(class_token: string): boolean
----@field swing_engine table
----@field melee_pair_height fun(self: ST): number?
----@field bring_up_hand fun(self: ST, hand: string)
----@field outlines table
----@field opts_case_dict table
----@field class_getsetters table
----@field migrate_appearance_defaults fun(profile: table): number
----@field migrate_class_color_defaults fun(profile: table): number
----@field migrate_bar_color_alpha1_defaults fun(profile: table): number
----@field migrate_sizing_defaults_226 fun(profile: table): number
----@field migrate_hunter_autoshot_defaults fun(profile: table): number
----@field migrate_hunter_autoshot_colorfix fun(profile: table): number
----@field migrate_bar_text_outline_tokens fun(profile: table): number
----@field migrate_bars_polish_228 fun(profile: table): number
 local ST = LibStub("AceAddon-3.0"):GetAddon(addon_name)
 local LSM = LibStub("LibSharedMedia-3.0")
 local LWIN = LibStub("LibWindow-1.1")
 -- NOTE: no `print` alias here (was: local print = st.utils.print_msg): the only
 -- references were two commented-out debug lines, and st stays reachable directly.
 
+---@alias STOptionValue boolean|number|string|table
 -- This object will eventually be passed to AceConfig as the options
 -- table for the addon. We'll build it dynamically upon addon init.
 ST.opts_table = {
@@ -114,12 +60,14 @@ ST.class_info_panel = {}
 -- hud_forever_show_<key> namespace: several legacy hud_show_<key> defaults ship false
 -- for the same keys, which would pin the Forever icons hidden at every level. Every
 -- other family keeps the legacy key unchanged. `key` is the bare slot key (e.g. "judge").
+---@param key string
 local function hud_show_key(key)
     return (st.family == "FOREVER" and "hud_forever_show_" or "hud_show_") .. key
 end
 
 -- The option widgets keep the legacy hud_show_<key> id shape (so panel widget ids do
 -- not change); only the db key they read/write is family-aware.
+---@param widget_key string?
 local function hud_slot_db_key(widget_key)
     local key = tostring(widget_key or "")
     local bare = key:match("^hud_show_(.+)$")
@@ -133,6 +81,8 @@ end
 -- offer exactly those (its key set differs from the class HUD_SLOTS: judge, not
 -- judgement). A class with no guide slots, or a non-Forever family, keeps the
 -- class-derived list passed in `fallback` untouched.
+---@param class_token string?
+---@param fallback table?
 local function hud_slot_toggles_for(class_token, fallback)
     if st.family ~= "FOREVER" then
         return fallback
@@ -172,6 +122,8 @@ end
 -- hide the Forever-only icons. The Forever presets are keyed on the Forever slot set
 -- itself, so the switch now actually curates the row. Every other family keeps the
 -- legacy table untouched, and a class without Forever presets falls back to it.
+---@param class_tbl table?
+---@return table?
 local function hud_template_table(class_tbl)
     if type(class_tbl) ~= "table" then
         return nil
@@ -190,15 +142,24 @@ ST.opts_funcs.global.get_player_class_pretty = function()
     local _, pretty_class = UnitClass("player")
     return pretty_class or "Player"
 end
+---@param _ table
+---@param info table
+---@return STOptionValue|nil
 ST.opts_funcs.global.getter = function(_, info)
     local db = ST:get_profile_table()
     return db[info[#info]]
 end
+---@param _ table
+---@param info table
+---@param value STOptionValue
 ST.opts_funcs.global.setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
 end
 -- Setter for Blizzard default swing timer suppression option.
+---@param _ table
+---@param info table
+---@param value STOptionValue
 ST.opts_funcs.global.blizzard_swing_timer_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -207,6 +168,9 @@ ST.opts_funcs.global.blizzard_swing_timer_setter = function(_, info, value)
     end
 end
 -- Setter for latency options.
+---@param _ table
+---@param info table
+---@param value STOptionValue
 ST.opts_funcs.global.latency_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -218,6 +182,9 @@ ST.opts_funcs.global.latency_setter = function(_, info, value)
     end
 end
 -- Setter for strata options.
+---@param _ table
+---@param info table
+---@param value STOptionValue
 ST.opts_funcs.global.strata_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -252,6 +219,10 @@ function ST:aura_icon_options_args()
         return nil
     end
 
+    ---@generic T
+    ---@param key string
+    ---@param fallback T
+    ---@return T
     local function module_default(key, fallback)
         local module = module_table()
         local defaults = module and module.DEFAULTS
@@ -324,6 +295,10 @@ function ST:aura_icon_options_args()
                 end
                 return class_db.aura_icons_enabled ~= false
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -347,6 +322,10 @@ function ST:aura_icon_options_args()
                 end
                 return class_db.aura_icons_show_debuffs ~= false
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -368,6 +347,10 @@ function ST:aura_icon_options_args()
                 local value = class_db and tonumber(class_db.aura_icons_size) or nil
                 return value or size_default
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -389,6 +372,10 @@ function ST:aura_icon_options_args()
                 local value = class_db and tonumber(class_db.aura_icons_height) or nil
                 return value or height_default
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -410,6 +397,10 @@ function ST:aura_icon_options_args()
                 local value = class_db and tonumber(class_db.aura_icons_spacing) or nil
                 return value or spacing_default
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -435,6 +426,10 @@ function ST:aura_icon_options_args()
                 end
                 return grow_default
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -461,6 +456,10 @@ function ST:aura_icon_options_args()
                 end
                 return class_db.aura_icons_pandemic_glow ~= false
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local class_db = class_row()
                 if class_db == nil then
@@ -474,12 +473,21 @@ function ST:aura_icon_options_args()
     }
 end
 
+---@param module_key string
+---@param prefix string
+---@param title string
+---@param desc string
+---@param base_order number
 local function build_side_hud_options_args(module_key, prefix, title, desc, base_order)
     local function module_table()
         local m = st[module_key]
         return type(m) == "table" and m or nil
     end
 
+    ---@generic T
+    ---@param key string
+    ---@param fallback T
+    ---@return T
     local function module_default(key, fallback)
         local m = module_table()
         local d = m and m.DEFAULTS
@@ -510,6 +518,7 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
         end
     end
 
+    ---@param suffix string
     local function k(suffix)
         return prefix .. "_" .. suffix
     end
@@ -539,6 +548,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             end
             return cdb[k("enabled")] ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -560,6 +573,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             end
             return cdb[k("locked")] ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -585,6 +602,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = cdb and cdb[k("visibility_key")] or nil
             return type(v) == "string" and v or module_default(k("visibility_key"), "always")
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -606,6 +627,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = cdb and cdb[k("orientation")] or nil
             return type(v) == "string" and v or module_default(k("orientation"), "horizontal")
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -625,6 +650,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("icon_size")])) or module_default(k("icon_size"), 28)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -644,6 +673,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("spacing")])) or module_default(k("spacing"), 3)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -663,6 +696,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("cols")])) or module_default(k("cols"), 3)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -682,6 +719,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("scale")])) or module_default(k("scale"), 1)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -701,6 +742,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = (cdb and tonumber(cdb[k("x")])) or module_default(k("x"), 0)
             return tostring(v)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             local num = tonumber(value)
@@ -721,6 +766,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = (cdb and tonumber(cdb[k("y")])) or module_default(k("y"), -96)
             return tostring(v)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             local num = tonumber(value)
@@ -743,6 +792,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             end
             return cdb[k("show_text")] ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -776,6 +829,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = cdb and cdb[k("font")] or nil
             return type(v) == "string" and v or module_default(k("font"), "Expressway")
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -795,6 +852,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("text_size")])) or module_default(k("text_size"), 13)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -816,6 +877,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local v = cdb and cdb[k("text_outline")] or nil
             return type(v) == "string" and v or module_default(k("text_outline"), "outline")
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -835,6 +900,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
             local cdb = class_row()
             return (cdb and tonumber(cdb[k("border_size")])) or module_default(k("border_size"), 1)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = class_row()
             if cdb then
@@ -857,6 +926,10 @@ local function build_side_hud_options_args(module_key, prefix, title, desc, base
                 end
                 return cdb[k("desaturate")] ~= false
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local cdb = class_row()
                 if cdb then
@@ -898,10 +971,15 @@ function ST:generate_top_level_options_table()
         order = 1.1,
         name = string.format("%s Enable/Disable", self.opts_funcs.global.get_player_class_pretty()),
         desc = "Enables or disables SwedgeTimer for this class.",
+        ---@return boolean?
         get = function()
             local db = ST:get_class_table()
             return db.class_enabled
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local db = ST:get_class_table()
             db.class_enabled = value
@@ -915,6 +993,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().enable_spec1 == true
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = ST:get_class_table()
             cdb.enable_spec1 = value and true or false
@@ -939,6 +1021,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().enable_spec2 == true
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local cdb = ST:get_class_table()
             cdb.enable_spec2 = value and true or false
@@ -980,6 +1066,10 @@ function ST:generate_top_level_options_table()
             end
             return ST.weave_range_default_enabled(ST.player_class)
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().weave_range_enabled = value
         end,
@@ -1010,6 +1100,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().power_bar_enabled ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().power_bar_enabled = value and true or false
             if st.power_bar and type(st.power_bar.refresh) == "function" then
@@ -1029,6 +1123,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().power_bar_height or 15
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().power_bar_height = value
             if st.power_bar and type(st.power_bar.refresh) == "function" then
@@ -1048,6 +1146,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().power_bar_text_enabled ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().power_bar_text_enabled = value and true or false
             if st.power_bar and type(st.power_bar.refresh) == "function" then
@@ -1071,6 +1173,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().power_bar_costseg_enabled == true
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().power_bar_costseg_enabled = value and true or false
             if st.power_bar and type(st.power_bar.refresh) == "function" then
@@ -1097,6 +1203,10 @@ function ST:generate_top_level_options_table()
         get = function()
             return ST:get_class_table().stance_icon_enabled ~= false
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().stance_icon_enabled = value and true or false
             local S = st.stance_icon
@@ -1134,6 +1244,7 @@ function ST:generate_top_level_options_table()
             WARRIOR = "Warrior",
         },
         sorting = { "Auto", "DRUID", "HUNTER", "PALADIN", "ROGUE", "SHAMAN", "WARRIOR" },
+        ---@return STOptionValue|nil
         get = function()
             local value = ST:get_class_table().class_activation
             if value == nil or value == false then
@@ -1141,6 +1252,10 @@ function ST:generate_top_level_options_table()
             end
             return value
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             ST:get_class_table().class_activation = value
         end,
@@ -1187,10 +1302,15 @@ function ST:generate_top_level_options_table()
                 order = 1.1,
                 name = "Timers locked",
                 desc = "Prevents all swing timers from being dragged or scaled with the mouse.",
+                ---@return boolean?
                 get = function()
                     local db = ST:get_class_table()
                     return db.timers_locked
                 end,
+                ---@param _ table
+                ---@param input table
+                ---@param _ table
+                ---@param input STOptionValue
                 set = function(_, input)
                     local db = ST:get_class_table()
                     db.timers_locked = input
@@ -1277,6 +1397,7 @@ function ST:generate_top_level_options_table()
                     copy.order = 9.5 + (i * 0.01)
                     if type(copy.disabled) == "function" then
                         local orig_disabled = copy.disabled
+                        ---@return boolean?
                         copy.disabled = function(...)
                             local ok, res = pcall(orig_disabled, ...)
                             if ok then return res end
@@ -1341,6 +1462,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().design_grid_enabled ~= false
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().design_grid_enabled = value
                     if st.designmode and type(st.designmode.refresh_grid) == "function" then
@@ -1357,6 +1482,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return tonumber(ST:get_class_table().design_grid) or 24
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().design_grid = value
                     if st.designmode and type(st.designmode.refresh_grid) == "function" then
@@ -1376,6 +1505,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().design_snap ~= false
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().design_snap = value
                 end,
@@ -1389,6 +1522,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return tonumber(ST:get_class_table().design_snap_threshold) or 8
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().design_snap_threshold = value
                 end,
@@ -1405,6 +1542,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().design_mouse_anchor == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().design_mouse_anchor = value
                 end,
@@ -1442,6 +1583,7 @@ function ST:generate_top_level_options_table()
                     end
                     return vals
                 end,
+                ---@return string?
                 get = function()
                     local db = ST:get_class_table()
                     local stored = db and db.hud_template or nil
@@ -1460,6 +1602,10 @@ function ST:generate_top_level_options_table()
                     end
                     return "custom"
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if not db then return end
@@ -1511,6 +1657,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return (db and db.hud_orientation) or "horizontal"
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_orientation = value end
@@ -1532,6 +1682,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return tonumber(db and db.hud_icon_size) or 36
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_icon_size = value end
@@ -1542,6 +1696,7 @@ function ST:generate_top_level_options_table()
                         st.designmode.refresh()
                     end
                 end,
+                ---@return boolean?
                 disabled = function()
                     local db = ST:get_class_table()
                     return db and db.hud_match_bar_width and db.hud_orientation ~= "vertical"
@@ -1557,6 +1712,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return tonumber(db and db.hud_spacing) or 2
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_spacing = value end
@@ -1577,6 +1736,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return db and db.hud_match_bar_width == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_match_bar_width = value end
@@ -1602,6 +1765,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return tonumber(db and db.hud_scale) or 1.0
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_scale = value end
@@ -1622,6 +1789,10 @@ function ST:generate_top_level_options_table()
                     local db = ST:get_class_table()
                     return db and db.hud_zoom ~= false
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local db = ST:get_class_table()
                     if db then db.hud_zoom = value end
@@ -1706,6 +1877,7 @@ function ST:generate_top_level_options_table()
                     -- Mirrors practice_ui's default: the main rotation opens
                     -- practice wherever it can run (live swing engine + class
                     -- scenario), the class session stays the default otherwise.
+                    ---@type table?
                     local pui = rawget(ST, "practice_ui")
                     if type(pui) == "table"
                         and type(pui.practice_rotation_default_available) == "function"
@@ -1714,6 +1886,10 @@ function ST:generate_top_level_options_table()
                     end
                     return "class"
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_mode = value
                 end,
@@ -1761,6 +1937,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_weapon_speed or 0
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_weapon_speed = value
                 end,
@@ -1773,6 +1953,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_aw_includes_pot == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_aw_includes_pot = value
                 end,
@@ -1785,6 +1969,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_aw_includes_sob == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_aw_includes_sob = value
                 end,
@@ -1797,6 +1985,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_dst_enabled == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_dst_enabled = value
                 end,
@@ -1810,6 +2002,8 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return (tonumber(ST:get_class_table().practice_spell_queue_window) or 0.4) * 1000
                 end,
+                ---@param _ table
+                ---@param value number
                 set = function(_, value)
                     ST:get_class_table().practice_spell_queue_window = value / 1000
                 end,
@@ -1828,6 +2022,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return tonumber(ST:get_class_table().practice_bl_delay) or 0
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_bl_delay = value
                 end,
@@ -1870,6 +2068,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_result_duration or 0.8
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_result_duration = value
                 end,
@@ -1883,6 +2085,10 @@ function ST:generate_top_level_options_table()
                 get = function()
                     return ST:get_class_table().practice_result_text_size or 28
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_class_table().practice_result_text_size = value
                     if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -1900,6 +2106,16 @@ function ST:generate_top_level_options_table()
                     local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                     return c[1], c[2], c[3], c[4] or 1
                 end,
+                ---@param _ table
+                ---@param r number
+                ---@param g number
+                ---@param b number
+                ---@param a number
+                ---@param _ table
+                ---@param r number
+                ---@param g number
+                ---@param b number
+                ---@param a number
                 set = function(_, r, g, b, a)
                     ST:get_class_table().practice_result_color_hit = {r, g, b, a}
                 end,
@@ -1914,6 +2130,16 @@ function ST:generate_top_level_options_table()
                     local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                     return c[1], c[2], c[3], c[4] or 1
                 end,
+                ---@param _ table
+                ---@param r number
+                ---@param g number
+                ---@param b number
+                ---@param a number
+                ---@param _ table
+                ---@param r number
+                ---@param g number
+                ---@param b number
+                ---@param a number
                 set = function(_, r, g, b, a)
                     ST:get_class_table().practice_result_color_miss = {r, g, b, a}
                 end,
@@ -1936,6 +2162,7 @@ function ST:generate_top_level_options_table()
     --
     -- The helpers below are local to this function on purpose: the page owns no state
     -- of its own beyond the reset arming, which lives in practice_progress_ui.lua.
+    ---@param scope? string
     local function progress_model(scope)
         local module = st.practice_progress_ui
         if type(module) ~= "table" then return nil end
@@ -1945,6 +2172,8 @@ function ST:generate_top_level_options_table()
         if not ok or type(model) ~= "table" then return nil end
         return model
     end
+    ---@param renderer string
+    ---@param scope? string
     local function progress_text(renderer, scope)
         local module = st.practice_progress_ui
         if type(module) ~= "table" then
@@ -2103,6 +2332,10 @@ function ST:generate_top_level_options_table()
                     if not ok then return false end
                     return on == true
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     local module = st.practice_ui
                     if type(module) ~= "table" or type(module.set_badge_enabled) ~= "function" then
@@ -2253,6 +2486,9 @@ function ST:set_opts_funcs()
 
     -- The effective height of one melee hand: the pair when set, else the mainhand's key for
     -- the offhand, else the hand's own key.
+    ---@param hand_token string?
+    ---@param hands table
+    ---@return number?
     local function effective_height(hand_token, hands)
         if hand_token == "mainhand" or hand_token == "offhand" then
             local pair = pair_height()
@@ -2285,6 +2521,8 @@ function ST:set_opts_funcs()
         return nil
     end
 
+    ---@param hands table
+    ---@return boolean
     local function hands_include_melee(hands)
         if type(hands) ~= "table" then
             return false
@@ -2303,6 +2541,8 @@ function ST:set_opts_funcs()
 
         -- A generic getter func for each hand
         if hand == "mainhand" or hand == "offhand" or hand == "ranged" then
+            ---@param _ table
+            ---@param info table
             ST.opts_funcs[hand].getter = function(_, info)
                 local key = info[#info]
                 if key == "bar_height" and melee_group then
@@ -2316,6 +2556,8 @@ function ST:set_opts_funcs()
             end
         else
             -- Just default to the mainhand for the all_bars func.
+            ---@param _ table
+            ---@param info table
             ST.opts_funcs[hand].getter = function(_, info)
                 local key = info[#info]
                 if key == "bar_height" and melee_group then
@@ -2331,6 +2573,9 @@ function ST:set_opts_funcs()
 
         -- A generic setter func for this hand, to be used when
         -- no further state change has to happen
+        ---@param _ table
+        ---@param info table
+        ---@param value STOptionValue
         ST.opts_funcs[hand].setter = function(_, info, value)
             for h in ST:generic_iter(settings.hands) do
                 local db = ST:get_hand_table(h)
@@ -2342,6 +2587,9 @@ function ST:set_opts_funcs()
         -- builds the hand's frames on enable (HU-22 lazy bars: a bar switched
         -- on mid-session appears without a reload). Never builds on disable.
         -- Nil-safe when the build seam is absent (suites that stub main.lua).
+        ---@param _ table
+        ---@param info table
+        ---@param value STOptionValue
         ST.opts_funcs[hand].enabled_setter = function(_, info, value)
             for h in ST:generic_iter(settings.hands) do
                 local db = ST:get_hand_table(h)
@@ -2353,6 +2601,9 @@ function ST:set_opts_funcs()
         end
 
         -- A setter for bar texts
+        ---@param _ table
+        ---@param info table
+        ---@param value STOptionValue
         ST.opts_funcs[hand].text_setter = function(_, info, value)
             for h in ST:generic_iter(settings.hands) do
                 local db = ST:get_hand_table(h)
@@ -2362,6 +2613,9 @@ function ST:set_opts_funcs()
         end
 
         -- A setter for bar appearances
+        ---@param _ table
+        ---@param info table
+        ---@param value STOptionValue
         ST.opts_funcs[hand].bar_setter = function(_, info, value)
             local key = info[#info]
             local pair = melee_group and pair_height() or nil
@@ -2402,6 +2656,9 @@ function ST:set_opts_funcs()
         end
 
         -- A setter for theme presets (visual brainstorm item 3)
+        ---@param _ table
+        ---@param info table
+        ---@param value STOptionValue
         ST.opts_funcs[hand].theme_preset_setter = function(_, info, value)
             for h in ST:generic_iter(settings.hands) do
                 local db = ST:get_hand_table(h)
@@ -2430,6 +2687,8 @@ function ST:set_opts_funcs()
         -- db as 0-255 ranges, and need converted to the expected
         -- 0-1 ranges for the client.
         if hand == "mainhand" or hand == "offhand" or hand == "ranged" then
+            ---@param _ table
+            ---@param info table
             ST.opts_funcs[hand].color_getter = function(_, info)
                 local db = ST:get_hand_table(hand)
                 local color_table = db[info[#info]]
@@ -2437,6 +2696,8 @@ function ST:set_opts_funcs()
                 return ST:convert_color(color_table)
             end
         else
+            ---@param _ table
+            ---@param info table
             ST.opts_funcs[hand].color_getter = function(_, info)
                 local db = ST:get_hand_table("mainhand")
                 local color_table = db[info[#info]]
@@ -2447,6 +2708,12 @@ function ST:set_opts_funcs()
         -- A setter for colors, which trigger text and bar color configs
         -- We scale up the 0-1 ranges the client uses to the 0-255 ranges
         -- that the SwedgeTimer db uses.
+        ---@param _ table
+        ---@param info table
+        ---@param r number
+        ---@param g number
+        ---@param b number
+        ---@param a number
         ST.opts_funcs[hand].color_setter = function(_, info, r, g, b, a)
             for h in ST:generic_iter(settings.hands) do
                 local db = ST:get_hand_table(h)
@@ -2579,6 +2846,9 @@ function ST:generate_class_getters_setters()
     self.class_getsetters = {}
 
     -- A generic getter func
+    ---@param _ table
+    ---@param info table
+    ---@return STOptionValue|nil
     ST.class_getsetters.getter = function(_, info)
         local db = ST:get_class_table()
         return db[info[#info]]
@@ -2586,6 +2856,8 @@ function ST:generate_class_getters_setters()
 
     -- The shared write path: the db key is explicit, because HUD slot toggles map
     -- their widget id through the family-aware key helper.
+    ---@param key string
+    ---@param value STOptionValue
     local function apply_class_setting(key, value)
         local db = ST:get_class_table()
         db[key] = value
@@ -2605,27 +2877,44 @@ function ST:generate_class_getters_setters()
     end
 
     -- A generic setter func
+    ---@param _ table
+    ---@param info table
+    ---@param value STOptionValue
     ST.class_getsetters.setter = function(_, info, value)
         apply_class_setting(info[#info], value)
     end
 
     -- HUD slot toggles: the widget id is hud_show_<key> on every family, but Forever
     -- reads/writes its own hud_forever_show_<key> namespace (see hud.lua's show_key).
+    ---@param _ table
+    ---@param info table
+    ---@return STOptionValue|nil
     ST.class_getsetters.hud_slot_getter = function(_, info)
         local db = ST:get_class_table()
         return db[hud_slot_db_key(info[#info])]
     end
 
+    ---@param _ table
+    ---@param info table
+    ---@param value boolean
     ST.class_getsetters.hud_slot_setter = function(_, info, value)
         apply_class_setting(hud_slot_db_key(info[#info]), value)
     end
 
+    ---@param _ table
+    ---@param info table
     ST.class_getsetters.color_getter = function(_, info)
         local db = ST:get_class_table()
         local color_table = db[info[#info]]
         return ST:convert_color(color_table)
     end
 
+    ---@param _ table
+    ---@param info table
+    ---@param r number
+    ---@param g number
+    ---@param b number
+    ---@param a number
     ST.class_getsetters.color_setter = function(_, info, r, g, b, a)
         local db = ST:get_class_table()
         local color_table = {ST:convert_color_up({r, g, b, a})}
@@ -2756,7 +3045,16 @@ local twist_sound_options = {
 -- slot_toggles is an array of { key = "hud_show_<slot>", name = "...",
 -- desc = "..." } mirroring the class's HUD_SLOTS keys/titles; hud_desc,
 -- glow_desc and format_desc carry the class-specific copy.
+---@param slot_toggles table?
+---@param hud_desc string
+---@param glow_desc string
+---@param format_desc string
+---@param format_values table
 local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_desc, format_values)
+    if type(slot_toggles) ~= "table" then
+        slot_toggles = {}
+    end
+    ---@cast slot_toggles table
     local widgets = {
         hud_header = {
             type = "header",
@@ -2806,6 +3104,7 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             min = 16, max = 96, step = 1,
             get = "getter",
             set = "setter",
+            ---@return boolean
             disabled = function()
                 local db = ST:get_class_table()
                 return db.hud_match_bar_width and db.hud_orientation ~= "vertical"
@@ -2858,6 +3157,10 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             get = function()
                 return tostring(ST:get_class_table().hud_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -2873,6 +3176,10 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             get = function()
                 return tostring(ST:get_class_table().hud_y or -236)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -3081,6 +3388,10 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
                 "flush against that edge of the label's box.",
             values = { left = "Left", center = "Center", right = "Right" },
             get = "getter",
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 if st.rotation_text and type(st.rotation_text.set_align) == "function" then
                     st.rotation_text.set_align(value)
@@ -3099,6 +3410,10 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             get = function()
                 return tostring(ST:get_class_table().rotation_label_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -3114,6 +3429,10 @@ local function hud_rotation_widgets(slot_toggles, hud_desc, glow_desc, format_de
             get = function()
                 return tostring(ST:get_class_table().rotation_label_y or -150)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -3198,6 +3517,8 @@ end
 -- Dirty-detect is derived state, not a setter chain: get returns the stored id
 -- only while the db still matches that template's set; any manual
 -- toggle/geometry tweak reads back as Custom (reselect to re-apply).
+---@param db table
+---@param template table
 hud_template_matches = function(db, template)
     if type(db) ~= "table" or type(template) ~= "table" then
         return false
@@ -3227,6 +3548,8 @@ hud_template_matches = function(db, template)
     return got_match == want_match
 end
 
+---@param class_token string
+---@param values table
 local function hud_template_widget(class_token, values)
     -- Family-aware value list: on Forever the select offers the Forever presets
     -- (ST.<CLASS>.HUD_TEMPLATES_FOREVER, its own ids and labels) instead of the classic
@@ -3254,6 +3577,7 @@ local function hud_template_widget(class_token, values)
             "manual tweak after that reads back as Custom — reselect to re-apply. "..
             "Drag the unlocked frame in /st design to place the row.",
         values = values,
+        ---@return string?
         get = function()
             local db = ST:get_class_table()
             local stored = db and db.hud_template or nil
@@ -3271,6 +3595,10 @@ local function hud_template_widget(class_token, values)
             end
             return "custom"
         end,
+        ---@param _ table
+        ---@param value number
+        ---@param _ table
+        ---@param value STOptionValue
         set = function(_, value)
             local db = ST:get_class_table()
             if not db then
@@ -3309,6 +3637,7 @@ local function hud_template_widget(class_token, values)
     }
 end
 
+---@param self table
 function ST.class_opts_funcs.PALADIN(self)
     local opts_group = {
         spec_header = {
@@ -3682,6 +4011,7 @@ function ST.class_opts_funcs.PALADIN(self)
             desc = "Skip the twist reseal and ride the swing instead while mana sits below "..
                 "this percentage. 0 disables the governor (archived behaviour).",
             min = 0, max = 100, step = 1,
+            ---@return number?
             get = function()
                 local v = ST:get_class_table().twist_mana_threshold_pct
                 if type(v) == "number" and v == v then
@@ -3936,6 +4266,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -3951,6 +4285,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4152,6 +4490,10 @@ function ST.class_opts_funcs.PALADIN(self)
             desc = "Font size of the TWIST!/MISS popup.",
             min = 12, max = 48, step = 1,
             get = "getter",
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -4169,6 +4511,16 @@ function ST.class_opts_funcs.PALADIN(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -4183,6 +4535,16 @@ function ST.class_opts_funcs.PALADIN(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -4195,6 +4557,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4210,6 +4576,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4302,6 +4672,7 @@ function ST.class_opts_funcs.PALADIN(self)
             min = 16, max = 96, step = 1,
             get = "getter",
             set = "setter",
+            ---@return boolean
             disabled = function()
                 local db = ST:get_class_table()
                 return db.hud_match_bar_width and db.hud_orientation ~= "vertical"
@@ -4354,6 +4725,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().hud_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4369,6 +4744,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().hud_y or -236)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4751,6 +5130,10 @@ function ST.class_opts_funcs.PALADIN(self)
                 "flush against that edge of the label's box.",
             values = { left = "Left", center = "Center", right = "Right" },
             get = "getter",
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 if st.rotation_text and type(st.rotation_text.set_align) == "function" then
                     st.rotation_text.set_align(value)
@@ -4769,6 +5152,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().rotation_label_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4784,6 +5171,10 @@ function ST.class_opts_funcs.PALADIN(self)
             get = function()
                 return tostring(ST:get_class_table().rotation_label_y or -150)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -4887,6 +5278,7 @@ function ST.class_opts_funcs.PALADIN(self)
     return opts_group
 end
 
+---@param self table
 function ST.class_opts_funcs.WARRIOR(self)
     local opts_group = {
         spec_header = {
@@ -5288,6 +5680,8 @@ function ST.class_opts_funcs.WARRIOR(self)
             desc = "Show the center-screen proc-alert group (latest proc wins above your "..
                 "character). Off hides the whole group.",
             get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
         },
         proc_alert_sound_enabled = {
@@ -5296,6 +5690,8 @@ function ST.class_opts_funcs.WARRIOR(self)
             name = "Proc alert sound",
             desc = "Play a short sound when a proc alert first appears. Off by default.",
             get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
         },
         nag_header = {
@@ -5353,6 +5749,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -5368,6 +5768,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -5408,6 +5812,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return ST:get_class_table().guide_forever_rend_upkeep == true
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().guide_forever_rend_upkeep = (value == true)
             end,
@@ -5494,6 +5902,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return ST:get_class_table().practice_result_text_size or 28
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -5511,6 +5923,16 @@ function ST.class_opts_funcs.WARRIOR(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -5525,6 +5947,16 @@ function ST.class_opts_funcs.WARRIOR(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -5537,6 +5969,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -5552,6 +5988,10 @@ function ST.class_opts_funcs.WARRIOR(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -5672,16 +6112,26 @@ function ST.class_opts_funcs.WARRIOR(self)
     return opts_group
 end
 
+---@param self table
 function ST.class_opts_funcs.HUNTER(self)
     -- The hunter cast-bar colour is stored as 0-1 floats (hunter_ui.lua feeds it to
     -- SetVertexColor directly), while the shared class colour pair assumes the 0-255
     -- storage. This widget therefore carries its own get/set pair.
+    ---@param _ table
+    ---@param info table
+    ---@return number, number, number, number
     ST.class_getsetters.hunter_cast_color_getter = function(_, info)
         local db = ST:get_class_table()
         local color = db[info[#info]] or {}
         return color[1] or color.r or 0.35, color[2] or color.g or 0.65,
             color[3] or color.b or 0.95, color[4] or color.a or 1
     end
+    ---@param _ table
+    ---@param info table
+    ---@param r number
+    ---@param g number
+    ---@param b number
+    ---@param a number
     ST.class_getsetters.hunter_cast_color_setter = function(_, info, r, g, b, a)
         local db = ST:get_class_table()
         db[info[#info]] = {r, g, b, a}
@@ -5763,6 +6213,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return ST:get_class_table().hunter_melee_stack ~= false
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local db = ST:get_class_table()
                 db.hunter_melee_stack = value and true or false
@@ -5962,6 +6416,8 @@ function ST.class_opts_funcs.HUNTER(self)
             desc = "Show a MEND badge while pet health is at or below the threshold below. "..
                 "Ships ON; hidden when healthy, unknown or no pet.",
             get = function() return ST:get_class_table().hunter_pet_low_badge_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().hunter_pet_low_badge_enabled = value and true or false end,
         },
         hunter_pet_low_threshold = {
@@ -5975,6 +6431,8 @@ function ST.class_opts_funcs.HUNTER(self)
                 if v == nil or v ~= v or v <= 0 or v > 1 then return 50 end
                 return v * 100
             end,
+            ---@param _ table
+            ---@param value number
             set = function(_, value) ST:get_class_table().hunter_pet_low_threshold = value / 100 end,
         },
         hunter_pet_feed_badge_enabled = {
@@ -5983,6 +6441,8 @@ function ST.class_opts_funcs.HUNTER(self)
             name = "Pet feed badge (FEED)",
             desc = "Show a FEED badge while the pet is unhappy (Mad, damage penalty active). Ships ON.",
             get = function() return ST:get_class_table().hunter_pet_feed_badge_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().hunter_pet_feed_badge_enabled = value and true or false end,
         },
         hunter_ammo_badge_enabled = {
@@ -5991,6 +6451,8 @@ function ST.class_opts_funcs.HUNTER(self)
             name = "Ammo badge",
             desc = "Show the carried ammo count beside the pet badges, glowing at or below the threshold below. Ships ON; hidden on unreadable counts.",
             get = function() return ST:get_class_table().hunter_ammo_badge_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().hunter_ammo_badge_enabled = value and true or false end,
         },
         hunter_ammo_low_threshold = {
@@ -6004,6 +6466,8 @@ function ST.class_opts_funcs.HUNTER(self)
                 if v == nil or v ~= v or v < 0 then return 100 end
                 return math.floor(v)
             end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().hunter_ammo_low_threshold = tonumber(value) or 100 end,
         },
 
@@ -6064,6 +6528,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6079,6 +6547,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6169,6 +6641,8 @@ function ST.class_opts_funcs.HUNTER(self)
             desc = "Show the center-screen proc-alert group (latest proc wins above your "..
                 "character). Off hides the whole group.",
             get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
         },
         proc_alert_sound_enabled = {
@@ -6177,6 +6651,8 @@ function ST.class_opts_funcs.HUNTER(self)
             name = "Proc alert sound",
             desc = "Play a short sound when a proc alert first appears. Off by default.",
             get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
         },
 
@@ -6237,6 +6713,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return ST:get_class_table().practice_result_text_size or 28
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -6254,6 +6734,16 @@ function ST.class_opts_funcs.HUNTER(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -6268,6 +6758,16 @@ function ST.class_opts_funcs.HUNTER(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -6280,6 +6780,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6295,6 +6799,10 @@ function ST.class_opts_funcs.HUNTER(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6374,6 +6882,7 @@ function ST.class_opts_funcs.HUNTER(self)
     return opts_group
 end
 
+---@param self table
 function ST.class_opts_funcs.DRUID(self)
     local opts_group = {
 
@@ -6838,6 +7347,10 @@ function ST.class_opts_funcs.DRUID(self)
             desc = "Font size of the TWIST!/MISS popup.",
             min = 12, max = 48, step = 1,
             get = "getter",
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -6855,6 +7368,16 @@ function ST.class_opts_funcs.DRUID(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -6869,6 +7392,16 @@ function ST.class_opts_funcs.DRUID(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -6881,6 +7414,10 @@ function ST.class_opts_funcs.DRUID(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6896,6 +7433,10 @@ function ST.class_opts_funcs.DRUID(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6977,6 +7518,10 @@ function ST.class_opts_funcs.DRUID(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -6992,6 +7537,10 @@ function ST.class_opts_funcs.DRUID(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -7111,6 +7660,7 @@ end
 --=========================================================================================
 -- Spell weaving family toggles live in the nested weave_families table, so they need
 -- key-specific accessors rather than the generic class getter/setter pair.
+---@param family string
 local function weave_family_getter(family)
     return function()
         local db = ST:get_class_table()
@@ -7118,6 +7668,7 @@ local function weave_family_getter(family)
     end
 end
 
+---@param family string
 local function weave_family_setter(family)
     return function(_, value)
         local db = ST:get_class_table()
@@ -7126,6 +7677,7 @@ local function weave_family_setter(family)
     end
 end
 
+---@param self table
 function ST.class_opts_funcs.SHAMAN(self)
     local opts_group = {
         weave_header = {
@@ -7368,6 +7920,8 @@ function ST.class_opts_funcs.SHAMAN(self)
             desc = "Show the center-screen proc-alert group (latest proc wins above your "..
                 "character). Off hides the whole group.",
             get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
         },
         proc_alert_sound_enabled = {
@@ -7376,6 +7930,8 @@ function ST.class_opts_funcs.SHAMAN(self)
             name = "Proc alert sound",
             desc = "Play a short sound when a proc alert first appears. Off by default.",
             get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
         },
 
@@ -7457,6 +8013,10 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = function()
                 return ST:get_class_table().practice_result_text_size or 28
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -7474,6 +8034,16 @@ function ST.class_opts_funcs.SHAMAN(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -7488,6 +8058,16 @@ function ST.class_opts_funcs.SHAMAN(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -7500,6 +8080,10 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -7515,6 +8099,10 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -7596,6 +8184,10 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -7611,6 +8203,10 @@ function ST.class_opts_funcs.SHAMAN(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -7729,6 +8325,9 @@ end
 -- Rogue guide thresholds: the db value wins; nil falls back to the pure engine's
 -- default constant (with the shipped literal as a last resort), so a range never
 -- renders empty in a profile that predates the key.
+---@param db_key string
+---@param constant string
+---@param fallback number
 local function rogue_threshold_get(db_key, constant, fallback)
     local value = ST:get_class_table()[db_key]
     if type(value) == "number" then
@@ -7744,6 +8343,7 @@ end
 
 -- One inline setter per threshold (no bar reconfigure chain: guide thresholds do
 -- not touch the bars).
+---@param db_key string
 local function rogue_threshold_set(db_key)
     return function(_, value)
         local n = tonumber(value)
@@ -7753,6 +8353,7 @@ local function rogue_threshold_set(db_key)
     end
 end
 
+---@param self table
 function ST.class_opts_funcs.ROGUE(self)
     local opts_group = {
         energy_header = {
@@ -8061,6 +8662,8 @@ function ST.class_opts_funcs.ROGUE(self)
             desc = "Show the center-screen proc-alert group (latest proc wins above your "..
                 "character). Off hides the whole group.",
             get = function() return ST:get_class_table().proc_alerts_enabled ~= false end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alerts_enabled = value and true or false end,
         },
         proc_alert_sound_enabled = {
@@ -8069,6 +8672,8 @@ function ST.class_opts_funcs.ROGUE(self)
             name = "Proc alert sound",
             desc = "Play a short sound when a proc alert first appears. Off by default.",
             get = function() return ST:get_class_table().proc_alert_sound_enabled == true end,
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value) ST:get_class_table().proc_alert_sound_enabled = value and true or false end,
         },
 
@@ -8129,6 +8734,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_x or 127)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -8144,6 +8753,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return tostring(ST:get_class_table().nextaction_y or -65)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -8203,6 +8816,10 @@ function ST.class_opts_funcs.ROGUE(self)
                 -- Consumer: resolve_base_speed (practice_ui.lua) reads this key.
                 return ST:get_class_table().practice_weapon_speed or 0
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_weapon_speed = value
             end,
@@ -8222,6 +8839,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return ST:get_class_table().practice_result_duration or 0.8
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_duration = value
             end,
@@ -8235,6 +8856,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return ST:get_class_table().practice_result_text_size or 28
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 ST:get_class_table().practice_result_text_size = value
                 if st.practice_ui and type(st.practice_ui.update_result_font) == "function" then
@@ -8252,6 +8877,16 @@ function ST.class_opts_funcs.ROGUE(self)
                 local c = ST:get_class_table().practice_result_color_hit or {0, 1, 0, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_hit = {r, g, b, a}
             end,
@@ -8266,6 +8901,16 @@ function ST.class_opts_funcs.ROGUE(self)
                 local c = ST:get_class_table().practice_result_color_miss or {1, 0.2, 0.2, 1}
                 return c[1], c[2], c[3], c[4] or 1
             end,
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
+            ---@param _ table
+            ---@param r number
+            ---@param g number
+            ---@param b number
+            ---@param a number
             set = function(_, r, g, b, a)
                 ST:get_class_table().practice_result_color_miss = {r, g, b, a}
             end,
@@ -8278,6 +8923,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_x or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -8293,6 +8942,10 @@ function ST.class_opts_funcs.ROGUE(self)
             get = function()
                 return tostring(ST:get_class_table().practice_panel_y or 0)
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local n = tonumber(value)
                 if n then
@@ -8411,7 +9064,7 @@ function ST:generate_bar_position_options_table()
 
     for hand in self:iter_hands() do
         local offset = hand_offsets[hand]
-        local name_pretty = self.opts_case_dict[hand].pretty_name
+        local name_pretty = (self.opts_case_dict[hand] --[[@as STOptsCaseEntry]]).pretty_name
         local g = {
             [hand .. "_header"] = {
                 type = "header",
@@ -8446,6 +9099,7 @@ function ST:generate_bar_position_options_table()
                     return base
                 end,
                 min = 100, max = 600, step = 1,
+                ---@return number?
                 get = function()
                     if hand == "offhand" then
                         -- The width the offhand actually renders at: the mainhand's key.
@@ -8457,6 +9111,10 @@ function ST:generate_bar_position_options_table()
                     local db = ST:get_hand_table(hand)
                     return type(db) == "table" and db.bar_width or nil
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     -- A write aimed at the offhand lands on the key that actually sizes it
                     -- (the mainhand's); the disabled gate below keeps the UI off this path.
@@ -8512,6 +9170,7 @@ function ST:generate_bar_position_options_table()
                     return base
                 end,
                 min = 5, max = 60, step = 1, -- floor 5: warrior/rogue ranged strip ships at 5 px
+                ---@return number?
                 get = function()
                     if hand == "mainhand" or hand == "offhand" then
                         if type(ST.melee_pair_height) == "function" then
@@ -8529,6 +9188,10 @@ function ST:generate_bar_position_options_table()
                     end
                     return ST:get_hand_table(hand).bar_height
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_hand_table(hand).bar_height = value
                     ST:configure_bar_size_and_positions(hand)
@@ -8558,9 +9221,14 @@ function ST:generate_bar_position_options_table()
                 name = "x coord",
                 min = -2000, max = 2000, step = 1,
                 softMin = -1000, softMax = 1000,
+                ---@return number?
                 get = function()
                     return ST:get_hand_table(hand).x
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_hand_table(hand).x = value
                     LWIN.RestorePosition(ST:get_anchor_frame(hand))
@@ -8572,9 +9240,14 @@ function ST:generate_bar_position_options_table()
                 name = "y coord",
                 min = -2000, max = 2000, step = 1,
                 softMin = -800, softMax = 800,
+                ---@return number?
                 get = function()
                     return ST:get_hand_table(hand).y
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_hand_table(hand).y = value
                     LWIN.RestorePosition(ST:get_anchor_frame(hand))
@@ -8586,9 +9259,14 @@ function ST:generate_bar_position_options_table()
                 name = "Anchor Point",
                 desc = "The anchor point to the Parent UI.",
                 values = ST.valid_anchor_points,
+                ---@return string?
                 get = function()
                     return ST:get_hand_table(hand).point
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_hand_table(hand).point = value
                     LWIN.RestorePosition(ST:get_anchor_frame(hand))
@@ -8599,9 +9277,14 @@ function ST:generate_bar_position_options_table()
                 order = 1.4 + (offset or 0),
                 name = "Scale",
                 min = 0.1, max = 2.0, step = 0.01,
+                ---@return number?
                 get = function()
                     return ST:get_hand_table(hand).scale
                 end,
+                ---@param _ table
+                ---@param value number
+                ---@param _ table
+                ---@param value STOptionValue
                 set = function(_, value)
                     ST:get_hand_table(hand).scale = value
                     LWIN.RestorePosition(ST:get_anchor_frame(hand))
@@ -8658,6 +9341,10 @@ function ST:generate_bar_position_options_table()
                 local mainhand = ST:get_hand_table("mainhand")
                 return (type(mainhand) == "table" and mainhand.bar_height) or 20
             end,
+            ---@param _ table
+            ---@param value number
+            ---@param _ table
+            ---@param value STOptionValue
             set = function(_, value)
                 local height = tonumber(value)
                 if height == nil or height <= 0 then
@@ -8707,6 +9394,7 @@ end
 --=========================================================================================
 -- Per-hand opts table entries.
 --=========================================================================================
+---@param hand string
 function ST:generate_hand_options_table(hand)
     -- Function to generate an options table for a hand object.
     local settings = ST.opts_case_dict[hand]
@@ -8983,6 +9671,7 @@ end
 -- would materialise class/hand rows for players who never saved an outline.
 -- Housed here (not config.lua) because this lane owns option_tables.lua; the
 -- shape mirrors the config.lua exact-match passes called beside it in set_opts.
+---@param profile table
 function ST.migrate_bar_text_outline_tokens(profile)
     if type(profile) ~= "table" then
         return 0
@@ -8995,11 +9684,14 @@ function ST.migrate_bar_text_outline_tokens(profile)
     local hands = { "mainhand", "offhand", "ranged" }
     local changed = 0
     for _, token in ipairs(class_tokens) do
+        ---@type table?
         local class_db = rawget(profile, token)
         if type(class_db) == "table" then
             for _, hand in ipairs(hands) do
+                ---@type table?
                 local hand_db = rawget(class_db, hand)
                 if type(hand_db) == "table" then
+                    ---@type string?
                     local saved = rawget(hand_db, "text_outline_key")
                     local token_to = type(saved) == "string" and rewrite[saved] or nil
                     if token_to then
@@ -9021,6 +9713,10 @@ end
 -- migrations themselves is unchanged; the record is session state only (the
 -- profile latches stay the durable truth, and a failed pass simply retries on
 -- the next login exactly as before - now visibly).
+---@param outcomes table
+---@param name string
+---@param ok boolean
+---@param err table|string|number|nil
 local function record_migration_outcome(outcomes, name, ok, err)
     if type(outcomes) ~= "table" then
         return
@@ -9045,6 +9741,10 @@ local function record_migration_outcome(outcomes, name, ok, err)
     outcomes[name .. ":err"] = text
 end
 
+---@param outcomes table
+---@param name string
+---@param fn fun(profile: table): number
+---@param profile table
 local function run_migration_recorded(outcomes, name, fn, profile)
     if type(fn) ~= "function" then
         record_migration_outcome(outcomes, name, false, "missing migration function")

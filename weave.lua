@@ -81,6 +81,9 @@ st.weave.MW_PER_STACK = 0.20
 -- Lash / Feral Spirit priority rides the Wrath cooldown slots on SoD clients that
 -- know those spells; Rolling Thunder stack-gen is not modelled - FS/ES already
 -- alternate. The engine prompts the generic weave slot at 5 stacks only.
+---@param family string
+---@param mw_observed boolean?
+---@return boolean
 function st.weave.has_maelstrom_weapon(family, mw_observed)
     if family == "TBC" then return false end
     if family == "ERA" then return mw_observed == true end
@@ -92,6 +95,8 @@ end
 -- the SoD rune; LvB is not baseline in TBC, and a wrong choice is worse than the
 -- baseline LB), Lightning Bolt otherwise. Every non-true reading (nil, false,
 -- a number) demotes to Lightning Bolt - no prompt on a guess.
+---@param lava_burst_known boolean?
+---@return string
 function st.weave.get_mw5_spender(lava_burst_known)
     if lava_burst_known ~= true then
         return "lightning"
@@ -108,7 +113,11 @@ end
 -- fishing-rule convention). Boundary: exactly 2.0 s does NOT hold (strict <).
 st.weave.MW5_FS_GUARD_SECONDS = 2
 
+---@param flameshock_remaining number?
+---@param shock_ready boolean?
+---@return boolean
 function st.weave.should_hold_mw5(flameshock_remaining, shock_ready)
+    ---@cast flameshock_remaining number
     local fs = flameshock_remaining
     return type(fs) == "number" and fs < st.weave.MW5_FS_GUARD_SECONDS
         and shock_ready == true
@@ -129,7 +138,14 @@ end
 --             instant cast has no window).
 st.weave.MW_MIN_WEAVE_STACKS = 2
 
+---@param mw_stacks number?
+---@param current_fraction number?
+---@param safe_start_fraction number?
+---@return string
 function st.weave.get_spell_position_state(mw_stacks, current_fraction, safe_start_fraction)
+    ---@cast mw_stacks number
+    ---@cast current_fraction number
+    ---@cast safe_start_fraction number
     if type(mw_stacks) ~= "number" or mw_stacks < st.weave.MW_MIN_WEAVE_STACKS then
         return "wait"
     end
@@ -151,20 +167,33 @@ end
 
 -- Pure: the operator's weave prompt gate in one call: the spell is safe to press
 -- right now (state "ready"). Thin on purpose - the state helper owns the rules.
+---@param mw_stacks number?
+---@param current_fraction number?
+---@param safe_start_fraction number?
+---@return boolean
 function st.weave.can_prompt_weave(mw_stacks, current_fraction, safe_start_fraction)
+    ---@cast mw_stacks number
+    ---@cast current_fraction number
+    ---@cast safe_start_fraction number
     return st.weave.get_spell_position_state(mw_stacks, current_fraction, safe_start_fraction) == "ready"
 end
 
 -- Pure: clamp a fraction into [0, 1]; non-numbers read as 0 (reference ClampFraction,
 -- SuperSwingTimer_Weaving.lua:445-451).
+---@param v number?
+---@return number
 function st.weave.clamp_fraction(v)
+    ---@cast v number
     if type(v) ~= "number" then return 0 end
     return math.max(0, math.min(v, 1))
 end
 
 -- Pure: spell-haste percent -> cast-speed multiplier. Missing or negative haste reads
 -- as 0% -> multiplier 1 (reference SuperSwingTimer_Weaving.lua:52-54).
+---@param spell_haste_percent number?
+---@return number
 function st.weave.get_haste_multiplier(spell_haste_percent)
+    ---@cast spell_haste_percent number
     local haste = spell_haste_percent
     if type(haste) ~= "number" or haste < 0 then haste = 0 end
     return 1 + (haste / 100)
@@ -172,7 +201,12 @@ end
 
 -- Pure: live haste multiplier. Buff haste is maxed against the spell-haste multiplier,
 -- never multiplied with it (reference SuperSwingTimer_Weaving.lua:92).
+---@param spell_haste_percent number?
+---@param buff_multiplier number?
+---@return number
 function st.weave.get_max_haste_multiplier(spell_haste_percent, buff_multiplier)
+    ---@cast spell_haste_percent number
+    ---@cast buff_multiplier number
     local haste = st.weave.get_haste_multiplier(spell_haste_percent)
     local buff = buff_multiplier
     if type(buff) ~= "number" then buff = 1 end
@@ -181,7 +215,10 @@ end
 
 -- Pure: Maelstrom Weapon cast-time multiplier for a stack count, clamped into
 -- [0, MW_MAX_STACKS]; never below 0 (reference SuperSwingTimer_Weaving.lua:189-190).
+---@param stacks number?
+---@return number
 function st.weave.get_maelstrom_multiplier(stacks)
+    ---@cast stacks number
     local n = stacks
     if type(n) ~= "number" or n < 0 then
         n = 0
@@ -204,7 +241,15 @@ end
 --   a missing Maelstrom multiplier treated as 1 (no reduction - conservative: an
 --   unknown reduction can only lengthen the cast, never claim a safe one). Never
 --   negative.
+---@param base_cast_seconds number?
+---@param haste_multiplier number?
+---@param maelstrom_multiplier number?
+---@param instant boolean?
+---@return number?
 function st.weave.get_effective_cast_time(base_cast_seconds, haste_multiplier, maelstrom_multiplier, instant)
+    ---@cast base_cast_seconds number
+    ---@cast haste_multiplier number
+    ---@cast maelstrom_multiplier number
     if instant then return 0 end
     local mw = maelstrom_multiplier
     if type(mw) ~= "number" or mw ~= mw then mw = 1 end
@@ -222,7 +267,14 @@ end
 -- time is unknown (H4: never draw on a guess - the caller hides/dims its marker).
 -- A cast begun after this fraction lands after the next swing. duration <= 0 -> 0
 -- (reference SuperSwingTimer_Weaving.lua:552).
+---@param duration number?
+---@param effective_cast_seconds number?
+---@param latency_seconds number?
+---@return number?
 function st.weave.get_marker_fraction(duration, effective_cast_seconds, latency_seconds)
+    ---@cast duration number
+    ---@cast effective_cast_seconds number
+    ---@cast latency_seconds number
     if type(duration) ~= "number" or duration ~= duration or duration <= 0 then return 0 end
     local cast = effective_cast_seconds
     if type(cast) ~= "number" or cast ~= cast or cast < 0 then
@@ -239,6 +291,8 @@ end
 -- of the numeric latest-safe-start fractions across the shown spells, plus how
 -- many numeric entries were seen. min/max are nil when nothing numeric was given
 -- (never draw a zone on a guess). Non-number entries are skipped.
+---@param starts table
+---@return number?, number?, number
 function st.weave.get_cast_zone_bounds(starts)
     if type(starts) ~= "table" then
         return nil, nil, 0
@@ -257,13 +311,31 @@ end
 
 -- Pure: seconds until the latest safe cast start; negative once the window has passed.
 -- Deliberately unclamped (reference SuperSwingTimer_Weaving.lua:541).
+---@param next_swing_expiration number?
+---@param now number?
+---@param latency number?
+---@param effective_cast number?
+---@return number?
 function st.weave.get_safe_start_in(next_swing_expiration, now, latency, effective_cast)
+    ---@cast next_swing_expiration number
+    ---@cast now number
+    ---@cast latency number
+    ---@cast effective_cast number
     return (next_swing_expiration or 0) - (now or 0) - (latency or 0) - (effective_cast or 0)
 end
 
 -- Pure: how far a running cast would overrun the next swing, floored at 0
 -- (reference SuperSwingTimer_Weaving.lua:542).
+---@param now number?
+---@param latency number?
+---@param cast_remaining number?
+---@param next_swing_expiration number?
+---@return number?
 function st.weave.get_clip_amount(now, latency, cast_remaining, next_swing_expiration)
+    ---@cast now number
+    ---@cast latency number
+    ---@cast cast_remaining number
+    ---@cast next_swing_expiration number
     local amount = ((now or 0) + (latency or 0) + (cast_remaining or 0)) - (next_swing_expiration or 0)
     if amount < 0 then amount = 0 end
     return amount
@@ -273,7 +345,14 @@ end
 -- started after the latest safe start (cast_start_fraction beyond the marker)
 -- (reference SuperSwingTimer_Weaving.lua:570). A nil/unknown marker asserts nothing
 -- (H4: no clip verdict is built on a missing cast time).
+---@param clip_amount number?
+---@param cast_start_fraction number?
+---@param marker_fraction number?
+---@return boolean
 function st.weave.is_clipped(clip_amount, cast_start_fraction, marker_fraction)
+    ---@cast clip_amount number
+    ---@cast cast_start_fraction number
+    ---@cast marker_fraction number
     if (clip_amount or 0) > 0 then return true end
     if type(marker_fraction) == "number" and cast_start_fraction ~= nil
         and cast_start_fraction > marker_fraction then return true end
@@ -282,14 +361,32 @@ end
 
 -- Pure: where the running cast is projected to land within the current swing, as a
 -- fraction from the swing's start (reference SuperSwingTimer_Weaving.lua:554).
+---@param now number?
+---@param cast_remaining number?
+---@param latency number?
+---@param swing_start number?
+---@param duration number?
+---@return number?
 function st.weave.get_projected_impact_fraction(now, cast_remaining, latency, swing_start, duration)
+    ---@cast now number
+    ---@cast cast_remaining number
+    ---@cast latency number
+    ---@cast swing_start number
+    ---@cast duration number
     local impact = (now or 0) + (cast_remaining or 0) + (latency or 0)
     return st.weave.clamp_fraction((impact - (swing_start or 0)) / (duration or 0))
 end
 
 -- Pure: where the cast started within the current swing, as a fraction from the
 -- swing's start (reference SuperSwingTimer_Weaving.lua:492 and 557).
+---@param cast_start_time number?
+---@param swing_start number?
+---@param duration number?
+---@return number?
 function st.weave.get_cast_start_fraction(cast_start_time, swing_start, duration)
+    ---@cast cast_start_time number
+    ---@cast swing_start number
+    ---@cast duration number
     return st.weave.clamp_fraction(((cast_start_time or 0) - (swing_start or 0)) / (duration or 0))
 end
 
@@ -298,7 +395,14 @@ end
 -- (reference SuperSwingTimer_Weaving.lua:563): start + (projected - start) * progress.
 -- Both endpoints are clamped into [0, 1] first, and the progress is clamped the same
 -- way the reference clamps it (elapsed / duration before use).
+---@param cast_start_fraction number?
+---@param projected_impact_fraction number?
+---@param cast_progress number?
+---@return number?
 function st.weave.get_spark_fraction(cast_start_fraction, projected_impact_fraction, cast_progress)
+    ---@cast cast_start_fraction number
+    ---@cast projected_impact_fraction number
+    ---@cast cast_progress number
     local start = st.weave.clamp_fraction(cast_start_fraction)
     local projected = st.weave.clamp_fraction(projected_impact_fraction)
     local progress = st.weave.clamp_fraction(cast_progress)
@@ -332,6 +436,8 @@ st.weave.WINDFURY_ICD_SECONDS_ERA = 1.5
 -- and SoD share the token; the classic-line sims model 1.5 s), 3 s everywhere else
 -- (TBC sim + reference). Unknown/nil families read 3 (never shrink a window on a
 -- guess).
+---@param family string?
+---@return number?
 function st.weave.get_windfury_icd_seconds(family)
     if family == "ERA" then
         return st.weave.WINDFURY_ICD_SECONDS_ERA
@@ -350,7 +456,10 @@ st.weave.WINDFURY_MAX_PROCS_PER_MINUTE = 20
 
 -- Pure: is the Windfury proc budget spent? count >= 20 reads capped; a
 -- missing/non-number count never caps (the engine never holds on a guess).
+---@param procs_this_minute number?
+---@return boolean
 function st.weave.is_windfury_proc_capped(procs_this_minute)
+    ---@cast procs_this_minute number
     return type(procs_this_minute) == "number" and procs_this_minute >= st.weave.WINDFURY_MAX_PROCS_PER_MINUTE
 end
 
@@ -370,7 +479,14 @@ st.weave.ICD_SECONDS = {
 -- returns nil (nothing to show - never a fake countdown); a stamp in the future
 -- or an elapsed cooldown floors at the full window / 0. The generic form of the
 -- windfury ICD read below.
+---@param last_time number?
+---@param icd_seconds number?
+---@param now number?
+---@return number?
 function st.weave.get_icd_remaining(last_time, icd_seconds, now)
+    ---@cast last_time number
+    ---@cast icd_seconds number
+    ---@cast now number
     if type(last_time) ~= "number" or last_time <= 0
         or type(icd_seconds) ~= "number" or icd_seconds <= 0 then
         return nil
@@ -385,7 +501,12 @@ end
 -- Pure: Flurry proc-ICD remaining seconds, or nil when no proc stamp is known.
 -- Stamps are written by classes/shaman.lua when the aura's stack count increases
 -- (a fresh proc); an unreadable/absent stamp shows nothing.
+---@param last_proc_time number?
+---@param now number?
+---@return number?
 function st.weave.get_flurry_icd_remaining(last_proc_time, now)
+    ---@cast last_proc_time number
+    ---@cast now number
     return st.weave.get_icd_remaining(last_proc_time, st.weave.ICD_SECONDS.flurry, now)
 end
 
@@ -396,7 +517,12 @@ st.weave.DW_SYNC_THRESHOLD_SECONDS = st.weave.ICD_SECONDS.flurry
 
 -- Pure: absolute seconds between the two weapons' next landings, or nil unless
 -- both stamps are numbers (never warn on a guess).
+---@param mh_ends_at number?
+---@param oh_ends_at number?
+---@return number?
 function st.weave.get_dw_sync_offset(mh_ends_at, oh_ends_at)
+    ---@cast mh_ends_at number
+    ---@cast oh_ends_at number
     if type(mh_ends_at) ~= "number" or type(oh_ends_at) ~= "number" then
         return nil
     end
@@ -405,7 +531,10 @@ end
 
 -- Pure: is the dual-wield pair out of sync? Strictly numeric offset above the
 -- threshold; nil/unknown never warns.
+---@param offset number?
+---@return boolean
 function st.weave.is_dw_desynced(offset)
+    ---@cast offset number
     return type(offset) == "number" and offset > st.weave.DW_SYNC_THRESHOLD_SECONDS
 end
 
@@ -434,7 +563,14 @@ st.weave.SHIELD_FALLBACK_CHARGES = 3
 -- SuperSwingTimer_ClassMods.lua:3836-3838). The optional window overrides the
 -- registry's 3 s (the Era/SoD 1.5 s family window); a missing/non-number window
 -- reads the registry value, so two-arg callers keep the exact TBC behaviour.
+---@param last_swing_time number?
+---@param now number?
+---@param icd_seconds number?
+---@return number?
 function st.weave.get_windfury_icd_remaining(last_swing_time, now, icd_seconds)
+    ---@cast last_swing_time number
+    ---@cast now number
+    ---@cast icd_seconds number
     local window = icd_seconds
     if type(window) ~= "number" or window <= 0 then
         window = st.weave.ICD_SECONDS.windfury
@@ -445,7 +581,10 @@ end
 -- Pure: windfury ICD tint bucket for a remaining countdown: "red" | "orange" | "green".
 -- Missing readings read "green" (ready); the strip only draws while the buff is up, so
 -- nil never reaches a tint (reference SuperSwingTimer_ClassMods.lua:3840-3846).
+---@param remaining number?
+---@return string
 function st.weave.get_windfury_tint_bucket(remaining)
+    ---@cast remaining number
     if type(remaining) ~= "number" then return "green" end
     if remaining > st.weave.WINDFURY_TINT_RED_ABOVE then return "red" end
     if remaining > st.weave.WINDFURY_TINT_ORANGE_ABOVE then return "orange" end
@@ -460,7 +599,12 @@ end
 -- engine's local should_delay_stormstrike (shaman_guide.lua rule 7); this copy is
 -- the pure, testable source for the bar wash and the SS badge tint (that module
 -- is frozen and keeps its own private copy).
+---@param windfury_icd_remaining number?
+---@param swing_remaining number?
+---@return boolean
 function st.weave.should_hold_stormstrike(windfury_icd_remaining, swing_remaining)
+    ---@cast windfury_icd_remaining number
+    ---@cast swing_remaining number
     local wf = windfury_icd_remaining
     local swing = swing_remaining
     return type(wf) == "number" and wf > 0
@@ -472,7 +616,14 @@ end
 -- swing's end, the window where the held Stormstrike becomes safe to press.
 -- Returns nil when the inputs are unusable (never draw on a guess); the fraction
 -- is clamped into [0, 1].
+---@param swing_elapsed number?
+---@param swing_duration number?
+---@param icd_remaining number?
+---@return number?
 function st.weave.get_wf_hold_wash_fraction(swing_elapsed, swing_duration, icd_remaining)
+    ---@cast swing_elapsed number
+    ---@cast swing_duration number
+    ---@cast icd_remaining number
     if type(swing_elapsed) ~= "number" or type(swing_duration) ~= "number"
         or swing_duration <= 0 or type(icd_remaining) ~= "number"
         or icd_remaining < 0 then
@@ -485,7 +636,14 @@ end
 -- bar's total span. A missing/non-positive expiration stamp falls back to the full
 -- duration, and a missing/non-positive duration falls back to the Flame Shock default
 -- (reference SuperSwingTimer_ClassMods.lua:4028-4036).
+---@param duration number?
+---@param expiration_time number?
+---@param now number?
+---@return number, number
 function st.weave.get_flame_shock_remaining(duration, expiration_time, now)
+    ---@cast duration number
+    ---@cast expiration_time number
+    ---@cast now number
     local total = duration
     if type(total) ~= "number" or total <= 0 then
         total = st.weave.FLAME_SHOCK_FALLBACK_DURATION
@@ -501,7 +659,10 @@ end
 
 -- Pure: should the Flame Shock bar glow? Only while the debuff is up and inside the
 -- final seconds (reference SuperSwingTimer_ClassMods.lua:3866).
+---@param remaining number?
+---@return boolean
 function st.weave.should_flame_shock_glow(remaining)
+    ---@cast remaining number
     return type(remaining) == "number"
         and remaining > 0 and remaining <= st.weave.FLAME_SHOCK_GLOW_SECONDS
 end
@@ -518,7 +679,14 @@ st.weave.STORMSTRIKE_GLOW_SECONDS = 4
 -- the bar's total span. A missing/non-positive expiration stamp falls back to the
 -- full duration, and a missing/non-positive duration falls back to the Stormstrike
 -- default (same shape as get_flame_shock_remaining).
+---@param duration number?
+---@param expiration_time number?
+---@param now number?
+---@return number, number
 function st.weave.get_stormstrike_remaining(duration, expiration_time, now)
+    ---@cast duration number
+    ---@cast expiration_time number
+    ---@cast now number
     local total = duration
     if type(total) ~= "number" or total <= 0 then
         total = st.weave.STORMSTRIKE_FALLBACK_DURATION
@@ -534,7 +702,10 @@ end
 
 -- Pure: should the Stormstrike bar glow? Only while the debuff is up and inside the
 -- final seconds (mirrors should_flame_shock_glow).
+---@param remaining number?
+---@return boolean
 function st.weave.should_stormstrike_glow(remaining)
+    ---@cast remaining number
     return type(remaining) == "number"
         and remaining > 0 and remaining <= st.weave.STORMSTRIKE_GLOW_SECONDS
 end
@@ -542,7 +713,14 @@ end
 -- Pure: remaining seconds of a spell cooldown, or nil when the spell is ready (or the
 -- client reports no usable cooldown). Reference GetShamanCooldownRemaining,
 -- SuperSwingTimer_ClassMods.lua:3665-3677.
+---@param start_time number?
+---@param duration number?
+---@param now number?
+---@return number?
 function st.weave.get_cooldown_remaining(start_time, duration, now)
+    ---@cast start_time number
+    ---@cast duration number
+    ---@cast now number
     if type(start_time) ~= "number" or type(duration) ~= "number" or duration <= 0 then
         return nil
     end
@@ -555,7 +733,12 @@ end
 -- shield type (0 when the type is unknown); filled is the aura's charge count clamped
 -- into [0, slots], with a missing/non-positive count reading as the 3-charge standard
 -- (reference SuperSwingTimer_ClassMods.lua:4141-4144 falls back to 3, never the full row).
+---@param shield_type string?
+---@param count number?
+---@return number, number
 function st.weave.get_shield_tracker_state(shield_type, count)
+    ---@cast shield_type string
+    ---@cast count number
     local slots = st.weave.SHIELD_MAX_CHARGES[shield_type]
     if type(slots) ~= "number" then return 0, 0 end
     local filled = count
@@ -601,6 +784,8 @@ st.weave.TOTEM_TWIST_PULSE_SECONDS = 9
 -- own totem set has no WF/GoA alternation), and Forever runs the party-buff
 -- model (totems coexist with imbues - nothing to alternate). Unknown/nil
 -- families read false (no prompt on a guess).
+---@param family string?
+---@return boolean
 function st.weave.is_totem_twist_family(family)
     return family == "TBC"
 end
@@ -608,7 +793,12 @@ end
 -- Pure: seconds until the next twist drop is due, floored at 0; nil when the last drop
 -- is unknown (no prompt on a guess). A future stamp reads the full period (clock
 -- skew), mirroring get_windfury_icd_remaining.
+---@param last_twist_time number?
+---@param now number?
+---@return number?
 function st.weave.get_totem_twist_remaining(last_twist_time, now)
+    ---@cast last_twist_time number
+    ---@cast now number
     if type(last_twist_time) ~= "number" or last_twist_time <= 0 then return nil end
     local since_drop = (now or 0) - last_twist_time
     if since_drop < 0 then since_drop = 0 end
@@ -634,7 +824,12 @@ st.weave.TWIST_MANA_PAUSE_THRESHOLD_TBC = 0.10
 -- Pure: should the twist pause for mana? True only while a readable mana
 -- fraction sits at or below the threshold; unknown/non-number mana never
 -- pauses (no pause on a guess); NaN compares false, so it never pauses.
+---@param mana_fraction number?
+---@param threshold number?
+---@return boolean
 function st.weave.should_pause_twist_for_mana(mana_fraction, threshold)
+    ---@cast mana_fraction number
+    ---@cast threshold number
     if type(mana_fraction) ~= "number" or type(threshold) ~= "number" then
         return false
     end
@@ -649,6 +844,8 @@ end
 -- guess). The engine inlines the same boundary through its own input (the
 -- strict sandbox forbids it from calling back into st.weave), so this stays
 -- the single source for the future feed.
+---@param family string?
+---@return number?
 function st.weave.get_twist_mana_threshold(family)
     if family == "TBC" then
         return st.weave.TWIST_MANA_PAUSE_THRESHOLD_TBC
@@ -667,7 +864,12 @@ st.weave.FIRE_ELEMENTAL_DURATION_SECONDS = 120
 -- Pure: seconds of Fire Elemental uptime left, or nil when no drop is known. Same
 -- floored/clock-skew shape as get_magma_remaining: a future stamp reads the full
 -- duration, an elapsed window floors at 0 (expired - no longer suppressing).
+---@param last_drop_time number?
+---@param now number?
+---@return number?
 function st.weave.get_fireele_remaining(last_drop_time, now)
+    ---@cast last_drop_time number
+    ---@cast now number
     if type(last_drop_time) ~= "number" or last_drop_time <= 0 then return nil end
     local since_drop = (now or 0) - last_drop_time
     if since_drop < 0 then since_drop = 0 end
@@ -683,6 +885,9 @@ end
 -- yet (the WoA/trinket feeds and the HUD/options cue are filed follow-ups), so
 -- there is no default-visible change; unknown (nil) never lines up.
 -- Pure: is the lineup ready? Strict booleans - both legs must read true.
+---@param woa_active boolean?
+---@param trinket_stacked boolean?
+---@return boolean
 function st.weave.is_fireele_lineup_ready(woa_active, trinket_stacked)
     return woa_active == true and trinket_stacked == true
 end
@@ -696,7 +901,12 @@ st.weave.MAGMA_TOTEM_DURATION_SECONDS = 20
 -- Pure: seconds until the Magma Totem needs re-dropping, floored at 0; nil when the
 -- last drop is unknown (no prompt on a guess). A future stamp reads the full
 -- duration (clock skew), mirroring get_totem_twist_remaining.
+---@param last_drop_time number?
+---@param now number?
+---@return number?
 function st.weave.get_magma_remaining(last_drop_time, now)
+    ---@cast last_drop_time number
+    ---@cast now number
     if type(last_drop_time) ~= "number" or last_drop_time <= 0 then return nil end
     local since_drop = (now or 0) - last_drop_time
     if since_drop < 0 then since_drop = 0 end

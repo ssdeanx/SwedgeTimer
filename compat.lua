@@ -33,8 +33,132 @@
 -- class modules in classes/.
 --=========================================================================================
 
-local addon_name, st = ...
+local addon_name, st = ... ---@type string, STNamespace
 st.addon_name = st.addon_name or addon_name
+
+---@alias STFamily "ERA"|"TBC"|"WRATH"|"CATA"|"MISTS"|"RETAIL"|"FOREVER"|"UNKNOWN"
+---@alias STInspectable secret<number>|secret<string>|secret<boolean>|number|string|boolean|table|nil
+
+---@class STCSpellBookApi
+---@field IsSpellKnown? fun(spell_id: number|string): boolean?
+---@field IsSpellKnownOrInSpellBook? fun(spell_id: number|string): boolean?
+
+---@class STCSecretsApi
+---@field ShouldSpellCooldownBeSecret? fun(spell: number|string): boolean
+---@field ShouldUnitAuraIndexBeSecret? fun(unit: string, index: number, filter: string?): boolean
+---@field ShouldAurasBeSecret? fun(): boolean
+---@field ShouldSpellAuraBeSecret? fun(spell_id: number): boolean
+---@field ShouldUnitPowerBeSecret? fun(unit: string, power_type: number): boolean
+---@field ShouldUnitHealthMaxBeSecret? fun(unit: string): boolean
+
+---@class STCDurationUtilApi
+---@field CreateDurationTextBinding? fun(): DurationTextBinding?
+
+---@class STCStringUtilApi
+---@field CreateSecondsFormatter? fun(): SecondsFormatter?
+---@field CreateNumericRuleFormatter? fun(): NumericRuleFormatter?
+
+---@class STCCurveUtilApi
+---@field CreateColorCurve? fun(): ColorCurve?
+
+---@class STCSpellApi
+---@field IsSpellUsable? fun(spell: number|string): boolean?, boolean?
+---@field GetSpellPowerCost? fun(spell: number|string): table[]
+---@field GetSpellInfo? fun(spell: number|string): table?
+---@field EnableSpellRangeCheck? fun(spell_identifier: number|string, enable: boolean): nil
+
+---@class STCItemApi
+---@field GetItemInfo? fun(item: number|string): string?, string?, number?, number?, number?, string?, string?
+---@field GetItemCount? fun(item: number|string): number?
+---@field GetItemCooldown? fun(item: number|string): number?, number?, number?
+---@field GetItemIconByID? fun(item_id: number): string?
+---@field GetItemInventoryTypeByID? fun(item_id: number): number?
+---@field GetWeaponEnchantInfo? fun(slot_index: number): table?
+
+---@class STCContainerApi
+---@field GetItemCooldown? fun(item: number|string): number?, number?, number?
+
+---@class STCPetInfoApi
+---@field GetPetHappiness? fun(): number?, number?, number?
+
+---@class STCSwingTimerApi
+---@field IsTargetWithinSwingRange? fun(swing_type: number): boolean?
+---@field EnableRangeCheck? fun(swing_type: number, enable: boolean): nil
+
+---@class ColorCurve
+---@field AddPoint fun(self: ColorCurve, x: number, color: table)
+
+---@class DurationTextBinding
+---@field SetFontString fun(self: DurationTextBinding, font_string: FontString)
+---@field SetFormatter fun(self: DurationTextBinding, formatter: table)
+---@field SetUpdateInterval fun(self: DurationTextBinding, interval: number)
+---@field SetZeroDurationText fun(self: DurationTextBinding, text: string)
+---@field SetExpiredText fun(self: DurationTextBinding, text: string)
+---@field SetTextColorCurve fun(self: DurationTextBinding, curve: ColorCurve, property: number?)
+---@field SetDuration fun(self: DurationTextBinding, object: LuaDurationObject)
+---@field SetEnabled fun(self: DurationTextBinding, enabled: boolean)
+
+
+---@class STNamespace
+---@field addon_name string
+---@field family STFamily
+---@field interface_number number?
+---@field is_retail boolean
+---@field is_mainline boolean
+---@field gcd_probe_spell_id number
+---@field lust_spell_ids number[]
+---@field lust_supported boolean
+---@field post_lust_debuff_ids number[]
+---@field cleu_supported boolean
+---@field api STApi
+---@field utils table
+---@field guard table
+---@field practice table
+---@field practice_stats table
+---@field practice_progress table
+---@field practice_ui table
+---@field practice_progress_ui table
+---@field whats_new table
+---@field twist table
+---@field weave table
+---@field nextaction table
+---@field rogue_guide table
+---@field druid_guide table
+---@field warrior_guide table
+---@field shaman_guide table
+---@field hunter_guide table
+---@field forever_guide table
+---@field hunter_window table
+---@field design table
+---@field designmode table
+---@field diag table
+---@field dashboard table
+---@field hud table
+---@field hud_shared table
+---@field utility_hud table
+---@field class_tools_hud table
+---@field aura_icons table
+---@field cast_bar table
+---@field power_bar table
+---@field alert_group table
+---@field stance_icon table
+---@field weave_range table
+---@field hunter_ui table
+---@field nextaction_ui table
+---@field rotation_text table
+---@field enemy_swing table
+---@field ldb table
+---@field widgets table
+---@field swing_source table
+---@field class_loaders table<string, fun()>
+---@field HUNTER table
+---@field ROGUE table
+---@field SHAMAN table
+---@field druid_energy table
+---@field debug boolean
+---@field debug_counter number
+---@field player_class string?
+---@field power_bar_preview boolean?
 
 --------------------------------------------------------------------------------
 -- Client family detection
@@ -158,6 +282,7 @@ st.post_lust_debuff_ids = { 57723, 57724 }
 -- Normalized API surface
 --------------------------------------------------------------------------------
 
+---@class STApi
 local api = {}
 st.api = api
 
@@ -180,7 +305,7 @@ end
 -- unknown face. Exact no-op on the classic clients (issecretvalue is absent there and
 -- no value is ever secret).
 ---@secret-guard value is-secret
----@param value any
+---@param value STInspectable
 ---@return boolean
 function api.is_secret(value)
 	-- Throw-aware (2026-12-12): issecretvalue itself is SecretArguments=
@@ -199,13 +324,18 @@ end
 -- global returns nothing, so success ~= false is the success test.
 local set_cvar_probe
 do
+	---@type table
 	local c_cvar = rawget(_G, "C_CVar")
 	if type(c_cvar) == "table" and type(c_cvar.SetCVar) == "function" then
+		---@type fun(name: string, value: string|number|boolean?): boolean?
 		set_cvar_probe = c_cvar.SetCVar
 	end
+	---@type fun(name: string, value: string|number|boolean?): boolean?
 	set_cvar_probe = set_cvar_probe or rawget(_G, "SetCVar")
 end
 
+---@param name string
+---@param value string|number|boolean|nil
 function api.SetCVar(name, value)
 	if type(set_cvar_probe) ~= "function" then
 		return false
@@ -226,6 +356,7 @@ if GetSpellInfo then
 	raw_get_spell_info = GetSpellInfo
 	api.GetSpellInfo = GetSpellInfo
 elseif C_Spell and C_Spell.GetSpellInfo then
+	---@param spell number|string
 	raw_get_spell_info = function(spell)
 		local info = C_Spell.GetSpellInfo(spell)
 		if not info then
@@ -234,7 +365,9 @@ elseif C_Spell and C_Spell.GetSpellInfo then
 		-- Retail has no "rank"; the remaining units match the classic returns.
 		return info.name, nil, info.originalIconID, info.castTime, info.minRange, info.maxRange, info.spellID
 	end
+	---@param spell number|string|nil
 	api.GetSpellInfo = function(spell)
+		---@cast spell number|string
 		local ok, info = pcall(C_Spell.GetSpellInfo, spell)
 		if not ok or type(info) ~= "table" then
 			return nil
@@ -278,6 +411,7 @@ end
 local spell_known_probes = {}
 -- IsSpellKnown is deprecated on modern clients, so resolve it dynamically; this both
 -- dodges the deprecation annotation and tolerates clients that removed the global.
+---@type fun(spell_id: number|string): boolean?
 local classic_is_spell_known = rawget(_G, "IsSpellKnown")
 if classic_is_spell_known then
 	spell_known_probes[#spell_known_probes + 1] = classic_is_spell_known
@@ -290,6 +424,7 @@ end
 -- on purpose: a client whose chain already answers (the classic clients, with
 -- Blizzard's deprecation fallbacks loaded) keeps the exact same answer source, so
 -- nothing changes there.
+---@type STCSpellBookApi
 local spell_book_api = rawget(_G, "C_SpellBook")
 if spell_book_api then
 	if spell_book_api.IsSpellKnown then
@@ -312,10 +447,13 @@ end
 -- spell-info path above (api.GetSpellInfo; its 7th return is the id) - no second
 -- resolution path - after which the same probe is retried with the id. A name that
 -- resolves to nothing is "unknown": never a guess, never a throw.
+---@param spell_name number|string
+---@return number?
 local function spell_known_name_id(spell_name)
 	if type(spell_name) ~= "string" then
 		return nil
 	end
+	---@type boolean, string?, string?, number?, number?, number?, number?, number?
 	local ok, _, _, _, _, _, _, id = pcall(api.GetSpellInfo, spell_name)
 	if not ok or api.is_secret(id) or type(id) ~= "number" then
 		return nil
@@ -332,6 +470,9 @@ end
 -- Every probe call is pcall-wrapped: a probe that throws is "no answer" (the chain
 -- moves on), so a client-side throw costs the answer, never the caller's init. The
 -- probe order is unchanged (classic global first, C_SpellBook probes after it).
+---@param spell_id number|string?
+---@param fallback_id? number|string?
+---@return (true, "known") | (false, "not_known") | (false, "unknown")
 function api.is_spell_known_state(spell_id, fallback_id)
 	-- Neither a spell id nor a spell name can be a probe argument: fail closed before any
 	-- client call. pcall would contain the throw, but there is nothing to resolve either.
@@ -343,6 +484,7 @@ function api.is_spell_known_state(spell_id, fallback_id)
 			return false, "unknown"
 		end
 	end
+	---@cast spell_id number|string
 	local fallback_resolved = false
 	for i = 1, #spell_known_probes do
 		local ok, known = pcall(spell_known_probes[i], spell_id)
@@ -372,6 +514,9 @@ end
 
 -- The boolean form: the answer half of the state above, unchanged for every caller
 -- (true / false, never nil).
+---@param spell_id number|string?
+---@param fallback_id? number|string?
+---@return boolean
 function api.is_spell_known(spell_id, fallback_id)
 	local known = api.is_spell_known_state(spell_id, fallback_id)
 	return known
@@ -399,26 +544,42 @@ local retail_get_spell_cooldown_duration = C_Spell and C_Spell.GetSpellCooldownD
 -- AND probe-gated, so on any other client it answers "no" and the existing numeric paths
 -- are byte-identical. C_Secrets answers are plain booleans/enums; the duration-text
 -- binding is documented to evaluate its own (possibly secret-valued) duration internally.
+---@type STCSecretsApi
 local secrets_api = rawget(_G, "C_Secrets")
+---@type fun(spell: number|string): boolean?
 local should_spell_cooldown_be_secret = secrets_api and secrets_api.ShouldSpellCooldownBeSecret
+---@type STCDurationUtilApi
 local duration_util = rawget(_G, "C_DurationUtil")
+---@type fun(): DurationTextBinding?
 local create_duration_text_binding = duration_util and duration_util.CreateDurationTextBinding
+---@type STCStringUtilApi
 local string_util = rawget(_G, "C_StringUtil")
+---@type fun(): SecondsFormatter?
 local create_seconds_formatter = string_util and string_util.CreateSecondsFormatter
+---@type fun(): NumericRuleFormatter?
 local create_numeric_rule_formatter = string_util and string_util.CreateNumericRuleFormatter
+---@type STCCurveUtilApi
 local curve_util = rawget(_G, "C_CurveUtil")
+---@type fun(): ColorCurve?
 local create_color_curve = curve_util and curve_util.CreateColorCurve
 
 -- Every classic return is checked before any of them is used: a restricted duration would
 -- otherwise reach the "duration == 0" test below, and comparing a secret value raises.
 -- api.is_secret (the throw-aware probe, defined above) is used here because the raw
 -- issecretvalue can itself raise under a restricted-taint caller on Forever.
+---@param start_time STInspectable
+---@param duration STInspectable
+---@param enabled STInspectable
+---@param mod_rate STInspectable
+---@return boolean
 local function spell_cooldown_values_are_secret(start_time, duration, enabled, mod_rate)
 	return api.is_secret(start_time) or api.is_secret(duration) or api.is_secret(enabled)
 		or api.is_secret(mod_rate)
 end
 
 -- A finite number only: NaN and +-inf are not usable cooldown readings either.
+---@param value number?
+---@return boolean
 local function is_finite_number(value)
 	return type(value) == "number" and value == value
 		and value ~= math.huge and value ~= -math.huge
@@ -428,7 +589,10 @@ end
 -- HasSecretValues() is documented as never secret; its individual reads are NOT, so they are
 -- only trusted when that probe answers exactly false. Everything is pcall-wrapped: an object
 -- with a different method set declines instead of throwing.
+---@param object table
+---@return number?, number?, number?
 local function read_cooldown_duration_object(object)
+	---@type fun(self: table): boolean
 	local has_secret_values = object.HasSecretValues
 	if type(has_secret_values) ~= "function" then
 		return nil
@@ -449,6 +613,8 @@ end
 -- Classic shape (start, duration) from the duration object: start = end - duration with
 -- end = now + remaining, so the four classic returns stay the one shape every caller knows.
 -- nil when the client cannot answer or the object reports a restricted read.
+---@param token number|string
+---@return number?, number?
 local function cooldown_duration_fallback(token)
 	if type(retail_get_spell_cooldown_duration) ~= "function" then
 		return nil
@@ -478,6 +644,8 @@ end
 
 -- raw_query's fifth return is `restricted`: true only when a restricted (secret) reading was
 -- hit and no readable source produced a duration.
+---@param token number|string
+---@return number, number, number, number, boolean?
 local function raw_query_spell_cooldown(token)
 	if token == nil then
 		return 0, 0, 0, 0
@@ -506,12 +674,15 @@ local function raw_query_spell_cooldown(token)
 	if retail_get_spell_cooldown and (not duration or duration == 0) then
 		local ok, info = pcall(retail_get_spell_cooldown, token)
 		if ok and type(info) == "table" then
+			---@type boolean?
 			local enabled_raw = info.isEnabled
 			if spell_cooldown_values_are_secret(info.startTime, info.duration, enabled_raw,
 					info.modRate) then
 				restricted = true
 			else
+				---@type number?
 				start_time = info.startTime
+				---@type number?
 				duration = info.duration
 				enabled = enabled_raw and 1 or 0
 				mod_rate = info.modRate
@@ -528,6 +699,7 @@ local function raw_query_spell_cooldown(token)
 	if restricted and st.is_mainline then
 		local fallback_start, fallback_duration = cooldown_duration_fallback(token)
 		if fallback_duration then
+			---@cast fallback_start number
 			return fallback_start, fallback_duration, 1, 1
 		end
 	end
@@ -542,6 +714,9 @@ end
 -- Every other read keeps the classic four-value arity exactly, so no classic-line caller
 -- (Era/TBC/Wrath) can observe a shape change. A consumer that must not render "unknown" as
 -- "ready" checks the fifth (nil == not restricted).
+---@param spell number|string?
+---@param fallback_id? number|string?
+---@return number, number, number, number, boolean?
 function api.GetSpellCooldown(spell, fallback_id)
 	if type(spell) ~= "number" and type(spell) ~= "string" then
 		if type(fallback_id) == "number" or type(fallback_id) == "string" then
@@ -551,6 +726,7 @@ function api.GetSpellCooldown(spell, fallback_id)
 			return 0, 0, 0, 0
 		end
 	end
+	---@cast spell number|string
 	local start_time, duration, enabled, mod_rate, restricted = raw_query_spell_cooldown(spell)
 	if canaccessvalue(duration) then
 		if duration and duration > 0 then
@@ -589,6 +765,9 @@ end
 --                  wrapper above; a readable fallback answers instead)
 --   no clock   -> nil, nil, false
 -- remaining clamps at 0; it never turns a missing read into a zero.
+---@param spell number|string?
+---@param fallback_id? number|string?
+---@return (number, number, false) | (nil, nil, true) | (nil, nil, false)
 function api.get_cooldown_remaining(spell, fallback_id)
 	local start_time, duration, _, _, restricted = api.GetSpellCooldown(spell, fallback_id)
 	if restricted == true then
@@ -627,6 +806,9 @@ end
 -- values, so its individual reads must not be used in Lua; nil = the probe is absent).
 -- ignore_gcd defaults to false exactly like the client API: false carries the global
 -- cooldown in the object, true describes the spell's own cooldown only.
+---@param spell number|string?
+---@param ignore_gcd? boolean
+---@return LuaDurationObject?, boolean?
 function api.get_spell_cooldown_duration(spell, ignore_gcd)
 	if st.family ~= "FOREVER" or type(retail_get_spell_cooldown_duration) ~= "function" then
 		return nil
@@ -634,6 +816,7 @@ function api.get_spell_cooldown_duration(spell, ignore_gcd)
 	if type(spell) ~= "number" and type(spell) ~= "string" then
 		return nil
 	end
+	---@cast spell number|string
 	local ok, object = pcall(retail_get_spell_cooldown_duration, spell, ignore_gcd == true)
 	if not ok or object == nil then
 		return nil
@@ -654,6 +837,8 @@ end
 -- they are plain booleans even when the table's timing fields are secret. Returns
 -- (on_gcd, active); nil, nil = the client cannot answer, the call threw, or a field came
 -- back secret (in which case nothing is compared). Only exact booleans are ever reported.
+---@param spell number|string?
+---@return boolean?, boolean?
 function api.get_spell_cooldown_state(spell)
 	if st.family ~= "FOREVER" or type(retail_get_spell_cooldown) ~= "function" then
 		return nil, nil
@@ -661,6 +846,7 @@ function api.get_spell_cooldown_state(spell)
 	if type(spell) ~= "number" and type(spell) ~= "string" then
 		return nil, nil
 	end
+	---@cast spell number|string
 	local ok, info = pcall(retail_get_spell_cooldown, spell)
 	if not ok or type(info) ~= "table" then
 		return nil, nil
@@ -677,6 +863,8 @@ end
 -- "Is this spell's cooldown secret right now", from the client's own documented predicate
 -- (C_Secrets.ShouldSpellCooldownBeSecret, SecretPredicateAPIDocumentation.lua:171-186).
 -- The answer is plain and safe to branch on. nil = the predicate is absent on this client.
+---@param spell number|string?
+---@return boolean?
 function api.get_spell_cooldown_secrecy(spell)
 	if st.family ~= "FOREVER" or type(should_spell_cooldown_be_secret) ~= "function" then
 		return nil
@@ -684,6 +872,7 @@ function api.get_spell_cooldown_secrecy(spell)
 	if type(spell) ~= "number" and type(spell) ~= "string" then
 		return nil
 	end
+	---@cast spell number|string
 	local ok, secret = pcall(should_spell_cooldown_be_secret, spell)
 	if not ok or type(secret) ~= "boolean" then
 		return nil
@@ -695,6 +884,7 @@ end
 -- the client does not expose the surface. The binding formats a duration object itself:
 -- call SetFontString/SetFormatter/SetDuration and never read the text back (GetFormattedText
 -- is ConditionalSecret, and GetText turns secret once the Text aspect is attached).
+---@return DurationTextBinding?
 function api.create_duration_text_binding()
 	if st.family ~= "FOREVER" or type(create_duration_text_binding) ~= "function" then
 		return nil
@@ -717,12 +907,16 @@ end
 -- with ONE rule (threshold 0, step 1, rounding Down, format "%.0f") renders the truncated
 -- whole second ("2"), matching the operator's integer countdown face. It is still fed
 -- through the proven DurationTextBinding:SetFormatter path; no new binding surface.
+---@return NumericRuleFormatter?
 function api.create_duration_number_formatter()
 	if st.family ~= "FOREVER" or type(create_numeric_rule_formatter) ~= "function" then
 		return nil
 	end
+	---@type table
 	local enum = rawget(_G, "Enum")
+	---@type table?
 	local rounding = enum and enum.NumericRuleFormatRounding
+	---@type number
 	local down = rounding and rounding.Down or 2 -- Enum.NumericRuleFormatRounding.Down
 	local ok, formatter = pcall(create_numeric_rule_formatter)
 	if not ok or formatter == nil then
@@ -742,6 +936,7 @@ function api.create_duration_number_formatter()
 	return formatter
 end
 
+---@return SecondsFormatter?
 function api.create_seconds_formatter()
 	if st.family ~= "FOREVER" or type(create_seconds_formatter) ~= "function" then
 		return nil
@@ -750,9 +945,13 @@ function api.create_seconds_formatter()
 	if not ok or formatter == nil then
 		return nil
 	end
+	---@type table
 	local enum = rawget(_G, "Enum")
+	---@type table?
 	local abbreviation = enum and enum.SecondsFormatterAbbreviation
+	---@type table?
 	local interval = enum and enum.SecondsFormatterInterval
+	---@type table?
 	local rounding = enum and enum.SecondsFormatterRounding
 	pcall(function()
 		if abbreviation then
@@ -777,11 +976,17 @@ end
 -- the (possibly secret-valued) duration natively, so the addon never reads the number; the
 -- points are the same shape Blizzard's aura pipeline and the sibling Forever HUD use.
 -- Colours are colorRGBA tables in the 0-1 domain. Returns (curve, property) or nil, nil.
+---@param warn_seconds number|string
+---@param warn_color table
+---@param normal_color table
+---@return ColorCurve?, number?
 function api.create_duration_text_color_curve(warn_seconds, warn_color, normal_color)
 	if st.family ~= "FOREVER" or type(create_color_curve) ~= "function" then
 		return nil, nil
 	end
+	---@type table
 	local enum = rawget(_G, "Enum")
+	---@type table?
 	local property = enum and enum.DurationTextBindingProperty
 	if type(property) ~= "table" then
 		return nil, nil
@@ -789,11 +994,14 @@ function api.create_duration_text_color_curve(warn_seconds, warn_color, normal_c
 	if rawget(property, "RemainingDuration") == nil then
 		return nil, nil
 	end
+	---@param color table?
 	local function plain_color(color)
 		if type(color) ~= "table" then
 			return nil
 		end
+		---@type number?, number?, number?
 		local r, g, b = color.r or color[1], color.g or color[2], color.b or color[3]
+		---@type number?
 		local a = color.a or color[4] or 1
 		if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number"
 			or type(a) ~= "number" then
@@ -834,20 +1042,29 @@ end
 
 local spell_usable_probe
 do
+	---@type STCSpellApi
 	local c_spell = rawget(_G, "C_Spell")
 	if type(c_spell) == "table" and type(c_spell.IsSpellUsable) == "function" then
+		---@type fun(spell: number|string): boolean?, boolean?
 		spell_usable_probe = c_spell.IsSpellUsable
 	elseif type(rawget(_G, "IsSpellUsable")) == "function" then
+		---@type fun(spell: number|string): boolean?, boolean?
+		---@type function?
 		spell_usable_probe = rawget(_G, "IsSpellUsable")
 	elseif type(rawget(_G, "IsUsableSpell")) == "function" then
+		---@type fun(spell: number|string): boolean?, boolean?
+		---@type function?
 		spell_usable_probe = rawget(_G, "IsUsableSpell")
 	end
 end
 
+---@param spell number|string?
+---@return boolean?, boolean?
 function api.IsSpellUsable(spell)
 	if not spell_usable_probe then
 		return nil
 	end
+	---@type boolean, boolean?, boolean?
 	local ok_call, usable, insufficient = pcall(spell_usable_probe, spell)
 	if not ok_call then
 		return nil, nil
@@ -866,13 +1083,14 @@ end
 -- Read through _G: the global, and the classic-only C_Spell fields below, are not in the
 -- annotation set of Mainline-code clients, where naming them directly would be an
 -- undefined-global / undefined-field reference.
+---@type STCSpellApi
 local spell_api = rawget(_G, "C_Spell")
 
 local get_spell_power_cost = _G.GetSpellPowerCost
 	or (spell_api and spell_api.GetSpellPowerCost)
 
 -- Unknown client: a zero-cost entry of the expected shape instead of an error.
----@param _spell number|string
+---@param _spell number|string|nil
 api.GetSpellPowerCost = get_spell_power_cost or function(_spell)
 	return { { cost = 0, minCost = 0 } }
 end
@@ -882,7 +1100,10 @@ end
 -- Retail has no replacement; degrade to 0 rather than error.
 
 if GetSpellBaseCooldown then
+	---@type fun(spell: number|string?): number, number
 	local raw_get_spell_base_cooldown = GetSpellBaseCooldown
+	---@param spell number|string
+	---@return number, number
 	api.GetSpellBaseCooldown = function(spell)
 		local ok_call, first, second = pcall(raw_get_spell_base_cooldown, spell)
 		if not ok_call then
@@ -910,6 +1131,7 @@ end
 local is_current_spell = _G.IsCurrentSpell
 
 ---@param _spell number|string
+---@return boolean
 api.IsCurrentSpell = is_current_spell or (C_Spell and C_Spell.IsCurrentSpell) or function(_spell)
 	return false
 end
@@ -921,11 +1143,17 @@ end
 -- routes to its "cannot claim" branch. An unknown client keeps reporting 0 so a caller
 -- can never error while comparing.
 
+---@type fun(unit: string, power_type?: number): number?
 local legacy_unit_power = rawget(_G, "UnitPower")
+---@type fun(unit: string, power_type?: number): number?
 local legacy_unit_power_max = rawget(_G, "UnitPowerMax")
 
 if legacy_unit_power then
+	---@param unit string
+	---@param power_type? number
+	---@return number?
 	api.UnitPower = function(unit, power_type)
+		---@type number?
 		local value = legacy_unit_power(unit, power_type)
 		if api.is_secret(value) then
 			return nil
@@ -938,7 +1166,11 @@ else
 	end
 end
 if legacy_unit_power_max then
+	---@param unit string
+	---@param power_type? number
+	---@return number?
 	api.UnitPowerMax = function(unit, power_type)
+		---@type number?
 		local value = legacy_unit_power_max(unit, power_type)
 		if api.is_secret(value) then
 			return nil
@@ -966,14 +1198,18 @@ end
 -- additive path for exactly that widget case: the raw values, never nil'd, plus a flag the
 -- caller must use to skip every comparison, fraction and format on them. The flag is false
 -- (never nil) on the classic clients, where issecretvalue is absent and no value is secret.
+---@param power_type number
+---@return (secret<number>|number)?, (secret<number>|number)?, boolean
 api.GetPlayerPower = function(power_type)
 	if not legacy_unit_power then
 		return nil, nil, false
 	end
+	---@type number?
 	local value = legacy_unit_power("player", power_type)
 	if not legacy_unit_power_max then
 		return value, nil, api.is_secret(value)
 	end
+	---@type number?
 	local max_value = legacy_unit_power_max("player", power_type)
 	return value, max_value, api.is_secret(value) or api.is_secret(max_value)
 end
@@ -985,10 +1221,14 @@ end
 -- "MANA"), the safe default - every mapping then falls through to "Caster" and the
 -- energy tick stays hidden. Read through _G for the same undefined-global reason.
 
+---@type fun(unit: string): number?, string?
 local legacy_unit_power_type = rawget(_G, "UnitPowerType")
 
 if legacy_unit_power_type then
+	---@param unit string
+	---@return number?, string?
 	api.UnitPowerType = function(unit)
+		---@type number?, string?
 		local power_type, token = legacy_unit_power_type(unit)
 		-- A restricted reading reports unknown (nil), which every mapping falls through
 		-- as "Caster" / no energy tick - the same shape an absent client gets.
@@ -1009,11 +1249,16 @@ end
 -- returns nil, which callers read as unknown health - never as zero. A restricted
 -- (secret) reading degrades the same way.
 
+---@type fun(unit: string): number?
 local legacy_unit_health = rawget(_G, "UnitHealth")
+---@type fun(unit: string): number?
 local legacy_unit_health_max = rawget(_G, "UnitHealthMax")
 
 if legacy_unit_health then
+	---@param unit string
+	---@return number?
 	api.UnitHealth = function(unit)
+		---@type number?
 		local value = legacy_unit_health(unit)
 		if api.is_secret(value) then
 			return nil
@@ -1026,7 +1271,10 @@ else
 	end
 end
 if legacy_unit_health_max then
+	---@param unit string
+	---@return number?
 	api.UnitHealthMax = function(unit)
+		---@type number?
 		local value = legacy_unit_health_max(unit)
 		if api.is_secret(value) then
 			return nil
@@ -1052,6 +1300,17 @@ end
 -- they can consume, so a secret entry is returned as absent (nil) instead of per-field
 -- nils. All three source paths are wrapped, including the classic-global pass-through.
 
+---@param name (secret<string>|string)?
+---@param icon (secret<string>|secret<number>|string|number)?
+---@param count (secret<number>|number)?
+---@param dispel_name (secret<string>|string)?
+---@param duration (secret<number>|number)?
+---@param expiration (secret<number>|number)?
+---@param source (secret<string>|string)?
+---@param is_stealable (secret<boolean>|boolean)?
+---@param nameplate_show_personal (secret<boolean>|boolean)?
+---@param spell_id (secret<number>|number)?
+---@return boolean
 local function aura_entry_is_secret(name, icon, count, dispel_name, duration, expiration,
 										source, is_stealable, nameplate_show_personal, spell_id)
 	return api.is_secret(name) or api.is_secret(icon) or api.is_secret(count) or api.is_secret(dispel_name)
@@ -1063,11 +1322,17 @@ end
 -- FailureMode = "Error") instead of reporting it absent, and an error is not a shape any
 -- aura loop can consume. Ask C_Secrets about the exact index first; the per-index probe is
 -- optional (clients without C_Secrets keep reading), and only an exact true skips the read.
+---@param unit string
+---@param index number
+---@param filter string?
+---@return boolean
 local function aura_index_is_secret(unit, index, filter)
+	---@type STCSecretsApi
 	local c_secrets = rawget(_G, "C_Secrets")
 	if type(c_secrets) ~= "table" then
 		return false
 	end
+	---@type fun(unit: string, index: number, filter: string?): boolean
 	local probe = rawget(c_secrets, "ShouldUnitAuraIndexBeSecret")
 	if type(probe) ~= "function" then
 		return false
@@ -1077,6 +1342,10 @@ local function aura_index_is_secret(unit, index, filter)
 end
 
 if UnitAura then
+	---@param unit string
+	---@param index number
+	---@param filter? string
+	---@return string?, (number|string)?, number?, string?, number?, number?, string?, boolean?, boolean?, number?
 	api.UnitAura = function(unit, index, filter)
 		-- SEC-4 (2026-11-06): the classic global is a deprecation shim over the raisable
 		-- C_UnitAuras read on clients that ship it, so it gets the same per-index
@@ -1098,6 +1367,10 @@ if UnitAura then
 			nameplate_show_personal, spell_id
 	end
 elseif C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+	---@param unit string
+	---@param index number
+	---@param filter? string
+	---@return string?, (number|string)?, number?, string?, number?, number?, string?, boolean?, boolean?, number?
 	api.UnitAura = function(unit, index, filter)
 		if aura_index_is_secret(unit, index, filter) then
 			return nil
@@ -1135,6 +1408,10 @@ do
 	local raw_classic = UnitAura
 	local raw_modern = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex or nil
 	if raw_classic then
+		---@param unit string
+		---@param index number
+		---@param filter? string
+		---@return (secret<string>|string)?, (secret<string>|string)|number?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
 		api.UnitAuraRaw = function(unit, index, filter)
 			if aura_index_is_secret(unit, index, filter) then
 				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
@@ -1151,6 +1428,10 @@ do
 				is_stealable, nameplate_show_personal, spell_id, restricted
 		end
 	elseif raw_modern then
+		---@param unit string
+		---@param index number
+		---@param filter? string
+		---@return (secret<string>|string)?, (secret<string>|string)|number?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
 		api.UnitAuraRaw = function(unit, index, filter)
 			if aura_index_is_secret(unit, index, filter) then
 				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
@@ -1199,6 +1480,8 @@ end
 -- only when nothing matches.
 local scan_player_aura_index_max = 40
 
+---@param predicate fun(spell_id: number?, name: string, stacks: number?): boolean
+---@return number?, number?
 function api.scan_player_aura(predicate)
 	if type(predicate) ~= "function" then
 		return nil, nil
@@ -1254,6 +1537,10 @@ end
 --     still reports the match that sits below it.
 -- Family paths, all through this file's own wrappers: the classic global on
 -- Era/TBC/Wrath and the C_UnitAuras read on the Mainline-code clients.
+---@param unit string
+---@param predicate fun(spell_id: number?, name: string, stacks: number?): boolean
+---@param filter? string
+---@return number?, number?
 function api.scan_unit_aura(unit, predicate, filter)
 	if type(predicate) ~= "function" then
 		return nil, nil
@@ -1313,6 +1600,7 @@ end
 -- the local implementation is always the fallback, so RGX absence (or a broken
 -- RGX) can never change a consumer's answer shape. State rides on api table
 -- fields (api._rgx_aura_state: "ready"|"off"|nil-unprobed) for /st diag.
+---@return table?
 local function rgx_auras_module()
 	if api._rgx_aura_state == "off" then
 		return nil
@@ -1320,11 +1608,13 @@ local function rgx_auras_module()
 	if type(api._rgx_auras) == "table" then
 		return api._rgx_auras
 	end
+	---@type table
 	local rgx = rawget(_G, "RGXFramework")
 	if type(rgx) ~= "table" then
 		api._rgx_aura_state = "off"
 		return nil
 	end
+	---@type fun(self: table): boolean
 	local is_ready = rawget(rgx, "IsReady")
 	if type(is_ready) == "function" then
 		local ok_ready, ready = pcall(is_ready, rgx)
@@ -1336,12 +1626,14 @@ local function rgx_auras_module()
 			return nil
 		end
 	end
+	---@type fun(self: table): table?
 	local get_auras = rawget(rgx, "GetAuras")
 	if type(get_auras) ~= "function" then
 		api._rgx_aura_state = "off"
 		return nil
 	end
 	local ok_mod, mod = pcall(get_auras, rgx)
+	---@cast mod table
 	if not ok_mod or type(mod) ~= "table"
 		or type(rawget(mod, "AuraState")) ~= "function" then
 		api._rgx_aura_state = "off"
@@ -1352,6 +1644,10 @@ local function rgx_auras_module()
 	return mod
 end
 
+---@param unit string
+---@param spec number|{ids?: number[], id?: number, name?: string}
+---@param filter? string
+---@return "present"|"absent"|"unknown"
 function api.aura_state(unit, spec, filter)
 	if type(api.UnitAura) ~= "function" or type(unit) ~= "string" or unit == "" then
 		return "unknown"
@@ -1359,6 +1655,7 @@ function api.aura_state(unit, spec, filter)
 	if filter ~= "HELPFUL" and filter ~= "HARMFUL" then
 		filter = "HARMFUL"
 	end
+	---@cast filter string
 	local ids_set = {}
 	local name = nil
 	local id_count = 0
@@ -1390,6 +1687,7 @@ function api.aura_state(unit, spec, filter)
 	-- for the session and the local walk below answers instead.
 	local rgx_auras = rgx_auras_module()
 	if rgx_auras ~= nil and id_count > 0 then
+		---@type fun(self: table, unit: string, id: number, filter: string): string
 		local aura_state_fn = rawget(rgx_auras, "AuraState")
 		local combined = "absent"
 		local rgx_ok = true
@@ -1447,11 +1745,14 @@ end
 -- "the aura list may be restricted". true/false only when C_Secrets answers with a
 -- boolean; nil when the API/probe is absent or throws (unknown, never "no" - every
 -- classic client is the exact no-op nil here).
+---@return boolean?
 function api.auras_may_be_secret()
+	---@type STCSecretsApi
 	local c_secrets = rawget(_G, "C_Secrets")
 	if type(c_secrets) ~= "table" then
 		return nil
 	end
+	---@type fun(): boolean
 	local probe = rawget(c_secrets, "ShouldAurasBeSecret")
 	if type(probe) ~= "function" then
 		return nil
@@ -1471,14 +1772,18 @@ end
 -- domain on every family, so a non-number reads unknown (nil) instead of guessing.
 -- true/false only when the client answers a boolean; nil when the API/probe is absent,
 -- the argument is not numeric, or the probe throws (unknown is never "no").
+---@param spell_id number
+---@return boolean?
 function api.spell_aura_may_be_secret(spell_id)
 	if type(spell_id) ~= "number" then
 		return nil
 	end
+	---@type STCSecretsApi
 	local c_secrets = rawget(_G, "C_Secrets")
 	if type(c_secrets) ~= "table" then
 		return nil
 	end
+	---@type fun(spell_id: number): boolean
 	local probe = rawget(c_secrets, "ShouldSpellAuraBeSecret")
 	if type(probe) ~= "function" then
 		return nil
@@ -1495,14 +1800,18 @@ end
 -- C_Secrets.ShouldUnitPowerBeSecret(unit, powerType) is the exact predicate
 -- (SecretPredicateAPIDocumentation.lua:321-335); this wrapper always asks about the
 -- player, so callers pass only the power type. Same strict answer contract as above.
+---@param power_type number
+---@return boolean?
 function api.power_may_be_secret(power_type)
 	if type(power_type) ~= "number" then
 		return nil
 	end
+	---@type STCSecretsApi
 	local c_secrets = rawget(_G, "C_Secrets")
 	if type(c_secrets) ~= "table" then
 		return nil
 	end
+	---@type fun(unit: string, power_type: number): boolean
 	local probe = rawget(c_secrets, "ShouldUnitPowerBeSecret")
 	if type(probe) ~= "function" then
 		return nil
@@ -1522,14 +1831,18 @@ end
 -- contract as the probes above: true/false only when the client answers a boolean;
 -- nil when the API/probe is absent, the unit is not a non-empty string, or the probe
 -- throws (unknown is never "no" - every classic client is the exact no-op nil here).
+---@param unit string
+---@return boolean?
 function api.health_max_may_be_secret(unit)
 	if type(unit) ~= "string" or unit == "" then
 		return nil
 	end
+	---@type STCSecretsApi
 	local c_secrets = rawget(_G, "C_Secrets")
 	if type(c_secrets) ~= "table" then
 		return nil
 	end
+	---@type fun(unit: string): boolean
 	local probe = rawget(c_secrets, "ShouldUnitHealthMaxBeSecret")
 	if type(probe) ~= "function" then
 		return nil
@@ -1554,11 +1867,18 @@ local legacy_unit_channel_info = UnitChannelInfo
 
 -- name is compared, start/end times are arithmetic (ms/1000, cast windows) and spell_id
 -- is matched against tables: if any of them is secret the payload is not usable.
+---@param name (secret<string>|string)?
+---@param start_ms (secret<number>|number)?
+---@param end_ms (secret<number>|number)?
+---@param spell_id (secret<number>|number)?
+---@return boolean
 local function cast_payload_is_secret(name, start_ms, end_ms, spell_id)
 	return api.is_secret(name) or api.is_secret(start_ms) or api.is_secret(end_ms) or api.is_secret(spell_id)
 end
 
 if legacy_unit_casting_info then
+	---@param unit string
+	---@return string?, string?, (number|string)?, number?, number?, boolean?, string?, boolean?, number?
 	api.UnitCastingInfo = function(unit)
 		local name, text, texture, start_ms, end_ms, is_trade_skill, cast_id,
 		not_interruptible, spell_id = legacy_unit_casting_info(unit)
@@ -1569,9 +1889,12 @@ if legacy_unit_casting_info then
 			not_interruptible, spell_id
 	end
 else
+	---@return nil
 	api.UnitCastingInfo = function() return nil end
 end
 if legacy_unit_channel_info then
+	---@param unit string
+	---@return string?, string?, (number|string)?, number?, number?, boolean?, boolean?, number?
 	api.UnitChannelInfo = function(unit)
 		local name, text, texture, start_ms, end_ms, is_trade_skill, not_interruptible,
 		spell_id = legacy_unit_channel_info(unit)
@@ -1582,6 +1905,7 @@ if legacy_unit_channel_info then
 			spell_id
 	end
 else
+	---@return nil
 	api.UnitChannelInfo = function() return nil end
 end
 
@@ -1596,6 +1920,8 @@ end
 --                    notInterruptible, spellID           (no castID; spellID 8th)
 -- spell_id is nil when the payload carries no numeric id (older classic clients), so
 -- callers must fall back to matching on the name.
+---@param unit string?
+---@return string?, number?, number?, number?
 function api.UnitCastingSpell(unit)
 	if not unit then
 		return nil
@@ -1630,9 +1956,13 @@ end
 -- return an opaque LuaDurationObject when a cast/channel is active, suitable for
 -- StatusBar:SetTimerDuration(duration_obj). Also returns is_channel and the raw
 -- cast name (for FontString:SetText, which is AllowedWhenTainted) when available.
+---@type fun(unit: string): LuaDurationObject?
 local unit_casting_duration_fn = rawget(_G, "UnitCastingDuration")
+---@type fun(unit: string): LuaDurationObject?
 local unit_channel_duration_fn = rawget(_G, "UnitChannelDuration")
 
+---@param unit string?
+ ---@return LuaDurationObject?, boolean?, string?, number?
 function api.UnitCastingDuration(unit)
 	if not unit then
 		return nil
@@ -1673,9 +2003,12 @@ end
 -- removed from the modern clients entirely, so it is looked up dynamically (never
 -- referenced as a bare global) and both return a percentage, or nil where lacking.
 
+---@type fun(): number?
 local legacy_get_spell_haste = rawget(_G, "GetSpellHaste")
 
 if UnitSpellHaste then
+	---@param unit string
+	---@return number?
 	api.UnitSpellHaste = function(unit)
 		local haste = UnitSpellHaste(unit)
 		if api.is_secret(haste) then
@@ -1684,10 +2017,13 @@ if UnitSpellHaste then
 		return haste
 	end
 else
+	---@return nil
 	api.UnitSpellHaste = function() return nil end
 end
 if legacy_get_spell_haste then
+	---@return number?
 	api.GetSpellHaste = function()
+		---@type number?
 		local haste = legacy_get_spell_haste()
 		if api.is_secret(haste) then
 			return nil
@@ -1695,6 +2031,7 @@ if legacy_get_spell_haste then
 		return haste
 	end
 else
+	---@return number?
 	api.GetSpellHaste = function() return nil end
 end
 
@@ -1709,6 +2046,12 @@ end
 if GetTalentInfo then
 	api.GetTalentInfo = GetTalentInfo
 elseif C_SpecializationInfo and C_SpecializationInfo.GetTalentInfo then
+	---@param tab number
+	---@param index number
+	---@param isInspect? boolean
+	---@param isPet? boolean
+	---@param groupIndex? number
+	---@return string?, number?, number?, number?, number?, number?, boolean?, number?, boolean?, boolean?, boolean?, number?
 	api.GetTalentInfo = function(tab, index, isInspect, isPet, groupIndex)
 		local query = {
 			specializationIndex = tab,
@@ -1727,6 +2070,7 @@ elseif C_SpecializationInfo and C_SpecializationInfo.GetTalentInfo then
 			info.talentID
 	end
 else
+	---@return nil, nil, nil, nil, number
 	api.GetTalentInfo = function()
 		return nil, nil, nil, nil, 0
 	end
@@ -1787,7 +2131,9 @@ local DRUID_FORM_SPELL_TO_INDEX = {
 	[40120] = 6, -- Swift Flight Form
 }
 
+---@return number
 function api.GetShapeshiftForm()
+	---@type fun(): number?
 	local get_form_id = rawget(_G, "GetShapeshiftFormID")
 	if type(get_form_id) == "function" then
 		local ok, form_id = pcall(get_form_id)
@@ -1807,6 +2153,7 @@ function api.GetShapeshiftForm()
 		end
 	end
 	if raw > 0 then
+		---@type fun(index: number): string?, string?, number?, number?, number?
 		local get_info = rawget(_G, "GetShapeshiftFormInfo")
 		if type(get_info) == "function" then
 			local ok, _, _, _, spell_id = pcall(get_info, raw)
@@ -1825,6 +2172,8 @@ end
 -- Used to detect whether an offhand/ranged weapon exists.
 
 if UnitAttackSpeed then
+	---@param unit string
+	---@return number?, number?, number?
 	api.UnitAttackSpeed = function(unit)
 		-- Pack first: Forever returns a third (ranged) speed the 2-return stub
 		-- signature does not declare; the table read is exact on every client.
@@ -1842,12 +2191,15 @@ if UnitAttackSpeed then
 		return main_speed, off_speed, ranged_speed
 	end
 else
+	---@return number, number, nil
 	api.UnitAttackSpeed = function()
 		return 0, 0, nil
 	end
 end
 
 if UnitRangedDamage then
+	---@param unit string
+	---@return number?
 	api.UnitRangedDamage = function(unit)
 		local damage = UnitRangedDamage(unit)
 		if api.is_secret(damage) then
@@ -1856,6 +2208,7 @@ if UnitRangedDamage then
 		return damage
 	end
 else
+	---@return number
 	api.UnitRangedDamage = function()
 		return 0
 	end
@@ -1872,9 +2225,13 @@ end
 -- Mainline-code clients, where naming it directly would be an undefined-global
 -- reference.
 local c_spell_is_auto_repeat = C_Spell and C_Spell.IsAutoRepeatSpell
+---@type fun(spell: number|string): boolean?
 local classic_is_auto_repeat = rawget(_G, "IsAutoRepeatSpell")
 
+---@param spell number|string?
+---@return boolean
 function api.IsAutoRepeatSpell(spell)
+	---@cast spell number|string
 	local probe = c_spell_is_auto_repeat or classic_is_auto_repeat
 	if not probe then
 		return false
@@ -1897,6 +2254,7 @@ end
 
 -- Mounted state; false on a client without the global. Read through _G for the same
 -- undefined-global reason as above.
+---@type fun(): boolean
 local is_mounted = rawget(_G, "IsMounted")
 
 api.IsMounted = is_mounted or function()
@@ -1909,11 +2267,17 @@ end
 -- exact pre-existing behaviour); on the Mainline-code clients, where the global is
 -- removed, C_Spell.IsSpellInRange (SpellDocumentation.lua: true/false/nil) is used and
 -- normalised to 1/0/nil. A restricted reading reports nil (unknown).
+---@type fun(spell: number|string, unit: string): number?
 local is_spell_in_range = rawget(_G, "IsSpellInRange")
 local c_spell_is_spell_in_range = C_Spell and C_Spell.IsSpellInRange
 
+---@param spell number|string?
+---@param unit string
+---@return number?
 function api.IsSpellInRange(spell, unit)
+	---@cast spell number|string
 	if is_spell_in_range then
+		---@type number?
 		local result = is_spell_in_range(spell, unit)
 		if api.is_secret(result) then
 			return nil
@@ -1982,10 +2346,15 @@ end
 -- non-finite value, and returns nil rather than guessing. UnitDistanceSquared still wins
 -- when the client actually checked it; this only fills the enemy case it refuses.
 local unit_distance_squared = UnitDistanceSquared
+---@type fun(unit: string): number?, number?, number?, number?
 local unit_position = rawget(_G, "UnitPosition")
+---@type fun(creature_id: number): number?, number?, number?, number?
 local closest_unit_position = rawget(_G, "ClosestUnitPosition")
+---@type fun(unit: string): number?
 local unit_creature_id = rawget(_G, "UnitCreatureID")
 
+---@param value STInspectable
+---@return boolean
 local function finite_number(value)
 	return type(value) == "number" and not api.is_secret(value) and value == value
 		and value ~= math.huge and value ~= -math.huge
@@ -1994,26 +2363,37 @@ end
 -- Distance from the player's UnitPosition to `unit`'s, in yards (2D, the metric
 -- Blizzard's own tutorial uses for a target). Falls back to ClosestUnitPosition(creatureID)
 -- when UnitPosition is nil/restricted on Forever. nil on any unreadable/secret/mismatched read.
+---@param unit string
+---@return number?
 local function position_distance(unit)
 	if st.family ~= "FOREVER" then
 		return nil
 	end
 	if type(unit_position) == "function" then
+		---@type boolean, number?, number?, number?, number?
 		local ok_player, px, py, pz, pmap = pcall(unit_position, "player")
+		---@type boolean, number?, number?, number?, number?
 		local ok_unit, ux, uy, uz, umap = pcall(unit_position, unit)
+		---@cast px number
+		---@cast py number
+		---@cast ux number
+		---@cast uy number
 		if ok_player and ok_unit
 			and not api.is_secret(px) and not api.is_secret(py) and not api.is_secret(pz) and not api.is_secret(pmap)
 			and not api.is_secret(ux) and not api.is_secret(uy) and not api.is_secret(uz) and not api.is_secret(umap)
 			and finite_number(px) and finite_number(py)
 			and finite_number(ux) and finite_number(uy)
 			and pmap == umap then
+			---@type number, number
 			local dx, dy = px - ux, py - uy
 			return math.sqrt(dx * dx + dy * dy)
 		end
 	end
 	if type(closest_unit_position) == "function" and type(unit_creature_id) == "function" then
 		local ok_cid, cid = pcall(unit_creature_id, unit)
+		---@cast cid number
 		if ok_cid and finite_number(cid) and cid > 0 then
+			---@type boolean, number?, number?, number?
 			local ok_pos, _, _, dist = pcall(closest_unit_position, cid)
 			if ok_pos and type(dist) == "number" and finite_number(dist) then
 				return dist
@@ -2023,6 +2403,8 @@ local function position_distance(unit)
 	return nil
 end
 
+---@param unit string
+---@return number?
 function api.UnitDistance(unit)
 	if unit_distance_squared then
 		local ok, squared, checked = pcall(unit_distance_squared, unit)
@@ -2039,7 +2421,10 @@ end
 -- is within auto-attack range for the given swing type (0 = MainHand, 1 = OffHand, 2 = Ranged).
 -- Returns true (in range), false (out of range), or nil when no check could be made
 -- (no target, target cannot be attacked, no weapon equipped for hand, or on clients without C_SwingTimer).
+---@param hand string
+---@return boolean?
 function api.is_target_in_swing_range(hand)
+	---@type STCSwingTimerApi
 	local swing_timer_api = rawget(_G, "C_SwingTimer")
 	if not swing_timer_api or type(swing_timer_api.IsTargetWithinSwingRange) ~= "function" then
 		return nil
@@ -2059,7 +2444,11 @@ end
 
 -- Enable range check dispatch (C_SwingTimer.EnableRangeCheck on WoW Forever) --------------
 -- Calling EnableRangeCheck arms client-side range tracking for the given swing type.
+---@param hand string
+---@param enable boolean
+---@return nil
 function api.enable_swing_range_check(hand, enable)
+	---@type STCSwingTimerApi
 	local swing_timer_api = rawget(_G, "C_SwingTimer")
 	if not swing_timer_api or type(swing_timer_api.EnableRangeCheck) ~= "function" then
 		return
@@ -2081,7 +2470,11 @@ end
 -- answered), false when the namespace is absent here - the caller keeps its poll.
 -- SpellDocumentation.lua: "Used in conjunction with SpellRangeCheckUpdate to inform the UI
 -- when a spell goes in or out of range with the current target."
+---@param spell_identifier number|string
+---@param enable boolean
+---@return boolean
 function api.enable_spell_range_check(spell_identifier, enable)
+	---@type STCSpellApi
 	local c_spell_api = rawget(_G, "C_Spell")
 	if not c_spell_api or type(c_spell_api.EnableSpellRangeCheck) ~= "function" then
 		return false
@@ -2098,8 +2491,11 @@ end
 -- be an undefined-global reference. A client without the global, a throwing call, a
 -- non-number / NaN / infinite / negative reading and a restricted (secret) reading all
 -- report nil; callers must treat nil as unknown speed, never as standing still.
+---@type fun(unit: string): number?, number?, number?, number?
 local get_unit_speed = rawget(_G, "GetUnitSpeed")
 
+---@param unit string
+---@return number?
 function api.GetUnitSpeed(unit)
 	if not get_unit_speed then
 		return nil
@@ -2108,6 +2504,7 @@ function api.GetUnitSpeed(unit)
 	if not ok or api.is_secret(current) then
 		return nil
 	end
+	---@cast current number
 	if type(current) ~= "number" or current ~= current or current < 0
 		or current == math.huge then
 		return nil
@@ -2119,8 +2516,10 @@ end
 -- present on every supported family). Read through _G for the same undefined-global
 -- reason. No probe, a throwing call, a non-boolean or a restricted (secret) reading all
 -- report nil; callers must treat nil as unknown motion, never as standing still.
+---@type fun(): boolean?
 local is_player_moving = rawget(_G, "IsPlayerMoving")
 
+---@return boolean?
 function api.IsPlayerMoving()
 	if not is_player_moving then
 		return nil
@@ -2140,9 +2539,13 @@ end
 -- caller (LibGlobalCooldown.lua:21-22 guards its own reads today, but the wrapper is the
 -- contract every future caller sees). A throwing/restricted/non-number answer is nil
 -- (unknown, never zero); the no-API client keeps its historical 0 shape.
+---@type fun(rating_index: number): number?
 local legacy_get_combat_rating = rawget(_G, "GetCombatRating")
+---@type fun(rating_index: number): number?
 local legacy_get_combat_rating_bonus = rawget(_G, "GetCombatRatingBonus")
 
+---@param rating_index number
+---@return number?
 function api.GetCombatRating(rating_index)
 	if not legacy_get_combat_rating then
 		return 0
@@ -2154,6 +2557,8 @@ function api.GetCombatRating(rating_index)
 	return value
 end
 
+---@param rating_index number
+---@return number?
 function api.GetCombatRatingBonus(rating_index)
 	if not legacy_get_combat_rating_bonus then
 		return 0
@@ -2171,6 +2576,7 @@ end
 if GetNetStats then
 	api.GetNetStats = GetNetStats
 else
+	---@return number, number, number, number
 	api.GetNetStats = function()
 		return 0, 0, 0, 0
 	end
@@ -2185,14 +2591,20 @@ end
 -- id and the texture report nil (unknown item) and the cooldown reports zeros (no
 -- cooldown), so a client without them renders an idle trinket slot instead of erroring.
 
+---@type fun(unit: string, slot: number): number?
 local get_inventory_item_id = rawget(_G, "GetInventoryItemID")
+---@type fun(unit: string, slot: number): string?
 local get_inventory_item_texture = rawget(_G, "GetInventoryItemTexture")
+---@type fun(unit: string, slot: number): (number|table)?, number?, number?
 local get_inventory_item_cooldown = rawget(_G, "GetInventoryItemCooldown")
 
+---@param slot number
+---@return number?
 function api.GetInventoryItemID(slot)
 	if not get_inventory_item_id then
 		return nil
 	end
+	---@type number?
 	local item_id = get_inventory_item_id("player", slot)
 	if api.is_secret(item_id) then
 		return nil
@@ -2200,10 +2612,13 @@ function api.GetInventoryItemID(slot)
 	return item_id
 end
 
+---@param slot number
+---@return string?
 function api.GetInventoryItemTexture(slot)
 	if not get_inventory_item_texture then
 		return nil
 	end
+	---@type string?
 	local texture = get_inventory_item_texture("player", slot)
 	if api.is_secret(texture) then
 		return nil
@@ -2221,18 +2636,25 @@ end
 -- (SEC-10, 2026-11-06: the HUD trinket slot needs the unknown face; the contract is
 -- additive, no existing caller changes.)
 
+---@param slot number
+---@return number, number, number, boolean?
 function api.GetInventoryItemCooldown(slot)
 	if not get_inventory_item_cooldown then
 		return 0, 0, 0
 	end
+	---@type (number|table)?, number?, number?
 	local start_time, duration, enabled = get_inventory_item_cooldown("player", slot)
 	if type(start_time) == "table" then
+		---@type table
 		local info = start_time
+		---@type boolean?
 		local enabled_raw = info.isEnabled
 		if api.is_secret(enabled_raw) then
 			return 0, 0, 0, true
 		end
+		---@type number?
 		start_time = info.startTime
+		---@type number?
 		duration = info.duration
 		enabled = enabled_raw and 1 or 0
 	end
@@ -2268,11 +2690,15 @@ end
 -- read through _G: they are not in the annotation set of Mainline-code clients,
 -- where naming them directly would be an undefined-global reference, and a
 -- client that does not define them reports nil (unknown), never false.
+---@param item_id number
+---@return boolean?
 function api.is_item_equipped(item_id)
 	if type(item_id) ~= "number" then
 		return nil
 	end
+	---@type number?
 	local first_slot = rawget(_G, "INVSLOT_FIRST_EQUIPPED")
+	---@type number?
 	local last_slot = rawget(_G, "INVSLOT_LAST_EQUIPPED")
 	if type(first_slot) ~= "number" or type(last_slot) ~= "number" then
 		return nil
@@ -2301,13 +2727,16 @@ end
 
 -- Shield equipped probe: does the player wear a shield in the offhand right now?
 -- Uses slot 17 (INVSLOT_OFFHAND) and inspects itemEquipLoc == "INVTYPE_SHIELD".
+---@type fun(unit: string, slot: number): string?
 local get_inventory_item_link = rawget(_G, "GetInventoryItemLink")
 
+---@return boolean
 function api.is_shield_equipped()
 	local item_id = api.GetInventoryItemID(17)
 	if not item_id or api.is_secret(item_id) then
 		return false
 	end
+	---@type string?
 	local link = get_inventory_item_link and get_inventory_item_link("player", 17)
 	local target = link or item_id
 	if GetItemInfo then
@@ -2316,6 +2745,7 @@ function api.is_shield_equipped()
 			return true
 		end
 	end
+	---@type STCItemApi
 	local c_item = rawget(_G, "C_Item")
 	if c_item and c_item.GetItemInventoryTypeByID then
 		local ok, inv_type = pcall(c_item.GetItemInventoryTypeByID, item_id)
@@ -2332,8 +2762,10 @@ end
 -- returns nil there and callers must treat the payload as absent. Read through _G for the
 -- undefined-global reason above.
 
+---@type fun(): ...string|number|boolean|nil
 local get_combat_log_event_info = rawget(_G, "CombatLogGetCurrentEventInfo")
 
+---@return ...string|number|boolean|nil
 function api.CombatLogGetCurrentEventInfo()
 	if not get_combat_log_event_info then
 		return nil
@@ -2375,14 +2807,18 @@ st.cleu_supported = get_combat_log_event_info ~= nil and not st.is_mainline
 -- nil as unknown, never as "no totem". Read through _G and pcall-wrapped: the global is
 -- absent on some clients and MayReturnNothing means any slot can come back empty.
 
+---@type fun(slot: number): boolean?, string?, number?, number?, number?, number?, number?
 local get_totem_info = rawget(_G, "GetTotemInfo")
+---@type fun(slot: number): LuaDurationObject?
 local get_totem_duration = rawget(_G, "GetTotemDuration")
 
 ---@return boolean?, string?, number?, number?, (number|string)?, number?, number?
+---@param slot number
 function api.GetTotemInfo(slot)
 	if not get_totem_info then
 		return nil
 	end
+	---@type boolean, boolean?, string?, number?, number?, (number|string)?, number?, number?
 	local ok, have_totem, totem_name, start_time, duration, icon, mod_rate, spell_id =
 		pcall(get_totem_info, slot)
 	if not ok then
@@ -2402,6 +2838,8 @@ end
 -- Forever native totem duration-object pass-through (TotemDocumentation.lua:
 -- GetTotemDuration carries no SecretWhen* predicate and returns a LuaDurationObject).
 -- Returns nil on non-Forever families, absent global, or restricted/throwing calls.
+---@param slot number
+---@return LuaDurationObject?
 function api.GetTotemDuration(slot)
 	if st.family ~= "FOREVER" or type(get_totem_duration) ~= "function" then
 		return nil
@@ -2428,6 +2866,7 @@ end
 
 local item_info_probe, item_count_probe, item_cooldown_probe
 do
+	---@type STCItemApi
 	local c_item = rawget(_G, "C_Item")
 	if type(c_item) == "table" then
 		if type(c_item.GetItemInfo) == "function" then
@@ -2440,14 +2879,18 @@ do
 			item_cooldown_probe = c_item.GetItemCooldown
 		end
 	end
+	---@type function?
 	item_info_probe = item_info_probe or rawget(_G, "GetItemInfo")
+	---@type function?
 	item_count_probe = item_count_probe or rawget(_G, "GetItemCount")
 	if not item_cooldown_probe then
+		---@type STCContainerApi
 		local c_container = rawget(_G, "C_Container")
 		if type(c_container) == "table" and type(c_container.GetItemCooldown) == "function" then
 			item_cooldown_probe = c_container.GetItemCooldown
 		end
 	end
+	---@type function?
 	item_cooldown_probe = item_cooldown_probe or rawget(_G, "GetItemCooldown")
 end
 
@@ -2459,13 +2902,17 @@ end
 -- fallback texture instead of an invisible icon.
 local item_icon_probe
 do
+	---@type STCItemApi
 	local c_item = rawget(_G, "C_Item")
 	if type(c_item) == "table" and type(c_item.GetItemIconByID) == "function" then
 		item_icon_probe = c_item.GetItemIconByID
 	end
+	---@type function?
 	item_icon_probe = item_icon_probe or rawget(_G, "GetItemIcon")
 end
 
+---@param item_id number
+---@return string?
 function api.GetItemIcon(item_id)
 	if type(item_icon_probe) ~= "function" or type(item_id) ~= "number" then
 		return nil
@@ -2497,10 +2944,13 @@ end
 -- unfolded to the same positions. No probe, a throwing call, a missing name and any
 -- secret field all report nil - callers must treat nil as "cannot tell", never as "not a
 -- weapon".
+---@param item number|string
+---@return string?, string?, number?, number?, number?, string?, string?
 function api.GetItemInfo(item)
 	if not item_info_probe then
 		return nil
 	end
+	---@type boolean, (string|table)?, string?, number?, number?, number?, string?, string?
 	local ok, name, link, quality, level, min_level, item_type, item_sub_type =
 		pcall(item_info_probe, item)
 	if not ok or name == nil or api.is_secret(name) then
@@ -2524,6 +2974,8 @@ end
 
 -- Item count: the classic count, or nil when the client cannot answer (no probe, a
 -- throwing call, a restricted reading). Callers must treat nil as unknown, never zero.
+---@param item number|string
+---@return number?
 function api.GetItemCount(item)
 	if not item_count_probe then
 		return nil
@@ -2543,10 +2995,13 @@ end
 -- (0, 0, 0, true) so a widget can tell "no cooldown" from "the timing is hidden"
 -- instead of painting a confident ready state; a readable read omits it (nil).
 -- Existing callers read the first three values and are unchanged.
+---@param item number|string
+---@return number, number, number, boolean?
 function api.GetItemCooldown(item)
 	if not item_cooldown_probe then
 		return 0, 0, 0, true
 	end
+	---@type boolean, number?, number?, number?
 	local ok, start_time, duration, enabled = pcall(item_cooldown_probe, item)
 	if not ok or api.is_secret(start_time) or api.is_secret(duration) or api.is_secret(enabled) then
 		return 0, 0, 0, true
@@ -2563,12 +3018,15 @@ end
 -- booleans a caller needs - has_mainhand, has_offhand. No probe, a throwing call, a
 -- non-boolean presence and any restricted (secret) field all report nil, nil - callers
 -- must treat nil as unknown, never as "no poison".
+---@type fun(): boolean?, number?, number?, number?, boolean?, number?, number?, number?
 local get_weapon_enchant_info = rawget(_G, "GetWeaponEnchantInfo")
 
+---@return boolean?, boolean?
 function api.GetWeaponEnchantInfo()
 	if not get_weapon_enchant_info then
 		return nil, nil
 	end
+	---@type boolean, boolean?, number?, number?, number?, boolean?
 	local ok, has_main, _, _, _, has_off = pcall(get_weapon_enchant_info)
 	if not ok or api.is_secret(has_main) or api.is_secret(has_off) then
 		return nil, nil
@@ -2604,6 +3062,7 @@ end
 -- through only as finite numbers >= 0 (NaN/inf are dropped per-field, not guessed).
 -- The modern probe wins where it answers with a table; a throwing/non-table modern
 -- read falls through to the legacy global. The presence wrapper above is unchanged.
+---@type STCItemApi
 local weapon_enchant_modern_namespace = rawget(_G, "C_Item")
 local get_weapon_enchant_info_modern
 if type(weapon_enchant_modern_namespace) == "table"
@@ -2611,6 +3070,10 @@ if type(weapon_enchant_modern_namespace) == "table"
 	get_weapon_enchant_info_modern = weapon_enchant_modern_namespace.GetWeaponEnchantInfo
 end
 
+---@param has_enchant (secret<boolean>|boolean)?
+---@param time_left_ms (secret<number>|number)?
+---@param charges (secret<number>|number)?
+---@return {present: boolean, timeLeftMs?: number, charges?: number}?
 local function weapon_enchant_detail(has_enchant, time_left_ms, charges)
 	if api.is_secret(has_enchant) or api.is_secret(time_left_ms) or api.is_secret(charges) then
 		return nil
@@ -2631,6 +3094,8 @@ local function weapon_enchant_detail(has_enchant, time_left_ms, charges)
 	return detail
 end
 
+---@param enchants table
+---@return {present: boolean, timeLeftMs?: number, charges?: number}?
 local function weapon_enchant_detail_from_modern_table(enchants)
 	-- Secret tables throw on index in a real client; the pcall keeps that inside
 	-- the unknown result instead of propagating. A secret entry or a non-boolean
@@ -2641,6 +3106,7 @@ local function weapon_enchant_detail_from_modern_table(enchants)
 			return nil
 		end
 		for index = 1, #enchants do
+			---@type table?
 			local entry = enchants[index]
 			if type(entry) ~= "table" or api.is_secret(entry) then
 				return nil
@@ -2663,6 +3129,8 @@ local function weapon_enchant_detail_from_modern_table(enchants)
 	return detail
 end
 
+---@param slot string
+---@return {present: boolean, timeLeftMs?: number, charges?: number}?
 function api.GetWeaponEnchantDetails(slot)
 	local slot_index
 	if slot == "mainhand" then
@@ -2681,6 +3149,7 @@ function api.GetWeaponEnchantDetails(slot)
 		-- the legacy global below rather than reporting unknown outright.
 	end
 	if get_weapon_enchant_info then
+		---@type boolean, boolean?, number?, number?, number?, boolean?, number?, number?
 		local ok, mh_has, mh_ms, mh_charges, _, oh_has, oh_ms, oh_charges =
 			pcall(get_weapon_enchant_info)
 		if not ok then
@@ -2705,18 +3174,22 @@ end
 -- (nil otherwise) so a partial read still answers the happiness half. Read through _G:
 -- the namespace is absent on clients without the mechanic. Additive (2026-12-13,
 -- hunter reminders); the classic-line global is the fallback probe.
+---@type STCPetInfoApi
 local pet_info_api = rawget(_G, "C_PetInfo")
 local get_pet_happiness_probe
 if type(pet_info_api) == "table" and type(pet_info_api.GetPetHappiness) == "function" then
 	get_pet_happiness_probe = pet_info_api.GetPetHappiness
 else
+	---@type function?
 	get_pet_happiness_probe = rawget(_G, "GetPetHappiness")
 end
 
+---@return number?, number?, number?
 function api.GetPetHappiness()
 	if type(get_pet_happiness_probe) ~= "function" then
 		return nil
 	end
+	---@type boolean, number?, number?, number?
 	local ok, happiness, damage_percentage, loyalty_rate = pcall(get_pet_happiness_probe)
 	if not ok or api.is_secret(happiness) or api.is_secret(damage_percentage)
 		or api.is_secret(loyalty_rate) then
@@ -2739,8 +3212,11 @@ end
 -- undefined-global reason as above. No probe, a throwing call, a restricted (secret)
 -- reading and a non-string value all report nil (unknown identity) - callers must treat
 -- nil as "no unit", never as a stable identity to baseline against.
+---@type fun(unit: string): string?
 local legacy_unit_guid = rawget(_G, "UnitGUID")
 
+---@param unit string
+---@return string?
 function api.UnitGUID(unit)
 	if not legacy_unit_guid then
 		return nil
@@ -2763,8 +3239,12 @@ end
 --   restricted-> (opaque boolean, true)   - never compare/index the opaque value
 --   throw     -> (nil, false)
 --   absent    -> (nil, false)
+---@type fun(unit1: string, unit2: string): (secret<boolean>|boolean)?
 local legacy_unit_is_unit = rawget(_G, "UnitIsUnit")
 
+---@param unit1 string
+---@param unit2 string
+---@return (secret<boolean>, true) | (boolean?, false)
 function api.UnitIsUnit(unit1, unit2)
 	if not legacy_unit_is_unit then
 		return nil, false
@@ -2790,8 +3270,11 @@ end
 -- Unit creature type (SEC-3/M6, 2026-11-06) ----------------------------------------------
 -- UnitCreatureType is an identity read (SecretWhenUnitIdentityRestricted). A restricted
 -- or non-string answer is unknown (nil) - callers must never read nil as "not undead".
+---@type fun(unit: string): string?
 local legacy_unit_creature_type = rawget(_G, "UnitCreatureType")
 
+---@param unit string
+---@return string?
 function api.UnitCreatureType(unit)
 	if not legacy_unit_creature_type then
 		return nil
@@ -2824,6 +3307,7 @@ do
 		-- ends_at-start=3.10). Re-anchor whenever the two have drifted by more than
 		-- CLOCK_RENEW, so a read never leaves the GetTime() domain by more than that.
 		local CLOCK_RENEW = 0.05
+		---@return number
 		api.get_time = function()
 			local precise_now = precise()
 			if type(precise_now) ~= "number" then
@@ -2844,6 +3328,7 @@ do
 		api.get_time = GetTime
 	else
 		-- Unknown client (offline harness): a constant clock keeps compares sane.
+		---@return number
 		api.get_time = function()
 			return 0
 		end
@@ -2887,6 +3372,8 @@ end
 --
 -- Return shape: the name (string) when the client knows the id, nil when it cannot
 -- name it (no such spell on this client, or a client that cannot answer).
+---@param id number
+---@return string?
 local function client_spell_name(id)
 	local ok, name = pcall(api.GetSpellInfo, id)
 	if not ok or api.is_secret(name) then
@@ -2912,6 +3399,9 @@ end
 --   false - the client answered "not found"
 --   nil   - the call threw, or the answer was restricted (secret): a restricted
 --           value is never compared, because comparison with one raises in-client.
+---@param ok boolean
+---@param value STInspectable
+---@return boolean?
 local function spell_data_present(ok, value)
 	if not ok or api.is_secret(value) then
 		return nil
@@ -2926,6 +3416,8 @@ end
 --   true  - the client confirmed the spell exists on this client
 --   false - the client's own spell data refutes it (definitive absence)
 --   nil   - the client could not answer either way (cold or unreadable client)
+---@param id number
+---@return boolean?
 local function family_spell_exists(id)
 	if st.family == "ERA" then
 		local ok, info = pcall(raw_get_spell_info, id)
@@ -2972,6 +3464,8 @@ end
 -- does on Era. The state variant below tells "the client says this spell is not here"
 -- apart from "the client could not answer", so a caller that latches a negative can
 -- tell the two apart and retry instead of caching a false negative.
+---@param id_table table
+---@return number?, string
 function api.get_family_spell_id_state(id_table)
 	local best
 	local refuted = false
@@ -3010,6 +3504,8 @@ function api.get_family_spell_id_state(id_table)
 	return nil, "unresolved"
 end
 
+---@param id_table table
+---@return number?
 function api.get_family_spell_id(id_table)
 	local id = api.get_family_spell_id_state(id_table)
 	return id
@@ -3035,6 +3531,9 @@ end
 -- the id fallback is operator-approved ("i never banned fallback to ids") and is
 -- never removed - a cold name degrades to the id form instead of a nil query. No
 -- new client probe, family branching only.
+---@param name string?
+---@param id number|string?
+---@return number|string?
 function api.get_spell_query(name, id)
 	local client_family = st.family
 	if client_family == "TBC" then
@@ -3068,13 +3567,18 @@ end
 --     resolves it through this same global.
 -- An absent API (or a throwing protected read) answers nil; every caller degrades to
 -- "no detected bind" and the practice panel keeps its manual capture flow.
+---@type fun(slot: number): string?, number?, number?
 local legacy_get_action_info = rawget(_G, "GetActionInfo")
+---@type fun(binding: string): string?
 local legacy_get_binding_key = rawget(_G, "GetBindingKey")
 
+---@param slot number
+---@return string?, number?, number?
 function api.GetActionInfo(slot)
 	if type(legacy_get_action_info) ~= "function" or type(slot) ~= "number" then
 		return nil
 	end
+	---@type boolean, string?, number?, number?
 	local ok, action_type, id, sub_type = pcall(legacy_get_action_info, slot)
 	if not ok then
 		return nil
@@ -3082,6 +3586,8 @@ function api.GetActionInfo(slot)
 	return action_type, id, sub_type
 end
 
+---@param binding string
+---@return string?
 function api.GetBindingKey(binding)
 	if type(legacy_get_binding_key) ~= "function" or type(binding) ~= "string" then
 		return nil
@@ -3119,6 +3625,8 @@ local CANONICAL_CLASS_COLORS = {
 	EVOKER      = { r = 0.20, g = 0.58, b = 0.50 },
 }
 
+---@param class_filename string?
+---@return number, number, number
 function api.get_class_color(class_filename)
 	local class = class_filename
 	if not class and UnitClass then
@@ -3135,7 +3643,9 @@ function api.get_class_color(class_filename)
 		return 0.0, 0.44, 0.87
 	end
 
+	---@type table<string, {r: number, g: number, b: number}>
 	local colors = rawget(_G, "RAID_CLASS_COLORS")
+	---@type {r: number, g: number, b: number}?
 	local c = colors and colors[class]
 	if not c and C_ClassColor and C_ClassColor.GetClassColor then
 		c = C_ClassColor.GetClassColor(class)
@@ -3156,6 +3666,9 @@ function api.get_class_color(class_filename)
 	return 0.36, 0.23, 0.81
 end
 
+---@param class_filename string?
+---@param alpha? number
+---@return number[]
 function api.get_class_color_table(class_filename, alpha)
 	local r, g, b = api.get_class_color(class_filename)
 	local a = (alpha ~= nil) and alpha or 0.9

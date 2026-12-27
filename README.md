@@ -29,7 +29,11 @@ SwedgeTimer provides dedicated, cycle-accurate rotation engines and real-time le
 
 ---
 
-## 🚀 What's New in v2.3.4
+## 🌟 What's New in v2.3.5 (typing & quality)
+
+> **A typing and tooling quality pass — no gameplay changes.** Waves 0–5 of the v2.3.5 quality plan are complete: canonical `ST` / `STNamespace` / `STApi` types in `main.lua` and `compat.lua`, typed `st.api.*` wrappers with secret-aware shapes verified against `wow-ui-source`, annotated pure engines/guides/state tables, all six class modules typed, and the UI/HUD/options/dashboard/main/diag layer annotated and warning-free (including all inline AceConfig callbacks and dashboard page builders). Current measurement: `wowlua_ls check .` **0 errors / 0 addon warnings** (one vendored LibGraph warning), type coverage **90.0%** (up from 68.7%), hints **5,474** (down from 12,885), `bash tests/run.sh` **67 steps / 0 failed**. Wave 5 long-tail typing and hint triage is complete; in-client behaviour is unchanged.
+
+## 🚀 Previous Release — What's New in v2.3.4
 
 > **<span style="color:#ffd700">Event-driven spell range, a working GCD probe, and a WoW Forever 1.60.2 pre-check!</span>** SwedgeTimer v2.3.4 adopts WoW Forever's `C_Spell.EnableSpellRangeCheck` + `SPELL_RANGE_CHECK_UPDATE` so the hunter range strip follows the client's own range edges instead of polling every frame, and the GCD probe self-heals: when the fixed dummy probe answers nothing, the addon adopts a real GCD-bearing hunter spell (Summon Hawk, Arcane Shot, Serpent Sting, Hunter's Mark, Multi-Shot - Auto Shot has no GCD), so the ranged bar's GCD swipe can actually arm and warn you before you clip. The Int guard now fails the build on any `Intl.*` call outside compat (Forever 1.60.2 tightened Intl argument secrecy), and the task was audited against `origin/forever` vs `origin/forever_ptr`: the SwingTimer API is unchanged. Offline verification: `bash tests/run.sh` **67 steps / 0 failed**, `wowlua_ls check .` clean for the addon.
 > **In-client validation pending:** the Forever GCD swipe and the spell-range events are offline-verified only; one Forever session with `/st diag` (`probe=<id> src=`, `lgc_adopted=`, `lgc_on_gcd=`) remains the close.

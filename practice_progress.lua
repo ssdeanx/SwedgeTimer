@@ -132,6 +132,8 @@ P.KIND_DRILL_VARIANT = "drill_variant"
 --=========================================================================================
 
 -- A finite number, or the fallback. Rejects non-numbers, NaN and the infinities.
+---@param value number|string|boolean|table|nil
+---@param fallback number?
 local function num(value, fallback)
     if type(value) ~= "number" then return fallback end
     if value ~= value then return fallback end -- NaN
@@ -142,8 +144,10 @@ end
 -- A finite, non-negative integer counter. Counts saturate at 2^53, the largest
 -- exactly representable integer in a double - past that a counter is a corrupt value,
 -- not a real count.
+---@param value number|string|boolean|table|nil
 local function count(value)
     local v = num(value, 0)
+    ---@cast v number
     if v < 0 then return 0 end
     if v > 2 ^ 53 then return 2 ^ 53 end
     return math.floor(v)
@@ -169,6 +173,7 @@ local function grade_set()
 end
 
 -- Points for one grade (0 for an unknown grade).
+---@param grade string
 local function grade_points(grade)
     local live = st.practice and st.practice.GRADE_POINTS
     local points
@@ -181,6 +186,7 @@ end
 
 -- A hit is any grade but F - the same definition the scoring model uses
 -- (practice.lua:1393).
+---@param grade string
 local function is_hit(grade)
     return grade ~= "F"
 end
@@ -193,6 +199,7 @@ end
 -- set - so a stray grade advanced the session score and vanished from the
 -- progression, and the two drifted apart. The caller can now ask the pure side
 -- before it records anything, and both pure modules answer the same way.
+---@param grade string
 function P.known_grade(grade)
     return grade_set()[grade] == true
 end
@@ -203,10 +210,13 @@ end
 
 local MONTH_LENGTHS = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
 
+---@param year number
 local function is_leap_year(year)
     return (year % 4 == 0 and year % 100 ~= 0) or (year % 400 == 0)
 end
 
+---@param year number
+---@param month number
 local function days_in_month(year, month)
     if month == 2 and is_leap_year(year) then return 29 end
     return MONTH_LENGTHS[month] or 0
@@ -214,6 +224,9 @@ end
 
 -- Days since 1970-01-01 from a proleptic Gregorian date (Howard Hinnant's civil
 -- calendar algorithm): pure integer maths, no library and no clock.
+---@param y number
+---@param m number
+---@param d number
 local function days_from_civil(y, m, d)
     y = y - (m <= 2 and 1 or 0)
     local era = math.floor((y >= 0 and y or y - 399) / 400)
@@ -239,6 +252,8 @@ end
 -- XP. The caller must therefore never mix the two forms - one numbering, one
 -- source. The rollover itself is one-directional (see record_attempt), so a
 -- backwards step can never wipe a day that was already earned.
+---@param day number|string|boolean|table|nil
+---@return number?
 local function day_ordinal(day)
     if type(day) == "number" then
         if day ~= day or day == math.huge or day == -math.huge then return nil end
@@ -261,6 +276,7 @@ P.day_ordinal = day_ordinal
 --=========================================================================================
 
 -- The XP needed to advance from level n to level n+1: floor(100 * n^1.35).
+---@param level number
 function P.xp_for_level(level)
     local n = count(level)
     if n < 1 then n = 1 end
@@ -275,6 +291,7 @@ end
 local LEVEL_SOLVE_MAX_STEPS = 100000 -- computational guard only, never reached by
 -- real progression (level ~1400 needs ~1e9 XP); it stops a corrupt blob from hanging
 -- the client.
+---@param level number
 local function cumulative_xp(level)
     local target = count(level)
     if target < 1 then return 0 end
@@ -288,12 +305,14 @@ local function cumulative_xp(level)
 end
 
 -- The cumulative XP needed to reach a level from zero (public form).
+---@param level number
 function P.xp_total_for_level(level)
     return cumulative_xp(level)
 end
 
 -- The level, renown and XP progress implied by an XP total. Past the level cap the
 -- level stays at 50 and the renown counter takes over (spec §2 "Level cap").
+---@param xp number|string|boolean|table|nil
 function P.level_info(xp)
     local total = count(xp)
     local level = 1
@@ -332,6 +351,8 @@ end
 
 -- The median of a list of numbers: the middle value, or the mean of the two middle
 -- values for an even count. The list is sorted in place.
+---@param values table
+---@return number?
 local function median_of(values)
     local n = #values
     if n <= 0 then return nil end
@@ -352,6 +373,7 @@ end
 --
 -- nil when the window holds no hit at all - the first attempt of a drill cannot be
 -- capped against a median that does not exist yet.
+---@param recent table
 local function hit_points_window(recent)
     if type(recent) ~= "table" then return nil end
     local values = {}
@@ -371,6 +393,7 @@ end
 -- The recency-weighted accuracy over a drill's recent window, in percent. The
 -- weights decay exponentially with a 30-attempt half-life: the newest attempt counts
 -- full, one 30 attempts old counts half (spec §2 "Mastery per drill").
+---@param recent table
 function P.mastery_pct(recent)
     if type(recent) ~= "table" then return 0 end
     local n = #recent
@@ -389,8 +412,11 @@ end
 
 -- The tier a drill sits in. A drill needs BOTH the accuracy and the lifetime attempt
 -- count of a tier; below the first one it reads Unranked (spec §2).
+---@param mastery_pct number
+---@param attempts number
 function P.tier_for(mastery_pct, attempts)
     local pct = num(mastery_pct, 0)
+    ---@cast pct number
     local count_attempts = count(attempts)
     local best = "unranked"
     for name, tier in pairs(P.MASTERY_TIERS) do
@@ -405,6 +431,7 @@ end
 
 -- The mastery read model of one drill: the weighted accuracy, the tier and the
 -- volume gate. The gate is why one lucky S never grants mastery.
+---@param drill table
 function P.mastery(drill)
     if type(drill) ~= "table" then
         return {
@@ -447,11 +474,14 @@ end
 -- The cap is read from the live window, so a low hit can lower it during a day;
 -- the day's awards then stop. The day's total never exceeds the cap that was in
 -- force when its award was made.
+---@param drill table
 function P.drill_daily_cap(drill)
     if type(drill) ~= "table" then return nil end
     local window = hit_points_window(drill.recent)
     if window == nil then return nil end
-    local cap = math.floor(window.median * P.DAILY_CAP_MULTIPLIER)
+    local median = window.median
+    ---@cast median number
+    local cap = math.floor(median * P.DAILY_CAP_MULTIPLIER)
     if cap < window.best then cap = window.best end
     return cap
 end
@@ -516,6 +546,8 @@ function P.new_session()
 end
 
 -- The class scope for a class key, created on demand. nil when the key is unusable.
+---@param progress table
+---@param class_key string
 local function class_scope(progress, class_key)
     if type(class_key) ~= "string" or class_key == "" then return nil end
     if type(progress.classes) ~= "table" then progress.classes = {} end
@@ -529,6 +561,10 @@ end
 
 -- The scope a call reads and writes: a class scope, or the account scope.
 -- create = false keeps a read from adding an empty scope to the state.
+---@param progress table
+---@param scope_key string
+---@param create boolean
+---@return table?, boolean
 local function scope_of(progress, scope_key, create)
     if type(progress) ~= "table" then return nil, false end
     if scope_key == P.GLOBAL_SCOPE then
@@ -548,6 +584,8 @@ end
 
 -- The XP of a scope: a class's own XP, or the account total (the sum over the
 -- classes - the account XP is derived, never stored twice).
+---@param progress table
+---@param scope_key string
 function P.scope_xp(progress, scope_key)
     if type(progress) ~= "table" then return 0 end
     if scope_key == P.GLOBAL_SCOPE then
@@ -565,6 +603,8 @@ end
 
 -- The lifetime best session streak of a scope: a class's own, or the account's
 -- best over the classes.
+---@param progress table
+---@param scope_key string
 function P.scope_best_streak(progress, scope_key)
     if type(progress) ~= "table" then return 0 end
     if scope_key == P.GLOBAL_SCOPE then
@@ -584,6 +624,8 @@ function P.scope_best_streak(progress, scope_key)
 end
 
 -- The daily streak of a scope (consecutive calendar days with a completed session).
+---@param progress table
+---@param scope_key string
 function P.scope_daily_streak(progress, scope_key)
     if type(progress) ~= "table" then return 0 end
     local scope = scope_of(progress, scope_key, false)
@@ -601,8 +643,11 @@ end
 -- A missed day does NOT reset it - it simply stops the increment (spec §2 "Streaks":
 -- no punishment for a rest day), so the reference day moves forward and the next
 -- consecutive day counts again.
+---@param scope table
+---@param ordinal number?
 local function bump_daily_streak(scope, ordinal)
     if type(scope) ~= "table" or ordinal == nil then return false end
+    ---@cast ordinal number
     local last = scope.last_session_day
     if type(last) ~= "number" then
         scope.daily_streak = 1
@@ -634,12 +679,21 @@ end
 --
 -- progress and session are both mutated in place; the progress state is returned for
 -- convenience.
+---@param progress table
+---@param session table?
+---@param class_key string
+---@param drill_id string?
+---@param grade string
+---@param day number|string|boolean|table|nil
+---@return table?
 function P.record_attempt(progress, session, class_key, drill_id, grade, day)
     if type(progress) ~= "table" then return progress end
     if not P.known_grade(grade) then return progress end
     local scope = class_scope(progress, class_key)
     if not scope then return progress end
+    ---@cast scope table
     if type(session) ~= "table" then session = P.new_session() end
+    ---@cast session table
 
     local hit = is_hit(grade)
     local points = grade_points(grade)
@@ -721,6 +775,11 @@ end
 --
 -- opts.completion_bonus_factor scales the +25 completion bonus (spec §2); the
 -- default is the identity, the flat +25 the spec writes.
+---@param progress table
+---@param session table
+---@param class_key string
+---@param day number|string|boolean|table|nil
+---@param opts table?
 function P.end_session(progress, session, class_key, day, opts)
     opts = (type(opts) == "table") and opts or {}
     local result = {
@@ -763,6 +822,7 @@ function P.end_session(progress, session, class_key, day, opts)
     -- end_session on the same session pays nothing more.
     if attempts >= P.SESSION_BONUS_MIN_ATTEMPTS and count(session.bonus_xp) == 0 then
         local factor = num(opts.completion_bonus_factor, P.COMPLETION_BONUS_FACTOR)
+        ---@cast factor number
         if factor < 0 then factor = 0 end
         local earned = count(session.xp)
         local bonus = math.floor(P.SESSION_BONUS_XP * factor)
@@ -842,6 +902,8 @@ P.UNLOCKS = {}
 --   scenario    = "the NEW scenario key" (drill_variant only),
 --   scope       = "class" | "account" (optional; both by default),
 -- }
+---@param id string
+---@param spec table
 function P.register_unlock(id, spec)
     if type(id) ~= "string" or id == "" then return nil end
     if type(spec) ~= "table" then return nil end
@@ -887,6 +949,7 @@ end
 
 -- The registered definitions of one kind (all kinds when kind is nil), sorted by id
 -- so the UI can render a stable list.
+---@param kind string
 function P.unlock_definitions(kind)
     local out = {}
     for _, definition in pairs(P.UNLOCKS) do
@@ -904,6 +967,7 @@ end
 -- change to an existing drill. The key is the practice layer's own registry key
 -- (the same key space the class drills and the rotation scenarios use), so the
 -- unlock lane can point at a drill or a scenario without a second namespace.
+---@param id string
 function P.unlock_scenario(id)
     if type(id) ~= "string" or id == "" then
         return nil
@@ -919,6 +983,8 @@ function P.unlock_scenario(id)
 end
 
 -- Is a requirement met by a snapshot? See the requirement forms above.
+---@param requirement table?
+---@param snapshot table?
 local function requirement_met(requirement, snapshot)
     if type(requirement) ~= "table" then return false end
     local kind = requirement.type
@@ -950,6 +1016,9 @@ end
 --
 -- Returns { newly = {ids}, unlocked = {ids} } - "newly" is what the toast / chat
 -- notice lane fires on, "unlocked" is the full set for the scope.
+---@param progress table
+---@param snapshot table
+---@param scope_key string
 function P.evaluate_unlocks(progress, snapshot, scope_key)
     local out = { newly = {}, unlocked = {} }
     if type(progress) ~= "table" then return out end
@@ -1012,9 +1081,14 @@ end
 -- Returns { newly = {ids}, unlocked = {ids} } - "newly" is the merge of the two
 -- scopes' newly unlocked ids (sorted, no duplicates), "unlocked" the union of the
 -- two scopes' unlocked sets. An id unlocked in both scopes appears once.
+---@param progress table
+---@param class_key string
+---@param class_snapshot table
+---@param account_snapshot table
 function P.evaluate_unlocks_both(progress, class_key, class_snapshot, account_snapshot)
     local out = { newly = {}, unlocked = {} }
     local seen = {}
+    ---@param result table
     local function merge(result)
         if type(result) ~= "table" then return end
         if type(result.newly) == "table" then
@@ -1040,6 +1114,9 @@ function P.evaluate_unlocks_both(progress, class_key, class_snapshot, account_sn
 end
 
 -- Is an unlock id unlocked in a scope?
+---@param progress table
+---@param id string
+---@param scope_key string
 function P.is_unlocked(progress, id, scope_key)
     if type(progress) ~= "table" or type(id) ~= "string" then return false end
     local scope = scope_of(progress, scope_key, false)
@@ -1048,6 +1125,8 @@ function P.is_unlocked(progress, id, scope_key)
 end
 
 -- The unlocked ids of a scope, sorted.
+---@param progress table
+---@param scope_key string
 function P.unlocked_ids(progress, scope_key)
     local out = {}
     local scope = scope_of(progress, scope_key, false)
@@ -1069,6 +1148,7 @@ P.register_unlock("first_s", {
     label = "First S",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             return type(snapshot) == "table" and snapshot.best_grade == "S"
         end,
@@ -1080,6 +1160,7 @@ P.register_unlock("perfect_ten", {
     label = "Ten S in a row",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             return type(snapshot) == "table" and (num(snapshot.best_s_streak, 0) or 0) >= 10
         end,
@@ -1091,6 +1172,7 @@ P.register_unlock("hundred_attempts", {
     label = "100 attempts",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             return type(snapshot) == "table" and (num(snapshot.attempts, 0) or 0) >= 100
         end,
@@ -1102,6 +1184,7 @@ P.register_unlock("all_drills_gold", {
     label = "Every drill gold",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             if type(snapshot) ~= "table" or type(snapshot.drills) ~= "table" then return false end
             local seen = 0
@@ -1128,6 +1211,7 @@ P.register_unlock("week_streak", {
     label = "Seven day streak",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             return type(snapshot) == "table" and (num(snapshot.daily_streak, 0) or 0) >= 7
         end,
@@ -1139,6 +1223,7 @@ P.register_unlock("ten_hours", {
     label = "Ten hours of practice",
     requirement = {
         type = "predicate",
+        ---@param snapshot table
         test = function(snapshot)
             return type(snapshot) == "table"
                 and (num(snapshot.time_active_seconds, 0) or 0) >= 36000
@@ -1152,6 +1237,9 @@ P.register_unlock("ten_hours", {
 
 -- The per-drill rows of one scope: the progress side (mastery, tier) merged with the
 -- stats side (attempts, accuracy).
+---@param progress table
+---@param scope_key string
+---@param stats_scope table?
 local function drill_rows(progress, scope_key, stats_scope)
     local rows = {}
     if type(progress) ~= "table" then return rows end
@@ -1208,9 +1296,15 @@ end
 -- attempts, time_active_seconds next to level, daily_streak and the drill rows), so
 -- the caller does not have to merge two read models by hand before it can evaluate
 -- them. The .stats sub-table keeps the full scope for the Progress page.
+---@param progress table?
+---@param stats_snapshot table?
+---@param scope_key string?
+---@return table?
 function P.profile_snapshot(progress, stats_snapshot, scope_key)
+    ---@cast progress table
     if scope_key == nil then scope_key = P.GLOBAL_SCOPE end
     stats_snapshot = (type(stats_snapshot) == "table") and stats_snapshot or {}
+    ---@cast stats_snapshot table
     local info = P.level_info(P.scope_xp(progress, scope_key))
     local stats_scope
     if scope_key == P.GLOBAL_SCOPE then
@@ -1258,7 +1352,7 @@ end
 -- A JSON-safe copy of a value: only finite numbers, strings, booleans, dense arrays
 -- and string-keyed objects survive; anything else is dropped. The export payload
 -- rides the addon's settings export/import path (spec §6 "Export").
----@param value any
+---@param value number|string|boolean|table|nil
 ---@return any
 function P.json_safe(value)
     local t = type(value)
@@ -1292,12 +1386,15 @@ end
 
 -- The export payload of a progress state: the levels, the streaks, the per-drill
 -- mastery and the unlock flags, JSON-safe.
+---@param progress table
 function P.export_payload(progress)
     local payload = {
         schema_version = P.STATE_VERSION,
         classes = {},
         global = {},
     }
+    ---@param scope_key string
+    ---@return table?
     local function scope_payload(scope_key)
         local info = P.level_info(P.scope_xp(progress, scope_key))
         local rows = drill_rows(progress, scope_key, nil)
@@ -1359,6 +1456,7 @@ function P.new_profile()
 end
 
 -- Is a blob one this build understands (schema_version present and not newer)?
+---@param blob number|string|boolean|table|nil
 function P.is_current(blob)
     if type(blob) ~= "table" then return false end
     local version = num(blob.schema_version, nil)
@@ -1371,6 +1469,7 @@ end
 --   non-table blob        -> a fresh profile
 --   missing / bad version -> migrated forward from the earliest format and repaired
 --   newer version         -> the blob unchanged (a newer build owns it)
+---@param blob table?
 function P.migrate(blob)
     if type(blob) ~= "table" then return P.new_profile() end
     local version = num(blob.schema_version, nil)
@@ -1387,11 +1486,13 @@ end
 
 -- The load-time validation + repair path (spec §6): the same guarantee as migrate(),
 -- named for what the caller does with it.
+---@param blob table
 function P.validate(blob)
     return P.migrate(blob)
 end
 
 -- Repair the stats half of a saved profile (delegated to the stats module).
+---@param state table
 function P.repair_stats(state)
     local stats = st.practice_stats
     if stats and type(stats.repair_state) == "function" then
@@ -1403,6 +1504,7 @@ end
 
 -- Repair one drill record: bad types reset, unknown grades become F (a 0-point
 -- miss), the window is trimmed to the mastery window.
+---@param drill table
 local function repair_drill(drill)
     local out = new_drill()
     if type(drill) ~= "table" then return out end
@@ -1429,6 +1531,7 @@ end
 
 -- Repair one class scope: unknown keys are dropped and every field falls back to
 -- its default.
+---@param scope table
 local function repair_class_scope(scope)
     local out = new_class_scope()
     if type(scope) ~= "table" then return out end
@@ -1455,6 +1558,7 @@ local function repair_class_scope(scope)
 end
 
 -- Repair the account scope of a progress state.
+---@param scope table
 local function repair_global_scope(scope)
     local out = { daily_streak = 0, last_session_day = nil, unlocks = {} }
     if type(scope) ~= "table" then return out end
@@ -1471,6 +1575,7 @@ end
 
 -- Repair a progress state: unknown keys are dropped, bad types reset to the
 -- defaults, and a non-table state becomes a fresh one. Never raises.
+---@param state table
 function P.repair_state(state)
     if type(state) ~= "table" then return P.new_state() end
     local out = P.new_state()
