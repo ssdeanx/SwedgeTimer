@@ -1411,7 +1411,7 @@ do
 		---@param unit string
 		---@param index number
 		---@param filter? string
-		---@return (secret<string>|string)?, (secret<string>|string|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
+		---@return (secret<string>|string)?, (secret<string>|string)|number?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
 		api.UnitAuraRaw = function(unit, index, filter)
 			if aura_index_is_secret(unit, index, filter) then
 				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
@@ -1431,7 +1431,7 @@ do
 		---@param unit string
 		---@param index number
 		---@param filter? string
-		---@return (secret<string>|string)?, (secret<string>|string|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
+		---@return (secret<string>|string)?, (secret<string>|string)|number?, (secret<number>|number)?, (secret<string>|string)?, (secret<number>|number)?, (secret<number>|number)?, (secret<string>|string)?, (secret<boolean>|boolean)?, (secret<boolean>|boolean)?, (secret<number>|number)?, boolean
 		api.UnitAuraRaw = function(unit, index, filter)
 			if aura_index_is_secret(unit, index, filter) then
 				return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, true
@@ -1962,7 +1962,7 @@ local unit_casting_duration_fn = rawget(_G, "UnitCastingDuration")
 local unit_channel_duration_fn = rawget(_G, "UnitChannelDuration")
 
 ---@param unit string?
----@return LuaDurationObject?, boolean?, string?, number?
+ ---@return LuaDurationObject?, boolean?, string?, number?
 function api.UnitCastingDuration(unit)
 	if not unit then
 		return nil
@@ -2765,7 +2765,7 @@ end
 ---@type fun(): ...string|number|boolean|nil
 local get_combat_log_event_info = rawget(_G, "CombatLogGetCurrentEventInfo")
 
----@return ...any
+---@return ...string|number|boolean|nil
 function api.CombatLogGetCurrentEventInfo()
 	if not get_combat_log_event_info then
 		return nil

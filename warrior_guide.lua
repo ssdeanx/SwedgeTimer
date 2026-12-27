@@ -512,7 +512,7 @@ st.warrior_guide.TACTICAL_MASTERY_RAGE_CAP = 25
 -- Rage surviving a stance swap: at most the cap with Tactical Mastery, nothing
 -- without it (an unknown talent reads as no talent). Unknown rage answers nil.
 ---@param rage number
----@param tactical_mastery table
+---@param tactical_mastery boolean?
 function st.warrior_guide.rage_after_stance_swap(rage, tactical_mastery)
     if type(rage) ~= "number" or rage ~= rage then
         return nil
@@ -616,7 +616,7 @@ end
 -- hamstring slot + the base/Forever sixth slot).
 st.warrior_guide.HAMSTRING_RAGE_THRESHOLD_ERA = 80
 ---@param rage number
----@param hamstring_known table
+---@param hamstring_known boolean?
 ---@param rage_threshold number
 function st.warrior_guide.should_weave_hamstring(rage, hamstring_known, rage_threshold)
     if hamstring_known ~= true then
@@ -712,7 +712,7 @@ st.warrior_guide.STANCE_ACTIONS = {
 -- tbc-new sim/warrior/overpower.go `ExtraCastCondition = StanceMatches(
 -- BattleStance)`). An unknown stance never withholds (unknown hides, and the
 -- legacy behaviour stays byte-identical where the provider feeds no stance).
----@param stance table
+---@param stance string?
 function st.warrior_guide.stance_allows_op(stance)
     if stance == nil then
         return true
@@ -724,7 +724,7 @@ end
 -- `BattleStance|BerserkerStance` and the tbc-new sim with
 -- `StanceMatches(BerserkerStance|BattleStance)`). An unknown stance never
 -- withholds.
----@param stance table
+---@param stance string?
 function st.warrior_guide.stance_allows_execute(stance)
     if stance == nil then
         return true
@@ -742,7 +742,7 @@ end
 -- unreadable pool answers nil (never a guess).
 ---@param rage number
 ---@param cost number
----@param drains_all table
+---@param drains_all boolean?
 function st.warrior_guide.rage_after_execute(rage, cost, drains_all)
     if type(rage) ~= "number" or rage ~= rage then
         return nil
@@ -945,7 +945,7 @@ end
 
 -- Pure: the utility spine's pick - the first line of the fed order whose read says
 -- the APL wants it now. nil when nothing is due (or the provider fed no order).
----@param order string
+---@param order string[]?
 ---@param inputs table
 ---@return string?
 function st.warrior_guide.utility_spine_pick(order, inputs)

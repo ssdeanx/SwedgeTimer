@@ -500,6 +500,8 @@ end
 ---@param self table
 function HUD.on_combat_log_event(self)
     local _, subevent, _, _, _, _, _, dest_guid, _, _, _, spell_id = api.CombatLogGetCurrentEventInfo()
+    ---@cast dest_guid string?
+    ---@cast spell_id number|string|nil
     if subevent == "SPELL_AURA_APPLIED" then
         HUD.on_aura_applied(self, dest_guid, spell_id)
     end

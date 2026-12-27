@@ -998,7 +998,7 @@ end
 -- The APL order against the Innervate row is the caller's business (the Cat
 -- Form row sits above the Innervate on SoD and Forever and below it on Era).
 ---@param inputs table
----@param form table
+---@param form number?
 local function druid_cat_form_wanted(inputs, form)
     if inputs.feral_spec ~= true then
         return false
@@ -1027,7 +1027,7 @@ end
 -- an unreadable debuff (the walk has not answered), an unreadable cooldown or a
 -- missing target never prompts.
 ---@param inputs table
----@param form table
+---@param form number?
 local function druid_ff_upkeep_wanted(inputs, form)
     if inputs.family ~= "TBC" then
         -- The Era APL carries the row; the SoD APL has no Faerie Fire row at all
@@ -1095,7 +1095,7 @@ end
 -- while the SoD row (the same family token plus the runes) and the Forever row are
 -- cat rows.
 ---@param inputs table
----@param form table
+---@param form number?
 local function druid_innervate_wanted(inputs, form)
     if inputs.innervate_ready ~= true then
         return false

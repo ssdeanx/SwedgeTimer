@@ -750,7 +750,7 @@ end
 -- identifiable (nil token). SUCCEEDED/FAILED_QUIET keep their own hooks; CURRENT_SPELL_CAST_CHANGED re-arms
 -- a genuinely live queue on its next probe, so this clear self-heals.
 ---@param self ST
----@param event table
+---@param event string
 ---@param unit string
 ---@param cast_guid string?
 ---@param spell_id number|string|nil
@@ -2400,7 +2400,7 @@ end
 -- cheap and nil-safe: no LibStub calls, no allocations. NOTE: deliberately not gated on
 -- st.is_mainline - the Forever client is Mainline-code but shows all of this.
 ---@param self ST
----@param hand table
+---@param hand string
 function ST.DRUID.on_bar_update(self, hand)
     if hand ~= "mainhand" then
         return

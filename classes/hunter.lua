@@ -1009,7 +1009,7 @@ end
 -- START, so the arm only ever covers the cast it was made on. Shared by the event and
 -- tick arms; the unit is passed in so neither path pays a second lookup.
 ---@param self ST
----@param unit string
+---@param unit table?
 ---@param spell_id number|string|nil
 ---@param cast_name string?
 function ST.HUNTER.arm_shot_melee_reset_guard(self, unit, spell_id, cast_name)
@@ -1548,7 +1548,7 @@ end
 -- visible. The per-frame tick cannot cover the Show() itself; this seam is the one point
 -- the class gets before it. Nil-safe: a flavor without hunter_ui is a no-op.
 ---@param self ST
----@param _hand table
+---@param _hand string
 function ST.HUNTER.prepare_bar_show(self, _hand)
     local UI = st.hunter_ui
     if type(UI) ~= "table" or type(UI.apply_melee_stack) ~= "function" then
@@ -1983,7 +1983,7 @@ end
 -- (nil when the client answered nothing). Nil-safe: a non-table owner is ignored, and
 -- the log is created on first use.
 ---@param self ST
----@param clipped table
+---@param clipped boolean
 ---@param latency number
 function ST.HUNTER.record_shot_sample(self, clipped, latency)
     if type(self) ~= "table" then
@@ -2234,9 +2234,9 @@ ST.HUNTER.OOM_VIPER_FRAC = 0.05
 -- but not active, and the caller passes the toggle on. Nil otherwise (unknown
 -- mana, Viper already up, Viper unknown, or toggle off - never a guess).
 ---@param mana_frac number
----@param viper_active table
----@param viper_known table
----@param prompt_enabled table
+---@param viper_active boolean
+---@param viper_known boolean
+---@param prompt_enabled boolean
 function ST.HUNTER.get_oom_viper_prompt(mana_frac, viper_active, viper_known, prompt_enabled)
     if prompt_enabled ~= true then
         return nil
@@ -2308,7 +2308,7 @@ end
 -- the toggle on. Nil otherwise (no window, an unreadable/NaN window, or
 -- toggle off - never a guess).
 ---@param lnl_remaining number
----@param prompt_enabled table
+---@param prompt_enabled boolean
 function ST.HUNTER.get_lnl_prompt(lnl_remaining, prompt_enabled)
     if prompt_enabled ~= true then
         return nil
@@ -2402,8 +2402,8 @@ function ST.HUNTER.clever_traps_mult(rank)
 end
 -- Active-phase length for a trap key under a (possibly unknown) Clever rank.
 -- Nil for an unknown key (never a guess); the filed CLEU lane counts this down.
----@param trap_key table
----@param clever_rank table
+---@param trap_key string
+---@param clever_rank number?
 ---@return number?
 function ST.HUNTER.get_trap_active_duration(trap_key, clever_rank)
     local base = ST.HUNTER.TRAP_ACTIVE_DURATIONS[trap_key]
@@ -2624,7 +2624,7 @@ ST.HUNTER.CAST_TIME_FALLBACK = {
 -- Cold-cache fallback for one shot on the running family (nil when the family never
 -- consumes the shot, or for an unknown shot key - never a guessed cast). Reads
 -- st.family live, like the gather gates below.
----@param shot_key table
+---@param shot_key string
 ---@return number?
 function ST.HUNTER.cast_time_fallback(shot_key)
     local shot = ST.HUNTER.CAST_TIME_FALLBACK[shot_key]

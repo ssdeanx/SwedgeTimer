@@ -2157,10 +2157,10 @@ st.class_loaders["WARRIOR"] = function()
     -- Remaining/total pair for a timed debuff bar: the fallback duration covers auras the
     -- client reports without one; a listed-but-expired aura floors at 0 (the reference clamps
     -- the same way, ClassMods.lua:2366-2369).
-    ---@param aura_duration table
-    ---@param aura_expiration number
+    ---@param aura_duration number?
+    ---@param aura_expiration number?
     ---@param now number
-    ---@param fallback_duration table
+    ---@param fallback_duration number?
     function ST.WARRIOR.get_debuff_remaining(aura_duration, aura_expiration, now, fallback_duration)
         local duration = tonumber(aura_duration)
         if not duration or duration <= 0 then
@@ -2930,7 +2930,7 @@ st.class_loaders["WARRIOR"] = function()
     end
 
     ---@param self ST
-    ---@param event table
+    ---@param event string
     ---@param unit string
     ---@param cast_guid string?
     ---@param spell_id number|string|nil
@@ -2977,16 +2977,16 @@ st.class_loaders["WARRIOR"] = function()
     ---@param self ST
     ---@param _ table
     ---@param timestamp number
-    ---@param event table
-    ---@param hide_caster boolean
-    ---@param source_guid table
-    ---@param source_name table
-    ---@param source_flags table
-    ---@param source_raid_flags table
-    ---@param dest_guid table
-    ---@param dest_name table
-    ---@param dest_flags table
-    ---@param dest_raid_flags table
+    ---@param event string
+    ---@param hide_caster boolean?
+    ---@param source_guid string?
+    ---@param source_name string?
+    ---@param source_flags number?
+    ---@param source_raid_flags number?
+    ---@param dest_guid string?
+    ---@param dest_name string?
+    ---@param dest_flags number?
+    ---@param dest_raid_flags number?
     function ST.WARRIOR.on_combat_log_unfiltered(self, _, timestamp, event, hide_caster, source_guid, source_name,
                                                  source_flags, source_raid_flags, dest_guid, dest_name, dest_flags,
                                                  dest_raid_flags, ...)
@@ -3835,7 +3835,7 @@ st.class_loaders["WARRIOR"] = function()
     -- deliberately not gated on st.is_mainline - the Forever client is Mainline-code but
     -- shows all of this; the Overpower flash stays inert there because nothing can arm it.
     ---@param self ST
-    ---@param hand table
+    ---@param hand string
     function ST.WARRIOR.on_bar_update(self, hand)
         if hand ~= "mainhand" then
             return

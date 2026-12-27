@@ -630,8 +630,8 @@ st.shaman_guide.FILLER_SHOCK_FROST = "FROST"
 --   sod_observed   the MW rune was observed (the SoD latch on the ERA token)
 ---@param family string
 ---@param fight_elapsed number
----@param searing_down table
----@param sod_observed table
+---@param searing_down boolean?
+---@param sod_observed boolean?
 function st.shaman_guide.get_searing_upkeep_due(family, fight_elapsed, searing_down, sod_observed)
     if searing_down ~= true then
         return false
@@ -666,7 +666,7 @@ end
 --   mw_observed the SoD MW-rune latch on the ERA token
 ---@param family string
 ---@param remaining number
----@param mw_observed table
+---@param mw_observed boolean?
 function st.shaman_guide.get_strength_of_earth_due(family, remaining, mw_observed)
     if type(remaining) ~= "number" then
         return false
@@ -1403,7 +1403,7 @@ st.shaman_guide.MW_STACK_FLOOR_DEFAULT = 5
 -- the observed MW rune (the SoD latch, bench/lessons.md); an Era-base client never
 -- observes the rune, so its floor is the MW5 instant (it has no weave at all).
 ---@param family string
----@param mw_observed table
+---@param mw_observed boolean?
 function st.shaman_guide.get_mw_stack_floor(family, mw_observed)
     if family == "ERA" then
         if mw_observed == true then

@@ -1620,12 +1620,15 @@ st.practice.IMPLICIT_AUTO = {
 -- Evaluate one CS-delimited segment (archive evaluate_segment 1721-1808, verbatim).
 -- Returns results_fragment (event_index -> result) and the next 2/2/5 sub-pattern index.
 ---@param segment_swings table
----@param rotation table
+---@param rotation string?
 ---@param is_opener boolean?
 ---@param sub_pattern_idx number?
 ---@return table, number?
 local function evaluate_segment(segment_swings, rotation, is_opener, sub_pattern_idx)
     local results_fragment = {}
+    if rotation == nil then
+        rotation = ""
+    end
     local patterns = st.practice.CS_SEGMENT_PATTERNS[rotation]
     if not patterns then
         for _, sw in ipairs(segment_swings) do
@@ -2944,7 +2947,7 @@ H.register_scenario({
     -- through H.grade_execute_entry by the caller (the rage reading rides no query).
     ---@param session table
     ---@param now number
-    ---@param key string
+    ---@param key number|string
     ---@return string?
     event = function(session, now, key)
         if type(key) ~= "number" then
@@ -3346,8 +3349,8 @@ end
 -- past the marker is F; otherwise the margin to the marker bands through the shared
 -- weave bands. A nil marker or a non-number start grades nil (unscored).
 ---@param state table
----@param start_fraction table
----@param clip_amount table
+---@param start_fraction number?
+---@param clip_amount number?
 ---@return string?, number?
 function H.grade_energy_spend(state, start_fraction, clip_amount)
     local marker = H.energy_tick_marker(state)
@@ -3392,7 +3395,7 @@ H.register_scenario({
     -- table key is { start = <fraction>, clip = <measured tick clip> }.
     ---@param session table
     ---@param now number
-    ---@param key string
+    ---@param key number|table
     ---@return string?, number?
     event = function(session, now, key)
         local start_fraction, clip_amount

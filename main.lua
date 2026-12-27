@@ -70,9 +70,9 @@ local version = "2.3.5"
 ---@field migrate_forever_cth_ownership_240 fun(profile: table): number
 ---@field migrate_forever_rf_ownership_233 fun(profile: table): number
 ---@field migrate_ranged_font_size_232 fun(profile: table): number
----@field migrate_ranged_placement fun(profile: table): number
+---@field migrate_ranged_placement fun(self: ST, profile: table): string?
 ---@field migrate_ranged_strip_240 fun(profile: table): number
----@field migrate_weave_range_hunter fun(profile: table): number
+---@field migrate_weave_range_hunter fun(self: ST): boolean
 ---@field opts_table table
 ---@field opts_funcs table
 ---@field class_opts_funcs table
@@ -133,7 +133,7 @@ local version = "2.3.5"
 ---@field _whats_new_pending boolean?
 ---@field set_adjusted_latencies fun(self: ST)
 ---@field set_gcd_times_before_swing_seconds fun(self: ST)
----@field iter_hands fun(self: ST): fun(): string
+---@field iter_hands fun(self: ST): (fun(map: table, current: string|boolean|nil): string?), table, false
 ---@field get_class_hands fun(self: ST): string[]
 ---@field generic_iter fun(self: ST, hands: string[]): fun(): string
 ---@field set_deadzone_width fun(self: ST, hand: string)
@@ -643,7 +643,7 @@ end
 local function whats_new_popup_deps(owner)
 	return {
 		---@param delay number
-		---@param fn table
+		---@param fn fun()
 		after = function(delay, fn)
 			if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
 				C_Timer.After(delay, fn)

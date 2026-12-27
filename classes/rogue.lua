@@ -541,7 +541,7 @@ end
 -- clockless tick stamps nothing (fail-closed, never a guessed deadline).
 ST.ROGUE.RIPOSTE_ALERT_WINDOW = 5
 ---@param self ST
----@param usable_now table
+---@param usable_now boolean?
 ---@param now number
 function ST.ROGUE.update_riposte_alert(self, usable_now, now)
 	if usable_now == true then
@@ -1584,7 +1584,7 @@ ST.ROGUE.HUD_SLOTS = {
 -- (frozen contract), so this allocates nothing per tick.
 ST.ROGUE.hud_state = {}
 
----@param s number
+---@param s table
 local function hud_clear_state(s)
 	-- Every contract field is cleared on every call: nil means "not reported", and a
 	-- reused table must never leak the previous slot's/tick's value. cooldown_object /
@@ -2622,7 +2622,7 @@ function ST.ROGUE.post_init(self)
 end
 
 ---@param self ST
----@param hand table
+---@param hand string
 function ST.ROGUE.on_bar_update(self, hand)
 	-- Called from ST:onupdate_common via the generic class hook. Deliberately cheap
 	-- and nil-safe, and never gated on st.is_mainline - swing activity decides (the
@@ -2796,7 +2796,7 @@ end
 -- cannot be scored (unknown tick reads never guess).
 ---@param session table
 ---@param now number
----@param start_fraction table
+---@param start_fraction number
 ---@param clip_amount number
 function ST.ROGUE.practice_spend(session, now, start_fraction, clip_amount)
 	local pr = st.practice

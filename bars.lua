@@ -2532,7 +2532,7 @@ function ST:new_combo_points(parent, opts)
     -- Dot form with an explicit receiver name: every call site passes this same
     -- frame (colon-call convention), and `anchored` avoids shadowing the outer
     -- method's `self` (the ST addon object).
-    ---@param anchored boolean
+    ---@param anchored table
     ---@param point_name? string
     ---@param relative? table
     ---@param anchor_rel_point? string

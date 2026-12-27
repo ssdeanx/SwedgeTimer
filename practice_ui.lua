@@ -1030,7 +1030,7 @@ end
 
 -- The running drill session's fight state (nil when no class drill session
 -- exists or the provider has no state seam).
----@return table?
+---@return boolean?
 function ui.practice_drill_active()
     local panel = ui.practice_panel()
     local session = panel and panel.session
@@ -3174,7 +3174,7 @@ end
 -- st.bar.set_rotation_icon_texture was never ported, so the mapping lives here):
 -- twist is split Command/Blood halves, everything else a single spell texture.
 ---@param icon_frame table
----@param step table
+---@param step string
 local function set_step_texture(icon_frame, step)
     local left_hide, right_hide = true, true
     if step == "twist" then
@@ -3212,7 +3212,7 @@ end
 
 -- Exposed for the timeline band icons (same step mapping).
 ---@param icon_frame table
----@param step table
+---@param step string
 function ui.set_step_texture(icon_frame, step)
     set_step_texture(icon_frame, step)
 end

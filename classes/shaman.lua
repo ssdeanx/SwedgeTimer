@@ -3074,7 +3074,7 @@ local function update_offhand_spark(self, hand)
 end
 
 ---@param self ST
----@param hand table
+---@param hand string
 function ST.SHAMAN.on_bar_update(self, hand)
 	-- Per-frame weave visuals, called from ST:onupdate_common via the generic class hook.
 	-- Deliberately cheap and nil-safe. NOTE: this must NOT gate on st.is_mainline - the
@@ -4876,8 +4876,8 @@ function ST.SHAMAN.new_practice_session(now, opts)
 			-- The weave drill keeps no tick of its own (the swing clock is
 			-- caller-owned), so the tick leaves the out table untouched.
 			---@param sess table
-			---@param tick_now table
-			---@param tick_elapsed table
+			---@param tick_now number
+			---@param tick_elapsed number
 			---@param out table
 			tick = function(sess, tick_now, tick_elapsed, out)
 			end,
@@ -5694,7 +5694,8 @@ end
 -- rotation row), so the cut is a filter over the full vocabulary: a slot whose
 -- row names no family (a slot the table does not carry) never joins a slice.
 ---@param family string
----@param extra table
+---@param extra string?
+---@return table
 function ST.SHAMAN.family_guide_slots(family, extra)
 	local out = {}
 	if type(family) ~= "string" or family == "" then

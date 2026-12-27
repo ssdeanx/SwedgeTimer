@@ -1046,18 +1046,18 @@ local function resolve_soc_proc_names(now)
 end
 
 ---@param self ST
----@param _ table
+---@param _ string
 ---@param timestamp number
----@param event table
+---@param event string
 ---@param hide_caster boolean
----@param source_guid table
----@param source_name table
----@param source_flags table
----@param source_raid_flags table
----@param dest_guid table
----@param dest_name table
----@param dest_flags table
----@param dest_raid_flags table
+---@param source_guid string?
+---@param source_name string?
+---@param source_flags number
+---@param source_raid_flags number
+---@param dest_guid string?
+---@param dest_name string?
+---@param dest_flags number
+---@param dest_raid_flags number
 function ST.PALADIN.on_combat_log_unfiltered(self, _, timestamp, event, hide_caster, source_guid, source_name, source_flags, source_raid_flags, dest_guid, dest_name, dest_flags, dest_raid_flags, ...)
     -- Twist Practice: the simulation owns the twist state while a session runs, so real
     -- combat-log events must not arm attempts or consume procs (they would also fight
@@ -6190,7 +6190,7 @@ end
 -- (practice_ui.lua's designed fallback). No such client can run the scenario
 -- anyway: the rotation scenario needs a live swing engine, and those clients
 -- run the inert stand-in.
----@param order_id table
+---@param order_id string?
 function ST.PALADIN.practice_rotation_for(order_id)
     local id = order_id
     if type(id) ~= "string" or id == "" then
@@ -6198,7 +6198,7 @@ function ST.PALADIN.practice_rotation_for(order_id)
         -- plays); the family default stands until it answers.
         id = ST.PALADIN.practice_running_order or ST.PALADIN.practice_default_order()
     end
-    local keys = ST.PALADIN.practice_orders[id]
+    local keys = id ~= nil and ST.PALADIN.practice_orders[id] or nil
     if type(keys) ~= "table" then
         return nil
     end
@@ -6649,7 +6649,7 @@ end
 -- family default: the Wrath FCFS table, the SoD Exodin table or the twist
 -- tree). The live gather's answer wins (practice_running_order): it is the only
 -- place that knows which SoD variant the client plays.
----@return table
+---@return string
 function ST.PALADIN.practice_default_order()
     return ST.PALADIN.practice_order_for_mode(ST.PALADIN.practice_default_mode(ST, {}))
 end
@@ -6787,8 +6787,8 @@ end
 
 -- The filler press (the engine's filler channel), mapped onto the practice key
 -- space. nil when the engine named no filler.
----@param filler table
----@param mode string
+---@param filler string?
+---@param mode string?
 local function practice_filler_key(filler, mode)
     if filler == "consecration" then
         return "cons", "Consecration filler"

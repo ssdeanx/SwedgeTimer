@@ -151,7 +151,7 @@ ST.opts_funcs.global.getter = function(_, info)
 end
 ---@param _ table
 ---@param info table
----@param value number
+---@param value STOptionValue
 ST.opts_funcs.global.setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -159,7 +159,7 @@ end
 -- Setter for Blizzard default swing timer suppression option.
 ---@param _ table
 ---@param info table
----@param value number
+---@param value STOptionValue
 ST.opts_funcs.global.blizzard_swing_timer_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -170,7 +170,7 @@ end
 -- Setter for latency options.
 ---@param _ table
 ---@param info table
----@param value number
+---@param value STOptionValue
 ST.opts_funcs.global.latency_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -184,7 +184,7 @@ end
 -- Setter for strata options.
 ---@param _ table
 ---@param info table
----@param value number
+---@param value STOptionValue
 ST.opts_funcs.global.strata_setter = function(_, info, value)
     local db = ST:get_profile_table()
     db[info[#info]] = value
@@ -2857,7 +2857,7 @@ function ST:generate_class_getters_setters()
     -- The shared write path: the db key is explicit, because HUD slot toggles map
     -- their widget id through the family-aware key helper.
     ---@param key string
-    ---@param value number
+    ---@param value STOptionValue
     local function apply_class_setting(key, value)
         local db = ST:get_class_table()
         db[key] = value
@@ -2879,7 +2879,7 @@ function ST:generate_class_getters_setters()
     -- A generic setter func
     ---@param _ table
     ---@param info table
-    ---@param value number
+    ---@param value STOptionValue
     ST.class_getsetters.setter = function(_, info, value)
         apply_class_setting(info[#info], value)
     end
@@ -2896,7 +2896,7 @@ function ST:generate_class_getters_setters()
 
     ---@param _ table
     ---@param info table
-    ---@param value number
+    ---@param value boolean
     ST.class_getsetters.hud_slot_setter = function(_, info, value)
         apply_class_setting(hud_slot_db_key(info[#info]), value)
     end
